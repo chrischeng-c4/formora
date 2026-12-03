@@ -10,6 +10,8 @@ pub mod material_renderer;
 pub mod mesh;
 pub mod model_package;
 #[cfg(feature = "preview")]
+pub mod pbr_renderer;
+#[cfg(feature = "preview")]
 pub mod preview;
 pub mod runtime;
 pub mod scene;
