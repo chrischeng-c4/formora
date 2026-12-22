@@ -13,5 +13,6 @@ pub mod model_package;
 pub mod pbr_renderer;
 #[cfg(feature = "preview")]
 pub mod preview;
+pub mod runtime;
 pub mod scene;
 pub mod session;

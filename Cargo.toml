@@ -9,7 +9,7 @@ description = "Agent-operated 3D creation and runtime"
 [features]
 default = []
 render = ["dep:bytemuck", "dep:wgpu"]
-preview = ["render", "dep:arboard", "dep:glam", "dep:pollster", "dep:winit"]
+preview = ["render", "dep:arboard", "dep:pollster", "dep:winit"]
 
 [dependencies]
 formora_native_bb025 = { package = "formora-native-bb025", path = "compat/bb025", default-features = false }
@@ -20,7 +20,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 bytemuck = { version = "1", features = ["derive"], optional = true }
 arboard = { version = "3.6", default-features = false, optional = true }
-glam = { version = "0.34", optional = true }
+glam = "0.34"
 png = "0.18"
 pollster = { version = "0.4", optional = true }
 wgpu = { version = "26.0.1", default-features = false, features = ["std", "parking_lot", "metal", "vulkan", "dx12", "wgsl"], optional = true }

@@ -88,3 +88,64 @@ Schema 1 can also store an optional `mesh_assets` map. Existing files without it
 Mesh entities can use `{"kind":"asset","id":"asset_id"}` geometry.
 See [the mesh asset contract](mesh-assets.md) for stable IDs, face-corner data, shared edits,
 material bindings and the current triangle-only limits.
+
+## Headless Rust runtime
+
+Use `formora` as a Rust library with `default-features = false`. The runtime
+requires neither a graphics device nor a window. Load a validated scene, then
+prepare it once. Reuse the snapshot for drawing and repeated spatial queries.
+
+```rust
+use formora::runtime::PreparedScene;
+use std::path::Path;
+
+let runtime = PreparedScene::load(Path::new("scene.json"))?;
+for (entity_id, mesh) in runtime.meshes() {
+    // Mesh positions and normals are already in world space.
+    for triangle in &mesh.triangles {
+        let _ = (entity_id, triangle.positions, triangle.material.base_color);
+    }
+}
+let hit = runtime.raycast([0.0, 0.0, 3.0], [0.0, 0.0, -1.0], 4.0)?;
+```
+
+Every mesh retains its entity ID. Shared assets produce separate instances with
+all parent transformations applied. Primitive cubes and planes use the same
+triangles as the preview. Degenerate triangles have no surface and are skipped.
+Each triangle contains world positions, unit normals, named corner UV layers
+when supplied, and the resolved material. Entity material overrides asset
+material slots. `uvs` gives the first named layer in lexical order.
+`transforms()` contains the world matrices of all scene entities in column-major
+order. Do not apply these matrices again to the already transformed triangles.
+
+`raycast` returns the closest double-sided surface hit with the entity ID,
+world position and distance in metres. The direction must be finite and nonzero.
+It is normalized internally. The maximum distance may be positive infinity.
+`segment_hit` performs the same query on a finite nonzero segment. Both include
+the range endpoints. The nearest geometry can block a farther object, even
+when it is a different entity. Ties use stable entity order. The prepared mesh
+bounds only reject meshes before exact triangle tests.
+
+The snapshot is read-only and takes no editing lock. Loading a newly saved
+scene creates a new snapshot. The old snapshot is unaffected, so replace it as
+one unit after successful validation. Invalid input returns a scene error.
+
+For large static sets of world triangles, use `runtime::Occluders` to prepare
+an accelerated segment occlusion query. This uses a balanced bounding volume
+hierarchy, which organizes triangles into spatial groups so each query can
+skip unrelated geometry. Build it once and reuse it for repeated queries.
+
+```rust
+use formora::runtime::Occluders;
+
+let wall = [[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]];
+let blockers = Occluders::from_triangles([wall])?;
+assert!(blockers.blocks([0.0, 0.0, 1.0], [0.0, 0.0, -1.0]));
+```
+
+The input uses `f32` world coordinates in metres. The tree computes exact
+triangle tests in double precision. It rejects non-finite triangles and skips
+zero-area triangles. A hit must be farther than one millimetre from both
+endpoints to count as a blocker. This avoids a surface blocking a query that
+starts or ends on that surface. Empty trees and invalid or too-short segments
+return false. Both triangle sides can block the segment.
