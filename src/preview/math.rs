@@ -1,5 +1,6 @@
+use crate::runtime::{SurfaceTriangle, triangles};
 use crate::scene::{EntityKind, Geometry, Result, Scene, SceneError};
-use glam::{DMat4, DQuat, DVec3, DVec4};
+use glam::{DMat4, DVec3, DVec4};
 use std::collections::BTreeMap;
 
 #[repr(C)]
@@ -24,35 +25,7 @@ pub struct Hit {
 }
 
 pub fn world_transforms(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
-    scene.validate()?;
-    let mut result = BTreeMap::new();
-    for id in scene.entities.keys() {
-        let mut chain = Vec::new();
-        let mut current = Some(id.as_str());
-        while let Some(key) = current {
-            if let Some(matrix) = result.get(key) {
-                chain.push(*matrix);
-                break;
-            }
-            let entity = &scene.entities[key];
-            let t = &entity.transform;
-            chain.push(DMat4::from_scale_rotation_translation(
-                DVec3::from_array(t.scale),
-                DQuat::from_array(t.rotation).normalize(),
-                DVec3::from_array(t.translation),
-            ));
-            current = entity.parent.as_deref();
-        }
-        let matrix = chain
-            .into_iter()
-            .rev()
-            .fold(DMat4::IDENTITY, |parent, local| parent * local);
-        if !matrix.is_finite() {
-            return Err(SceneError(format!("transform exceeds preview range: {id}")));
-        }
-        result.insert(id.clone(), matrix);
-    }
-    Ok(result)
+    crate::runtime::world_transforms(scene)
 }
 
 pub fn camera(scene: &Scene, width: u32, height: u32) -> Result<Camera> {
@@ -97,98 +70,6 @@ pub fn camera(scene: &Scene, width: u32, height: u32) -> Result<Camera> {
         view_projection,
         position,
     })
-}
-
-fn quads(geometry: &Geometry) -> Vec<[DVec3; 4]> {
-    match geometry {
-        Geometry::Asset { .. } => Vec::new(),
-        Geometry::Plane { size } => {
-            let (x, y) = (size[0] / 2.0, size[1] / 2.0);
-            vec![[
-                DVec3::new(-x, -y, 0.0),
-                DVec3::new(x, -y, 0.0),
-                DVec3::new(x, y, 0.0),
-                DVec3::new(-x, y, 0.0),
-            ]]
-        }
-        Geometry::Cube { size } => {
-            let (x, y, z) = (size[0] / 2.0, size[1] / 2.0, size[2] / 2.0);
-            vec![
-                [
-                    DVec3::new(-x, -y, z),
-                    DVec3::new(x, -y, z),
-                    DVec3::new(x, y, z),
-                    DVec3::new(-x, y, z),
-                ],
-                [
-                    DVec3::new(-x, y, -z),
-                    DVec3::new(x, y, -z),
-                    DVec3::new(x, -y, -z),
-                    DVec3::new(-x, -y, -z),
-                ],
-                [
-                    DVec3::new(x, -y, -z),
-                    DVec3::new(x, y, -z),
-                    DVec3::new(x, y, z),
-                    DVec3::new(x, -y, z),
-                ],
-                [
-                    DVec3::new(-x, y, -z),
-                    DVec3::new(-x, -y, -z),
-                    DVec3::new(-x, -y, z),
-                    DVec3::new(-x, y, z),
-                ],
-                [
-                    DVec3::new(x, y, -z),
-                    DVec3::new(-x, y, -z),
-                    DVec3::new(-x, y, z),
-                    DVec3::new(x, y, z),
-                ],
-                [
-                    DVec3::new(-x, -y, -z),
-                    DVec3::new(x, -y, -z),
-                    DVec3::new(x, -y, z),
-                    DVec3::new(-x, -y, z),
-                ],
-            ]
-        }
-    }
-}
-
-struct SurfaceTriangle<'a> {
-    points: [DVec3; 3],
-    normals: Option<[[f64; 3]; 3]>,
-    material: Option<&'a str>,
-}
-
-fn triangles<'a>(scene: &'a Scene, geometry: &Geometry) -> Vec<SurfaceTriangle<'a>> {
-    if let Geometry::Asset { id } = geometry {
-        let asset = &scene.mesh_assets[id];
-        return asset
-            .triangles
-            .values()
-            .map(|triangle| SurfaceTriangle {
-                points: triangle
-                    .vertices
-                    .each_ref()
-                    .map(|id| DVec3::from_array(asset.vertices[id])),
-                normals: triangle.corner_normals,
-                material: triangle
-                    .material_slot
-                    .and_then(|slot| asset.material_slots[slot].as_deref()),
-            })
-            .collect();
-    }
-    quads(geometry)
-        .into_iter()
-        .flat_map(|quad| {
-            [[0, 1, 2], [0, 2, 3]].map(|indices| SurfaceTriangle {
-                points: indices.map(|i| quad[i]),
-                normals: None,
-                material: None,
-            })
-        })
-        .collect()
 }
 
 fn append_triangle(

@@ -11,5 +11,6 @@ pub mod mesh;
 pub mod model_package;
 #[cfg(feature = "preview")]
 pub mod preview;
+pub mod runtime;
 pub mod scene;
 pub mod session;
