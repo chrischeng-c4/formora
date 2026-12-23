@@ -204,6 +204,34 @@ from the start on each search. The cache holds at most 256 barrier records and
 two visibility tables of at most 1024 × 1024 bytes each. Larger scenes or
 graphs use the same search without saved checks.
 
+### Planar melee contact and swing timing
+
+`runtime::strike` defines a finite sector in the horizontal x/along plane.
+`ArcStrike::first_hit` takes the current barriers and target discs. Set the
+origin and reach in metres, forward to any finite nonzero direction, half
+angle from zero to pi radians, and height in metres above the barrier base.
+The strike tests a disc against the entire sector, including the radial
+edge, arc edge and their corners. An origin within a disc counts as
+contact. Both the nearest contact point and the target centre must have a
+clear line from the origin. Current door panels and pillars obey the same
+blocking rules as planar movement, including height and touching. This
+also blocks discs protruding through a wall when their centre is hidden.
+The result is the nearest unobstructed contact ID. Equal distances prefer
+the centre nearest the forward direction in angle, then the lowest ID.
+Invalid strikes, barriers or targets return no hit. The caller decides
+which targets are eligible and applies damage or other game rules.
+
+`Swing` uses absolute elapsed seconds from the beginning of an action.
+Valid markers satisfy `0 < windup < impact < duration` and are finite.
+`phase(elapsed)` gives linear progress through authored poses at start
+(0), windup (0.35), impact (0.55) and duration (1). A finite elapsed time
+after duration returns 1. Negative or non-finite elapsed time or invalid
+markers return no phase. `crossed_impact(before, after)` is true when
+`before < impact <= after` for finite, nonnegative elapsed times and
+valid markers. A frame can skip over impact or even the rest of the action.
+The caller maintains the previous elapsed time and resets it on each new
+swing to apply each impact once.
+
 ### Static triangle visibility
 
 `runtime::visibility::Clusters::build` groups a triangle-list index buffer into
