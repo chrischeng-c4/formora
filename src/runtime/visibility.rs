@@ -1,4 +1,4 @@
-//! Conservative frustum culling for static indexed triangle lists.
+//! Conservative frustum culling for static and skinned geometry.
 use std::ops::Range;
 
 /// Immutable bounds for consecutive batches of triangles. The index buffer
@@ -178,6 +178,10 @@ impl Frustum {
     }
 
     fn outside(&self, bounds: &Bounds) -> bool {
+        self.outside_with_tolerance(bounds, 16.0)
+    }
+
+    fn outside_with_tolerance(&self, bounds: &Bounds, tolerance_factor: f64) -> bool {
         let [x, y, z] = bounds.max_abs;
         let [a, b, c, d] = self.matrix_abs;
         let magnitude = x * a + y * b + z * c + d;
@@ -188,9 +192,131 @@ impl Frustum {
         if magnitude > f64::from(f32::MAX) * 0.5 {
             return false;
         }
-        let tolerance = 16.0 * (magnitude * f64::from(f32::EPSILON) + f64::from(f32::MIN_POSITIVE));
+        let tolerance =
+            tolerance_factor * (magnitude * f64::from(f32::EPSILON) + f64::from(f32::MIN_POSITIVE));
         self.planes
             .iter()
             .any(|plane| plane.maximum(bounds) < -tolerance)
+    }
+}
+
+/// Immutable bind-space envelopes for all positively influenced vertices.
+#[derive(Debug, Clone)]
+pub struct SkinnedBounds {
+    joints: Vec<Option<Bounds>>,
+}
+
+/// An instance envelope for a particular pose. An uncertain pose stays visible.
+#[derive(Debug, Clone)]
+pub struct PosedBounds(Option<Bounds>);
+
+impl SkinnedBounds {
+    pub fn build(
+        joints: usize,
+        vertices: impl IntoIterator<Item = ([f32; 3], [u8; 4], [u8; 4])>,
+    ) -> Result<Self, &'static str> {
+        if !(1..=256).contains(&joints) {
+            return Err("invalid skin joint count");
+        }
+        let mut bones: Vec<Option<Bounds>> = vec![None; joints];
+        for (p, ids, weights) in vertices {
+            if p.iter().any(|v| !v.is_finite() || v.is_subnormal())
+                || ids.iter().any(|&id| usize::from(id) >= joints)
+                || weights.iter().all(|&w| w == 0)
+            {
+                return Err("invalid skin vertex");
+            }
+            let p = p.map(f64::from);
+            for (id, weight) in ids.into_iter().zip(weights) {
+                if weight == 0 {
+                    continue;
+                }
+                let b = bones[usize::from(id)].get_or_insert(Bounds {
+                    limits: [p, p],
+                    max_abs: p.map(f64::abs),
+                });
+                for (axis, coordinate) in p.into_iter().enumerate() {
+                    b.limits[0][axis] = b.limits[0][axis].min(coordinate);
+                    b.limits[1][axis] = b.limits[1][axis].max(coordinate);
+                    b.max_abs[axis] = b.max_abs[axis].max(coordinate.abs());
+                }
+            }
+        }
+        Ok(Self { joints: bones })
+    }
+
+    /// Conservative bounds over the normalized positive-weight blend of
+    /// column-major affine bone matrices. No allocation is needed per pose.
+    pub fn posed(&self, palette: &[[[f32; 4]; 4]]) -> PosedBounds {
+        PosedBounds(self.pose_bounds(palette))
+    }
+
+    fn pose_bounds(&self, palette: &[[[f32; 4]; 4]]) -> Option<Bounds> {
+        if palette.len() != self.joints.len() {
+            return None;
+        }
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        let mut error = [0f64; 3];
+        for (bone, matrix) in self.joints.iter().zip(palette) {
+            // The GPU reads all four indices, even those with zero weights.
+            // Reject uncertain input before using a matrix in arithmetic.
+            if matrix[0][3] != 0.
+                || matrix[1][3] != 0.
+                || matrix[2][3] != 0.
+                || matrix[3][3] != 1.
+                || matrix
+                    .iter()
+                    .flatten()
+                    .any(|v| !v.is_finite() || v.is_subnormal() || v.abs() > 1e15)
+            {
+                return None;
+            }
+            let Some(b) = bone else { continue };
+            if b.max_abs.iter().any(|&x| x > 1e15) {
+                return None;
+            }
+            for row in 0..3 {
+                let translation = f64::from(matrix[3][row]);
+                let mut min = translation;
+                let mut max = translation;
+                let mut magnitude = translation.abs();
+                for (axis, column) in matrix[..3].iter().enumerate() {
+                    let c = f64::from(column[row]);
+                    let low = c * b.limits[0][axis];
+                    let high = c * b.limits[1][axis];
+                    min += low.min(high);
+                    max += low.max(high);
+                    magnitude += c.abs() * b.max_abs[axis];
+                }
+                lo[row] = lo[row].min(min);
+                hi[row] = hi[row].max(max);
+                // Use magnitude before cancellation. Cover unorm conversion,
+                // normalization, four weighted matrices and transform rounds.
+                // The absolute term also covers flushed tiny intermediates
+                // multiplied by accepted coordinate magnitudes.
+                error[row] = error[row].max(128.0 * magnitude * f64::from(f32::EPSILON) + 1e-15);
+            }
+        }
+        if !lo[0].is_finite() {
+            return None;
+        }
+        for axis in 0..3 {
+            lo[axis] -= error[axis];
+            hi[axis] += error[axis];
+        }
+        Some(Bounds {
+            limits: [lo, hi],
+            max_abs: std::array::from_fn(|i| lo[i].abs().max(hi[i].abs())),
+        })
+    }
+}
+
+impl PosedBounds {
+    /// Supply the actual pass's column-major world-to-clip matrix.
+    pub fn visible(&self, vp: [[f32; 4]; 4]) -> bool {
+        !self.0.as_ref().is_some_and(|bounds| {
+            Frustum::new(vp).is_some_and(|frustum| frustum.outside_with_tolerance(bounds, 128.0))
+        })
     }
 }

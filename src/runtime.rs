@@ -9,6 +9,7 @@ pub mod planar;
 pub mod strike;
 pub mod surface;
 pub mod visibility;
+pub mod weather;
 pub use occluders::Occluders;
 
 pub(crate) fn world_transforms(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {

@@ -253,3 +253,45 @@ floating-point overflow, preserve the affected draws.
 This conservative test can retain off-screen geometry. It does not change
 triangle topology or depend on a renderer. Use it for static meshes or a
 snapshot whose positions match the current rendering pass.
+
+### Weathered surface fields and emitter profiles
+
+`runtime::weather::patina_map(size, seed)` produces a repeatable, square,
+packed RGBA8 texture. Sizes from 1 to 4096 are supported. Use linear sampling,
+repeat addressing on both axes, and mipmaps to reduce aliasing.
+Red contains broad deposits, green contains rust and chip variation, blue
+contains grain and pits, and alpha contains vertical runoff streaks.
+Treat all four channels as scalar material weights. Scale texture coordinates
+in the consuming material to establish the size of each surface feature.
+
+`runtime::weather::Emitter` supplies stable floating-point codes for point,
+downward, aging downward, lantern, X/Z downward tubes, X/Z double-sided
+vertical panels, and a shelf lamp extending along Z and facing down and +X.
+`EMITTER_WGSL` provides `fm_power(kind, d, radius, clock)` for a shader.
+`emitter_power` provides its CPU reference. Use light position minus surface
+position in metres for `d`, positive radius in metres, and elapsed seconds for
+`clock`. Each profile decays smoothly to zero at the radius. It returns a
+finite near-field power for supported inputs. Aging modulation repeats
+every 256 seconds, with each oscillation reduced to one turn. The caller still combines
+incident direction, surface response, visibility, and light color.
+
+### Skinned instance visibility
+
+`runtime::visibility::SkinnedBounds::build` accepts bind-space positions,
+four joint indices, and four nonnegative byte weights per vertex. It stores
+each positively influenced vertex in its corresponding bone envelope.
+Build once per immutable mesh. All four indices must be valid, including
+zero-weight entries, because a shader can fetch them all. At least one
+weight per vertex must be positive.
+
+Call `posed` with that instance's complete column-major affine world-space
+palette. It transforms the bone envelopes and takes their union. A normalized
+positive-weight linear blend is inside that union. Expanded bounds account for
+weight conversion, normalization, blended-matrix arithmetic and rounding
+before cancellation. An additional clip tolerance accounts for the rounding
+of the homogeneous coordinate after blending. No per-pose allocation is needed.
+
+Reuse the result's `visible` with each pass's actual world-to-clip matrix,
+including mirrors and shadows. Invalid palette length, unsupported projective
+matrices, non-finite or subnormal transforms, or coordinate/transform
+magnitudes above 1e15 preserve visibility. Empty envelopes also remain visible.
