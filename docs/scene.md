@@ -149,3 +149,79 @@ zero-area triangles. A hit must be farther than one millimetre from both
 endpoints to count as a blocker. This avoids a surface blocking a query that
 starts or ends on that surface. Empty trees and invalid or too-short segments
 return false. Both triangle sides can block the segment.
+
+### Runtime poses, surface parameters and planar movement
+
+The following modules accept `f32` arrays and require no scene snapshot or
+rendering feature. All positions and distances use world metres.
+
+- `runtime::motion` defines `LocalPose` and `Rig`. Local rotations use
+  quaternions in x, y, z, w order. `LocalPose::try_interpolate` validates both
+  poses and the unit-range blend factor before choosing the shortest rotation
+  arc. `interpolate` expects validated inputs. Parent indices can appear in
+  any order. `Rig::new` checks the hierarchy and finite, invertible affine
+  inverse bind matrices. `skin` returns a fresh palette in joint input order
+  with each column-major matrix equal to world pose times inverse bind.
+  Characters can share one rig and supply independent local poses.
+- `runtime::surface` validates linear RGB, roughness, metallic and wetness in
+  the range 0 to 1. Apply `Surface::weathered` to the dry surface at the
+  current wetness. The finish controls darkening and roughness reduction.
+  `tangent_basis` returns one tangent per triangle corner. Its fourth
+  component is the orientation sign for `cross(normal, tangent) * sign`.
+  It rejects degenerate position, UV or normal data. Mirrored UVs retain the
+  reversed orientation. These parameters are inputs to a renderer.
+- `runtime::planar` defines `Barrier` and `Hinge` in the horizontal x/along
+  plane. Barrier angles increase counterclockwise in radians. Half extents
+  define an oriented rectangle, and height extends from zero. Door leaf
+  thickness gives full width. `panel` maps the current openness to its
+  collision barrier. The caller controls door motion and time.
+
+`free` tests a disc. `clear` tests a swept disc (or a direct sight segment
+when the radius is zero). Touching counts as blocked, including endpoints.
+Barriers below the sample height do not block. `slide` sweeps a displacement
+and follows contact tangents. It requires a free start and resolves up to eight
+contacts per call. `clip` stops just before the first contact on a segment.
+Invalid inputs block movement and keep the start position.
+
+`path` returns waypoints after the start, with the goal as the last point.
+Identical free endpoints produce an empty route. It checks visibility between
+clearance points with a spatial bounds tree. A two-sided search reduces work
+when a component is disconnected. A closed obstacle loop can rule out routes
+across it. If the first graph fails and no separating loop is found, the
+search adds points near rounded corners. Every returned segment must clear
+its swept disc. The graph samples possible routes, so a sufficiently narrow
+or complex gap can require more candidate points. It does not guarantee a
+shortest route. Rebuild the route after moving barriers such as doors. Callers
+can retain a valid route between updates and retry failed paths when geometry
+changes.
+
+For repeated queries, keep a `planar::RouteCache` and call its `path` method
+with the current barriers and endpoints. It preserves the route search and
+checks new segments as needed. The cache retains directed visibility results
+between the goal and clearance points. It reuses a table only when the ordered
+points and all barrier, radius and height bits match. It checks segments to and
+from the start on each search. The cache holds at most 256 barrier records and
+two visibility tables of at most 1024 × 1024 bytes each. Larger scenes or
+graphs use the same search without saved checks.
+
+### Static triangle visibility
+
+`runtime::visibility::Clusters::build` groups a triangle-list index buffer into
+consecutive batches and computes their world-space bounds. It checks the full
+index list before reading the positions. The batch size is a nonzero triangle
+count. Every triangle retains its original indices and draw order. Rebuild the
+bounds after moving the vertices or changing the index list.
+
+Call `visible` for each rendering pass with that pass's column-major
+world-to-clip matrix. This uses the WebGPU clip volume with depth from zero to
+w. For example, use the mirrored transform for a reflection pass. Reserve
+space for `len()` ranges and reuse the vector. Each call clears it and writes
+ordered, nonempty index ranges. Adjacent visible batches merge into one range.
+
+A batch is rejected only when its entire bound is outside a clip plane. A
+bound on a plane remains visible. Bounds that span the view remain visible
+when all their vertices lie off-screen. Non-finite or subnormal positions and view matrix inputs, and possible
+floating-point overflow, preserve the affected draws.
+This conservative test can retain off-screen geometry. It does not change
+triangle topology or depend on a renderer. Use it for static meshes or a
+snapshot whose positions match the current rendering pass.
