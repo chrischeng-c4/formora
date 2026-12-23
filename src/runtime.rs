@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, path::Path};
 pub mod motion;
 mod occluders;
 pub mod planar;
+pub mod strike;
 pub mod surface;
 pub mod visibility;
 pub use occluders::Occluders;
