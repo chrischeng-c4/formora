@@ -3,7 +3,11 @@ use crate::scene::{EntityKind, Geometry, Result, Scene, SceneError};
 use glam::{DMat4, DQuat, DVec3};
 use std::{collections::BTreeMap, path::Path};
 
+pub mod motion;
 mod occluders;
+pub mod planar;
+pub mod surface;
+pub mod visibility;
 pub use occluders::Occluders;
 
 pub(crate) fn world_transforms(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
