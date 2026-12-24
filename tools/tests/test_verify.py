@@ -78,7 +78,7 @@ class Lanes(unittest.TestCase):
         lanes = ["format", "features", "consumer_test", "consumer_clippy", "consumer_gpu"]
         run, calls = self.verify(*lanes, VERIFY_LANES="9")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertEqual(len(calls), 2 * (2 + 8 + 1 + 1 + 1))
+        self.assertEqual(len(calls), 2 * (2 + 9 + 1 + 1 + 1))
 
     def test_no_lane_names_cargo_itself(self):
         # The lane `binary` runs what it builds, so a stand-in cannot take the place of cargo there.
