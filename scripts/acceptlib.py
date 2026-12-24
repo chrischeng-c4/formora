@@ -18,12 +18,13 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TIMEOUT = 60.0
 STATUSES = ("passed", "failed", "skipped", "blocked")
 SHOWN_BYTES = 4096
+OUTPUT_LIMIT = 16 * 1024 * 1024  # of each stream, for a check
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 VERSION = re.compile(r"[0-9]+\.[0-9]+")
 NO_ADAPTER = "No suitable graphics adapter found"
@@ -178,10 +179,16 @@ def _end_tree(pid: int) -> None:
         _kill(os.kill, member)
 
 
+def _tail(file: IO[bytes], keep: int) -> bytes:
+    size = file.seek(0, os.SEEK_END)
+    file.seek(max(0, size - keep))
+    return file.read(min(size, keep))
+
+
 def _execute(
-    command: list[str], cwd: Path, env: Mapping[str, str], input: str | None, timeout: float
+    command: list[str], cwd: Path, env: Mapping[str, str], input: str | None, timeout: float, keep: int
 ) -> tuple[int | None, bytes, bytes]:
-    """Run one command. The exit code is None after a timeout."""
+    """Run one command and return the last `keep` bytes of each output. The exit code is None after a timeout."""
     environment = {**os.environ, **env}
     if os.name == "nt":
         # CreateProcess looks in System32 before PATH, where `bash` is the one of WSL.
@@ -215,9 +222,7 @@ def _execute(
         finally:
             with _running_lock:
                 _running.discard(process)
-        out.seek(0)
-        err.seek(0)
-        return exit_code, out.read(), err.read()
+        return exit_code, _tail(out, keep), _tail(err, keep)
 
 
 def _indent(text: str, prefix: str) -> str:
@@ -235,8 +240,10 @@ def _run_step(step: Step, folder: Path) -> str:
     started = time.monotonic()
     details = "  command:\n" + _indent(shlex.join(step.command), "    ")
     reason = None
+    # One byte more than the limit shows that a check would not get all of the output.
+    keep = SHOWN_BYTES if step.check is None else OUTPUT_LIMIT + 1
     try:
-        exit_code, stdout, stderr = _execute(step.command, folder, step.env, step.input, step.timeout)
+        exit_code, stdout, stderr = _execute(step.command, folder, step.env, step.input, step.timeout, keep)
     except (OSError, ValueError) as error:
         reason = f"cannot start {step.command[0]}: {error}"
     else:
@@ -246,6 +253,9 @@ def _run_step(step: Step, folder: Path) -> str:
             reason = f"timed out after {step.timeout:g} s"
         elif exit_code != step.exit:
             reason = f"exit code {exit_code}, expected {step.exit}"
+        elif step.check is not None and max(len(stdout), len(stderr)) > OUTPUT_LIMIT:
+            stream = "stdout" if len(stdout) > OUTPUT_LIMIT else "stderr"
+            reason = f"{stream} is larger than {OUTPUT_LIMIT // 1048576} MiB, too much to pass to the check"
         elif step.check is not None:
             output = Output(exit_code, stdout.decode(errors="replace"), stderr.decode(errors="replace"))
             try:
@@ -307,7 +317,7 @@ def _has_gpu(case: Case) -> bool:
         ),
     ):
         try:
-            _, stdout, stderr = _execute(command, folder, {}, None, DEFAULT_TIMEOUT)
+            _, stdout, stderr = _execute(command, folder, {}, None, DEFAULT_TIMEOUT, OUTPUT_LIMIT)
         except OSError:
             return True
         # Only this message means "no GPU": any other failure has to show in the steps.

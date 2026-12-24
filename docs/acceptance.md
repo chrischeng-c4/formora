@@ -40,6 +40,10 @@ The form is `STATUS CHAIN/STEP SECONDS [REASON]`. Seconds have two decimals. Aft
 show `command:`, `exit code:`, `stdout:` and `stderr:`. Each output is limited to its last 4096 bytes. Bytes that
 are not UTF-8 are replaced.
 
+A `check` gets the whole output, up to 16 MiB (16,777,216 bytes) of `stdout` and the same of `stderr`. When a step
+has a `check`, ends with the expected exit code and writes more than that to one of them, it fails without calling
+the check. A step without a `check` has no output limit, and the harness reads only the end of its output.
+
 The last line of standard output is the summary, one JSON object:
 
 ```json
@@ -51,7 +55,7 @@ The last line of standard output is the summary, one JSON object:
 | Status | Meaning |
 |---|---|
 | `passed` | The command ended with the expected exit code and the check accepted its output |
-| `failed` | Wrong exit code, rejected output, timeout, or a program that cannot start |
+| `failed` | Wrong exit code, rejected output, too much output for the check, timeout, or a program that cannot start |
 | `skipped` | The step needs a GPU and there is none, or an earlier step of its chain did not pass |
 | `blocked` | A decision of the user is missing (`blocked:user`). The step names the issue and does not run. |
 
@@ -99,7 +103,7 @@ A chain is the ordered steps of one project. Chains run at the same time, so the
 |---|---|---|
 | `command` | – | List of strings, not a shell line. The program is looked up in `PATH`. |
 | `exit` | `0` | Expected exit code |
-| `check` | none | Called with an `Output` (`exit_code`, `stdout`, `stderr`, `json()`) when the exit code matches. An exception fails the step, and its text is the reason. |
+| `check` | none | Called with an `Output` (`exit_code`, `stdout`, `stderr`, `json()`) when the exit code matches and each output is at most 16 MiB. An exception fails the step, and its text is the reason. |
 | `timeout` | `60.0` | Seconds, more than zero and finite |
 | `needs_gpu` | `False` | Skip without a GPU |
 | `blocked` | none | Number of the issue that waits for the user, a positive integer |
