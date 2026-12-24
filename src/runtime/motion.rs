@@ -146,3 +146,113 @@ impl Rig {
             .collect()
     }
 }
+
+/// Cyclic foot path relative to the moving body, with a constant-speed stance.
+/// Each foot can use a different profile and phase offset.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gait {
+    /// Signed body travel over one full cycle, in metres.
+    pub stride: f32,
+    /// Fraction of the cycle spent on the ground, strictly between 0 and 1.
+    pub stance: f32,
+    /// Maximum clearance above the contact surface, in metres.
+    pub lift: f32,
+    /// Toe-up pitch at heel strike, in radians.
+    pub heel_pitch: f32,
+    /// Positive magnitude of toe-down pitch at toe-off, in radians.
+    pub toe_pitch: f32,
+    /// Constant forward shift of the foot path relative to the body, in metres.
+    pub forward_offset: f32,
+}
+
+/// Contact anchor for one foot. The axes are anatomical (forward and up).
+/// A rig can apply its own ankle height and heel/toe pivot geometry.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FootSample {
+    /// Positive in the body's forward direction, in metres.
+    pub forward: f32,
+    /// Clearance above the contact surface, in metres.
+    pub lift: f32,
+    /// Positive for toes up, negative for toes down, in radians.
+    pub pitch: f32,
+    /// Smooth support envelope in 0..=1, zero during swing. The caller
+    /// combines the independent feet to transfer body weight.
+    pub support: f32,
+    /// True from heel strike (inclusive) to toe-off (exclusive).
+    pub planted: bool,
+}
+
+impl Gait {
+    /// Sample a periodic path. One cycle is one complete stride of this foot.
+    /// The phase offset is also in cycles (e.g. 0.5 for the opposite foot).
+    /// During stance, forward changes by exactly -stride per cycle, in real
+    /// arithmetic. Thus the world anchor stays still when the body follows
+    /// the same travel. All numeric channels have continuous first derivatives,
+    /// including at heel strike and toe-off. Pitch describes a rotation about
+    /// the contact geometry; the caller maps it to its own skeleton.
+    ///
+    /// Negative stride reverses travel. Zero stride allows in-place stepping;
+    /// use zero lift and pitch for a still foot. Pitch magnitudes must be in
+    /// 0..=pi/2, lift nonnegative, and every input finite. Returns None for
+    /// invalid inputs or a forward position outside the f32 range.
+    pub fn sample(self, cycle: f32, phase_offset: f32) -> Option<FootSample> {
+        if !self.stride.is_finite()
+            || !self.forward_offset.is_finite()
+            || !self.lift.is_finite()
+            || self.lift < 0.0
+            || !cycle.is_finite()
+            || !phase_offset.is_finite()
+            || !(0.0 < self.stance && self.stance < 1.0)
+            || !(0.0..=std::f32::consts::FRAC_PI_2).contains(&self.heel_pitch)
+            || !(0.0..=std::f32::consts::FRAC_PI_2).contains(&self.toe_pitch)
+        {
+            return None;
+        }
+        // Reduce separately so a fractional foot offset survives even a
+        // cycle count too large to carry a fraction in f32. Using f64 also
+        // avoids overflow in otherwise finite stride and offset arithmetic.
+        let phase = (f64::from(cycle) % 1.0 + f64::from(phase_offset) % 1.0).rem_euclid(1.0);
+        let phase = if phase == 1.0 { 0.0 } else { phase };
+        let stance = f64::from(self.stance);
+        let heel = f64::from(self.heel_pitch);
+        let toe = f64::from(self.toe_pitch);
+        let planted = phase < stance;
+        let (along, lift, pitch, support) = if planted {
+            let t = phase / stance;
+            let loading = gait_smooth(t * 4.0);
+            let unloading = gait_smooth((1.0 - t) * 4.0);
+            (
+                stance * 0.5 - phase,
+                0.0,
+                heel * (1.0 - loading) - toe * (1.0 - unloading),
+                loading * unloading,
+            )
+        } else {
+            let swing = 1.0 - stance;
+            let t = (phase - stance) / swing;
+            // This cubic has the same endpoint slope as stance. The foot
+            // must continue moving backward briefly after toe-off and before
+            // heel strike to meet a stationary world contact at the same velocity.
+            let along = gait_smooth(t) - swing * t - stance * 0.5;
+            let arc = 4.0 * t * (1.0 - t);
+            let pitch = heel * gait_smooth(2.0 * t - 1.0) - toe * gait_smooth(1.0 - 2.0 * t);
+            (along, f64::from(self.lift) * arc * arc, pitch, 0.0)
+        };
+        let forward = f64::from(self.forward_offset) + f64::from(self.stride) * along;
+        if forward.abs() > f64::from(f32::MAX) {
+            return None;
+        }
+        Some(FootSample {
+            forward: forward as f32,
+            lift: lift as f32,
+            pitch: pitch as f32,
+            support: support as f32,
+            planted,
+        })
+    }
+}
+
+fn gait_smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}

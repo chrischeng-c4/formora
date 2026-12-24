@@ -204,6 +204,56 @@ from the start on each search. The cache holds at most 256 barrier records and
 two visibility tables of at most 1024 × 1024 bytes each. Larger scenes or
 graphs use the same search without saved checks.
 
+### Cyclic foot contacts
+
+`runtime::motion::Gait` samples one foot relative to its moving body. It
+requires no assets, skeleton, rendering feature or frame history.
+Give it the signed forward body travel in one full stride (`stride` in
+metres), the grounded fraction (`stance`, strictly between zero and one),
+the peak swing clearance (`lift`, nonnegative metres), the heel-strike and
+toe-off pitch magnitudes (`heel_pitch` and `toe_pitch`, nonnegative radians
+up to pi/2), and a constant `forward_offset` in metres.
+
+```rust
+use formora::runtime::motion::Gait;
+
+let gait = Gait {
+    stride: 0.8,
+    stance: 0.6,
+    lift: 0.08,
+    heel_pitch: 0.12,
+    toe_pitch: 0.17,
+    forward_offset: 0.0,
+};
+let left = gait.sample(2.1, 0.5).unwrap();
+let right = gait.sample(2.1, 0.0).unwrap();
+let lateral_support = right.support - left.support;
+```
+
+One cycle starts at heel strike. Each foot has a phase offset in cycles.
+The sample contains a forward contact anchor, upward clearance, pitch
+(positive for toes up), a continuous support envelope in 0..=1, and a
+`planted` flag. Stance includes heel strike and excludes toe-off. The
+clearance is zero on the ground. The support rises from zero, stays at
+one through mid-stance, and returns to zero at toe-off. It stays zero
+during swing, so opposite feet can both support the body or both swing.
+
+During stance, the forward anchor moves backward exactly at the rate of
+the specified body travel. The caller can keep a world contact still by
+advancing the body by that same travel per cycle. Swing reverses the
+foot motion with a continuous position and first derivative. All numeric
+channels are periodic and have continuous first derivatives at stance
+boundaries. Each foot can use different stance, phase offset, clearance
+and the constant forward offset. A negative stride reverses travel.
+Zero stride permits an in-place step (use zero clearance and pitch for
+a still foot). The caller controls the cycle during starts, stops and
+turns, and maps contact anchors and pitch onto its rig's heel, toe and
+ankle geometry. The sampler does not solve skeletal contacts or terrain.
+
+Sampling reduces the cycle and phase offset separately, including
+negative and large finite values. Invalid parameters, non-finite clocks
+or forward positions outside the `f32` range return `None`.
+
 ### Planar melee contact and swing timing
 
 `runtime::strike` defines a finite sector in the horizontal x/along plane.
