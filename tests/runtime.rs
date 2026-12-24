@@ -45,6 +45,7 @@ fn prepared_scene_shares_assets_and_resolves_blockers() {
                         vertices: ["a".into(), "b".into(), "c".into()],
                         uv_layers: BTreeMap::from([("uv".into(), [[0., 0.], [1., 0.], [0.5, 1.]])]),
                         corner_normals: Some([[0., 0., 1.]; 3]),
+                        corner_colors: None,
                         material_slot: Some(0),
                     },
                 ),
@@ -54,11 +55,13 @@ fn prepared_scene_shares_assets_and_resolves_blockers() {
                         vertices: ["a".into(), "b".into(), "d".into()],
                         uv_layers: BTreeMap::new(),
                         corner_normals: None,
+                        corner_colors: None,
                         material_slot: None,
                     },
                 ),
             ]),
             material_slots: vec![Some("wood".into())],
+            ..MeshAsset::default()
         },
     );
     scene

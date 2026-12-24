@@ -333,6 +333,65 @@ fn mesh_assets_have_the_same_cli_and_mcp_results_and_can_be_queried_and_reopened
 }
 
 #[test]
+fn polygon_queries_have_the_same_cli_and_mcp_results() {
+    let project = Project::new();
+    drop(Session::create(&project.scene(), Scene::default()).unwrap());
+    let asset: Value = serde_json::from_str(include_str!("fixtures/polygon-asset.json")).unwrap();
+    let arguments = json!({"expected_revision":0,"commands":[
+        {"operation":"set_mesh_asset","id":"shape","asset":asset},
+        {"operation":"create_entity","id":"object","entity":{"name":"Object","parent":null,"transform":{"translation":[0,0,1],"rotation":{"kind":"euler","angles":[0,0,0]},"scale":[2,2,2]},"content":{"kind":"mesh","geometry":{"kind":"asset","id":"shape"},"material":null}}}
+    ]});
+    let call = |id: u64, name: &str, arguments: Value| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}});
+    let output = project.process(
+        &["mcp"],
+        &requests(&[
+            initialize(),
+            initialized(),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+            call(3, "scene_apply", arguments),
+            call(
+                4,
+                "scene_inspect",
+                json!({"mesh_asset":"shape","tessellate":true}),
+            ),
+            call(5, "scene_inspect", json!({"entity":"object","world":true})),
+        ]),
+    );
+    let responses = lines(&output);
+    let inspect = responses[1]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "scene_inspect")
+        .unwrap();
+    for option in ["world", "tessellate"] {
+        assert_eq!(
+            inspect["inputSchema"]["properties"][option]["type"],
+            "boolean"
+        );
+        assert!(inspect["description"].as_str().unwrap().contains(option));
+    }
+    for (index, options) in [
+        (3, ["--mesh-asset", "shape", "--tessellate"]),
+        (4, ["--entity", "object", "--world"]),
+    ] {
+        let mut action = vec!["scene", "inspect"];
+        action.extend(options);
+        let output = project.process(&action, "");
+        assert!(output.status.success());
+        let result = &responses[index]["result"];
+        assert_eq!(result["isError"], false);
+        assert_eq!(lines(&output)[0], result["structuredContent"]);
+    }
+    assert_eq!(
+        responses[4]["result"]["structuredContent"]["world_vertices"]["v2"],
+        json!([6., 6., 1.])
+    );
+    let output = project.process(&["scene", "inspect", "--world"], "");
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
 fn duplicate_mesh_ids_in_raw_native_and_mcp_messages_cannot_mutate_the_scene() {
     let arguments = r#"{"expected_revision":1,"commands":[{"operation":"set_mesh_asset","id":"duplicate","asset":{"vertices":{"a":[0,0,0],"a":[9,0,0]},"triangles":{},"material_slots":[]}}]}"#;
     for mcp in [false, true] {
@@ -359,4 +418,56 @@ fn duplicate_mesh_ids_in_raw_native_and_mcp_messages_cannot_mutate_the_scene() {
         }
         assert_eq!(fs::read(project.scene()).unwrap(), before);
     }
+}
+
+/// A crossing face has no surface, and render and runtime refuse the scene. The agent
+/// must learn that from the command that made the face.
+#[test]
+fn apply_replies_report_diagnostics_of_the_changed_mesh_assets() {
+    let asset = |corners: [[f64; 2]; 4]| {
+        let ids = ["a", "b", "c", "d"];
+        let vertices: serde_json::Map<_, _> = ids
+            .iter()
+            .zip(corners)
+            .map(|(id, [x, y])| ((*id).to_owned(), json!([x, y, 0])))
+            .collect();
+        json!({
+            "vertices": vertices,
+            "edges": {"ab":["a","b"],"bc":["b","c"],"cd":["c","d"],"da":["d","a"]},
+            "polygons": {"face":{"vertices":ids,"uv_layers":{},"corner_normals":null,
+                "normal":null,"smooth":false,"material_slot":null}},
+            "triangles": {},
+            "material_slots": []
+        })
+    };
+    let set = |revision: u64, id: &str, corners| {
+        json!({"expected_revision":revision,"commands":[
+            {"operation":"set_mesh_asset","id":id,"asset":asset(corners)}]})
+    };
+    let bow = [[0., 0.], [1., 1.], [1., 0.], [0., 1.]];
+    let square = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+    let diagnostics = json!([{"mesh_asset":"bow","polygon":"face",
+        "code":"self_intersecting_polygon","corners":[0,1,2,3]}]);
+
+    let project = Project::new();
+    project.create();
+    let apply = |request: Value| {
+        let output = project.process(&["scene", "apply", "--request", "-"], &request.to_string());
+        assert!(output.status.success());
+        lines(&output).remove(0)
+    };
+    assert_eq!(
+        apply(set(1, "bow", bow)),
+        json!({"revision":2,"diagnostics":diagnostics})
+    );
+    // An unchanged bad asset is not reported again.
+    assert_eq!(apply(set(2, "square", square)), json!({"revision":3}));
+    assert_eq!(apply(set(3, "bow", square)), json!({"revision":4}));
+
+    let request = json!({"id":1,"name":"scene_apply","arguments":set(4, "bow", bow)});
+    let output = project.process(&["scene", "serve"], &requests(&[request]));
+    assert_eq!(
+        lines(&output)[0]["result"],
+        json!({"revision":5,"diagnostics":diagnostics})
+    );
 }

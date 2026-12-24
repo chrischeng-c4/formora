@@ -14,15 +14,17 @@ ID 可使用英文字母、數字、底線和連字號，最長 128 個位元組
 顯示名稱和註記可使用中文。
 
 座標使用公尺。Z 軸向上。座標系是右手座標系。
-旋轉使用四元數，也就是用四個數字表示方向。
+旋轉通常使用四元數，也就是用四個數字表示方向。
 四個數字依序是 X、Y、Z、W，且平方和須接近 1。
 預設旋轉是 `[0, 0, 0, 1]`。
+旋轉也可使用角度，見下方的 [Transforms](#transforms)。
 鏡頭沿本地的負 Z 軸觀看，本地 Y 軸向上。
 
 物件可以是空物件、幾何、鏡頭或燈光。
-幾何目前支援方塊與平面。
+幾何目前支援方塊、平面與[共用網格](mesh-assets.md)。
 物件可指定父物件。父物件必須存在，且不能形成循環。
 子物件的變換相對於父物件。
+一個物件最多有 1024 層父物件。
 
 材質包含底色、粗糙度及金屬度。
 這些資料目前沒有渲染驗收。
@@ -82,12 +84,44 @@ cargo test --locked --test scene
 版本衝突、父子循環、重複 ID、無效數字及註記。
 目前尚未完成 0.1 的畫面與實機驗收。
 
-## Shared triangle assets
+## Shared mesh assets
 
 Schema 1 can also store an optional `mesh_assets` map. Existing files without it still load.
 Mesh entities can use `{"kind":"asset","id":"asset_id"}` geometry.
-See [the mesh asset contract](mesh-assets.md) for stable IDs, face-corner data, shared edits,
-material bindings and the current triangle-only limits.
+See [the mesh asset contract](mesh-assets.md) for stable IDs, face-corner data, shared edits
+and material bindings, and [polygon assets](polygon-assets.md) for polygons and edges.
+
+## Transforms
+
+`src/transforms.rs` is the only implementation of entity placement. The runtime, the preview,
+picking and `scene_inspect` with `world` use it. It calculates in double precision.
+
+The `rotation` of a transform has one of these forms. A saved scene keeps the form.
+
+| Form | Meaning |
+| --- | --- |
+| `[x, y, z, w]` | Unit quaternion. |
+| `{"kind":"euler","angles":[x,y,z],"order":"xyz"}` | Radians about X, Y and Z. The first letter of `order` names the axis that turns first. All six orders are valid. The default is `xyz`. The axes do not turn with the object. |
+| `{"kind":"axis_angle","axis":[x,y,z],"radians":r}` | Turn about an axis. The axis can have any length except zero. |
+| `{"kind":"channels","channels":{...}}` | All stored channels: `mode`, `euler`, `quaternion_wxyz` and `axis_angle` (angle first). Only the channel that `mode` names has an effect. If it is all zero, there is no rotation. |
+
+`delta` is optional. It is a second set of channels with `translation`, `euler`,
+`quaternion_wxyz` and `scale`. Translations add and scales multiply. The delta rotation turns
+the result of the normal rotation. It uses the same mode: `euler` with the same order, or
+`quaternion_wxyz`. An axis-angle rotation has no delta rotation.
+
+`precision` is optional, `f32` or `f64`. Formora keeps it, but it does not change the calculation.
+
+A point goes through scale, rotation and translation, then through each parent up to the root.
+A door replaces the rotation of its entity with a quaternion.
+
+## Preserved context
+
+`authoring_context` and `object_context` hold editor state from other programs.
+Formora keeps them as they are. One value has an effect:
+`object_context.states.<entity>.parent_inverse` is a matrix of four rows between the parent and
+the child: world = parent × parent_inverse × local. Without a parent it has no effect.
+Deleting an entity also deletes its entry in `states`.
 
 ## Headless Rust runtime
 
@@ -113,7 +147,7 @@ Every mesh retains its entity ID. Shared assets produce separate instances with
 all parent transformations applied. Primitive cubes and planes use the same
 triangles as the preview. Degenerate triangles have no surface and are skipped.
 Each triangle contains world positions, unit normals, named corner UV layers
-when supplied, and the resolved material. Entity material overrides asset
+when supplied, corner colors when supplied, and the resolved material. Entity material overrides asset
 material slots. `uvs` gives the first named layer in lexical order.
 `transforms()` contains the world matrices of all scene entities in column-major
 order. Do not apply these matrices again to the already transformed triangles.

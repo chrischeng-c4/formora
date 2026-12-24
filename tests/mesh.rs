@@ -51,6 +51,7 @@ fn stable_ids_coincident_vertices_corner_attributes_and_shared_references_round_
     let mesh = InspectRequest {
         entity: None,
         mesh_asset: Some("shared".into()),
+        ..InspectRequest::default()
     }
     .inspect(&restored)
     .unwrap();
@@ -58,7 +59,8 @@ fn stable_ids_coincident_vertices_corner_attributes_and_shared_references_round_
     assert!(
         InspectRequest {
             entity: Some("first".into()),
-            mesh_asset: Some("shared".into())
+            mesh_asset: Some("shared".into()),
+            ..InspectRequest::default()
         }
         .inspect(&restored)
         .is_err()
@@ -284,6 +286,7 @@ fn fixed_blender_plane_and_cube_triangle_payloads_preserve_geometry_and_uvs() {
                     vertices: indices.map(|v| format!("v{v}")),
                     uv_layers: BTreeMap::from([("UVMap".into(), uv)]),
                     corner_normals: Some(normals),
+                    corner_colors: None,
                     material_slot: None,
                 },
             );
@@ -302,8 +305,10 @@ fn fixed_blender_plane_and_cube_triangle_payloads_preserve_geometry_and_uvs() {
                 0.,
                 std::f64::consts::FRAC_1_SQRT_2,
                 std::f64::consts::FRAC_1_SQRT_2,
-            ],
+            ]
+            .into(),
             scale: [2., 0.5, 1.5],
+            ..Transform::default()
         };
         scene.entities.insert("instance".into(), instance);
         scene.validate().unwrap();

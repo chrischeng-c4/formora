@@ -1,5 +1,6 @@
 use super::*;
 use crate::scene::{EntityKind, Geometry, Scene};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug)]
@@ -97,6 +98,54 @@ pub(crate) fn parse_manifest(bytes: &[u8], expected: &str) -> Result<(Manifest, 
     Ok((manifest, observed))
 }
 
+/// Programs that read this fixed profile reject every field that is not listed here,
+/// also when it is empty. The scene model itself accepts more.
+fn check_profile_fields(scene: &Value) -> Result<(), String> {
+    const SCENE: &[&str] = &[
+        "schema_version",
+        "revision",
+        "time_seconds",
+        "entities",
+        "materials",
+        "mesh_assets",
+        "doors",
+        "active_camera",
+        "annotations",
+    ];
+    const TRANSFORM: &[&str] = &["translation", "rotation", "scale"];
+    const MESH: &[&str] = &["vertices", "triangles", "material_slots"];
+    const TRIANGLE: &[&str] = &["vertices", "uv_layers", "corner_normals", "material_slot"];
+    fn only(value: &Value, label: &str, allowed: &[&str]) -> Result<(), String> {
+        let mut keys = value.as_object().into_iter().flat_map(|map| map.keys());
+        match keys.find(|key| !allowed.contains(&key.as_str())) {
+            Some(key) => Err(format!("{label} has a field outside the profile: {key}")),
+            None => Ok(()),
+        }
+    }
+    fn members<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = (&'a String, &'a Value)> {
+        value
+            .get(key)
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+    }
+    only(scene, "scene", SCENE)?;
+    for (id, entity) in members(scene, "entities") {
+        let transform = &entity["transform"];
+        only(transform, &format!("transform of {id}"), TRANSFORM)?;
+        if transform["rotation"].is_object() {
+            return Err(format!("rotation of {id} must be a quaternion array"));
+        }
+    }
+    for (id, asset) in members(scene, "mesh_assets") {
+        only(asset, &format!("mesh asset {id}"), MESH)?;
+        for (face, triangle) in members(asset, "triangles") {
+            only(triangle, &format!("triangle {face}"), TRIANGLE)?;
+        }
+    }
+    Ok(())
+}
+
 /// Validate independent byte inputs. No files, processes, GPU, or game state are accessed.
 pub fn validate_bytes(
     manifest_bytes: &[u8],
@@ -120,6 +169,7 @@ pub fn validate_bytes(
     }
     let value = crate::json::value_from_slice(scene_bytes)
         .map_err(|e| fail(ErrorCode::InvalidScene, Stage::Scene, e.to_string()))?;
+    check_profile_fields(&value).map_err(|e| fail(ErrorCode::InvalidScene, Stage::Scene, e))?;
     let scene: Scene = serde_json::from_value(value)
         .map_err(|e| fail(ErrorCode::InvalidScene, Stage::Scene, e.to_string()))?;
     scene

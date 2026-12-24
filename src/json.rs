@@ -59,3 +59,14 @@ impl<'de> Deserialize<'de> for UniqueValue {
 pub(crate) fn value_from_slice(bytes: &[u8]) -> Result<Value, serde_json::Error> {
     serde_json::from_slice::<UniqueValue>(bytes).map(|value| value.0)
 }
+
+/// For fields that keep JSON as it is. A plain `Value` would drop repeated keys silently.
+pub(crate) fn unique_value<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Value, D::Error> {
+    UniqueValue::deserialize(deserializer).map(|value| value.0)
+}
+
+pub(crate) fn optional_unique_value<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Value>, D::Error> {
+    unique_value(deserializer).map(|value| Some(value).filter(|value| !value.is_null()))
+}

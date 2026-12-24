@@ -1,7 +1,9 @@
 //! Versioned scene data and transactional authoring commands.
 use crate::mesh::MeshAsset;
+use crate::transforms::{self, Delta, Precision, TransformRotation};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, OpenOptions};
@@ -23,7 +25,7 @@ impl fmt::Display for SceneError {
 }
 impl std::error::Error for SceneError {}
 
-fn fail<T>(message: impl Into<String>) -> Result<T> {
+pub(crate) fn fail<T>(message: impl Into<String>) -> Result<T> {
     Err(SceneError(message.into()))
 }
 
@@ -31,17 +33,23 @@ fn fail<T>(message: impl Into<String>) -> Result<T> {
 #[serde(deny_unknown_fields)]
 pub struct Transform {
     pub translation: [f64; 3],
-    /// Unit quaternion, x/y/z/w order. Coordinates use metres and a right-handed Z-up space.
-    pub rotation: Rotation,
+    /// Coordinates use metres and a right-handed Z-up space.
+    pub rotation: TransformRotation,
     pub scale: [f64; 3],
+    #[serde(default, skip_serializing_if = "Precision::is_default")]
+    pub precision: Precision,
+    #[serde(default, skip_serializing_if = "Delta::is_identity")]
+    pub delta: Delta,
 }
 
 impl Default for Transform {
     fn default() -> Self {
         Self {
             translation: [0.0; 3],
-            rotation: [0.0, 0.0, 0.0, 1.0],
+            rotation: TransformRotation::default(),
             scale: [1.0; 3],
+            precision: Precision::default(),
+            delta: Delta::default(),
         }
     }
 }
@@ -138,6 +146,21 @@ pub struct Scene {
     pub doors: BTreeMap<String, Door>,
     pub active_camera: Option<String>,
     pub annotations: Vec<Annotation>,
+    /// Editor state of the source program. Formora keeps it and does not use it.
+    #[serde(
+        default,
+        deserialize_with = "crate::json::optional_unique_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub authoring_context: Option<Value>,
+    /// Object state of the source program. Formora keeps it. Only the value
+    /// `states.<entity>.parent_inverse` has an effect: it is part of the placement.
+    #[serde(
+        default,
+        deserialize_with = "crate::json::optional_unique_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub object_context: Option<Value>,
 }
 
 impl Default for Scene {
@@ -152,6 +175,8 @@ impl Default for Scene {
             doors: BTreeMap::new(),
             active_camera: None,
             annotations: Vec::new(),
+            authoring_context: None,
+            object_context: None,
         }
     }
 }
@@ -183,6 +208,20 @@ where
         }
     }
     deserializer.deserialize_map(Visitor(std::marker::PhantomData))
+}
+
+pub(crate) fn unique_set<'de, D, T>(deserializer: D) -> std::result::Result<BTreeSet<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Ord,
+{
+    let values = Vec::<T>::deserialize(deserializer)?;
+    let count = values.len();
+    let set: BTreeSet<T> = values.into_iter().collect();
+    if set.len() != count {
+        return Err(de::Error::custom("repeated item in a set"));
+    }
+    Ok(set)
 }
 
 pub(crate) fn valid_id(id: &str) -> bool {
@@ -238,36 +277,23 @@ impl Scene {
             if !valid_id(id) {
                 return fail(format!("invalid mesh asset ID: {id}"));
             }
-            asset.validate()?;
-            if asset
-                .material_slots
-                .iter()
-                .flatten()
-                .any(|m| !self.materials.contains_key(m))
-            {
-                return fail(format!("missing mesh asset material: {id}"));
+            asset
+                .validate()
+                .map_err(|e| SceneError(format!("mesh asset {id}: {e}")))?;
+            for (slot, material) in asset.material_slots.iter().enumerate() {
+                if let Some(material) = material {
+                    if !self.materials.contains_key(material) {
+                        return fail(format!(
+                            "mesh asset {id}: missing material {material} in slot {slot}"
+                        ));
+                    }
+                }
             }
         }
+        transforms::validate(self)?;
         for (id, entity) in &self.entities {
             if !valid_id(id) {
                 return fail(format!("invalid entity ID: {id}"));
-            }
-            let t = &entity.transform;
-            if !finite(&t.translation) || !finite(&t.scale) || !unit_rotation(&t.rotation) {
-                return fail(format!("invalid transform: {id}"));
-            }
-            let mut seen = BTreeSet::from([id.as_str()]);
-            let mut parent = entity.parent.as_deref();
-            while let Some(p) = parent {
-                if !seen.insert(p) {
-                    return fail(format!("parent cycle: {id}"));
-                }
-                parent = self
-                    .entities
-                    .get(p)
-                    .ok_or_else(|| SceneError(format!("missing parent: {p}")))?
-                    .parent
-                    .as_deref();
             }
             match &entity.content {
                 EntityKind::Empty => {}
@@ -357,7 +383,7 @@ impl Scene {
                 interpolate_rotation(door.closed_rotation, door.open_rotation, door.progress);
             let alignment = expected
                 .iter()
-                .zip(entity.transform.rotation)
+                .zip(entity.transform.rotation.quaternion().to_array())
                 .map(|(a, b)| a * b)
                 .sum::<f64>()
                 .abs();
@@ -499,6 +525,9 @@ impl Command {
                         .ok_or_else(|| SceneError(format!("unknown mesh vertex: {vertex}")))? =
                         *position;
                 }
+                if let Some(recipe) = &mut asset.recipe {
+                    recipe.edited = true;
+                }
             }
             Self::DeleteMeshAsset { id } => {
                 if scene.mesh_assets.remove(id).is_none() {
@@ -522,6 +551,14 @@ impl Command {
                 if scene.entities.remove(id).is_none() {
                     return fail(format!("unknown entity: {id}"));
                 }
+                // Otherwise a new entity with this ID would take over the old placement.
+                if let Some(Value::Object(states)) = scene
+                    .object_context
+                    .as_mut()
+                    .and_then(|context| context.get_mut("states"))
+                {
+                    states.remove(id);
+                }
             }
             Self::SetMaterial { id, material } => {
                 scene.materials.insert(id.clone(), material.clone());
@@ -542,7 +579,7 @@ impl Command {
                     .get_mut(entity)
                     .ok_or_else(|| SceneError(format!("unknown entity: {entity}")))?
                     .transform
-                    .rotation = *closed_rotation;
+                    .rotation = (*closed_rotation).into();
                 scene.doors.insert(
                     id.clone(),
                     Door {
@@ -598,7 +635,8 @@ impl Command {
                         door.closed_rotation,
                         door.open_rotation,
                         door.progress,
-                    );
+                    )
+                    .into();
                 }
             }
             Self::Annotate { annotation } => scene.annotations.push(annotation.clone()),
@@ -767,7 +805,7 @@ pub fn room_demo() -> Result<Scene> {
     commands.push(Command::CreateDoor {
         id: "front_door".into(),
         entity: "door_hinge".into(),
-        closed_rotation: Transform::default().rotation,
+        closed_rotation: [0.0, 0.0, 0.0, 1.0],
         open_rotation: [0.0, 0.0, sin, cos],
         duration_seconds: 1.0,
     });
@@ -779,7 +817,7 @@ pub fn room_demo() -> Result<Scene> {
             parent: None,
             transform: Transform {
                 translation: [0.0, -8.0, 4.0],
-                rotation: [sin, 0.0, 0.0, cos],
+                rotation: [sin, 0.0, 0.0, cos].into(),
                 ..Transform::default()
             },
             content: EntityKind::Camera {

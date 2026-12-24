@@ -34,6 +34,7 @@ fn sample() -> MeshAsset {
                             [[0., 0.], [1., 0.], [1., 1.]],
                         )]),
                         corner_normals: Some([[0., 0., 1.]; 3]),
+                        corner_colors: None,
                         material_slot: None,
                     },
                 );

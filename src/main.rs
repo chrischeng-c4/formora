@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 fn usage(message: &str) -> std::process::ExitCode {
     eprintln!(
-        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID | --mesh-asset ID]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
+        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID [--world] | --mesh-asset ID [--tessellate]]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
     );
     std::process::ExitCode::from(64)
 }
@@ -13,7 +13,11 @@ fn options(
     args: impl Iterator<Item = String>,
     allowed: &[&str],
 ) -> Result<BTreeMap<String, String>, String> {
-    options_with_flags(args, allowed, &["--demo-room", "--preview"])
+    options_with_flags(
+        args,
+        allowed,
+        &["--demo-room", "--preview", "--world", "--tessellate"],
+    )
 }
 
 fn options_with_flags(
@@ -44,7 +48,13 @@ fn options_with_flags(
 fn scene_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::ExitCode {
     let allowed: &[&str] = match action {
         "init" => &["--scene", "--demo-room"],
-        "inspect" => &["--scene", "--entity", "--mesh-asset"],
+        "inspect" => &[
+            "--scene",
+            "--entity",
+            "--mesh-asset",
+            "--world",
+            "--tessellate",
+        ],
         "apply" => &["--scene", "--request"],
         "serve" => &["--scene"],
         "mcp" => &["--scene", "--preview", "--capture"],
@@ -140,6 +150,8 @@ fn scene_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::
                 let value = formora::session::InspectRequest {
                     entity: options.get("--entity").cloned(),
                     mesh_asset: options.get("--mesh-asset").cloned(),
+                    world: options.contains_key("--world"),
+                    tessellate: options.contains_key("--tessellate"),
                 }
                 .inspect(&scene)
                 .map_err(map_err)?;
@@ -164,8 +176,8 @@ fn scene_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::
                 let request = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
                 let mut session =
                     formora::session::Session::open(Path::new(path)).map_err(map_err)?;
-                let revision = session.apply(request).map_err(map_err)?;
-                Ok(Some(serde_json::json!({"revision":revision})))
+                let reply = session.apply_reply(request).map_err(map_err)?;
+                Ok(Some(serde_json::json!(reply)))
             }
             "serve" | "mcp" => {
                 let mut session =
