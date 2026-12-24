@@ -35,7 +35,7 @@ A test keeps this table equal to the data.
 Everything here is partial, except the rows that are done. Much of the runtime code has no command, so an agent cannot use it yet.
 
 - **Operation core.** An agent can find, read and run every operation on the command line, and each is registered once
-  (`core.cli-automation`, `core.scripting-api`). The MCP tools are still written by hand (`core.mcp`). `batch.run` and `--dry-run` change or preview many things at once
+  (`core.cli-automation`, `core.scripting-api`). The MCP tools are still written by hand (`core.mcp`). A batch changes many things at once and `--dry-run` previews it
   (`core.batch`). The project is one JSON file that is written atomically (`project.storage`, `project.recovery`), with undo in memory
   (`project.undo`) and a revision check against stale edits (`project.concurrency`). Entities form a hierarchy in
   metres with Z up (`scene.hierarchy`, `scene.units`), can be inspected with their world placement (`scene.query`)
