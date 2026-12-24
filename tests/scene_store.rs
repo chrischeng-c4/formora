@@ -335,6 +335,42 @@ fn removing_an_entity_removes_its_saved_placement_state() {
     assert_eq!(store.scene().object_context, Some(json!({"states": {}})));
 }
 
+#[test]
+fn dropping_a_saved_placement_changes_the_settings_and_a_failure_restores_it() {
+    let mut start = scene();
+    start.object_context = Some(json!({"states": {"object": {"parent_inverse": null}}}));
+    let mut store = SceneStore::new(start.clone()).unwrap();
+    let before = stamps(&store);
+    let removal = SceneUpdate {
+        entities: BTreeMap::from([("object".into(), None)]),
+        time_seconds: Some(-1.),
+        ..Default::default()
+    };
+    assert!(store.apply(removal).is_err());
+    assert_eq!(store.scene(), &start);
+    assert_eq!(stamps(&store), before);
+    store
+        .apply(SceneUpdate {
+            entities: BTreeMap::from([("object".into(), None)]),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_ne!(store.settings_stamp(), before.1);
+}
+
+#[test]
+fn a_transform_applies_to_an_entity_of_the_same_update() {
+    let mut store = SceneStore::new(scene()).unwrap();
+    let mut update = moved(7.);
+    let mut entity = instance("mesh");
+    entity.name = "Replaced".into();
+    update.entities.insert("object".into(), Some(entity));
+    store.apply(update).unwrap();
+    let object = &store.scene().entities["object"];
+    assert_eq!(object.name, "Replaced");
+    assert_eq!(object.transform.translation, [7., 2., 3.]);
+}
+
 fn bytes(vertices: &[Vertex]) -> &[u8] {
     bytemuck::cast_slice(vertices)
 }

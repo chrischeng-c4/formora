@@ -1,33 +1,251 @@
 //! CPU preview geometry, camera and picking. It needs no GPU and no window.
+use crate::mesh::MeshAsset;
 use crate::runtime::{SurfaceTriangle, Surfaces};
-use crate::scene::{EntityKind, Geometry, Result, Scene, SceneError};
-use crate::scene_store::SceneStore;
+use crate::scene::{EntityKind, Geometry, Material, Result, Scene, SceneError};
+use crate::scene_store::{SceneStore, ValueStamp};
+use crate::transforms::world_matrices_validated;
 use glam::{DMat4, DVec3, DVec4};
 use std::collections::BTreeMap;
+#[cfg(feature = "preview")]
+use std::ops::Range;
 use std::sync::Arc;
 
 /// Preview vertices that rebuild only what changed in content. A clone is a separate branch.
 #[derive(Clone, Default)]
-pub struct GeometryCache {}
+pub struct GeometryCache {
+    assets: BTreeMap<String, CachedAsset>,
+    materials: Arc<Materials>,
+    meshes: BTreeMap<String, CachedMesh>,
+    note_positions: Vec<[u64; 3]>,
+    notes: Arc<Vec<Vertex>>,
+    combined: Arc<Vec<Vertex>>,
+}
+
+#[derive(Clone)]
+struct CachedAsset {
+    source: Arc<MeshAsset>,
+    /// Set when the data came from a store.
+    stamp: Option<ValueStamp>,
+}
+
+/// The vertices of one entity and every input that they depend on.
+#[derive(Clone)]
+struct CachedMesh {
+    world: [u64; 16],
+    geometry: Geometry,
+    material: Option<String>,
+    asset: Option<Arc<MeshAsset>>,
+    materials: Arc<Materials>,
+    vertices: Arc<Vec<Vertex>>,
+}
+
+/// Equality that tells -0.0 from 0.0 in every number that reaches a vertex.
+fn same_asset(a: &MeshAsset, b: &MeshAsset) -> bool {
+    a == b && vertex_bits(a).eq(vertex_bits(b))
+}
+
+fn vertex_bits(asset: &MeshAsset) -> impl Iterator<Item = u64> + '_ {
+    let triangles = asset.triangles.values();
+    let polygons = asset.polygons.values();
+    asset
+        .vertices
+        .values()
+        .flatten()
+        .chain(
+            triangles
+                .clone()
+                .flat_map(|t| t.corner_normals.iter().flatten().flatten()),
+        )
+        .chain(triangles.flat_map(|t| t.corner_colors.iter().flatten().flatten()))
+        .chain(
+            polygons
+                .clone()
+                .flat_map(|p| p.corner_normals.iter().flatten().flatten()),
+        )
+        .chain(
+            polygons
+                .clone()
+                .flat_map(|p| p.corner_colors.iter().flatten().flatten()),
+        )
+        .chain(polygons.flat_map(|p| p.normal.iter().flatten()))
+        .map(|n| n.to_bits())
+}
+
+type Materials = BTreeMap<String, Material>;
+
+/// Entity ID to its vertex range in the stream.
+#[cfg(feature = "preview")]
+pub(crate) type MeshRanges = BTreeMap<String, Range<u32>>;
+
+fn same_materials(a: &Materials, b: &Materials) -> bool {
+    let bits = |m: &Material| {
+        let [r, g, b, a] = m.base_color;
+        [r, g, b, a, m.roughness, m.metallic].map(f64::to_bits)
+    };
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|((id, a), (other, b))| id == other && bits(a) == bits(b))
+}
 
 impl GeometryCache {
     /// The same result as [`vertices`].
     pub fn vertices(&mut self, scene: &Scene) -> Result<Arc<Vec<Vertex>>> {
-        let _ = scene;
-        todo!("cached preview vertices")
+        scene.validate_with(|id, asset| {
+            // Recipes and weights are free-form data, so they never count as checked.
+            let checked = asset.recipe.is_none()
+                && asset.vertex_weights.is_none()
+                && self
+                    .assets
+                    .get(id)
+                    .is_some_and(|old| same_asset(&old.source, asset));
+            if checked { Ok(()) } else { asset.validate() }
+        })?;
+        self.update(scene, |_, asset, old| {
+            let source = match old {
+                Some(old) if same_asset(&old.source, asset) => Arc::clone(&old.source),
+                _ => Arc::new(asset.clone()),
+            };
+            CachedAsset {
+                source,
+                stamp: None,
+            }
+        })
     }
 
     /// Uses the stamps of the store in place of a comparison of the mesh data.
     pub fn vertices_store(&mut self, store: &SceneStore) -> Result<Arc<Vec<Vertex>>> {
-        let _ = store;
-        todo!("cached preview vertices of a store")
+        self.update(store.scene(), |id, asset, old| {
+            let stamp = store.mesh_stamp(id);
+            let source = match old {
+                Some(old) if old.stamp == stamp => Arc::clone(&old.source),
+                _ => Arc::new(asset.clone()),
+            };
+            CachedAsset { source, stamp }
+        })
+    }
+
+    /// The vertex range of each mesh entity in ID order, then the range of the annotations.
+    #[cfg(feature = "preview")]
+    pub(crate) fn ranges(&self) -> Result<(MeshRanges, Range<u32>)> {
+        let total = u32::try_from(self.combined.len())
+            .map_err(|_| SceneError("too many preview vertices".into()))?;
+        let mut end = 0;
+        let meshes = self
+            .meshes
+            .iter()
+            .map(|(id, mesh)| {
+                let start = end;
+                // Every chunk is a part of the combined stream, whose length fits.
+                end += mesh.vertices.len() as u32;
+                (id.clone(), start..end)
+            })
+            .collect();
+        Ok((meshes, end..total))
+    }
+
+    /// Rebuilds from a valid scene. The cache changes only when everything succeeds.
+    fn update(
+        &mut self,
+        scene: &Scene,
+        cached_asset: impl Fn(&str, &MeshAsset, Option<&CachedAsset>) -> CachedAsset,
+    ) -> Result<Arc<Vec<Vertex>>> {
+        let world = world_matrices_validated(scene)?;
+        let materials = if same_materials(&self.materials, &scene.materials) {
+            Arc::clone(&self.materials)
+        } else {
+            Arc::new(scene.materials.clone())
+        };
+        let mut surfaces = Surfaces::new(scene);
+        let mut assets = BTreeMap::new();
+        let mut meshes = BTreeMap::new();
+        for (id, entity) in &scene.entities {
+            let EntityKind::Mesh { geometry, material } = &entity.content else {
+                continue;
+            };
+            let asset = match geometry {
+                Geometry::Asset { id } => {
+                    let cached: &CachedAsset = assets.entry(id.clone()).or_insert_with(|| {
+                        cached_asset(id, &scene.mesh_assets[id], self.assets.get(id))
+                    });
+                    Some(Arc::clone(&cached.source))
+                }
+                _ => None,
+            };
+            let bits = world[id].to_cols_array().map(f64::to_bits);
+            let reusable = self.meshes.get(id).filter(|old| {
+                old.world == bits
+                    && old.geometry == *geometry
+                    && old.material == *material
+                    && Arc::ptr_eq(&old.materials, &materials)
+                    && old.asset.as_ref().map(Arc::as_ptr) == asset.as_ref().map(Arc::as_ptr)
+            });
+            let vertices = match reusable {
+                Some(old) => Arc::clone(&old.vertices),
+                None => {
+                    let mut vertices = Vec::new();
+                    let material = material.as_deref();
+                    append_mesh(
+                        &mut vertices,
+                        scene,
+                        &mut surfaces,
+                        geometry,
+                        material,
+                        world[id],
+                    )?;
+                    Arc::new(vertices)
+                }
+            };
+            meshes.insert(
+                id.clone(),
+                CachedMesh {
+                    world: bits,
+                    geometry: geometry.clone(),
+                    material: material.clone(),
+                    asset,
+                    materials: Arc::clone(&materials),
+                    vertices,
+                },
+            );
+        }
+        let note_positions: Vec<_> = scene
+            .annotations
+            .iter()
+            .map(|note| note.position.map(f64::to_bits))
+            .collect();
+        let notes = if note_positions == self.note_positions {
+            Arc::clone(&self.notes)
+        } else {
+            let mut vertices = Vec::new();
+            append_annotations(&mut vertices, scene, &mut surfaces)?;
+            Arc::new(vertices)
+        };
+        let unchanged = Arc::ptr_eq(&notes, &self.notes)
+            && meshes.len() == self.meshes.len()
+            && meshes
+                .iter()
+                .zip(&self.meshes)
+                .all(|((id, a), (other, b))| id == other && Arc::ptr_eq(&a.vertices, &b.vertices));
+        if !unchanged {
+            let chunks = meshes.values().map(|mesh| &mesh.vertices).chain([&notes]);
+            let mut combined = Vec::with_capacity(chunks.clone().map(|c| c.len()).sum());
+            for chunk in chunks {
+                combined.extend_from_slice(chunk);
+            }
+            self.combined = Arc::new(combined);
+        }
+        self.assets = assets;
+        self.materials = materials;
+        self.meshes = meshes;
+        self.note_positions = note_positions;
+        self.notes = notes;
+        Ok(Arc::clone(&self.combined))
     }
 }
 
 /// [`world_transforms`] of a store, without reading the mesh data.
 pub fn world_transforms_store(store: &SceneStore) -> Result<BTreeMap<String, DMat4>> {
-    let _ = store;
-    todo!("world transforms of a store")
+    world_matrices_validated(store.scene())
 }
 
 #[repr(C)]
@@ -108,19 +326,29 @@ fn append_triangle(
 ) -> Result<()> {
     let points = triangle.points.map(|p| matrix.transform_point3(p));
     let cross = (points[1] - points[0]).cross(points[2] - points[0]);
-    // Keep degenerate topology in the asset; it contributes no visible area.
-    if cross.length_squared() == 0.0 {
+    let normal_matrix = matrix.inverse().transpose();
+    let supplied = triangle.normals.map(|normals| {
+        normals.map(|normal| {
+            let normal = normal_matrix
+                .transform_vector3(DVec3::from_array(normal))
+                .normalize();
+            normal.is_finite().then_some(normal)
+        })
+    });
+    let flat = (cross.length_squared() != 0.0).then(|| cross.normalize());
+    // A rounded flat cross does not prove that an authored face has no area, so three
+    // usable corner normals keep it. Without them it has nothing to show.
+    let authored =
+        supplied.is_some_and(|normals| normals.iter().all(|n| n.is_some_and(|n| n != DVec3::ZERO)));
+    if flat.is_none() && !authored {
         return Ok(());
     }
-    let flat = cross.normalize();
-    let normal_matrix = matrix.inverse().transpose();
     for (index, point) in points.into_iter().enumerate() {
-        let supplied = triangle.normals.map(|normals| {
-            normal_matrix
-                .transform_vector3(DVec3::from_array(normals[index]))
-                .normalize()
-        });
-        let normal = supplied.filter(|n| n.is_finite()).unwrap_or(flat).as_vec3();
+        let normal = supplied
+            .and_then(|normals| normals[index])
+            .or(flat)
+            .expect("a flat normal or all corner normals")
+            .as_vec3();
         let p = point.as_vec3();
         if !p.is_finite() || !normal.is_finite() {
             return Err(SceneError("geometry exceeds preview range".into()));
@@ -137,33 +365,43 @@ fn append_triangle(
     Ok(())
 }
 
-pub fn vertices(scene: &Scene) -> Result<Vec<Vertex>> {
-    let world = world_transforms(scene)?;
-    let mut result = Vec::new();
-    let mut surfaces = Surfaces::new(scene);
-    for (id, entity) in &scene.entities {
-        if let EntityKind::Mesh { geometry, material } = &entity.content {
-            for triangle in surfaces.triangles(geometry)?.iter() {
-                // An entity material is an explicit override of all asset slots.
-                let binding = material.as_deref().or(triangle.material);
-                let (color, surface) = match binding.and_then(|id| scene.materials.get(id)) {
-                    Some(m) => (
-                        m.base_color.map(|v| v as f32),
-                        [m.roughness as f32, m.metallic as f32],
-                    ),
-                    None => ([0.65, 0.68, 0.72, 1.0], [0.6, 0.0]),
-                };
-                append_triangle(&mut result, triangle, world[id], color, surface)?;
-            }
-        }
+/// The vertices of one mesh entity.
+fn append_mesh(
+    vertices: &mut Vec<Vertex>,
+    scene: &Scene,
+    surfaces: &mut Surfaces<'_>,
+    geometry: &Geometry,
+    material: Option<&str>,
+    matrix: DMat4,
+) -> Result<()> {
+    for triangle in surfaces.triangles(geometry)?.iter() {
+        // An entity material is an explicit override of all asset slots.
+        let binding = material.or(triangle.material);
+        let (color, surface) = match binding.and_then(|id| scene.materials.get(id)) {
+            Some(m) => (
+                m.base_color.map(|v| v as f32),
+                [m.roughness as f32, m.metallic as f32],
+            ),
+            None => ([0.65, 0.68, 0.72, 1.0], [0.6, 0.0]),
+        };
+        append_triangle(vertices, triangle, matrix, color, surface)?;
     }
+    Ok(())
+}
+
+/// A small red cube at each annotation.
+fn append_annotations(
+    vertices: &mut Vec<Vertex>,
+    scene: &Scene,
+    surfaces: &mut Surfaces<'_>,
+) -> Result<()> {
     for note in &scene.annotations {
         for triangle in surfaces
             .triangles(&Geometry::Cube { size: [0.06; 3] })?
             .iter()
         {
             append_triangle(
-                &mut result,
+                vertices,
                 triangle,
                 DMat4::from_translation(DVec3::from_array(note.position)),
                 [1.0, 0.05, 0.05, 1.0],
@@ -171,6 +409,27 @@ pub fn vertices(scene: &Scene) -> Result<Vec<Vertex>> {
             )?;
         }
     }
+    Ok(())
+}
+
+pub fn vertices(scene: &Scene) -> Result<Vec<Vertex>> {
+    let world = world_transforms(scene)?;
+    let mut result = Vec::new();
+    let mut surfaces = Surfaces::new(scene);
+    for (id, entity) in &scene.entities {
+        if let EntityKind::Mesh { geometry, material } = &entity.content {
+            let material = material.as_deref();
+            append_mesh(
+                &mut result,
+                scene,
+                &mut surfaces,
+                geometry,
+                material,
+                world[id],
+            )?;
+        }
+    }
+    append_annotations(&mut result, scene, &mut surfaces)?;
     Ok(result)
 }
 
