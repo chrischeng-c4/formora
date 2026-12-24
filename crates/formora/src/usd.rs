@@ -1,7 +1,10 @@
 //! Static USD ASCII export of a scene. See `docs/usd-export.md` for the profile.
+use crate::error::Code;
+use crate::json::pointer;
 use crate::mesh::MeshAsset;
 use crate::scene::{Entity, EntityKind, Geometry, Scene};
 use crate::transforms;
+use formora_core::files::same_file;
 use glam::{DMat4, DVec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -36,7 +39,7 @@ pub struct ExportRequest {
 }
 
 /// What the file describes. An asset that two entities use counts twice.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Counts {
     pub entities: usize,
     pub meshes: usize,
@@ -67,13 +70,13 @@ pub struct Error {
 
 impl Error {
     fn new(
-        code: &'static str,
+        code: Code,
         path: impl Into<String>,
         message: impl Into<String>,
         hint: impl Into<String>,
     ) -> Self {
         Self {
-            code,
+            code: code.as_str(),
             message: message.into(),
             path: path.into(),
             hint: hint.into(),
@@ -90,7 +93,7 @@ pub struct Document {
 
 fn invalid_scene(message: impl Display) -> Error {
     Error::new(
-        "scene.invalid",
+        Code::SceneInvalid,
         "/scene",
         message.to_string(),
         "check the file with scene diagnose",
@@ -206,7 +209,7 @@ fn single(value: f64, path: impl FnOnce() -> String) -> Result<f32, Error> {
         Ok(rounded)
     } else {
         Err(Error::new(
-            "usd.value_out_of_range",
+            Code::UsdValueOutOfRange,
             path(),
             format!("{value:e} is too large for a USD float"),
             "make the value smaller",
@@ -220,11 +223,6 @@ fn singles<const N: usize>(values: [f64; N], path: impl Fn() -> String) -> Resul
         *out = single(value, &path)?;
     }
     Ok(out)
-}
-
-/// One segment of a JSON pointer.
-fn segment(name: &str) -> String {
-    name.replace('~', "~0").replace('/', "~1")
 }
 
 // ---- meshes ----
@@ -448,7 +446,7 @@ fn asset_mesh<'a>(
         for face in &faces {
             for uv in face.uv[layer] {
                 values.push(singles(*uv, || {
-                    format!("{root}/{}/uv_layers/{}", face.path, segment(layer))
+                    pointer(&format!("{root}/{}/uv_layers", face.path), layer)
                 })?);
             }
         }
@@ -496,7 +494,7 @@ fn select<'a>(scene: &'a Scene, ids: Option<&[String]>) -> Result<Selection<'a>,
             .collect(),
         Some([]) => {
             return Err(Error::new(
-                "usd.invalid_request",
+                Code::UsdInvalidRequest,
                 "/ids",
                 "the list of entity IDs is empty",
                 "name an entity, or leave ids out to export the whole scene",
@@ -507,9 +505,9 @@ fn select<'a>(scene: &'a Scene, ids: Option<&[String]>) -> Result<Selection<'a>,
             for (i, id) in ids.iter().enumerate() {
                 let Some((id, _)) = scene.entities.get_key_value(id) else {
                     return Err(Error::new(
-                        "entity.not_found",
+                        Code::EntityNotFound,
                         format!("/ids/{i}"),
-                        format!("entity {id:?} does not exist"),
+                        format!("entity {} does not exist", crate::error::quoted(id)),
                         "list the entities with scene inspect",
                     ));
                 };
@@ -592,12 +590,12 @@ fn bound_materials<'a>(
 struct Warnings(BTreeMap<(Option<String>, &'static str), Warning>);
 
 impl Warnings {
-    fn add(&mut self, code: &'static str, id: Option<&str>, field: &'static str, message: &str) {
+    fn add(&mut self, code: Code, id: Option<&str>, field: &'static str, message: &str) {
         let id = id.map(str::to_owned);
         self.0.insert(
             (id.clone(), field),
             Warning {
-                code,
+                code: code.as_str(),
                 id,
                 field,
                 message: message.to_owned(),
@@ -606,7 +604,7 @@ impl Warnings {
     }
 
     fn ignored(&mut self, id: Option<&str>, field: &'static str, message: &str) {
-        self.add("usd.ignored", id, field, message);
+        self.add(Code::UsdIgnored, id, field, message);
     }
 }
 
@@ -695,7 +693,7 @@ fn warnings(
         });
         if shaded {
             found.add(
-                "usd.corner_colors_not_shaded",
+                Code::UsdCornerColorsNotShaded,
                 Some(id),
                 "corner_colors",
                 "the colors are in displayColor, but the USD material does not read them",
@@ -828,7 +826,7 @@ impl Writer {
             return Ok(());
         }
         Err(Error::new(
-            "limit.exceeded",
+            Code::LimitExceeded,
             "/output",
             format!("the file would be larger than {} bytes", self.max_bytes),
             "export fewer entities with ids",
@@ -1175,24 +1173,9 @@ pub fn document(
 
 // ---- files ----
 
-/// Whether two paths lead to one file: the same name, a link, or another spelling.
-fn same_file(source: &Path, output: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let (Ok(a), Ok(b)) = (fs::metadata(source), fs::metadata(output)) {
-            return (a.dev(), a.ino()) == (b.dev(), b.ino());
-        }
-    }
-    matches!(
-        (source.canonicalize(), output.canonicalize()),
-        (Ok(a), Ok(b)) if a == b
-    )
-}
-
 fn output_exists() -> Error {
     Error::new(
-        "usd.output_exists",
+        Code::UsdOutputExists,
         "/output",
         "the output exists",
         "choose another name, or set overwrite to true",
@@ -1201,7 +1184,7 @@ fn output_exists() -> Error {
 
 fn write_failed(error: io::Error) -> Error {
     Error::new(
-        "usd.write_failed",
+        Code::UsdWriteFailed,
         "/output",
         format!("cannot write the output: {error}"),
         "name a file in a folder that exists and that you can write",
@@ -1246,19 +1229,37 @@ fn write_atomic(output: &Path, bytes: &[u8], overwrite: bool) -> Result<(), Erro
     })
 }
 
-fn write_export(scene: &Scene, source: &Path, request: &ExportRequest) -> Result<Value, Error> {
+/// The file that an export wrote.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Exported {
+    #[serde(flatten)]
+    pub counts: Counts,
+    /// The USD file.
+    pub output: String,
+    /// The size of the file.
+    pub bytes: usize,
+    /// SHA-256 of the file, as lowercase hexadecimal digits.
+    pub sha256: String,
+}
+
+/// Writes the file for a scene. `source` is where the scene is saved, if it is.
+pub fn write(
+    scene: &Scene,
+    source: Option<&Path>,
+    request: &ExportRequest,
+) -> Result<(Exported, Vec<Warning>), Error> {
     let output = Path::new(&request.output);
     if !request.output.ends_with(".usda") {
         return Err(Error::new(
-            "usd.unsupported_format",
+            Code::UsdUnsupportedFormat,
             "/output",
             "the output does not end in .usda",
             "only USD ASCII is written; name a file that ends in .usda",
         ));
     }
-    if same_file(source, output) {
+    if source.is_some_and(|source| same_file(source, output)) {
         return Err(Error::new(
-            "usd.output_is_source",
+            Code::UsdOutputIsSource,
             "/output",
             "the output is the scene file",
             "choose another name; the scene file is never replaced",
@@ -1270,18 +1271,13 @@ fn write_export(scene: &Scene, source: &Path, request: &ExportRequest) -> Result
     }
     let document = document(scene, request.ids.as_deref(), MAX_OUTPUT_BYTES)?;
     write_atomic(output, document.text.as_bytes(), request.overwrite)?;
-    let mut result = json!(document.counts);
-    result["output"] = json!(request.output);
-    result["bytes"] = json!(document.text.len());
-    result["sha256"] = json!(format!("{:x}", Sha256::digest(document.text.as_bytes())));
-    Ok(json!({
-        "ok": true,
-        "operation": OPERATION,
-        "revision": scene.revision,
-        "changes": {},
-        "result": result,
-        "warnings": document.warnings,
-    }))
+    let exported = Exported {
+        counts: document.counts,
+        output: request.output.clone(),
+        bytes: document.text.len(),
+        sha256: format!("{:x}", Sha256::digest(document.text.as_bytes())),
+    };
+    Ok((exported, document.warnings))
 }
 
 fn failure(error: Error) -> Value {
@@ -1291,19 +1287,30 @@ fn failure(error: Error) -> Value {
 /// Writes the file for a scene that was read from `source`, and returns the result
 /// document. The scene file does not change.
 pub fn export(scene: &Scene, source: &Path, request: &ExportRequest) -> Value {
-    write_export(scene, source, request).unwrap_or_else(failure)
+    match write(scene, Some(source), request) {
+        Ok((exported, warnings)) => json!({
+            "ok": true,
+            "operation": OPERATION,
+            "revision": scene.revision,
+            "changes": {},
+            "result": exported,
+            "warnings": warnings,
+        }),
+        Err(error) => failure(error),
+    }
 }
 
 /// [`export`] of a scene file. It takes no lock: reading does not need one.
 pub fn export_file(source: &Path, request: &ExportRequest) -> Value {
     let scene = fs::read(source)
         .map_err(|e| {
-            Error::new(
-                "scene.unreadable",
-                "/scene",
-                format!("cannot read the scene: {e}"),
-                "name a scene file that exists and that you can read",
-            )
+            // Only the old command has this code.
+            Error {
+                code: "scene.unreadable",
+                message: format!("cannot read the scene: {e}"),
+                path: "/scene".into(),
+                hint: "name a scene file that exists and that you can read".into(),
+            }
         })
         .and_then(|bytes| serde_json::from_slice::<Scene>(&bytes).map_err(invalid_scene));
     match scene {

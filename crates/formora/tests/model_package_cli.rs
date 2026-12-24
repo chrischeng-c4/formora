@@ -82,6 +82,7 @@ impl Drop for Fixture {
     }
 }
 
+/// The receipt of a success, or the answer with the error.
 fn receipt(output: &Output, ok: bool) -> Value {
     assert_eq!(
         output.status.success(),
@@ -90,9 +91,16 @@ fn receipt(output: &Output, ok: bool) -> Value {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output.stderr.is_empty());
-    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(value["ok"], ok);
-    value
+    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(answer["ok"], ok);
+    assert_eq!(answer["operation"], "model.import");
+    if ok {
+        assert_eq!(answer["result"]["ok"], true);
+        answer["result"].clone()
+    } else {
+        assert!(answer.get("result").is_none());
+        answer
+    }
 }
 
 #[test]
@@ -124,7 +132,7 @@ fn cli_import_reopens_exact_source_and_rejects_existing_output() {
     );
     assert_eq!(first["counts"]["vertices"], 4);
     let second = receipt(&f.import(&output, &f.manifest_hash), false);
-    assert_eq!(second["error"]["code"], "output_exists");
+    assert_eq!(second["error"]["code"], "model.output_exists");
     assert!(second.get("saved_location").is_none());
     assert_eq!(fs::read(output.join("model.scene.json")).unwrap(), f.source);
     f.unchanged();
@@ -142,8 +150,9 @@ fn changed_manifest_cannot_reuse_scene_hash_to_adopt_new_units_or_roots() {
         fs::write(&f.manifest, serde_json::to_vec(&changed).unwrap()).unwrap();
         let output = f.root.join(format!("rejected-{i}"));
         let result = receipt(&f.import(&output, &f.manifest_hash), false);
-        assert_eq!(result["error"]["code"], "hash_mismatch");
-        assert_eq!(result["error"]["stage"], "manifest_hash");
+        assert_eq!(result["error"]["code"], "model.hash_mismatch");
+        let message = result["error"]["message"].as_str().unwrap();
+        assert!(message.contains("manifest_hash"), "{message}");
         for key in [
             "scene_profile",
             "roots",
@@ -152,6 +161,7 @@ fn changed_manifest_cannot_reuse_scene_hash_to_adopt_new_units_or_roots() {
             "producer_commit",
         ] {
             assert!(result.get(key).is_none());
+            assert!(result["error"].get(key).is_none());
         }
         assert!(!output.exists());
         f.unchanged();
@@ -164,12 +174,12 @@ fn missing_or_invalid_manifest_failure_never_claims_validated_values() {
     fs::remove_file(&f.manifest).unwrap();
     let output = f.root.join("missing");
     let result = receipt(&f.import(&output, &f.manifest_hash), false);
-    assert_eq!(result["error"]["code"], "manifest_missing");
+    assert_eq!(result["error"]["code"], "model.manifest_missing");
     assert!(result.get("observed_manifest_sha256").is_none());
     assert!(!output.exists());
     fs::write(&f.manifest, b"not JSON").unwrap();
     let result = receipt(&f.import(&output, &hash(b"not JSON")), false);
-    assert_eq!(result["error"]["code"], "invalid_manifest");
+    assert_eq!(result["error"]["code"], "model.invalid_manifest");
     assert!(result.get("scene_profile").is_none());
     assert!(!output.exists());
     f.unchanged();
@@ -182,7 +192,9 @@ fn schema_cli_returns_the_frozen_public_contracts() {
         .output()
         .unwrap();
     assert!(output.status.success());
-    let actual: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(answer["operation"], "model.schema");
+    let actual = &answer["result"];
     for (key, expected) in [
         (
             "manifest",

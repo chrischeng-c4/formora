@@ -14,7 +14,8 @@ The user of Formora is an agent with a shell or an MCP client. That decides the 
 
 ## Operations
 
-An operation is the only way to change or query a project. It is registered once, with:
+An operation is the only way to change or query a project. [Operations](operations.md) says how to use one and how to write one.
+It is registered once, with:
 
 | Part | Meaning |
 |---|---|
@@ -92,7 +93,7 @@ GPU images are compared with a tolerance. The CPU rasterizer and the path tracer
 | `formora-plugin` | Sandboxed WASM operations that a project loads | core |
 | `formora` (CLI) | Binary, MCP server, preview window, composition of all crates | all |
 
-A crate registers its own operations. No crate below the CLI parses command lines or opens a window.
+A crate registers its own operations in a function that `formora` calls by name. No crate below the CLI parses command lines or opens a window.
 A crate exists only when it has code. Today these are core, mesh, render and the CLI, each in `crates/<name>/`.
 Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib) for GPU access, physics, codecs and file formats.
 
@@ -100,6 +101,10 @@ Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib)
 
 | Module | Crate | Why it is there |
 |---|---|---|
+| `operation`, `error`, `schema` | `formora-core` | The registry, the error codes and the check of an input. Every crate registers through them. |
+| `operations` | each crate | The operations of that crate. The one in `formora` also calls the registration of each crate and generates the reference. |
+| `project`, `command_line` | `formora` | Reading, locking and saving the project of a call, and the commands made from the registry. Only a frontend does either. |
+| `files` | `formora-core` | Whether two paths are one file. Every writer of an output needs it. |
 | `json`, `transforms`, `scene_store` | `formora-core` | Every crate reads scenes, places entities and refuses duplicate keys. `json` also holds `Flag`, a JSON boolean with one permitted value. |
 | `scene` | `formora-core` | The document, its validation, commands and undo |
 | `mesh`: `MeshAsset`, its parts, `mesh::editing`, validation | `formora-core` | A scene contains them. `mesh::editing` is stored selection data, not an algorithm. |

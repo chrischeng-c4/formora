@@ -18,7 +18,11 @@ fn modules_without_a_feature_keep_their_paths() {
         use formora::model_package::*;
         let _ = (import, schemas, sha256, validate_bytes, validator_revision);
     }
+    let _ = formora::operations::registry;
     let _ = formora::parity::operations;
+    let _ = formora::schema::check;
+    has_type::<formora::error::Code>();
+    has_type::<formora::operation::Registry>();
     let _ = formora::scene_store::SceneStore::new;
     let _ = formora::session::Session::open;
     let _ = formora::transforms::world_matrices;

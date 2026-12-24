@@ -1,0 +1,476 @@
+//! The command line of the operations. Every command, flag and help text comes from the
+//! registration, and only for the operation that is called. See `docs/operations.md`.
+use formora::error::{Code, Error, did_you_mean, quoted};
+use formora::operation::{Effect, MAX_INPUT_BYTES, Operation, ProjectUse, Registry, Result};
+use formora::operations::{reference, registry, type_of};
+use formora::project::ProjectFile;
+use formora::schema::{resolve, types};
+use serde_json::{Map, Value, json};
+use std::fmt::Write as _;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+/// Domains that had commands before there were operations, and the flags that only those have.
+const OLD_DOMAINS: [&str; 4] = ["material", "render", "scene", "usd"];
+const OLD_FLAGS: [&str; 3] = ["--glb", "--request", "--scene"];
+
+/// Runs the command, or returns `None` if it is not one of an operation.
+pub fn run(arguments: &[String]) -> Option<ExitCode> {
+    let (domain, rest) = arguments.split_first()?;
+    let registry = registry().expect("a test registers every operation");
+    if domain == "ops" {
+        return Some(ops(&registry, rest));
+    }
+    let operations = registry.search(Some(&domain.replace('-', "_")), "");
+    if operations.is_empty() {
+        return None;
+    }
+    let had_commands = OLD_DOMAINS.contains(&domain.as_str());
+    if had_commands && rest.iter().any(|flag| OLD_FLAGS.contains(&flag.as_str())) {
+        return None;
+    }
+    let (action, rest) = match rest.split_first() {
+        Some((help, _)) if help == "--help" => {
+            return Some(print(&domain_help(domain, &operations, "")));
+        }
+        Some((action, rest)) if !action.starts_with("--") => (action, rest),
+        _ if had_commands => return None,
+        _ => return Some(usage(domain, &format!("{domain} needs an action"))),
+    };
+    let named = |operation: &&&Operation| operation.verb().replace('_', "-") == *action;
+    let Some(operation) = operations.iter().find(named) else {
+        if had_commands && !action.contains('_') {
+            return None;
+        }
+        let verbs: Vec<_> = operations
+            .iter()
+            .map(|operation| operation.verb().replace('_', "-"))
+            .collect();
+        let hint = did_you_mean(action, verbs.iter().map(String::as_str));
+        let message = format!("{domain} has no action {}. {hint}", quoted(action));
+        return Some(usage(domain, message.trim_end()));
+    };
+    Some(command(&registry, operation, rest))
+}
+
+fn ops(registry: &Registry, arguments: &[String]) -> ExitCode {
+    let Some((action, rest)) = arguments.split_first() else {
+        return usage(
+            "ops",
+            "ops needs an action: list, describe, run or reference",
+        );
+    };
+    let help = rest.iter().any(|argument| argument == "--help");
+    match action.as_str() {
+        "--help" => {
+            let more = "  run        Run an operation with a JSON input\n  \
+                        reference  Print the reference of all operations as Markdown\n";
+            print(&domain_help("ops", &registry.search(Some("ops"), ""), more))
+        }
+        "run" if help => print(
+            "formora ops run NAME [--project FILE] [--input JSON|FILE|-]\n\n\
+             Run an operation with a JSON input. Without --input it is {}.\n\
+             formora ops describe NAME shows the fields.\n",
+        ),
+        "run" => {
+            let Some((name, rest)) = rest
+                .split_first()
+                .filter(|(name, _)| !name.starts_with('-'))
+            else {
+                return usage("ops run", "ops run needs the name of an operation");
+            };
+            match registry.find(name) {
+                Ok(operation) => match parse(operation, rest, false) {
+                    Ok(call) => execute(registry, operation, call),
+                    Err(message) => usage("ops run", &message),
+                },
+                Err(error) => answer(name, Err(error)),
+            }
+        }
+        "reference" if help => {
+            print("formora ops reference\n\nPrint the reference of all operations as Markdown.\n")
+        }
+        "reference" => match rest.first() {
+            None => print(&reference(registry)),
+            Some(extra) => usage("ops reference", &format!("unexpected argument: {extra}")),
+        },
+        _ => match registry.find(&format!("ops.{action}")) {
+            Ok(operation) => command(registry, operation, rest),
+            Err(_) => usage("ops", &format!("ops has no action {}", quoted(action))),
+        },
+    }
+}
+
+fn command(registry: &Registry, operation: &Operation, arguments: &[String]) -> ExitCode {
+    if arguments.iter().any(|argument| argument == "--help") {
+        return print(&help(operation));
+    }
+    match parse(operation, arguments, true) {
+        Ok(call) => execute(registry, operation, call),
+        Err(message) => usage(&command_name(operation), &message),
+    }
+}
+
+fn command_name(operation: &Operation) -> String {
+    format!("{} {}", operation.domain(), operation.verb()).replace('_', "-")
+}
+
+// ---- output ----
+
+fn usage(command: &str, message: &str) -> ExitCode {
+    eprintln!("{message}\nSee: formora {command} --help");
+    ExitCode::from(64)
+}
+
+/// The reader can stop early, for example `head`. That is not a panic.
+pub fn print(text: &str) -> ExitCode {
+    let mut out = std::io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("cannot write the result: {error}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+struct Success {
+    /// Only an operation with a project has one.
+    revision: Option<u64>,
+    result: Value,
+    warnings: Value,
+}
+
+fn answer(name: &str, outcome: Result<Success>) -> ExitCode {
+    let (document, exit) = match outcome {
+        Ok(success) => {
+            // A check that found something is a success with its own exit code.
+            let exit = if success.result["passed"] == false {
+                2
+            } else {
+                0
+            };
+            let mut document = json!({
+                "ok": true, "operation": name, "result": success.result, "warnings": success.warnings
+            });
+            if let Some(revision) = success.revision {
+                document["revision"] = json!(revision);
+            }
+            (document, exit)
+        }
+        Err(error) => (json!({"ok": false, "operation": name, "error": error}), 1),
+    };
+    let printed = print(&format!("{document}\n"));
+    if exit == 0 || printed != ExitCode::SUCCESS {
+        printed
+    } else {
+        ExitCode::from(exit)
+    }
+}
+
+// ---- a call ----
+
+struct Call {
+    input: Option<String>,
+    project: Option<String>,
+    /// Field names and the text of their flags. A flag alone has none.
+    fields: Vec<(String, Option<String>)>,
+}
+
+/// An error is about the command line itself and leads to exit code 64.
+fn parse(
+    operation: &Operation,
+    arguments: &[String],
+    flags: bool,
+) -> std::result::Result<Call, String> {
+    let schema = operation.input_schema();
+    let mut call = Call {
+        input: None,
+        project: None,
+        fields: Vec::new(),
+    };
+    let mut rest = arguments.iter().peekable();
+    while let Some(argument) = rest.next() {
+        let Some(flag) = argument.strip_prefix("--") else {
+            if flags && operation.name() == "ops.describe" && call.fields.is_empty() {
+                call.fields.push(("name".into(), Some(argument.clone())));
+                continue;
+            }
+            return Err(format!("unexpected argument: {argument}"));
+        };
+        let field = flag.replace('-', "_");
+        let property = schema["properties"].get(&field);
+        let property = property.filter(|_| flags && !flag.contains('_'));
+        if !["input", "project"].contains(&flag) && property.is_none() {
+            let names = schema["properties"].as_object().into_iter().flatten();
+            let names: Vec<_> = names.map(|(name, _)| flag_name(name)).collect();
+            let hint = if flags {
+                did_you_mean(argument, names.iter().map(String::as_str))
+            } else {
+                "ops run takes the fields with --input".into()
+            };
+            return Err(format!("unknown option: {argument}. {hint}")
+                .trim_end()
+                .into());
+        }
+        let boolean =
+            property.is_some_and(|property| types(resolve(&schema, property)).contains(&"boolean"));
+        let value = if boolean {
+            rest.next_if(|value| ["true", "false"].contains(&value.as_str()))
+        } else {
+            let value = rest.next_if(|value| !value.starts_with("--"));
+            Some(value.ok_or_else(|| format!("{argument} requires a value"))?)
+        };
+        let value = value.cloned();
+        let repeated = match flag {
+            "input" => std::mem::replace(&mut call.input, value).is_some(),
+            "project" => std::mem::replace(&mut call.project, value).is_some(),
+            _ => {
+                let repeated = call.fields.iter().any(|(name, _)| *name == field);
+                call.fields.push((field, value));
+                repeated
+            }
+        };
+        if repeated {
+            return Err(format!("duplicate option: {argument}"));
+        }
+    }
+    let name = operation.name();
+    match (operation.project(), &call.project) {
+        (ProjectUse::None, Some(_)) => Err(format!("{name} takes no --project")),
+        (ProjectUse::Required | ProjectUse::Unchecked, None) => {
+            Err(format!("--project is required for {name}"))
+        }
+        _ if flags && name == "ops.describe" && call.input.is_none() && call.fields.is_empty() => {
+            Err("ops describe needs the name of an operation".into())
+        }
+        _ => Ok(call),
+    }
+}
+
+fn execute(registry: &Registry, operation: &Operation, call: Call) -> ExitCode {
+    let outcome = (|| {
+        let input = input(operation, &call)?;
+        let file = match &call.project {
+            Some(path) => Some(ProjectFile::open(Path::new(path), operation.effect())?),
+            None => None,
+        };
+        let project = file.as_ref().map(ProjectFile::project);
+        let before = project.map(|project| project.scene.revision);
+        let outcome = registry.run(operation.name(), input, project)?;
+        let revision = match (outcome.scene, file) {
+            (Some(scene), Some(file)) => {
+                file.save(&scene)?;
+                Some(scene.revision)
+            }
+            _ => before,
+        };
+        Ok(Success {
+            revision,
+            result: outcome.result,
+            warnings: json!(outcome.warnings),
+        })
+    })();
+    answer(operation.name(), outcome)
+}
+
+fn invalid(path: &str, message: impl Into<String>) -> Error {
+    Error::new(Code::InputInvalid, path, message)
+}
+
+/// The document of `--input`, with the other flags over its fields.
+fn input(operation: &Operation, call: &Call) -> Result<Value> {
+    let mut input = match &call.input {
+        Some(source) => document(source)?,
+        None => json!({}),
+    };
+    if call.fields.is_empty() {
+        return Ok(input);
+    }
+    let Value::Object(fields) = &mut input else {
+        return Err(invalid("", "the input is not an object"));
+    };
+    let schema = operation.input_schema();
+    for (name, text) in &call.fields {
+        let value = match text {
+            Some(text) => value(
+                &schema,
+                &schema["properties"][name],
+                &format!("/{name}"),
+                text,
+            )?,
+            None => Value::Bool(true),
+        };
+        fields.insert(name.clone(), value);
+    }
+    Ok(input)
+}
+
+fn document(source: &str) -> Result<Value> {
+    let bytes = if source.trim_start().starts_with('{') {
+        source.as_bytes().to_vec()
+    } else {
+        let name = source.strip_prefix('@').unwrap_or(source);
+        read(source, name)
+            .map_err(|error| invalid("", format!("cannot read the input {name:?}: {error}")))?
+    };
+    if bytes.len() > MAX_INPUT_BYTES {
+        let message = format!("the input is over {MAX_INPUT_BYTES} bytes");
+        return Err(Error::new(Code::LimitExceeded, "", message));
+    }
+    formora_core::json::value_from_slice(&bytes)
+        .map_err(|error| invalid("", format!("the input is not JSON: {error}")))
+}
+
+/// At most one byte over the limit.
+fn read(source: &str, file: &str) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let limit = MAX_INPUT_BYTES as u64 + 1;
+    if source == "-" {
+        std::io::stdin()
+            .lock()
+            .take(limit)
+            .read_to_end(&mut bytes)?;
+    } else {
+        std::fs::File::open(file)?
+            .take(limit)
+            .read_to_end(&mut bytes)?;
+    }
+    Ok(bytes)
+}
+
+/// The text of a flag as the type of its field. The registry checks the rest.
+fn value(root: &Value, schema: &Value, path: &str, text: &str) -> Result<Value> {
+    let mut forms = Vec::new();
+    collect_forms(root, schema, &mut forms);
+    let form = |name: &str| forms.iter().find(|form| types(form).contains(&name));
+    if form("string").is_some() {
+        return Ok(text.into());
+    }
+    if form("number").or(form("integer")).is_some() {
+        let number = formora_core::json::value_from_slice(text.as_bytes()).ok();
+        return number
+            .filter(Value::is_number)
+            .ok_or_else(|| invalid(path, format!("{} is not a number", quoted(text))));
+    }
+    if let Some(list) = form("array").filter(|_| !text.trim_start().starts_with('[')) {
+        let item = resolve(root, &list["items"]);
+        if ["string", "number", "integer"]
+            .iter()
+            .any(|name| types(item).contains(name))
+        {
+            let items = text.split(',').enumerate();
+            return items
+                .map(|(i, text)| value(root, item, &format!("{path}/{i}"), text))
+                .collect();
+        }
+    }
+    formora_core::json::value_from_slice(text.as_bytes())
+        .map_err(|error| invalid(path, format!("the value is not JSON: {error}")))
+}
+
+/// The schema itself, or the variants that it permits.
+fn collect_forms<'a>(root: &'a Value, schema: &'a Value, forms: &mut Vec<&'a Value>) {
+    let schema = resolve(root, schema);
+    match schema["anyOf"].as_array().or(schema["oneOf"].as_array()) {
+        // One level is enough: an optional value, or a value with several forms.
+        Some(variants) => forms.extend(variants.iter().map(|variant| resolve(root, variant))),
+        None => forms.push(schema),
+    }
+}
+
+// ---- help ----
+
+fn flag_name(field: &str) -> String {
+    format!("--{}", field.replace('_', "-"))
+}
+
+fn domain_help(domain: &str, operations: &[&Operation], more: &str) -> String {
+    let mut text = format!("formora {domain} ACTION [options]\n\n");
+    for operation in operations {
+        let verb = operation.verb().replace('_', "-");
+        writeln!(text, "  {verb:<18} {}", operation.summary()).expect("a String accepts text");
+    }
+    text.push_str(more);
+    writeln!(text, "\nSee: formora {domain} ACTION --help").expect("a String accepts text");
+    text
+}
+
+fn help(operation: &Operation) -> String {
+    let schema = operation.input_schema();
+    let nothing = Map::new();
+    let properties = schema["properties"].as_object().unwrap_or(&nothing);
+    let required = |name: &str| {
+        let names = schema["required"].as_array();
+        names.is_some_and(|names| names.iter().any(|n| n == name))
+    };
+    let mut options = Vec::new();
+    if operation.project() != ProjectUse::None {
+        options.push((
+            "--project FILE".to_owned(),
+            "The scene file. Required.".to_owned(),
+        ));
+    }
+    // The required fields first.
+    for wanted in [true, false] {
+        for (name, property) in properties
+            .iter()
+            .filter(|(name, _)| required(name) == wanted)
+        {
+            let mut meaning = property["description"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            match property.get("default") {
+                _ if wanted => meaning.push_str(" Required."),
+                None | Some(Value::Null) => {}
+                Some(default) => {
+                    write!(meaning, " Default: {default}").expect("a String accepts text");
+                }
+            }
+            let option = format!("{} ({})", flag_name(name), type_of(&schema, property));
+            options.push((option, meaning));
+        }
+    }
+    options.push((
+        "--input JSON|FILE|-".into(),
+        "All fields as one JSON object. The flags above replace its fields.".into(),
+    ));
+    let command = command_name(operation);
+    let effect = match operation.effect() {
+        Effect::Query => "It changes nothing.",
+        Effect::Edit => "It changes the project.",
+        Effect::External => "It writes files outside the project.",
+    };
+    let mut text = format!(
+        "formora {command} [options]\n\n{}. {effect}\n",
+        operation.summary()
+    );
+    for (option, meaning) in options {
+        write!(text, "\n  {option}\n      {}\n", meaning.replace('\n', " "))
+            .expect("a String accepts text");
+    }
+    write!(
+        text,
+        "\nA list is 4,3,0.1 or a JSON array. An object is JSON.\nSee: formora ops describe {}\n",
+        operation.name()
+    )
+    .expect("a String accepts text");
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_field_can_have_the_flag_of_an_old_command() {
+        for flag in OLD_FLAGS {
+            assert!(
+                formora::operation::RESERVED_FIELDS.contains(&&flag[2..]),
+                "{flag}"
+            );
+        }
+    }
+}

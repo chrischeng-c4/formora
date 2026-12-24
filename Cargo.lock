@@ -587,7 +587,9 @@ version = "0.0.0"
 dependencies = [
  "formora-core",
  "glam",
+ "schemars",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

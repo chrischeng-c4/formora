@@ -201,39 +201,10 @@ pub struct Filter {
     pub status: Option<String>,
 }
 
-/// Every name that a row can give in `operations`: the commands and the MCP tools.
-/// The operation registry (#125) replaces this list.
+/// Every name that a row can give in `operations`.
 pub fn operations() -> BTreeSet<String> {
-    let commands = [
-        "usd export",
-        "scene init",
-        "scene inspect",
-        "scene diagnose",
-        "scene apply",
-        "scene serve",
-        "scene schema",
-        "mcp",
-        "preview",
-        "render",
-        "render-glb",
-        "preview-glb",
-        "model schema",
-        "model import",
-        "material schema",
-        "material inspect",
-        "material sample",
-        "material import",
-        "baseline check",
-        "parity check",
-        "parity list",
-    ];
-    let tools = crate::agent::tools();
-    let tools = tools.as_array().expect("tools are a list");
-    commands
-        .into_iter()
-        .chain(tools.iter().filter_map(|tool| tool["name"].as_str()))
-        .map(str::to_owned)
-        .collect()
+    let registry = crate::operations::registry().expect("a test registers every operation");
+    registry.iter().map(|o| o.name().to_owned()).collect()
 }
 
 pub fn list(root: &Path, filter: &Filter) -> Result<Vec<Capability>, Error> {

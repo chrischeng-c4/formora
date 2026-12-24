@@ -1,11 +1,46 @@
+mod command_line;
+
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+const GLB_OPTIONS: &str = "[--width N] [--height N] [--azimuth DEG] [--elevation DEG] \
+    [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] \
+    [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] \
+    [--backdrop sky|studio]";
+
+/// The commands that are not operations, and the old forms of some that are.
+fn commands() -> String {
+    format!(
+        "\
+Usage:
+  formora ops list [--domain D] [--search TEXT]
+  formora ops describe NAME
+  formora ops run NAME [--project FILE] [--input JSON|FILE|-]
+  formora ops reference
+  formora DOMAIN ACTION --help
+  formora scene init --scene PATH [--demo-room]
+  formora scene serve --scene PATH
+  formora mcp --scene PATH [--preview] [--capture PNG]
+  formora preview --scene PATH [--capture PNG]
+  formora preview-glb --glb PATH {GLB_OPTIONS}
+  formora baseline check [--root PATH] [--strict]
+  formora parity check [--root PATH]
+  formora parity list [--root PATH] [--version V] [--domain D] [--status done|partial|missing]
+Old commands, see docs/operations.md:
+  formora scene inspect --scene PATH [--entity ID [--world] | --mesh-asset ID [--tessellate]]
+  formora scene diagnose --scene PATH [--geometry] [--world] [--width N] [--height N]
+  formora scene apply --scene PATH --request FILE|-
+  formora scene schema
+  formora material inspect|sample|import --request FILE|-
+  formora usd export --scene PATH --output FILE.usda [--ids a,b] [--overwrite true]
+  formora render --scene PATH --output PNG [--width N] [--height N]
+  formora render-glb --glb PATH --output PNG {GLB_OPTIONS}"
+    )
+}
+
 fn usage(message: &str) -> std::process::ExitCode {
-    eprintln!(
-        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora parity check [--root PATH]\n  formora parity list [--root PATH] [--version V] [--domain D] [--status done|partial|missing]\n  formora usd export --scene PATH --output FILE.usda [--ids a,b] [--overwrite true]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID [--world] | --mesh-asset ID [--tessellate]]\n  formora scene diagnose --scene PATH [--geometry] [--world] [--width N] [--height N]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
-    );
+    eprintln!("{message}\n{}", commands());
     std::process::ExitCode::from(64)
 }
 
@@ -279,57 +314,14 @@ fn diagnose_cli(path: &Path, options: &BTreeMap<String, String>) -> std::process
     std::process::ExitCode::from(exit)
 }
 
-fn model_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::ExitCode {
-    let allowed: &[&str] = match action {
-        "schema" => &[],
-        "import" => &["--manifest", "--expected-manifest-sha256", "--output"],
-        _ => return usage("expected model schema or model import"),
-    };
-    let options = match options(args, allowed) {
-        Ok(options) => options,
-        Err(error) => return usage(&error),
-    };
-    if action == "schema" {
-        println!("{}", formora::model_package::schemas());
-        return std::process::ExitCode::SUCCESS;
-    }
-    let (Some(manifest), Some(expected), Some(output)) = (
-        options.get("--manifest"),
-        options.get("--expected-manifest-sha256"),
-        options.get("--output"),
-    ) else {
-        return usage("model import requires --manifest, --expected-manifest-sha256, and --output");
-    };
-    let receipt = formora::model_package::import(formora::model_package::ImportRequest {
-        manifest: manifest.into(),
-        expected_manifest_sha256: expected.clone(),
-        output: output.into(),
-    });
-    println!(
-        "{}",
-        serde_json::to_string(&receipt).expect("import receipt serializes")
-    );
-    if receipt.is_ok() {
-        std::process::ExitCode::SUCCESS
-    } else {
-        std::process::ExitCode::from(1)
-    }
-}
-
 fn material_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::ExitCode {
-    let allowed: &[&str] = match action {
-        "schema" => &[],
-        "inspect" | "sample" | "import" => &["--request"],
-        _ => return usage("expected material schema, inspect, sample or import"),
-    };
-    let options = match options(args, allowed) {
+    if !["inspect", "sample", "import"].contains(&action) {
+        return usage("expected material schema, inspect, sample or import");
+    }
+    let options = match options(args, &["--request"]) {
         Ok(o) => o,
         Err(e) => return usage(&e),
     };
-    if action == "schema" {
-        println!("{}", formora::material_project::schemas());
-        return std::process::ExitCode::SUCCESS;
-    }
     let Some(path) = options.get("--request") else {
         return usage("material operations require --request FILE|-");
     };
@@ -571,18 +563,29 @@ fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::proces
 }
 
 fn main() -> std::process::ExitCode {
-    let mut args = std::env::args().skip(1);
+    let arguments: Result<Vec<String>, _> = std::env::args_os()
+        .skip(1)
+        .map(|argument| argument.into_string())
+        .collect();
+    let arguments = match arguments {
+        Ok(arguments) => arguments,
+        Err(argument) => return usage(&format!("{argument:?} is not UTF-8")),
+    };
+    if arguments
+        .first()
+        .is_some_and(|a| a == "--help" || a == "help")
+    {
+        return command_line::print(&format!("{}\n", commands()));
+    }
+    if let Some(exit) = command_line::run(&arguments) {
+        return exit;
+    }
+    let mut args = arguments.into_iter();
     match args.next().as_deref() {
         Some("material") => {
             return match args.next() {
                 Some(action) => material_cli(&action, args),
                 None => usage("material action is required"),
-            };
-        }
-        Some("model") => {
-            return match args.next() {
-                Some(action) => model_cli(&action, args),
-                None => usage("model action is required"),
             };
         }
         Some("scene") => {
@@ -609,7 +612,8 @@ fn main() -> std::process::ExitCode {
         Some("render-glb") => return glb_cli(true, args),
         Some("preview-glb") => return glb_cli(false, args),
         Some("baseline") if args.next().as_deref() == Some("check") => {}
-        _ => return usage("command is required"),
+        Some(command) => return usage(&format!("unknown command: {command}")),
+        None => return usage("command is required"),
     }
     let mut root = PathBuf::from(".");
     let mut strict = false;

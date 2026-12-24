@@ -1,0 +1,75 @@
+{
+ "schema_version": 1,
+ "revision": 0,
+ "time_seconds": 0.0,
+ "entities": {
+  "root": {
+   "name": "Plate",
+   "parent": null,
+   "transform": {
+    "translation": [
+     0,
+     0,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "content": {
+    "kind": "mesh",
+    "geometry": {
+     "kind": "asset",
+     "id": "plate"
+    },
+    "material": null
+   }
+  }
+ },
+ "materials": {},
+ "mesh_assets": {
+  "plate": {
+   "vertices": {
+    "a": [
+     0,
+     0,
+     0
+    ],
+    "b": [
+     1,
+     0,
+     0
+    ],
+    "c": [
+     0,
+     1,
+     0
+    ]
+   },
+   "triangles": {
+    "face": {
+     "vertices": [
+      "a",
+      "b",
+      "c"
+     ],
+     "uv_layers": {},
+     "corner_normals": null,
+     "material_slot": null
+    }
+   },
+   "material_slots": []
+  }
+ },
+ "doors": {},
+ "active_camera": null,
+ "annotations": []
+}

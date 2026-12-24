@@ -1,8 +1,14 @@
 //! The scene document: its data types, validation, commands and placement.
+//! The registry of operations, through which every other crate offers what it can do.
 //!
 //! Every Formora crate can use this one, so it depends on none of them.
+pub mod error;
+pub mod files;
 pub mod json;
 pub mod mesh;
+pub mod operation;
+pub mod operations;
 pub mod scene;
 pub mod scene_store;
+pub mod schema;
 pub mod transforms;

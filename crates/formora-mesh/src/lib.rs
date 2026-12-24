@@ -3,6 +3,7 @@ use formora_core::mesh::MeshAsset;
 use formora_core::scene::Result;
 use serde::Serialize;
 
+pub mod operations;
 pub mod surfaces;
 mod tessellation;
 

@@ -136,7 +136,7 @@ fn from_axis_angle(axis: [f64; 3], radians: f64) -> DQuat {
     })
 }
 
-fn from_euler(angles: [f64; 3], order: EulerOrder) -> DQuat {
+pub(crate) fn from_euler(angles: [f64; 3], order: EulerOrder) -> DQuat {
     let [x, y, z] = [
         DQuat::from_rotation_x(angles[0]),
         DQuat::from_rotation_y(angles[1]),

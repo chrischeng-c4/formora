@@ -193,6 +193,10 @@ pub struct PbrGpuRenderer {
     _gpu_textures: Vec<wgpu::Texture>,
 }
 
+/// The start of the message when there is no adapter. The operation `render.glb` has a
+/// code for it.
+pub(crate) const NO_ADAPTER: &str = "Failed acquiring GPU adapter";
+
 impl PbrGpuRenderer {
     pub async fn new(
         window: Option<Arc<Window>>,
@@ -218,7 +222,7 @@ impl PbrGpuRenderer {
                 compatible_surface: surface.as_ref(),
             })
             .await
-            .map_err(|e| format!("Failed acquiring GPU adapter: {e}"))?;
+            .map_err(|e| format!("{NO_ADAPTER}: {e}"))?;
         let info = adapter.get_info();
         let adapter_name = format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type);
 
@@ -1596,6 +1600,17 @@ pub fn render_glb_png(
     opts.validate()?;
     validate_render_paths(glb_path, out_path)?;
     let scene = load_glb_file(glb_path)?;
+    draw_glb_png(&scene, out_path, opts, t0)
+}
+
+/// [`render_glb_png`] of a file that is loaded and with options that are valid.
+/// `started` is when the work began, for the report.
+pub(crate) fn draw_glb_png(
+    scene: &LoadedGlbScene,
+    out_path: &Path,
+    opts: &RenderGlbOptions,
+    started: Instant,
+) -> Result<RenderGlbReport, String> {
     let (bmin, bmax) = if opts.focus_core {
         (scene.core_bbox_min, scene.core_bbox_max)
     } else {
@@ -1608,9 +1623,9 @@ pub fn render_glb_png(
         opts.height,
         opts.msaa_samples,
     ))?;
-    renderer.upload_scene(&scene)?;
+    renderer.upload_scene(scene)?;
     let (mats, gpu_ms) = renderer.capture_png(&cam, opts, out_path)?;
-    let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let total_ms = started.elapsed().as_secs_f64() * 1000.0;
 
     Ok(RenderGlbReport {
         output: out_path.display().to_string(),

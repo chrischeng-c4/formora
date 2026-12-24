@@ -388,10 +388,9 @@ fn mcp_lists_the_tool_and_a_failed_check_is_not_a_tool_error() {
 }
 
 #[test]
-fn parity_knows_the_command_and_the_tool() {
+fn parity_knows_the_operation() {
     let operations = formora::parity::operations();
-    assert!(operations.contains("scene diagnose"));
-    assert!(operations.contains("scene_diagnose"));
+    assert!(operations.contains("scene.diagnose"));
 }
 
 #[test]

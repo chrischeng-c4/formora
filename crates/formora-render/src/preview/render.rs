@@ -84,6 +84,10 @@ fn error(e: impl std::fmt::Display) -> SceneError {
     SceneError(e.to_string())
 }
 
+/// The start of the message when there is no adapter. The operation `render.image` has a
+/// code for it.
+pub(crate) const NO_ADAPTER: &str = "no GPU adapter";
+
 fn check_size(width: u32, height: u32) -> Result<()> {
     if width == 0 || height == 0 {
         return fail("render size must be nonzero");
@@ -156,7 +160,7 @@ impl Renderer {
                 compatible_surface: surface.as_ref(),
             })
             .await
-            .map_err(|e| error(format!("no GPU adapter: {e}")))?;
+            .map_err(|e| error(format!("{NO_ADAPTER}: {e}")))?;
         let info = adapter.get_info();
         let adapter_name = format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type);
         let (device, queue) = adapter
@@ -647,7 +651,8 @@ impl Renderer {
                 pixel.swap(0, 2);
             }
         }
-        let file = std::fs::File::create(path).map_err(error)?;
+        let file = std::fs::File::create(path)
+            .map_err(|e| error(format!("cannot write {}: {e}", path.display())))?;
         let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), self.width, self.height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
