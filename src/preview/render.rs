@@ -1,6 +1,9 @@
-use super::math::{self, Vertex};
-use crate::scene::{EntityKind, Result, Scene, SceneError};
+use super::buffers::{VertexBuffers, draw_order, triangle_ranges};
+use super::math::{self, GeometryCache, Vertex};
+use crate::geometry::MeshRanges;
+use crate::scene::{EntityKind, Result, Scene, SceneError, fail};
 use crate::scene_store::SceneStore;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
@@ -22,20 +25,32 @@ struct Light {
 }
 
 /// Immutable GPU data of one scene, tied to the renderer that prepared it.
-pub struct PreparedScene {}
+pub struct PreparedScene {
+    owner: Arc<()>,
+    /// The CPU data that a later snapshot can start from.
+    cache: GeometryCache,
+    vertices: Arc<VertexBuffers>,
+    meshes: MeshRanges,
+    annotations: Range<u32>,
+}
 
 impl PreparedScene {
     pub fn vertex_count(&self) -> u32 {
-        todo!("vertex count of a snapshot")
+        // The annotations end the stream.
+        self.annotations.end
     }
 
     pub fn vertex_buffer_count(&self) -> usize {
-        todo!("buffer count of a snapshot")
+        self.vertices.count()
     }
 }
 
 /// Immutable light data, tied to the renderer that prepared it.
-pub struct PreparedLighting {}
+pub struct PreparedLighting {
+    owner: Arc<()>,
+    lights: wgpu::Buffer,
+    count: u32,
+}
 
 pub struct Renderer {
     _instance: wgpu::Instance,
@@ -47,6 +62,9 @@ pub struct Renderer {
     uniform: wgpu::Buffer,
     depth: wgpu::TextureView,
     format: wgpu::TextureFormat,
+    /// Ties snapshots to this renderer.
+    owner: Arc<()>,
+    vertex_buffer_chunk_limit: u64,
     pub width: u32,
     pub height: u32,
     pub adapter: String,
@@ -56,11 +74,63 @@ fn error(e: impl std::fmt::Display) -> SceneError {
     SceneError(e.to_string())
 }
 
+fn check_size(width: u32, height: u32) -> Result<()> {
+    if width == 0 || height == 0 {
+        return fail("render size must be nonzero");
+    }
+    Ok(())
+}
+
+/// wgpu panics on a larger texture, so the limit is checked before any is made.
+fn check_limit(device: &wgpu::Device, width: u32, height: u32) -> Result<()> {
+    let limit = device.limits().max_texture_dimension_2d;
+    if width > limit || height > limit {
+        return fail(format!(
+            "render size exceeds the GPU limit of {limit}: {width}x{height}"
+        ));
+    }
+    Ok(())
+}
+
+fn check_camera(camera: &math::Camera) -> Result<()> {
+    if !camera.position.as_vec3().is_finite() || !camera.view_projection.as_mat4().is_finite() {
+        return fail("camera exceeds preview range");
+    }
+    Ok(())
+}
+
+/// The lights and their ancestors alone, so that broken mesh data does not matter.
+fn lights_only(scene: &Scene) -> Scene {
+    let mut view = Scene {
+        schema_version: scene.schema_version,
+        object_context: scene.object_context.clone(),
+        ..Scene::default()
+    };
+    for (id, entity) in &scene.entities {
+        if !matches!(entity.content, EntityKind::Light { .. }) {
+            continue;
+        }
+        view.entities.insert(id.clone(), entity.clone());
+        let mut parent = entity.parent.as_ref();
+        // A known ID ends the walk, also in a parent cycle.
+        while let Some((id, entity)) = parent.and_then(|id| scene.entities.get_key_value(id)) {
+            if view.entities.contains_key(id) {
+                break;
+            }
+            let mut ancestor = entity.clone();
+            if !matches!(ancestor.content, EntityKind::Light { .. }) {
+                ancestor.content = EntityKind::Empty;
+            }
+            view.entities.insert(id.clone(), ancestor);
+            parent = entity.parent.as_ref();
+        }
+    }
+    view
+}
+
 impl Renderer {
     pub async fn new(window: Option<Arc<Window>>, width: u32, height: u32) -> Result<Self> {
-        if width == 0 || height == 0 {
-            return Err(error("render size must be nonzero"));
-        }
+        check_size(width, height)?;
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: wgpu::Backends::PRIMARY,
             ..Default::default()
@@ -76,7 +146,7 @@ impl Renderer {
                 compatible_surface: surface.as_ref(),
             })
             .await
-            .map_err(error)?;
+            .map_err(|e| error(format!("no GPU adapter: {e}")))?;
         let info = adapter.get_info();
         let adapter_name = format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type);
         let (device, queue) = adapter
@@ -89,6 +159,7 @@ impl Renderer {
             })
             .await
             .map_err(error)?;
+        check_limit(&device, width, height)?;
         let config = surface.as_ref().map(|surface| {
             let capabilities = surface.get_capabilities(&adapter);
             let format = capabilities
@@ -134,6 +205,7 @@ impl Renderer {
             multiview:None,cache:None,
         });
         let depth = Self::depth(&device, width, height);
+        let vertex_buffer_chunk_limit = device.limits().max_buffer_size;
         Ok(Self {
             _instance: instance,
             surface,
@@ -144,6 +216,8 @@ impl Renderer {
             uniform,
             depth,
             format,
+            owner: Arc::new(()),
+            vertex_buffer_chunk_limit,
             width,
             height,
             adapter: adapter_name,
@@ -170,9 +244,8 @@ impl Renderer {
     }
 
     pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
-        if width == 0 || height == 0 {
-            return Ok(());
-        }
+        check_size(width, height)?;
+        check_limit(&self.device, width, height)?;
         self.width = width;
         self.height = height;
         self.depth = Self::depth(&self.device, width, height);
@@ -185,18 +258,22 @@ impl Renderer {
     }
 
     pub fn prepare(&self, scene: &Scene) -> Result<PreparedScene> {
-        let _ = scene;
-        todo!("prepare a snapshot")
+        let mut cache = GeometryCache::default();
+        let vertices = cache.vertices(scene)?;
+        self.upload(cache, vertices, None)
     }
 
     pub fn prepare_from(&self, previous: &PreparedScene, scene: &Scene) -> Result<PreparedScene> {
-        let _ = (previous, scene);
-        todo!("prepare from a snapshot")
+        self.check_owner(previous)?;
+        let mut cache = previous.cache.clone();
+        let vertices = cache.vertices(scene)?;
+        self.upload(cache, vertices, Some(previous))
     }
 
     pub fn prepare_store(&self, store: &SceneStore) -> Result<PreparedScene> {
-        let _ = store;
-        todo!("prepare a store")
+        let mut cache = GeometryCache::default();
+        let vertices = cache.vertices_store(store)?;
+        self.upload(cache, vertices, None)
     }
 
     pub fn prepare_store_from(
@@ -204,13 +281,78 @@ impl Renderer {
         previous: &PreparedScene,
         store: &SceneStore,
     ) -> Result<PreparedScene> {
-        let _ = (previous, store);
-        todo!("prepare a store from a snapshot")
+        self.check_owner(previous)?;
+        let mut cache = previous.cache.clone();
+        let vertices = cache.vertices_store(store)?;
+        self.upload(cache, vertices, Some(previous))
+    }
+
+    fn check_owner(&self, snapshot: &PreparedScene) -> Result<()> {
+        if !Arc::ptr_eq(&self.owner, &snapshot.owner) {
+            return fail("prepared scene belongs to another renderer");
+        }
+        Ok(())
+    }
+
+    fn upload(
+        &self,
+        cache: GeometryCache,
+        vertices: Arc<Vec<Vertex>>,
+        previous: Option<&PreparedScene>,
+    ) -> Result<PreparedScene> {
+        let (meshes, annotations) = cache.ranges()?;
+        let limit = self.vertex_buffer_chunk_limit;
+        let vertices = match previous.filter(|old| old.vertices.matches(&vertices, limit)) {
+            Some(old) => Arc::clone(&old.vertices),
+            None => Arc::new(VertexBuffers::new(&self.device, vertices, limit)?),
+        };
+        Ok(PreparedScene {
+            owner: Arc::clone(&self.owner),
+            cache,
+            vertices,
+            meshes,
+            annotations,
+        })
     }
 
     pub fn prepare_lighting(&self, scene: &Scene) -> Result<PreparedLighting> {
-        let _ = scene;
-        todo!("prepare lighting")
+        let view = lights_only(scene);
+        let world = math::world_transforms(&view)?;
+        let mut lights = Vec::new();
+        for (id, entity) in &view.entities {
+            if let EntityKind::Light { color, intensity } = &entity.content {
+                let p = world[id].transform_point3(glam::DVec3::ZERO).as_vec3();
+                let color = [
+                    color[0] as f32,
+                    color[1] as f32,
+                    color[2] as f32,
+                    (*intensity / 100.0) as f32,
+                ];
+                if !p.is_finite() || !color.iter().all(|n| n.is_finite()) {
+                    return fail("light exceeds preview range");
+                }
+                lights.push(Light {
+                    position: [p.x, p.y, p.z, 1.0],
+                    color,
+                });
+            }
+        }
+        let count = u32::try_from(lights.len()).map_err(error)?;
+        if lights.is_empty() {
+            lights.push(Light::zeroed());
+        }
+        let lights = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Scene lights"),
+                contents: bytemuck::cast_slice(&lights),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+        Ok(PreparedLighting {
+            owner: Arc::clone(&self.owner),
+            lights,
+            count,
+        })
     }
 
     pub fn draw_layers(
@@ -219,8 +361,8 @@ impl Renderer {
         camera: &math::Camera,
         lighting: &PreparedLighting,
     ) -> Result<()> {
-        let _ = (layers, camera, lighting);
-        todo!("draw layers")
+        let order = self.check_layers(layers, camera, lighting)?;
+        self.present(|view| self.encode(layers, &order, camera, lighting, view))
     }
 
     pub fn capture_layers(
@@ -230,55 +372,59 @@ impl Renderer {
         lighting: &PreparedLighting,
         path: &Path,
     ) -> Result<()> {
-        let _ = (layers, camera, lighting, path);
-        todo!("capture layers")
+        let order = self.check_layers(layers, camera, lighting)?;
+        self.capture_frame(path, |view| {
+            self.encode(layers, &order, camera, lighting, view)
+        })
     }
 
     pub fn vertex_buffer_chunk_limit(&self) -> u64 {
-        todo!("vertex buffer chunk limit")
+        self.vertex_buffer_chunk_limit
     }
 
+    /// A smaller buffer size, for debugging the split. `None` restores the device limit.
     pub fn set_vertex_buffer_chunk_limit(&mut self, bytes: Option<u64>) -> Result<()> {
-        let _ = bytes;
-        todo!("set the vertex buffer chunk limit")
+        let device_limit = self.device.limits().max_buffer_size;
+        let limit = bytes.unwrap_or(device_limit);
+        if limit > device_limit {
+            return fail(format!(
+                "vertex buffer limit exceeds the device limit of {device_limit} bytes"
+            ));
+        }
+        triangle_ranges(0, limit)?;
+        self.vertex_buffer_chunk_limit = limit;
+        Ok(())
     }
 
-    fn encode(&self, scene: &Scene, view: &wgpu::TextureView) -> Result<wgpu::CommandEncoder> {
-        let camera = math::camera(scene, self.width, self.height)?;
-        let world = math::world_transforms(scene)?;
-        let mut lights = Vec::new();
-        for (id, entity) in &scene.entities {
-            if let EntityKind::Light { color, intensity } = &entity.content {
-                let p = world[id].transform_point3(glam::DVec3::ZERO).as_vec3();
-                if !p.is_finite() {
-                    return Err(error("light exceeds preview range"));
-                }
-                let light_color = [
-                    color[0] as f32,
-                    color[1] as f32,
-                    color[2] as f32,
-                    (*intensity / 100.0) as f32,
-                ];
-                if !light_color.iter().all(|n| n.is_finite()) {
-                    return Err(error("light exceeds preview range"));
-                }
-                lights.push(Light {
-                    position: [p.x, p.y, p.z, 1.0],
-                    color: light_color,
-                });
-            }
+    /// Everything that can be wrong with the input, checked before any output.
+    fn check_layers(
+        &self,
+        layers: &[&PreparedScene],
+        camera: &math::Camera,
+        lighting: &PreparedLighting,
+    ) -> Result<Vec<(usize, Range<u32>)>> {
+        check_camera(camera)?;
+        if !Arc::ptr_eq(&self.owner, &lighting.owner) {
+            return fail("prepared lighting belongs to another renderer");
         }
-        let light_count = u32::try_from(lights.len()).map_err(error)?;
-        if lights.is_empty() {
-            lights.push(Light::zeroed());
+        for layer in layers {
+            self.check_owner(layer)?;
         }
-        let light_buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Scene lights"),
-                contents: bytemuck::cast_slice(&lights),
-                usage: wgpu::BufferUsages::STORAGE,
-            });
+        let ranges: Vec<_> = layers
+            .iter()
+            .map(|layer| (&layer.meshes, &layer.annotations))
+            .collect();
+        draw_order(&ranges)
+    }
+
+    fn encode(
+        &self,
+        layers: &[&PreparedScene],
+        order: &[(usize, Range<u32>)],
+        camera: &math::Camera,
+        lighting: &PreparedLighting,
+        view: &wgpu::TextureView,
+    ) -> Result<wgpu::CommandEncoder> {
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Preview bindings"),
             layout: &self.pipeline.get_bind_group_layout(0),
@@ -289,36 +435,18 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: light_buffer.as_entire_binding(),
+                    resource: lighting.lights.as_entire_binding(),
                 },
             ],
         });
         let eye = camera.position.as_vec3();
-        if !eye.is_finite() {
-            return Err(error("camera exceeds preview range"));
-        }
         let uniform = Uniform {
             view_projection: camera.view_projection.as_mat4().to_cols_array_2d(),
             eye: [eye.x, eye.y, eye.z, 1.0],
-            light_meta: [light_count, 0, 0, 0],
+            light_meta: [lighting.count, 0, 0, 0],
         };
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
-        let vertices = math::vertices(scene)?;
-        let count = u32::try_from(vertices.len()).map_err(error)?;
-        let dummy = Vertex::zeroed();
-        let bytes = if vertices.is_empty() {
-            bytemuck::bytes_of(&dummy)
-        } else {
-            bytemuck::cast_slice(&vertices)
-        };
-        let buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Scene triangles"),
-                contents: bytes,
-                usage: wgpu::BufferUsages::VERTEX,
-            });
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -354,15 +482,33 @@ impl Renderer {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..count, 0..1);
+            for (layer, range) in order {
+                layers[*layer].vertices.draw(&mut pass, range.clone());
+            }
         }
         Ok(encoder)
     }
 
-    pub fn draw(&mut self, scene: &Scene) -> Result<()> {
+    /// The whole scene as one layer with its own camera and lights.
+    fn encode_scene(
+        &self,
+        scene: &Scene,
+        view: &wgpu::TextureView,
+    ) -> Result<wgpu::CommandEncoder> {
+        let camera = math::camera(scene, self.width, self.height)?;
+        let lighting = self.prepare_lighting(scene)?;
+        let snapshot = self.prepare(scene)?;
+        let layers = [&snapshot];
+        let order = self.check_layers(&layers, &camera, &lighting)?;
+        self.encode(&layers, &order, &camera, &lighting, view)
+    }
+
+    fn present(
+        &self,
+        encode: impl FnOnce(&wgpu::TextureView) -> Result<wgpu::CommandEncoder>,
+    ) -> Result<()> {
         let Some(surface) = &self.surface else {
-            return Err(error("renderer has no window"));
+            return fail("renderer has no window");
         };
         let frame = match surface.get_current_texture() {
             Ok(frame) => frame,
@@ -377,12 +523,24 @@ impl Renderer {
             Err(e) => return Err(error(e)),
         };
         let view = frame.texture.create_view(&Default::default());
-        self.queue.submit([self.encode(scene, &view)?.finish()]);
+        self.queue.submit([encode(&view)?.finish()]);
         frame.present();
         Ok(())
     }
 
+    pub fn draw(&mut self, scene: &Scene) -> Result<()> {
+        self.present(|view| self.encode_scene(scene, view))
+    }
+
     pub fn capture(&self, scene: &Scene, path: &Path) -> Result<()> {
+        self.capture_frame(path, |view| self.encode_scene(scene, view))
+    }
+
+    fn capture_frame(
+        &self,
+        path: &Path,
+        encode: impl FnOnce(&wgpu::TextureView) -> Result<wgpu::CommandEncoder>,
+    ) -> Result<()> {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Scene capture"),
             size: wgpu::Extent3d {
@@ -398,7 +556,7 @@ impl Renderer {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let mut encoder = self.encode(scene, &view)?;
+        let mut encoder = encode(&view)?;
         let row = (self.width * 4).div_ceil(256) * 256;
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Capture readback"),
