@@ -10,6 +10,7 @@
 | Operation | Effect | Summary |
 |---|---|---|
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
+| [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
@@ -36,6 +37,14 @@
 | [`scene.set_transform`](#sceneset_transform) | edit | Move, turn or scale an entity |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 
+## Aliases
+
+A shorter command for an operation.
+
+| Alias | Operation |
+|---|---|
+| `batch` | `batch.run` |
+
 ## Operations
 
 ### annotation.add
@@ -56,6 +65,24 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run annotation.add --project room.json --input '{"position":[1,0,1.2],"text":"The window goes here"}'
+```
+
+### batch.run
+
+Run several operations as one change: all of them or none.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `operations` | list of objects | required | 1 to 1000 steps, run in this order. All take effect, or none. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `results` | list of any JSON | The result of each step, in order. |
+
+```sh
+formora ops run batch.run --project room.json --input '{"operations":[{"input":{"id":"floor","kind":"cube"},"operation":"scene.create"},{"input":{"entity":{"$ref":"/results/0/id"},"text":"check the floor"},"operation":"annotation.add"}]}'
 ```
 
 ### door.create
@@ -678,12 +705,15 @@ formora ops run usd.export --project room.json --input '{"ids":["box"],"output":
 
 | Code | Meaning |
 |---|---|
+| `cli.usage` | The command line is wrong. |
 | `door.exists` | A door already has this ID. |
 | `door.not_found` | No door has this ID. |
 | `entity.exists` | An entity already has this ID. |
 | `entity.not_found` | No entity has this ID. |
+| `input.bad_reference` | A $ref in a batch leads to no earlier result. |
 | `input.invalid` | The input is not JSON, or a value has the wrong type or range. |
 | `input.unknown_field` | The input has a field that the operation does not know. |
+| `input.unsupported` | The operation cannot be used in this way. |
 | `limit.exceeded` | The input is larger than a stated limit. |
 | `material.closure_mismatch` | The material project does not name exactly the files that it uses. |
 | `material.hash_mismatch` | A file of the material project has another SHA-256. |
@@ -738,6 +768,7 @@ formora ops run usd.export --project room.json --input '{"ids":["box"],"output":
 | `render.output_exists` | The output exists and overwrite is not true. |
 | `render.size_limit` | The image size is outside the permitted range. |
 | `render.unavailable` | This build has no renderer. |
+| `revision.conflict` | The project does not have the expected revision. |
 | `scene.invalid` | The document would break a rule of the scene format. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |

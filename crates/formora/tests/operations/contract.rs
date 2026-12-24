@@ -1,0 +1,1421 @@
+//! The contract of a call: the result envelope, exit codes, changes, dry runs, expected
+//! revisions, batches and aliases. See `docs/operations.md`.
+use super::{Workspace, repository_file};
+use formora::call::Options;
+use formora::changes::between;
+use formora::error::Code;
+use formora::operation::{
+    Operation, Project, QueryContext, RegistrationError, Registry, Result as OperationResult,
+};
+use formora::operations::{reference, registry};
+use formora::scene::Scene;
+use formora::session::Session;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+/// What `--project` names. #127 makes it a folder; only this and [`Workspace::room`] change.
+const PROJECT: &str = "room.json";
+
+/// The length of the large note below.
+const MIB: usize = 1024 * 1024;
+
+fn sha256(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+impl Workspace {
+    /// The SHA-256 of every file, also of the locks.
+    fn hashes(&self) -> BTreeMap<PathBuf, String> {
+        fn collect(folder: &std::path::Path, files: &mut BTreeMap<PathBuf, String>) {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    collect(&path, files);
+                } else {
+                    let content = std::fs::read(&path).unwrap();
+                    files.insert(path, sha256(&content));
+                }
+            }
+        }
+        let mut files = BTreeMap::new();
+        collect(&self.0, &mut files);
+        files
+    }
+
+    fn revision(&self) -> u64 {
+        self.scene(PROJECT).revision
+    }
+
+    fn write(&self, name: &str, content: impl AsRef<[u8]>) {
+        std::fs::write(self.path(name), content).unwrap();
+    }
+
+    /// `ops run` on the project with more options, and the answer at this exit code.
+    #[track_caller]
+    fn call(&self, name: &str, input: &Value, options: &[&str], exit: i32) -> Value {
+        let arguments = [
+            &["ops", "run", name, "--project", PROJECT, "--input", "-"],
+            options,
+        ]
+        .concat();
+        self.answer(&arguments, input.to_string().as_bytes(), exit)
+    }
+
+    #[track_caller]
+    fn batch(&self, steps: Value) -> Value {
+        self.call("batch.run", &json!({"operations": steps}), &[], 0)
+    }
+
+    /// The error of a batch that changed nothing.
+    #[track_caller]
+    fn batch_error(&self, steps: Value, code: &str, path: &str) -> Value {
+        let input = json!({"operations": steps});
+        self.run_error("batch.run", PROJECT, &input, code, path)
+    }
+}
+
+fn step(operation: &str, input: Value) -> Value {
+    json!({"operation": operation, "input": input})
+}
+
+fn create(id: &str) -> Value {
+    step("scene.create", json!({"id": id, "kind": "empty"}))
+}
+
+fn reference_to(pointer: &str) -> Value {
+    json!({"$ref": pointer})
+}
+
+// ---- the envelope ----
+
+#[test]
+fn a_success_has_exactly_these_fields() {
+    let workspace = Workspace::room();
+    let answer = workspace.call("scene.create", &json!({"id": "a", "kind": "empty"}), &[], 0);
+    let revision = workspace.revision();
+    assert_eq!(
+        answer,
+        json!({
+            "ok": true, "operation": "scene.create", "revision": revision,
+            "changes": {"entities": {"added": ["a"]}}, "result": {"id": "a"}, "warnings": []
+        })
+    );
+    // A query changes nothing.
+    let answer = workspace.call("scene.inspect", &json!({"id": "a"}), &[], 0);
+    assert_eq!(answer["changes"], json!({}));
+    assert_eq!(answer["revision"], revision);
+    assert!(answer.get("dry_run").is_none(), "{answer}");
+    let answer = workspace.call("usd.export", &json!({"output": "a.usda"}), &[], 0);
+    assert_eq!(answer["changes"], json!({}));
+    // Without a project there is nothing that could change.
+    let answer = workspace.ok(&["ops", "list", "--limit", "1"]);
+    assert!(answer.get("changes").is_none(), "{answer}");
+    assert!(answer.get("revision").is_none(), "{answer}");
+}
+
+#[test]
+fn success_failure_and_usage_each_write_one_document() {
+    let workspace = Workspace::room();
+    for (arguments, exit) in [
+        (&["scene", "inspect", "--project", PROJECT][..], 0),
+        (
+            &["scene", "delete", "--project", PROJECT, "--id", "ghost"],
+            1,
+        ),
+        (&["scene", "delete", "--id", "floor"], 64),
+    ] {
+        let output = workspace.formora(arguments, b"");
+        assert_eq!(output.status.code(), Some(exit), "{arguments:?}");
+        // `from_slice` refuses a second value behind the first one.
+        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(answer["ok"], exit == 0, "{answer}");
+        assert_eq!(output.stdout.last(), Some(&b'\n'));
+    }
+}
+
+#[test]
+fn a_check_that_finds_problems_exits_with_2_and_changes_nothing() {
+    let workspace = Workspace::room();
+    let mut broken = json!(workspace.scene(PROJECT));
+    broken["active_camera"] = json!("ghost");
+    workspace.write(PROJECT, broken.to_string());
+    let before = workspace.hashes();
+    let answer = workspace.call("scene.diagnose", &json!({}), &[], 2);
+    assert_eq!(answer["ok"], true);
+    assert_eq!(answer["result"]["passed"], false);
+    assert_eq!(answer["changes"], json!({}));
+    assert_eq!(workspace.hashes(), before);
+}
+
+#[test]
+fn a_usage_error_names_the_operation_if_the_command_line_does() {
+    let workspace = Workspace::room();
+    let before = workspace.hashes();
+    for (arguments, operation) in [
+        (&["scene", "create", "--id", "a"][..], json!("scene.create")),
+        (&["ops", "run", "scene.create"], json!("scene.create")),
+        (
+            &["scene", "delete", "--project", PROJECT, "--colour", "1"],
+            json!("scene.delete"),
+        ),
+        (
+            &[
+                "scene",
+                "delete",
+                "--project",
+                PROJECT,
+                "--expect-revision",
+                "x",
+            ],
+            json!("scene.delete"),
+        ),
+        (
+            &[
+                "scene",
+                "delete",
+                "--project",
+                PROJECT,
+                "--expect-revision",
+                "-1",
+            ],
+            json!("scene.delete"),
+        ),
+        (
+            &["scene", "delete", "--project", PROJECT, "--expect-revision"],
+            json!("scene.delete"),
+        ),
+        (
+            &[
+                "scene",
+                "delete",
+                "--project",
+                PROJECT,
+                "--dry-run",
+                "--dry-run",
+            ],
+            json!("scene.delete"),
+        ),
+        (
+            &["ops", "list", "--expect-revision", "1"],
+            json!("ops.list"),
+        ),
+        (&["scenes", "create"], Value::Null),
+        (&["mesh", "explode"], Value::Null),
+        (&["ops"], Value::Null),
+        // Its target is not registered yet.
+        (&["undo", "--project", PROJECT], Value::Null),
+    ] {
+        workspace.usage(arguments);
+        let answer = workspace.answer(arguments, b"", 64);
+        assert_eq!(answer["operation"], operation, "{arguments:?}");
+    }
+    assert_eq!(workspace.hashes(), before);
+}
+
+#[test]
+fn a_failed_import_has_its_stage_and_hashes_in_details() {
+    let workspace = Workspace::new();
+    let manifest = workspace.read("model/manifest.json");
+    let mut input = json!({
+        "manifest": "model/manifest.json", "expected_manifest_sha256": "0".repeat(64),
+        "output": "imported"
+    });
+    let arguments = ["ops", "run", "model.import", "--input", "-"];
+    let run = |input: &Value| workspace.error(&arguments, input.to_string().as_bytes());
+    assert_eq!(
+        run(&input)["details"],
+        json!({"stage": "manifest_hash", "observed_manifest_sha256": sha256(&manifest)})
+    );
+    input["expected_manifest_sha256"] = json!(sha256(&manifest));
+    workspace.write("model/model.scene.json", "[]");
+    assert_eq!(
+        run(&input)["details"],
+        json!({
+            "stage": "scene_hash", "observed_manifest_sha256": sha256(&manifest),
+            "observed_scene_sha256": sha256(b"[]")
+        })
+    );
+    input["manifest"] = json!("absent.json");
+    assert_eq!(run(&input)["details"], json!({"stage": "read_manifest"}));
+    // Other errors have none.
+    let error = workspace.error(&["ops", "describe", "no.such"], b"");
+    assert!(error.get("details").is_none(), "{error}");
+}
+
+// ---- changes ----
+
+#[test]
+fn changes_compare_documents_without_knowing_their_fields() {
+    let before = json!({
+        "revision": 1, "name": "a", "gone": {"x": 1}, "list": [1, 2, 3], "none": null,
+        "later": {"keep": 1, "edit": 1, "drop": 1}
+    });
+    let after = json!({
+        "revision": 2, "name": "b", "list": [1, 9], "empty": {}, "nothing": [],
+        "later": {"keep": 1, "edit": 2, "b": 1, "a": 1}
+    });
+    assert_eq!(
+        between(&before, &after),
+        json!({
+            "fields": {"changed": ["name"]},
+            "gone": {"removed": ["x"]},
+            "later": {"added": ["a", "b"], "changed": ["edit"], "removed": ["drop"]},
+            "list": {"changed": [1], "removed": [2]}
+        })
+    );
+    assert_eq!(between(&before, &before), json!({}));
+    // Indices are numbers, so 2 stands before 10.
+    let longer = json!({"list": (0..12).collect::<Vec<_>>()});
+    assert_eq!(
+        between(&json!({}), &longer),
+        json!({"list": {"added": (0..12).collect::<Vec<_>>()}})
+    );
+}
+
+/// Every kind of part of the scene, each with the changes of one edit.
+fn edits() -> Vec<(&'static str, Value, Value)> {
+    let asset = json!({"vertices": {}, "triangles": {}, "material_slots": []});
+    vec![
+        (
+            "scene.create",
+            json!({"id": "a", "kind": "empty"}),
+            json!({"entities": {"added": ["a"]}}),
+        ),
+        (
+            "scene.set_transform",
+            json!({"id": "a", "translation": [1, 0, 0]}),
+            json!({"entities": {"changed": ["a"]}}),
+        ),
+        (
+            "scene.set_transform",
+            json!({"id": "a", "translation": [1, 0, 0]}),
+            json!({}),
+        ),
+        (
+            "material.set",
+            json!({"id": "m", "base_color": [1, 0, 0, 1], "roughness": 1, "metallic": 0}),
+            json!({"materials": {"added": ["m"]}}),
+        ),
+        // The scene has no field for mesh assets before the first one and after the last.
+        (
+            "mesh.set_asset",
+            json!({"mesh": "s", "asset": asset}),
+            json!({"mesh_assets": {"added": ["s"]}}),
+        ),
+        (
+            "mesh.delete_asset",
+            json!({"mesh": "s"}),
+            json!({"mesh_assets": {"removed": ["s"]}}),
+        ),
+        (
+            "door.create",
+            json!({"id": "d", "entity": "a", "closed_rotation": [0, 0, 1, 0], "open_rotation": [0, 0, 0, 1], "duration_seconds": 1}),
+            json!({"doors": {"added": ["d"]}, "entities": {"changed": ["a"]}}),
+        ),
+        (
+            "annotation.add",
+            json!({"text": "note"}),
+            json!({"annotations": {"added": [0]}}),
+        ),
+        (
+            "scene.set_active_camera",
+            json!({}),
+            json!({"fields": {"changed": ["active_camera"]}}),
+        ),
+        (
+            "scene.advance",
+            json!({"seconds": 0.5}),
+            json!({"fields": {"changed": ["time_seconds"]}}),
+        ),
+        (
+            "scene.create",
+            json!({"id": "b", "kind": "empty"}),
+            json!({"entities": {"added": ["b"]}}),
+        ),
+        (
+            "scene.delete",
+            json!({"id": "b"}),
+            json!({"entities": {"removed": ["b"]}}),
+        ),
+    ]
+}
+
+#[test]
+fn a_dry_run_reports_the_changes_of_the_real_call_and_writes_nothing() {
+    let workspace = Workspace::room();
+    for (name, input, changes) in edits() {
+        let before = workspace.hashes();
+        let revision = workspace.revision();
+        let dry = workspace.call(name, &input, &["--dry-run"], 0);
+        assert_eq!(workspace.hashes(), before, "{name}");
+        assert_eq!(dry["dry_run"], true, "{dry}");
+        assert_eq!(dry["revision"], revision, "{name}");
+        assert_eq!(dry["changes"], changes, "{name} {input}");
+        let real = workspace.call(name, &input, &[], 0);
+        assert_eq!(real["changes"], dry["changes"], "{name}");
+        assert_eq!(real["result"], dry["result"], "{name}");
+        assert_eq!(real["warnings"], dry["warnings"], "{name}");
+        assert_eq!(real["revision"], revision + 1, "{name}");
+    }
+}
+
+#[test]
+fn a_dry_run_needs_no_lock_and_fails_like_the_real_call() {
+    let workspace = Workspace::room();
+    let before = workspace.files();
+    let session = Session::open(&workspace.path(PROJECT)).unwrap();
+    let input = json!({"seconds": 1});
+    let answer = workspace.call("scene.advance", &input, &["--dry-run"], 0);
+    assert_eq!(answer["dry_run"], true);
+    drop(session);
+    let ghost = json!({"id": "ghost"});
+    let dry = workspace.call("scene.delete", &ghost, &["--dry-run"], 1);
+    assert_eq!(dry, workspace.call("scene.delete", &ghost, &[], 1));
+    // The real call takes the lock, but no file with content changes.
+    assert!(workspace.files() == before);
+    // With `false` it is a normal call.
+    let revision = workspace.revision();
+    let answer = workspace.call("scene.advance", &input, &["--dry-run", "false"], 0);
+    assert!(answer.get("dry_run").is_none(), "{answer}");
+    assert_eq!(workspace.revision(), revision + 1);
+}
+
+#[test]
+fn an_external_operation_has_no_dry_run() {
+    let workspace = Workspace::room();
+    let before = workspace.hashes();
+    for (name, input) in [
+        ("usd.export", json!({"output": "a.usda"})),
+        ("render.image", json!({"output": "a.png"})),
+    ] {
+        let answer = workspace.call(name, &input, &["--dry-run"], 1);
+        assert_eq!(answer["error"]["code"], "input.unsupported", "{answer}");
+    }
+    let manifest = sha256(&workspace.read("model/manifest.json"));
+    let answer = workspace.answer(
+        &[
+            "model",
+            "import",
+            "--manifest",
+            "model/manifest.json",
+            "--expected-manifest-sha256",
+            &manifest,
+            "--output",
+            "imported",
+            "--dry-run",
+        ],
+        b"",
+        1,
+    );
+    assert_eq!(answer["error"]["code"], "input.unsupported", "{answer}");
+    assert_eq!(workspace.hashes(), before);
+}
+
+// ---- the expected revision ----
+
+#[test]
+fn another_revision_than_the_expected_one_is_a_conflict() {
+    // The demo room is at revision 1.
+    let workspace = Workspace::room();
+    for _ in 0..2 {
+        workspace.call("scene.advance", &json!({"seconds": 1}), &[], 0);
+    }
+    assert_eq!(workspace.revision(), 3);
+    let advance = json!({"seconds": 1});
+    let batch = json!({"operations": [create("a")]});
+    for (name, input, options) in [
+        ("scene.advance", &advance, &["--expect-revision", "2"][..]),
+        ("scene.advance", &advance, &["--expect-revision", "9"]),
+        (
+            "scene.advance",
+            &advance,
+            &["--expect-revision", "2", "--dry-run"],
+        ),
+        ("scene.inspect", &json!({}), &["--expect-revision", "2"]),
+        ("batch.run", &batch, &["--expect-revision", "2"]),
+    ] {
+        let before = workspace.files();
+        let answer = workspace.call(name, input, options, 1);
+        assert_eq!(answer["error"]["code"], "revision.conflict", "{answer}");
+        assert_eq!(answer["error"]["path"], "", "{answer}");
+        let message = answer["error"]["message"].as_str().unwrap();
+        assert!(message.contains('3'), "{message}");
+        assert!(workspace.files() == before, "{name} changed a file");
+    }
+    let answer = workspace.call("scene.advance", &advance, &["--expect-revision", "3"], 0);
+    assert_eq!(answer["revision"], 4);
+    let answer = workspace.call("batch.run", &batch, &["--expect-revision", "4"], 0);
+    assert_eq!(answer["revision"], 5);
+}
+
+#[test]
+fn the_help_of_an_edit_has_the_options_of_a_call() {
+    let workspace = Workspace::new();
+    let help = |arguments: &[&str]| {
+        let output = workspace.formora(arguments, b"");
+        assert_eq!(output.status.code(), Some(0), "{arguments:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for arguments in [&["scene", "delete", "--help"][..], &["batch", "--help"]] {
+        let text = help(arguments);
+        assert!(text.contains("--dry-run"), "{text}");
+        assert!(text.contains("--expect-revision"), "{text}");
+    }
+    assert!(!help(&["usd", "export", "--help"]).contains("--dry-run"));
+    assert!(!help(&["ops", "list", "--help"]).contains("--expect-revision"));
+}
+
+#[test]
+fn a_field_cannot_have_the_name_of_an_option_of_a_call() {
+    #[derive(Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Taken {
+        /// Taken.
+        #[allow(dead_code)]
+        dry_run: Option<bool>,
+        /// Taken.
+        #[allow(dead_code)]
+        expect_revision: Option<u64>,
+    }
+    fn run(_: &mut QueryContext, _: Taken) -> OperationResult<u64> {
+        Ok(0)
+    }
+    let mut registry = Registry::new();
+    let operation = Operation::query("test.taken", "Take the names", run).example(json!({}));
+    registry.add(operation).unwrap();
+    let found = registry.audit().join("\n");
+    assert!(found.contains("dry_run is reserved"), "{found}");
+    assert!(found.contains("expect_revision is reserved"), "{found}");
+}
+
+// ---- the call that every frontend makes ----
+
+#[test]
+fn the_library_gives_nothing_to_save_after_a_dry_run() {
+    let registry = registry().unwrap();
+    let scene = Scene {
+        revision: 7,
+        ..Scene::default()
+    };
+    let project = Some(Project {
+        scene: &scene,
+        path: None,
+    });
+    let input = json!({"id": "a", "kind": "empty"});
+    let options = |dry_run, expect_revision| Options {
+        dry_run,
+        expect_revision,
+    };
+    let dry = registry
+        .call(
+            "scene.create",
+            input.clone(),
+            project,
+            options(true, Some(7)),
+        )
+        .unwrap();
+    assert!(dry.scene.is_none());
+    assert_eq!(dry.revision, Some(7));
+    let real = registry
+        .call("scene.create", input.clone(), project, Options::default())
+        .unwrap();
+    assert_eq!(real.scene.as_ref().unwrap().revision, 8);
+    assert_eq!(real.revision, Some(8));
+    assert_eq!(real.changes, dry.changes);
+    assert_eq!(real.changes, Some(json!({"entities": {"added": ["a"]}})));
+    let query = registry
+        .call("scene.inspect", json!({}), project, Options::default())
+        .unwrap();
+    assert!(query.scene.is_none());
+    assert_eq!(query.changes, Some(json!({})));
+    let without = registry
+        .call("ops.list", json!({}), project, Options::default())
+        .unwrap();
+    assert_eq!((without.revision, without.changes), (None, None));
+    for (name, input, options, code) in [
+        (
+            "scene.create",
+            input,
+            options(false, Some(6)),
+            "revision.conflict",
+        ),
+        (
+            "ops.list",
+            json!({}),
+            options(false, Some(7)),
+            "input.unsupported",
+        ),
+        (
+            "usd.export",
+            json!({"output": "never.usda"}),
+            options(true, None),
+            "input.unsupported",
+        ),
+    ] {
+        let error = registry.call(name, input, project, options).unwrap_err();
+        assert_eq!(error.code.as_str(), code, "{name}");
+    }
+}
+
+// ---- batch ----
+
+#[test]
+fn a_batch_of_three_edits_is_one_revision() {
+    let workspace = Workspace::room();
+    let revision = workspace.revision();
+    let answer = workspace.batch(json!([create("b"), create("c"), create("a")]));
+    assert_eq!(answer["operation"], "batch.run");
+    assert_eq!(answer["revision"], revision + 1);
+    assert_eq!(workspace.revision(), revision + 1);
+    assert_eq!(
+        answer["result"],
+        json!({"results": [{"id": "b"}, {"id": "c"}, {"id": "a"}]})
+    );
+    assert_eq!(
+        answer["changes"],
+        json!({"entities": {"added": ["a", "b", "c"]}})
+    );
+}
+
+#[test]
+fn a_batch_that_fails_at_the_seventh_step_changes_nothing() {
+    let workspace = Workspace::room();
+    let revision = workspace.revision();
+    let mut steps: Vec<_> = (0..10).map(|i| create(&format!("e{i}"))).collect();
+    steps[6] = step("scene.delete", json!({"id": "ghost"}));
+    let error = workspace.batch_error(json!(steps), "entity.not_found", "/operations/6/input/id");
+    assert!(error["message"].as_str().unwrap().contains("ghost"));
+    assert_eq!(workspace.revision(), revision);
+}
+
+#[test]
+fn a_batch_saves_and_reports_only_the_difference() {
+    let workspace = Workspace::room();
+    let answer = workspace.batch(json!([
+        create("a"),
+        step("scene.delete", json!({"id": "a"}))
+    ]));
+    assert_eq!(answer["changes"], json!({}));
+    assert_eq!(answer["revision"], 2);
+    // Queries see the scene of the step before, and the revision that the batch will save.
+    let inspect = step("scene.inspect", json!({}));
+    let answer = workspace.batch(json!([inspect, create("b"), inspect]));
+    let results = &answer["result"]["results"];
+    assert_eq!(results[0]["revision"], 2);
+    assert!(results[0]["scene"]["entities"].get("b").is_none());
+    assert_eq!(results[2]["revision"], 3);
+    assert!(results[2]["scene"]["entities"].get("b").is_some());
+}
+
+#[test]
+fn a_batch_of_queries_saves_nothing() {
+    let workspace = Workspace::room();
+    let before = workspace.read(PROJECT);
+    // A step without an input, and an operation without a project.
+    let answer = workspace.batch(json!([
+        {"operation": "scene.inspect"},
+        step("ops.describe", json!({"name": "scene.create"}))
+    ]));
+    assert_eq!(answer["revision"], 1);
+    assert_eq!(answer["changes"], json!({}));
+    assert_eq!(answer["result"]["results"][1]["name"], "scene.create");
+    assert_eq!(workspace.read(PROJECT), before);
+}
+
+#[test]
+fn a_batch_has_the_warnings_of_its_steps() {
+    let workspace = Workspace::room();
+    let asset = json!({
+        "vertices": {"a": [0, 0, 0], "b": [1, 1, 0], "c": [1, 0, 0], "d": [0, 1, 0]},
+        "triangles": {},
+        "edges": {"ab": ["a", "b"], "bc": ["b", "c"], "cd": ["c", "d"], "da": ["d", "a"]},
+        "polygons": {"face": {
+            "vertices": ["a", "b", "c", "d"], "uv_layers": {}, "corner_normals": null,
+            "normal": null, "smooth": false, "material_slot": null
+        }},
+        "material_slots": []
+    });
+    let answer = workspace.batch(json!([
+        step("mesh.set_asset", json!({"mesh": "bow", "asset": asset})),
+        create("a")
+    ]));
+    let warnings = answer["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{answer}");
+    assert_eq!(warnings[0]["code"], "mesh.self_intersecting_polygon");
+}
+
+#[test]
+fn a_dry_run_of_a_batch_has_the_changes_of_the_batch() {
+    let workspace = Workspace::room();
+    let input = json!({"operations": [
+        create("a"),
+        step("annotation.add", json!({"text": "n", "entity": reference_to("/results/0/id")}))
+    ]});
+    let before = workspace.hashes();
+    let dry = workspace.call("batch.run", &input, &["--dry-run"], 0);
+    assert_eq!(workspace.hashes(), before);
+    assert_eq!(dry["dry_run"], true);
+    assert_eq!(dry["revision"], 1);
+    let real = workspace.call("batch.run", &input, &[], 0);
+    assert_eq!(dry["changes"], real["changes"]);
+    assert_eq!(dry["result"], real["result"]);
+}
+
+#[test]
+fn a_reference_takes_a_value_of_an_earlier_result() {
+    let workspace = Workspace::room();
+    let time = reference_to("/results/1/time_seconds");
+    let answer = workspace.batch(json!([
+        create("a"),
+        step("scene.advance", json!({"seconds": 2})),
+        // As a number, inside a list, and as text.
+        step("scene.advance", json!({"seconds": time})),
+        step(
+            "scene.create",
+            json!({"id": "b", "kind": "empty", "parent": reference_to("/results/0/id"), "translation": [0, 0, time]})
+        ),
+        // As the whole input.
+        step("scene.delete", reference_to("/results/3"))
+    ]));
+    assert_eq!(answer["result"]["results"][2]["time_seconds"], 4.0);
+    assert_eq!(answer["changes"]["entities"], json!({"added": ["a"]}));
+}
+
+#[test]
+fn a_bad_reference_has_its_own_code_and_path() {
+    let workspace = Workspace::room();
+    for pointer in [
+        json!("/results/1/id"),
+        json!("/results/2/id"),
+        json!("/results/0/nothing"),
+        json!("/results/0/id/0"),
+        json!("/results/x/id"),
+        json!("/results/-1/id"),
+        json!("/results/99999999999999999999/id"),
+        json!("/results"),
+        json!("/other/0/id"),
+        json!("results/0/id"),
+        json!(""),
+        json!(0),
+        json!(null),
+    ] {
+        let parent = json!({"$ref": pointer});
+        let second = json!({"id": "b", "kind": "empty", "parent": parent});
+        workspace.batch_error(
+            json!([create("a"), step("scene.create", second)]),
+            "input.bad_reference",
+            "/operations/1/input/parent",
+        );
+    }
+    // With a second key it is an ordinary object, which this field does not take.
+    let parent = json!({"$ref": "/results/0/id", "x": 1});
+    workspace.batch_error(
+        json!([
+            create("a"),
+            step(
+                "scene.create",
+                json!({"id": "b", "kind": "empty", "parent": parent})
+            )
+        ]),
+        "input.invalid",
+        "/operations/1/input/parent",
+    );
+}
+
+#[test]
+fn an_error_of_a_step_names_the_step() {
+    let workspace = Workspace::room();
+    let good = create("a");
+    for (second, code, path) in [
+        (
+            step("scene.creat", json!({})),
+            "op.not_found",
+            "/operations/1/operation",
+        ),
+        (
+            step("usd.export", json!({"output": "a.usda"})),
+            "input.unsupported",
+            "/operations/1/operation",
+        ),
+        (
+            step("batch.run", json!({"operations": [create("z")]})),
+            "input.unsupported",
+            "/operations/1/operation",
+        ),
+        (
+            step(
+                "scene.create",
+                json!({"id": "b", "kind": "cube", "size": [0, 1, 1]}),
+            ),
+            "input.invalid",
+            "/operations/1/input/size/0",
+        ),
+        (
+            step(
+                "scene.create",
+                json!({"id": "b", "kind": "empty", "colour": 1}),
+            ),
+            "input.unknown_field",
+            "/operations/1/input/colour",
+        ),
+        (
+            step("ops.describe", json!({"name": "no.such"})),
+            "op.not_found",
+            "/operations/1/input/name",
+        ),
+        (create("a"), "entity.exists", "/operations/1/input/id"),
+        // The path of the single call is empty.
+        (
+            step("scene.delete", json!({"id": "camera"})),
+            "scene.invalid",
+            "/operations/1",
+        ),
+        // The step itself is wrong.
+        (
+            json!({"input": {}}),
+            "input.invalid",
+            "/operations/1/operation",
+        ),
+        (
+            json!({"operation": "scene.inspect", "extra": 1}),
+            "input.unknown_field",
+            "/operations/1/extra",
+        ),
+        (
+            json!({"operation": "scene.inspect", "input": []}),
+            "input.invalid",
+            "/operations/1/input",
+        ),
+        (json!(1), "input.invalid", "/operations/1"),
+    ] {
+        workspace.batch_error(json!([good, second]), code, path);
+    }
+    workspace.batch_error(json!([]), "input.invalid", "/operations");
+    // Each step is checked, so a later one cannot repair what an earlier one breaks.
+    workspace.batch_error(
+        json!([
+            step("scene.delete", json!({"id": "camera"})),
+            step("scene.set_active_camera", json!({}))
+        ]),
+        "scene.invalid",
+        "/operations/0",
+    );
+}
+
+#[test]
+fn a_batch_has_at_most_1000_steps() {
+    let workspace = Workspace::room();
+    let advance = step("scene.advance", json!({"seconds": 1}));
+    workspace.batch_error(
+        json!(vec![advance.clone(); 1001]),
+        "limit.exceeded",
+        "/operations",
+    );
+    let answer = workspace.batch(json!(vec![advance; 1000]));
+    assert_eq!(answer["revision"], 2);
+    assert_eq!(workspace.scene(PROJECT).time_seconds, 1000.0);
+}
+
+/// A room with one note of 1 MiB, so that a few steps reach a limit.
+fn large_room() -> Workspace {
+    let workspace = Workspace::room();
+    let mut scene = json!(workspace.scene(PROJECT));
+    scene["annotations"] =
+        json!([{"entity": null, "position": [0, 0, 0], "text": "x".repeat(MIB)}]);
+    workspace.write(PROJECT, scene.to_string());
+    workspace
+}
+
+#[test]
+fn the_results_of_a_batch_are_bounded() {
+    let workspace = large_room();
+    let inspect = step("scene.inspect", json!({}));
+    // Each result is a little over 1 MiB, so the sixteenth is one too many.
+    workspace.batch_error(json!(vec![inspect; 20]), "limit.exceeded", "/operations/15");
+}
+
+#[test]
+fn the_warnings_of_a_batch_are_bounded() {
+    let workspace = Workspace::room();
+    // A bow tie many times over. Long IDs make each warning large, so that few steps reach
+    // the limit.
+    let polygon = json!({
+        "vertices": ["a", "b", "c", "d"], "uv_layers": {}, "corner_normals": null,
+        "normal": null, "smooth": false, "material_slot": null
+    });
+    let polygons: serde_json::Map<_, _> = (0..2000)
+        .map(|i| (format!("{i:0>128}"), polygon.clone()))
+        .collect();
+    let asset = json!({
+        "vertices": {"a": [0, 0, 0], "b": [1, 1, 0], "c": [1, 0, 0], "d": [0, 1, 0]},
+        "triangles": {},
+        "edges": {"ab": ["a", "b"], "bc": ["b", "c"], "cd": ["c", "d"], "da": ["d", "a"]},
+        "polygons": polygons,
+        "material_slots": []
+    });
+    let input = json!({"mesh": "bow", "asset": asset});
+    let single = workspace.call("mesh.set_asset", &input, &[], 0);
+    let warnings = single["warnings"].as_array().unwrap();
+    let bytes: usize = warnings.iter().map(|w| w.to_string().len()).sum();
+    // Every change of a vertex warns about all of these polygons again.
+    let change = step(
+        "mesh.set_vertices",
+        json!({"mesh": "bow", "positions": {"a": [0, 0, 0]}}),
+    );
+    let over = 16 * MIB / bytes;
+    let path = format!("/operations/{over}");
+    workspace.batch_error(json!(vec![change; over + 1]), "limit.exceeded", &path);
+}
+
+#[test]
+fn references_cannot_make_the_inputs_larger_than_the_limit() {
+    let workspace = large_room();
+    let inspect = step("scene.inspect", json!({}));
+    let note = reference_to("/results/0/scene/annotations/0/text");
+    let add = step("annotation.add", json!({"text": note}));
+    let mut steps = vec![inspect.clone()];
+    steps.resize(21, add);
+    // The inputs of the steps 1 to 16 are over 16 MiB together.
+    workspace.batch_error(json!(steps), "limit.exceeded", "/operations/16/input");
+    // Also in one input, which the schema would refuse later.
+    let many = step("annotation.add", json!({"text": vec![note; 2000]}));
+    workspace.batch_error(
+        json!([inspect, many]),
+        "limit.exceeded",
+        "/operations/1/input",
+    );
+}
+
+#[test]
+fn random_bytes_as_a_batch_are_always_an_error_with_a_code() {
+    let workspace = Workspace::room();
+    let arguments = ["batch", "--project", PROJECT, "--input", "-"];
+    let before = workspace.files();
+    for seed in 0..100_u64 {
+        // SplitMix64.
+        let mut state = seed;
+        let mut next = move || {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        };
+        let bytes: Vec<u8> = (0..next() % 256).map(|_| next() as u8).collect();
+        let output = workspace.formora(&arguments, &bytes);
+        assert_eq!(output.status.code(), Some(1), "seed {seed}: {output:?}");
+        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let code = answer["error"]["code"].as_str().unwrap();
+        assert!(Code::from_name(code).is_some(), "seed {seed}: {code}");
+    }
+    assert!(workspace.files() == before);
+}
+
+#[test]
+fn the_example_of_the_page_does_what_it_says() {
+    let page = repository_file("docs/operations.md");
+    let block = |mark: &str| {
+        let after = page.split_once(mark).expect("the page has the mark").1;
+        let block = after.split_once("```json\n").unwrap().1;
+        block.split_once("```").unwrap().0.to_owned()
+    };
+    let workspace = Workspace::empty();
+    workspace.write("batch.json", block("<!-- batch example -->"));
+    let answer = workspace.ok(&["batch", "--project", "new.json", "--input", "batch.json"]);
+    let expected: Value = serde_json::from_str(&block("<!-- batch answer -->")).unwrap();
+    assert_eq!(answer, expected);
+}
+
+// ---- aliases ----
+
+#[test]
+fn an_alias_appears_when_its_target_is_registered() {
+    #[derive(Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Nothing {}
+    fn run(_: &mut QueryContext, _: Nothing) -> OperationResult<u64> {
+        Ok(0)
+    }
+    let mut registry = Registry::new();
+    registry.alias("stop", "test.stop").unwrap();
+    // Declared before its target.
+    registry.alias("go", "test.go").unwrap();
+    assert!(registry.aliases().is_empty());
+    let operation = Operation::query("test.go", "Go", run).example(json!({}));
+    registry.add(operation).unwrap();
+    assert_eq!(registry.aliases(), [("go", "test.go")]);
+    assert_eq!(
+        registry.alias("go", "test.other"),
+        Err(RegistrationError::DuplicateName("go".into()))
+    );
+    for name in ["", "Go", "two words", "test.go", "--go", "ops"] {
+        assert_eq!(
+            registry.alias(name, "test.go"),
+            Err(RegistrationError::InvalidName(name.into())),
+            "{name:?}"
+        );
+    }
+}
+
+#[test]
+fn batch_is_the_only_alias_so_far() {
+    let registry = registry().unwrap();
+    assert_eq!(registry.aliases(), [("batch", "batch.run")]);
+    let text = reference(&registry);
+    let aliases = text.split_once("## Aliases").expect("a section").1;
+    assert!(aliases.contains("| `batch` | `batch.run` |"), "{aliases}");
+    assert!(!aliases.contains("history.undo"), "{aliases}");
+}
+
+#[test]
+fn the_alias_and_the_domain_command_are_the_same() {
+    let steps = json!([create("a")]).to_string();
+    let (alias, domain) = (Workspace::room(), Workspace::room());
+    let options = ["--project", PROJECT, "--operations", &steps];
+    let first = alias.ok(&[&["batch"], &options[..]].concat());
+    let second = domain.ok(&[&["batch", "run"], &options[..]].concat());
+    assert_eq!(first, second);
+    assert_eq!(first["operation"], "batch.run");
+    assert!(alias.read(PROJECT) == domain.read(PROJECT));
+}
+
+// ---- every error code ----
+
+/// Codes that only warnings have: no call can fail with them.
+const WARNINGS: [&str; 5] = [
+    "mesh.collapsed_polygon_corners",
+    "mesh.degenerate_polygon",
+    "mesh.self_intersecting_polygon",
+    "usd.corner_colors_not_shaded",
+    "usd.ignored",
+];
+
+/// Codes that the table of this build does not run.
+const NOT_RUN: [&str; 2] = [
+    // Only a machine without a graphics adapter has it.
+    "render.no_adapter",
+    // A build has one of these two, by its features. scripts/verify.sh runs the table with
+    // every feature and with none.
+    if cfg!(feature = "preview") {
+        "render.unavailable"
+    } else {
+        "render.input_invalid"
+    },
+];
+
+#[derive(Default)]
+struct Table(BTreeSet<String>);
+
+impl Table {
+    /// One failure: its code, exit code 1 and no file of the workspace changed.
+    #[track_caller]
+    fn run(&mut self, code: &str, workspace: &Workspace, name: &str, input: &Value) {
+        let mut arguments = vec!["ops", "run", name, "--input", "-"];
+        let registry = registry().unwrap();
+        if registry
+            .find(name)
+            .is_ok_and(|operation| operation.project() != formora::operation::ProjectUse::None)
+        {
+            arguments.extend(["--project", PROJECT]);
+        }
+        let error = workspace.error(&arguments, input.to_string().as_bytes());
+        assert_eq!(error["code"], code, "{name} {input:.300}: {error}");
+        self.0.insert(code.into());
+    }
+}
+
+/// A material project whose `project.json` and scene are changed, and the input for it.
+fn material(
+    edit_project: impl FnOnce(&mut Value),
+    edit_scene: Option<fn(&mut Value)>,
+) -> (Workspace, Value) {
+    let workspace = Workspace::room();
+    let mut project: Value =
+        serde_json::from_slice(&workspace.read("texture/project.json")).unwrap();
+    if let Some(edit) = edit_scene {
+        let mut scene: Value =
+            serde_json::from_slice(&workspace.read("texture/uv_panel.scene.json")).unwrap();
+        edit(&mut scene);
+        workspace.write("texture/uv_panel.scene.json", scene.to_string());
+        project["scene"]["sha256"] = json!(sha256(&workspace.read("texture/uv_panel.scene.json")));
+    }
+    edit_project(&mut project);
+    workspace.write("texture/project.json", project.to_string());
+    let input = json!({
+        "file": "texture/project.json",
+        "expected_project_sha256": sha256(&workspace.read("texture/project.json"))
+    });
+    (workspace, input)
+}
+
+/// A model package whose manifest and scene are changed, and the input to import it.
+fn model(edit_manifest: impl FnOnce(&mut Value), scene: Option<String>) -> (Workspace, Value) {
+    let workspace = Workspace::room();
+    let mut manifest: Value =
+        serde_json::from_slice(&workspace.read("model/manifest.json")).unwrap();
+    if let Some(scene) = scene {
+        manifest["scene_sha256"] = json!(sha256(scene.as_bytes()));
+        workspace.write("model/model.scene.json", scene);
+    }
+    edit_manifest(&mut manifest);
+    workspace.write("model/manifest.json", manifest.to_string());
+    let input = json!({
+        "manifest": "model/manifest.json",
+        "expected_manifest_sha256": sha256(&workspace.read("model/manifest.json")),
+        "output": "imported"
+    });
+    (workspace, input)
+}
+
+fn model_scene(edit: impl FnOnce(&mut Value)) -> String {
+    let mut scene: Value =
+        serde_json::from_str(&repository_file("tests/fixtures/model/model.scene.json")).unwrap();
+    edit(&mut scene);
+    scene.to_string()
+}
+
+fn with(input: &Value, field: &str, value: Value) -> Value {
+    let mut input = input.clone();
+    input[field] = value;
+    input
+}
+
+fn scene_failures(table: &mut Table) {
+    let room = Workspace::room();
+    let turn = json!([0, 0, 0, 1]);
+    let door = json!({"id": "front_door", "entity": "floor", "closed_rotation": turn, "open_rotation": turn, "duration_seconds": 1});
+    for (code, name, input) in [
+        ("door.exists", "door.create", door),
+        (
+            "door.not_found",
+            "door.trigger",
+            json!({"id": "ghost", "open": true}),
+        ),
+        (
+            "entity.exists",
+            "scene.create",
+            json!({"id": "floor", "kind": "empty"}),
+        ),
+        ("entity.not_found", "scene.delete", json!({"id": "ghost"})),
+        ("input.invalid", "scene.advance", json!({"seconds": -1})),
+        ("input.unknown_field", "scene.advance", json!({"second": 1})),
+        (
+            "material.not_found",
+            "scene.create",
+            json!({"id": "a", "kind": "cube", "material": "ghost"}),
+        ),
+        (
+            "mesh.not_found",
+            "mesh.delete_asset",
+            json!({"mesh": "ghost"}),
+        ),
+        ("op.not_found", "no.such", json!({})),
+        ("scene.invalid", "scene.delete", json!({"id": "camera"})),
+    ] {
+        table.run(code, &room, name, &input);
+    }
+}
+
+fn project_failures(table: &mut Table) {
+    let room = Workspace::room();
+    let session = Session::open(&room.path(PROJECT)).unwrap();
+    table.run(
+        "project.locked",
+        &room,
+        "scene.advance",
+        &json!({"seconds": 1}),
+    );
+    drop(session);
+    std::fs::remove_file(room.path(PROJECT)).unwrap();
+    table.run("project.not_found", &room, "scene.inspect", &json!({}));
+    room.write(PROJECT, "not JSON");
+    table.run("project.corrupt", &room, "scene.inspect", &json!({}));
+    std::fs::remove_file(room.path(PROJECT)).unwrap();
+    std::fs::create_dir(room.path(PROJECT)).unwrap();
+    table.run("project.io", &room, "scene.inspect", &json!({}));
+    // The command line asks for --project first, so only a Rust caller gets this one.
+    let error = registry()
+        .unwrap()
+        .run("scene.inspect", json!({}), None)
+        .unwrap_err();
+    assert_eq!(error.code.as_str(), "project.required");
+    table.0.insert("project.required".into());
+}
+
+fn usd_failures(table: &mut Table) {
+    let room = Workspace::room();
+    room.write("taken.usda", "x");
+    for (code, input) in [
+        (
+            "usd.invalid_request",
+            json!({"output": "a.usda", "ids": []}),
+        ),
+        ("usd.output_exists", json!({"output": "taken.usda"})),
+        ("usd.unsupported_format", json!({"output": "a.usdc"})),
+        ("usd.write_failed", json!({"output": "absent/a.usda"})),
+    ] {
+        table.run(code, &room, "usd.export", &input);
+    }
+    room.call(
+        "scene.create",
+        &json!({"id": "huge", "kind": "cube", "size": [1e39, 1, 1]}),
+        &[],
+        0,
+    );
+    let input = json!({"output": "a.usda"});
+    table.run("usd.value_out_of_range", &room, "usd.export", &input);
+    // A project can have any name, also that of an export.
+    std::fs::copy(room.path(PROJECT), room.path("scene.usda")).unwrap();
+    let arguments = [
+        "usd",
+        "export",
+        "--project",
+        "scene.usda",
+        "--output",
+        "scene.usda",
+    ];
+    let error = room.error(&arguments, b"");
+    assert_eq!(error["code"], "usd.output_is_source", "{error}");
+    table.0.insert("usd.output_is_source".into());
+}
+
+fn render_failures(table: &mut Table) {
+    let room = Workspace::room();
+    room.write("taken.png", "x");
+    let size = json!({"output": "a.png", "width": 1});
+    table.run("render.size_limit", &room, "render.image", &size);
+    let taken = json!({"output": "taken.png"});
+    table.run("render.output_exists", &room, "render.image", &taken);
+    let folder = json!({"output": "absent/a.png"});
+    table.run("render.failed", &room, "render.image", &folder);
+    if cfg!(feature = "preview") {
+        let input = json!({"file": "absent.glb", "output": "a.png"});
+        table.run("render.input_invalid", &room, "render.glb", &input);
+    } else {
+        let input = json!({"output": "a.png"});
+        table.run("render.unavailable", &room, "render.image", &input);
+    }
+}
+
+fn material_failures(table: &mut Table) {
+    let inspect = "material.inspect";
+    let import = "material.import";
+    let code = |name: &str| format!("material.{name}");
+    let (workspace, input) = material(|_| {}, None);
+    let absent = with(&input, "file", json!("absent.json"));
+    table.run(&code("project_missing"), &workspace, inspect, &absent);
+    let hex = with(&input, "expected_project_sha256", json!("z".repeat(64)));
+    table.run(&code("invalid_request"), &workspace, inspect, &hex);
+    let other = with(&input, "expected_project_sha256", json!("0".repeat(64)));
+    table.run(&code("hash_mismatch"), &workspace, inspect, &other);
+    let exists = with(&input, "output", json!("texture"));
+    table.run(&code("output_exists"), &workspace, import, &exists);
+    let no_folder = with(&input, "output", json!("absent/out"));
+    table.run(&code("io_error"), &workspace, import, &no_folder);
+    let mut sample = input.clone();
+    sample["samples"] =
+        json!([{"entity": "ghost", "face": {"kind": "polygon", "id": "p0001"}, "uv": [0, 0]}]);
+    table.run(
+        &code("invalid_sample"),
+        &workspace,
+        "material.sample",
+        &sample,
+    );
+    for (file, name) in [
+        ("texture/uv_panel.scene.json", "scene_missing"),
+        ("texture/four-colors.png", "image_missing"),
+    ] {
+        let (workspace, input) = material(|_| {}, None);
+        std::fs::remove_file(workspace.path(file)).unwrap();
+        table.run(&code(name), &workspace, inspect, &input);
+    }
+    type Edit = fn(&mut Value);
+    let projects: [(&str, Edit); 7] = [
+        ("invalid_project", |p| p["surprise"] = json!(1)),
+        ("unsupported_profile", |p| {
+            p["project_profile"] = json!("other")
+        }),
+        ("unsupported_producer", |p| {
+            p["producer_commit"] = json!("other")
+        }),
+        ("invalid_path", |p| p["scene"]["path"] = json!("../a.json")),
+        ("invalid_binding", |p| {
+            p["bindings"]["fixture_white"]["filter"] = json!("linear")
+        }),
+        (
+            "closure_mismatch",
+            |p| {
+                p["images"]["two"] =
+                    json!({"path": "two.png", "sha256": "0".repeat(64), "color_space": "srgb"})
+            },
+        ),
+        ("invalid_roots", |p| p["roots"] = json!(["ghost"])),
+    ];
+    for (name, edit) in projects {
+        let (workspace, input) = material(edit, None);
+        table.run(&code(name), &workspace, inspect, &input);
+    }
+    let scenes: [(&str, Edit); 3] = [
+        ("invalid_scene", |s| s["surprise"] = json!(1)),
+        ("missing_uv", |s| {
+            s["mesh_assets"]["mesh_mesh"]["polygons"]["p0001"]["uv_layers"] = json!({})
+        }),
+        ("unsupported_scene_state", |s| s["time_seconds"] = json!(1)),
+    ];
+    for (name, edit) in scenes {
+        let (workspace, input) = material(|_| {}, Some(edit));
+        table.run(&code(name), &workspace, inspect, &input);
+    }
+    // A PNG with transparency, and no PNG at all.
+    let mut rgba = Vec::new();
+    let mut encoder = png::Encoder::new(&mut rgba, 1, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[0; 4]).unwrap();
+    writer.finish().unwrap();
+    for (name, bytes) in [
+        ("unsupported_image", rgba),
+        ("invalid_image", b"not PNG".to_vec()),
+    ] {
+        let hash = sha256(&bytes);
+        let (workspace, input) = material(|p| p["images"]["four"]["sha256"] = json!(hash), None);
+        workspace.write("texture/four-colors.png", bytes);
+        table.run(&code(name), &workspace, inspect, &input);
+    }
+}
+
+fn model_failures(table: &mut Table) {
+    let import = "model.import";
+    let code = |name: &str| format!("model.{name}");
+    let (workspace, input) = model(|_| {}, None);
+    for (name, field, value) in [
+        ("manifest_missing", "manifest", json!("absent.json")),
+        (
+            "invalid_request",
+            "expected_manifest_sha256",
+            json!("z".repeat(64)),
+        ),
+        (
+            "hash_mismatch",
+            "expected_manifest_sha256",
+            json!("0".repeat(64)),
+        ),
+        ("output_exists", "output", json!("model")),
+        ("io_error", "output", json!("absent/out")),
+    ] {
+        table.run(&code(name), &workspace, import, &with(&input, field, value));
+    }
+    std::fs::remove_file(workspace.path("model/model.scene.json")).unwrap();
+    table.run(&code("scene_missing"), &workspace, import, &input);
+    type Edit = fn(&mut Value);
+    let manifests: [(&str, Edit); 7] = [
+        ("invalid_manifest", |m| m["surprise"] = json!(1)),
+        ("unsupported_schema", |m| {
+            m["manifest_schema_version"] = json!(2)
+        }),
+        ("unsupported_profile", |m| {
+            m["scene_profile"] = json!("other")
+        }),
+        ("unsupported_producer", |m| {
+            m["producer_commit"] = json!("other")
+        }),
+        ("unsupported_units", |m| m["up_axis"] = json!("Y")),
+        ("unsupported_feature", |m| m["capabilities"] = json!([])),
+        ("invalid_roots", |m| m["roots"] = json!(["ghost"])),
+    ];
+    for (name, edit) in manifests {
+        let (workspace, input) = model(edit, None);
+        table.run(&code(name), &workspace, import, &input);
+    }
+    for (name, scene) in [
+        ("invalid_scene", "[]".to_owned()),
+        (
+            "unsupported_scene_state",
+            model_scene(|s| s["time_seconds"] = json!(1)),
+        ),
+        (
+            "closure_mismatch",
+            model_scene(|s| {
+                s["mesh_assets"]["extra"] = s["mesh_assets"]["plate"].clone();
+            }),
+        ),
+    ] {
+        let (workspace, input) = model(|_| {}, Some(scene));
+        table.run(&code(name), &workspace, import, &input);
+    }
+}
+
+/// The codes of the contract of a call.
+fn call_failures(table: &mut Table) {
+    let room = Workspace::room();
+    room.usage(&["scene", "delete"]);
+    table.0.insert("cli.usage".into());
+    let answer = room.call(
+        "scene.advance",
+        &json!({"seconds": 1}),
+        &["--expect-revision", "5"],
+        1,
+    );
+    assert_eq!(answer["error"]["code"], "revision.conflict", "{answer}");
+    table.0.insert("revision.conflict".into());
+    let steps = |step: Value| json!({"operations": [step]});
+    let external = steps(step("usd.export", json!({"output": "a.usda"})));
+    table.run("input.unsupported", &room, "batch.run", &external);
+    let bad = steps(step("scene.delete", reference_to("/results/0")));
+    table.run("input.bad_reference", &room, "batch.run", &bad);
+    let many = json!({"operations": vec![create("a"); 1001]});
+    table.run("limit.exceeded", &room, "batch.run", &many);
+}
+
+#[test]
+fn every_error_code_has_a_failure_that_changes_no_file() {
+    let mut table = Table::default();
+    scene_failures(&mut table);
+    project_failures(&mut table);
+    usd_failures(&mut table);
+    render_failures(&mut table);
+    material_failures(&mut table);
+    model_failures(&mut table);
+    call_failures(&mut table);
+    let mut covered = table.0;
+    covered.extend(WARNINGS.iter().chain(&NOT_RUN).map(ToString::to_string));
+    let all: BTreeSet<_> = Code::ALL.iter().map(ToString::to_string).collect();
+    assert_eq!(covered, all);
+}
+
+// ---- command lines at the edges ----
+
+#[test]
+fn a_command_that_does_not_exist_answers_like_an_operation() {
+    let workspace = Workspace::new();
+    for arguments in [
+        &[][..],
+        &["render", "--project", "a"],
+        &["usd", "--project", "a"],
+    ] {
+        workspace.usage(arguments);
+    }
+    // A command that is not an operation keeps its output.
+    let output = workspace.formora(&["baseline", "nothing"], b"");
+    assert_eq!(output.status.code(), Some(64));
+    assert_eq!(output.stdout, b"");
+    // An alias is listed in the usage text.
+    let output = workspace.formora(&["--help"], b"");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("formora batch [options]"), "{text}");
+}
+
+#[test]
+fn a_batch_needs_a_valid_project_also_for_a_diagnosis() {
+    let workspace = Workspace::room();
+    let mut broken = json!(workspace.scene(PROJECT));
+    broken["active_camera"] = json!("ghost");
+    workspace.write(PROJECT, broken.to_string());
+    let steps = json!([step("scene.diagnose", json!({}))]);
+    workspace.batch_error(steps, "scene.invalid", "");
+}

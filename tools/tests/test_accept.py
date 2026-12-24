@@ -279,20 +279,34 @@ class Steps(Harness):
 
 
 class Timeouts(Harness):
-    def spawner(self, mark, then):
-        """A command that starts a child which writes `mark` after one second."""
-        child = f"import time; time.sleep(1); open({str(mark)!r}, 'w').close()"
+    def spawner(self, beats, then):
+        """A command that starts a child which adds to the file `beats` while it lives."""
+        child = textwrap.dedent(f"""
+            import time
+            for _ in range(200):
+                with open({str(beats)!r}, 'a') as file:
+                    file.write('.')
+                time.sleep(0.1)
+        """)
         return py(f"""
             import subprocess, sys, time
             subprocess.Popen([sys.executable, '-c', {child!r}])
             {then}
         """)
 
+    def assert_ended(self, beats):
+        # Not "it was too slow to do something": on a busy machine the harness needs seconds too.
+        time.sleep(0.5)
+        before = beats.stat().st_size if beats.exists() else 0
+        time.sleep(1)
+        after = beats.stat().st_size if beats.exists() else 0
+        self.assertEqual(before, after, "a process of the step still runs")
+
     def test_timeout_ends_the_whole_process_tree_and_fails_the_step(self):
-        mark = self.tmp / "survived"
+        beats = self.tmp / "beats"
         self.case(f"""
             chain = case.chain('a')
-            chain.step('hangs', {self.spawner(mark, 'time.sleep(20)')}, timeout=0.4)
+            chain.step('hangs', {self.spawner(beats, 'time.sleep(20)')}, timeout=0.4)
             chain.step('after', {py('pass')})
         """)
         started = time.monotonic()
@@ -301,35 +315,32 @@ class Timeouts(Harness):
         self.assertLess(time.monotonic() - started, 10)
         self.assertEqual(self.statuses(run), {"a/hangs": "failed", "a/after": "skipped"})
         self.assertIn("timed out after 0.4", self.reason(run, "a/hangs"))
-        time.sleep(1.5)
-        self.assertFalse(mark.exists(), "a process of the step survived")
+        self.assert_ended(beats)
 
     @POSIX
     def test_process_left_by_a_finished_step_is_ended(self):
-        mark = self.tmp / "survived"
-        self.case(f"case.chain('a').step('leaves', {self.spawner(mark, 'pass')})")
+        beats = self.tmp / "beats"
+        self.case(f"case.chain('a').step('leaves', {self.spawner(beats, 'pass')})")
         run = self.accept("9.0")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        time.sleep(1.5)
-        self.assertFalse(mark.exists(), "a process of the step survived")
+        self.assert_ended(beats)
 
     @POSIX
     def test_timeout_ends_a_process_that_left_the_group(self):
-        mark = self.tmp / "survived"
-        hangs = self.spawner(mark, "time.sleep(20)").replace("])\\n", "], start_new_session=True)\\n")
+        beats = self.tmp / "beats"
+        hangs = self.spawner(beats, "time.sleep(20)").replace("])\\n", "], start_new_session=True)\\n")
         self.assertIn("start_new_session", hangs)
         self.case(f"case.chain('a').step('hangs', {hangs}, timeout=0.4)")
         run = self.accept("9.0")
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
-        time.sleep(1.5)
-        self.assertFalse(mark.exists(), "a process of the step survived")
+        self.assert_ended(beats)
 
     @POSIX
     def test_signal_to_the_harness_ends_the_running_steps(self):
-        mark = self.tmp / "survived"
+        beats = self.tmp / "beats"
         started = self.tmp / "started"
         self.case(f"""
-            case.chain('a').step('hangs', {self.spawner(mark, f"open({str(started)!r}, 'w').close(); time.sleep(20)")})
+            case.chain('a').step('hangs', {self.spawner(beats, f"open({str(started)!r}, 'w').close(); time.sleep(20)")})
         """)
         environment = dict(
             os.environ, ACCEPT_PYTHON=sys.executable, ACCEPT_CASES_DIR=str(self.cases), FORMORA_BIN=sys.executable
@@ -342,8 +353,7 @@ class Timeouts(Harness):
                 time.sleep(0.01)
             harness.send_signal(signal.SIGTERM)
             self.assertEqual(harness.wait(10), 128 + signal.SIGTERM)
-        time.sleep(1.5)
-        self.assertFalse(mark.exists(), "a process of the step survived")
+        self.assert_ended(beats)
 
     @POSIX
     def test_signal_while_a_step_starts_ends_that_step(self):

@@ -11,6 +11,7 @@ const GLB_OPTIONS: &str = "[--width N] [--height N] [--azimuth DEG] [--elevation
 
 /// The commands that are not operations, and the old forms of some that are.
 fn commands() -> String {
+    let aliases = command_line::alias_usage();
     format!(
         "\
 Usage:
@@ -19,6 +20,7 @@ Usage:
   formora ops run NAME [--project FILE] [--input JSON|FILE|-]
   formora ops reference
   formora DOMAIN ACTION --help
+{aliases}
   formora scene init --scene PATH [--demo-room]
   formora scene serve --scene PATH
   formora mcp --scene PATH [--preview] [--capture PNG]
@@ -42,6 +44,12 @@ Old commands, see docs/operations.md:
 fn usage(message: &str) -> std::process::ExitCode {
     eprintln!("{message}\n{}", commands());
     std::process::ExitCode::from(64)
+}
+
+/// A command that does not exist. It can be an operation that the caller guessed, so this
+/// answers as an operation does.
+fn unknown(message: &str) -> std::process::ExitCode {
+    command_line::wrong_command_line(None, message, "See: formora --help", &commands())
 }
 
 fn options(
@@ -569,7 +577,7 @@ fn main() -> std::process::ExitCode {
         .collect();
     let arguments = match arguments {
         Ok(arguments) => arguments,
-        Err(argument) => return usage(&format!("{argument:?} is not UTF-8")),
+        Err(argument) => return unknown(&format!("{argument:?} is not UTF-8")),
     };
     if arguments
         .first()
@@ -612,8 +620,9 @@ fn main() -> std::process::ExitCode {
         Some("render-glb") => return glb_cli(true, args),
         Some("preview-glb") => return glb_cli(false, args),
         Some("baseline") if args.next().as_deref() == Some("check") => {}
-        Some(command) => return usage(&format!("unknown command: {command}")),
-        None => return usage("command is required"),
+        Some(command @ "baseline") => return usage(&format!("unknown command: {command}")),
+        Some(command) => return unknown(&format!("unknown command: {command}")),
+        None => return unknown("command is required"),
     }
     let mut root = PathBuf::from(".");
     let mut strict = false;

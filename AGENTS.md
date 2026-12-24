@@ -39,7 +39,7 @@ Mark an issue `blocked:user` when only the user can decide, and write the questi
 ## Commands
 
 ```sh
-scripts/verify.sh              # every check, in parallel, on Rust 1.85
+scripts/verify.sh              # every check, one after the other, on Rust 1.85 (VERIFY_LANES=N: N at once)
 scripts/verify.sh test clippy  # some lanes
 scripts/accept.sh 0.1          # the end-to-end case of a version, through the binary only
 ```

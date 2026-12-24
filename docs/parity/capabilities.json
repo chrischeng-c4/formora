@@ -20,7 +20,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/command-line-arguments-in-unreal-engine?application_version=5.8"
    },
    "today": "Every operation has a command with flags and help from its schema, one JSON document as its output and the same exit codes. ops run takes the input as JSON.",
-   "gap": "Making a project, undo, the MCP server and the preview are commands with their own output and not operations. A wrong command line has no JSON.",
+   "gap": "Making a project, undo, the MCP server and the preview are commands with their own output and not operations. Only a wrong command line of an operation, or an unknown command, answers with JSON.",
    "issue": 125,
    "operations": [
     "ops.describe",
@@ -82,7 +82,7 @@
    "version": "0.1",
    "title": "Batch execution and dry run",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Command Line Arguments",
     "url": "https://docs.blender.org/manual/en/5.2/advanced/command_line/arguments.html#command-line-args"
@@ -91,11 +91,20 @@
     "feature": "Unreal Automation Tool",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-automation-tool-for-unreal-engine?application_version=5.8"
    },
-   "today": "scene apply applies several commands at once. It saves only if all succeed.",
-   "gap": "Batches across domains, dry run, references between steps and fixed error codes.",
+   "today": "batch.run runs up to 1000 queries and edits of any domain as one change, all or none, with references between steps and fixed error codes. --dry-run reports the changes of an edit or a batch and saves nothing.",
+   "gap": "",
    "issue": 126,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "batch.run"
+   ],
+   "tests": [
+    "crates/formora/tests/operations/contract.rs::a_batch_of_three_edits_is_one_revision",
+    "crates/formora/tests/operations/contract.rs::a_batch_that_fails_at_the_seventh_step_changes_nothing",
+    "crates/formora/tests/operations/contract.rs::a_reference_takes_a_value_of_an_earlier_result",
+    "crates/formora/tests/operations/contract.rs::a_dry_run_reports_the_changes_of_the_real_call_and_writes_nothing",
+    "crates/formora/tests/operations/contract.rs::a_dry_run_of_a_batch_has_the_changes_of_the_batch",
+    "crates/formora/tests/operations/contract.rs::the_example_of_the_page_does_what_it_says"
+   ]
   },
   {
    "id": "core.modular",
@@ -199,8 +208,8 @@
     "feature": "Multi-User Editing in Unreal Engine",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/multi-user-editing-in-unreal-engine?application_version=5.8"
    },
-   "today": "An expected_revision check. The writer lock is held until the process ends.",
-   "gap": "A long-running serve, parallel reads and revision conflict reports. Live collaborative merging is not planned.",
+   "today": "Every call with a project takes --expect-revision and answers revision.conflict. An edit holds the writer lock from the read to the save; a session of scene serve or mcp holds it until the process ends.",
+   "gap": "A long-running serve and parallel reads. Live collaborative merging is not planned.",
    "issue": 131,
    "operations": [],
    "tests": []

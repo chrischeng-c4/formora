@@ -11,7 +11,7 @@ use crate::session::InspectRequest;
 use crate::usd::{self, ExportRequest, Exported};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -222,7 +222,19 @@ fn model_error(failure: &Failure) -> Error {
             write!(message, " (observed {name} SHA-256 {digest})").expect("a String accepts text");
         }
     }
-    Error::new(model_code(error.code), path, message)
+    let mut details = Map::from_iter([("stage".into(), stage)]);
+    for (name, digest) in [
+        (
+            "observed_manifest_sha256",
+            &failure.observed_manifest_sha256,
+        ),
+        ("observed_scene_sha256", &failure.observed_scene_sha256),
+    ] {
+        if let Some(digest) = digest {
+            details.insert(name.into(), json!(digest));
+        }
+    }
+    Error::new(model_code(error.code), path, message).details(details)
 }
 
 fn model_code(code: model_package::ErrorCode) -> Code {
@@ -255,6 +267,13 @@ pub fn reference(registry: &Registry) -> String {
             effect = effect(operation),
             summary = cell(operation.summary()),
         ));
+    }
+    line(
+        "\n## Aliases\n\nA shorter command for an operation.\n\n| Alias | Operation |\n|---|---|"
+            .into(),
+    );
+    for (alias, target) in registry.aliases() {
+        line(format!("| `{alias}` | `{target}` |"));
     }
     line("\n## Operations".into());
     for operation in registry.iter() {
