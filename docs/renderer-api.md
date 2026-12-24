@@ -36,11 +36,14 @@ vertical field of view of 60 degrees.
 
 ## Prepared snapshots and layers
 
-A host with much static geometry prepares it once.
+A host with much static geometry prepares it once. `prepare`, `prepare_store`, `draw` and
+`capture` start from the data of the call before, so a repeated scene is not built or uploaded
+again. The renderer keeps that data until the next call replaces it, also when the host drops
+the snapshot. When any vertex changes, the whole vertex stream is uploaded again.
 
 | Method | Behavior |
 |---|---|
-| `prepare(&scene)` | Validates the whole scene and returns an immutable `PreparedScene`. |
+| `prepare(&scene)` | Validates the whole scene and returns an immutable `PreparedScene`. Reuses the unchanged data of the call before. |
 | `prepare_from(&previous, &scene)` | The same, and reuses the unchanged data of `previous`. Other calls of `prepare` cannot evict that data. |
 | `prepare_store(&store)`, `prepare_store_from(&previous, &store)` | The same for a `SceneStore`. |
 | `prepare_lighting(&scene)` | Validates only the lights and their ancestors. Broken mesh data does not matter. |

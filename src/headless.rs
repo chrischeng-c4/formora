@@ -43,6 +43,10 @@ impl Default for DiagnoseRequest {
     }
 }
 
+/// A triangle takes 144 bytes in the vertex stream, so this is 576 MB. Entities that share
+/// a mesh repeat it in the stream, so the size of the scene file does not bound it.
+const MAX_TRIANGLES: usize = 4_000_000;
+
 const CHECKS: [&str; 5] = ["request", "validation", "transforms", "camera", "geometry"];
 
 /// The checks that ran, in the order of `CHECKS`.
@@ -132,16 +136,23 @@ fn run(
     if request.geometry {
         // A polygon that crosses itself passes validation and has its own correction.
         let mut surfaces = Surfaces::new(scene);
+        // Each annotation is a cube.
+        let mut triangles = scene.annotations.len().saturating_mul(12);
         let surface = scene.entities.values().try_for_each(|entity| {
             if let EntityKind::Mesh { geometry, .. } = &entity.content {
-                surfaces.triangles(geometry)?;
+                triangles = triangles.saturating_add(surfaces.triangles(geometry)?.len());
             }
             Ok(())
         });
-        let code = if surface.is_err() {
-            "diagnose.invalid_surface"
-        } else {
-            "diagnose.geometry_range"
+        let (code, surface) = match surface {
+            Err(error) => ("diagnose.invalid_surface", Err(error)),
+            Ok(()) if triangles > MAX_TRIANGLES => (
+                "diagnose.geometry_limit",
+                fail(format!(
+                    "the scene has {triangles} triangles and the limit is {MAX_TRIANGLES}"
+                )),
+            ),
+            Ok(()) => ("diagnose.geometry_range", Ok(())),
         };
         let vertices = checks.run(code, || surface.and_then(|()| geometry::vertices(scene)))?;
         let bounds = vertices.first().map(|first| {

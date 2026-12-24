@@ -1,11 +1,13 @@
 use super::buffers::{VertexBuffers, draw_order, triangle_ranges};
 use super::math::{self, GeometryCache, Vertex};
-use crate::geometry::MeshRanges;
+use crate::geometry::{self, MeshRanges};
 use crate::scene::{EntityKind, Result, Scene, SceneError, fail};
 use crate::scene_store::SceneStore;
+use glam::DMat4;
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
@@ -65,9 +67,17 @@ pub struct Renderer {
     /// Ties snapshots to this renderer.
     owner: Arc<()>,
     vertex_buffer_chunk_limit: u64,
+    /// What `prepare`, `draw` and `capture` reuse on their next call.
+    last: Mutex<Reuse>,
     pub width: u32,
     pub height: u32,
     pub adapter: String,
+}
+
+#[derive(Default)]
+struct Reuse {
+    cache: GeometryCache,
+    vertices: Option<Arc<VertexBuffers>>,
 }
 
 fn error(e: impl std::fmt::Display) -> SceneError {
@@ -218,6 +228,7 @@ impl Renderer {
             format,
             owner: Arc::new(()),
             vertex_buffer_chunk_limit,
+            last: Mutex::default(),
             width,
             height,
             adapter: adapter_name,
@@ -257,23 +268,26 @@ impl Renderer {
         Ok(())
     }
 
+    /// Reuses the unchanged data of the call before.
     pub fn prepare(&self, scene: &Scene) -> Result<PreparedScene> {
-        let mut cache = GeometryCache::default();
+        let mut last = self.last();
+        let mut cache = last.cache.clone();
         let vertices = cache.vertices(scene)?;
-        self.upload(cache, vertices, None)
+        self.keep(&mut last, cache, vertices)
     }
 
     pub fn prepare_from(&self, previous: &PreparedScene, scene: &Scene) -> Result<PreparedScene> {
         self.check_owner(previous)?;
         let mut cache = previous.cache.clone();
         let vertices = cache.vertices(scene)?;
-        self.upload(cache, vertices, Some(previous))
+        self.upload(cache, vertices, Some(&previous.vertices))
     }
 
     pub fn prepare_store(&self, store: &SceneStore) -> Result<PreparedScene> {
-        let mut cache = GeometryCache::default();
+        let mut last = self.last();
+        let mut cache = last.cache.clone();
         let vertices = cache.vertices_store(store)?;
-        self.upload(cache, vertices, None)
+        self.keep(&mut last, cache, vertices)
     }
 
     pub fn prepare_store_from(
@@ -284,7 +298,24 @@ impl Renderer {
         self.check_owner(previous)?;
         let mut cache = previous.cache.clone();
         let vertices = cache.vertices_store(store)?;
-        self.upload(cache, vertices, Some(previous))
+        self.upload(cache, vertices, Some(&previous.vertices))
+    }
+
+    fn last(&self) -> MutexGuard<'_, Reuse> {
+        // It is replaced only after a success, so a panic elsewhere cannot spoil it.
+        self.last.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn keep(
+        &self,
+        last: &mut Reuse,
+        cache: GeometryCache,
+        vertices: Arc<Vec<Vertex>>,
+    ) -> Result<PreparedScene> {
+        let snapshot = self.upload(cache, vertices, last.vertices.as_ref())?;
+        last.cache = snapshot.cache.clone();
+        last.vertices = Some(Arc::clone(&snapshot.vertices));
+        Ok(snapshot)
     }
 
     fn check_owner(&self, snapshot: &PreparedScene) -> Result<()> {
@@ -298,12 +329,12 @@ impl Renderer {
         &self,
         cache: GeometryCache,
         vertices: Arc<Vec<Vertex>>,
-        previous: Option<&PreparedScene>,
+        previous: Option<&Arc<VertexBuffers>>,
     ) -> Result<PreparedScene> {
         let (meshes, annotations) = cache.ranges()?;
         let limit = self.vertex_buffer_chunk_limit;
-        let vertices = match previous.filter(|old| old.vertices.matches(&vertices, limit)) {
-            Some(old) => Arc::clone(&old.vertices),
+        let vertices = match previous.filter(|old| old.matches(&vertices, limit)) {
+            Some(old) => Arc::clone(old),
             None => Arc::new(VertexBuffers::new(&self.device, vertices, limit)?),
         };
         Ok(PreparedScene {
@@ -318,8 +349,16 @@ impl Renderer {
     pub fn prepare_lighting(&self, scene: &Scene) -> Result<PreparedLighting> {
         let view = lights_only(scene);
         let world = math::world_transforms(&view)?;
+        self.upload_lights(&view, &world)
+    }
+
+    fn upload_lights(
+        &self,
+        scene: &Scene,
+        world: &BTreeMap<String, DMat4>,
+    ) -> Result<PreparedLighting> {
         let mut lights = Vec::new();
-        for (id, entity) in &view.entities {
+        for (id, entity) in &scene.entities {
             if let EntityKind::Light { color, intensity } = &entity.content {
                 let p = world[id].transform_point3(glam::DVec3::ZERO).as_vec3();
                 let color = [
@@ -495,9 +534,15 @@ impl Renderer {
         scene: &Scene,
         view: &wgpu::TextureView,
     ) -> Result<wgpu::CommandEncoder> {
-        let camera = math::camera(scene, self.width, self.height)?;
-        let lighting = self.prepare_lighting(scene)?;
-        let snapshot = self.prepare(scene)?;
+        // One validation and one set of world matrices serve the whole frame.
+        let (snapshot, world) = {
+            let mut last = self.last();
+            let mut cache = last.cache.clone();
+            let (vertices, world) = cache.vertices_and_world(scene)?;
+            (self.keep(&mut last, cache, vertices)?, world)
+        };
+        let camera = geometry::camera_in(scene, &world, self.width, self.height)?;
+        let lighting = self.upload_lights(scene, &world)?;
         let layers = [&snapshot];
         let order = self.check_layers(&layers, &camera, &lighting)?;
         self.encode(&layers, &order, &camera, &lighting, view)
@@ -659,6 +704,23 @@ mod tests {
         let store = SceneStore::new(scene).unwrap();
         let stored = renderer.prepare_store(&store).unwrap();
         assert!(shared(&stored, &renderer.prepare_store(&store).unwrap()));
+    }
+
+    #[test]
+    fn capture_keeps_what_it_prepared() {
+        let Some(renderer) = renderer() else {
+            return;
+        };
+        let scene = room_demo().unwrap();
+        let path = std::env::temp_dir().join(format!("formora-reuse-{}.png", std::process::id()));
+        renderer.capture(&scene, &path).unwrap();
+        let kept = renderer.last().vertices.clone().unwrap();
+        renderer.capture(&scene, &path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert!(Arc::ptr_eq(
+            &kept,
+            &renderer.prepare(&scene).unwrap().vertices
+        ));
     }
 
     #[test]

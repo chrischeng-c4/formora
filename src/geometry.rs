@@ -73,6 +73,9 @@ fn vertex_bits(asset: &MeshAsset) -> impl Iterator<Item = u64> + '_ {
 
 type Materials = BTreeMap<String, Material>;
 
+/// The vertex stream of a scene and its world matrices.
+type Frame = (Arc<Vec<Vertex>>, BTreeMap<String, DMat4>);
+
 /// Entity ID to its vertex range in the stream.
 #[cfg(feature = "preview")]
 pub(crate) type MeshRanges = BTreeMap<String, Range<u32>>;
@@ -91,6 +94,11 @@ fn same_materials(a: &Materials, b: &Materials) -> bool {
 impl GeometryCache {
     /// The same result as [`vertices`].
     pub fn vertices(&mut self, scene: &Scene) -> Result<Arc<Vec<Vertex>>> {
+        Ok(self.vertices_and_world(scene)?.0)
+    }
+
+    /// [`GeometryCache::vertices`], with the world matrices that it used.
+    pub(crate) fn vertices_and_world(&mut self, scene: &Scene) -> Result<Frame> {
         scene.validate_with(|id, asset| {
             // Recipes and weights are free-form data, so they never count as checked.
             let checked = asset.recipe.is_none()
@@ -115,14 +123,15 @@ impl GeometryCache {
 
     /// Uses the stamps of the store in place of a comparison of the mesh data.
     pub fn vertices_store(&mut self, store: &SceneStore) -> Result<Arc<Vec<Vertex>>> {
-        self.update(store.scene(), |id, asset, old| {
+        let (vertices, _) = self.update(store.scene(), |id, asset, old| {
             let stamp = store.mesh_stamp(id);
             let source = match old {
                 Some(old) if old.stamp == stamp => Arc::clone(&old.source),
                 _ => Arc::new(asset.clone()),
             };
             CachedAsset { source, stamp }
-        })
+        })?;
+        Ok(vertices)
     }
 
     /// The vertex range of each mesh entity in ID order, then the range of the annotations.
@@ -149,7 +158,7 @@ impl GeometryCache {
         &mut self,
         scene: &Scene,
         cached_asset: impl Fn(&str, &MeshAsset, Option<&CachedAsset>) -> CachedAsset,
-    ) -> Result<Arc<Vec<Vertex>>> {
+    ) -> Result<Frame> {
         let world = world_matrices_validated(scene)?;
         let materials = if same_materials(&self.materials, &scene.materials) {
             Arc::clone(&self.materials)
@@ -239,7 +248,7 @@ impl GeometryCache {
         self.meshes = meshes;
         self.note_positions = note_positions;
         self.notes = notes;
-        Ok(Arc::clone(&self.combined))
+        Ok((Arc::clone(&self.combined), world))
     }
 }
 
@@ -277,7 +286,16 @@ pub fn camera(scene: &Scene, width: u32, height: u32) -> Result<Camera> {
     if width == 0 || height == 0 {
         return Err(SceneError("preview size must be nonzero".into()));
     }
-    let world = world_transforms(scene)?;
+    camera_in(scene, &world_transforms(scene)?, width, height)
+}
+
+/// [`camera`] from the world matrices of a valid scene, for a nonzero size.
+pub(crate) fn camera_in(
+    scene: &Scene,
+    world: &BTreeMap<String, DMat4>,
+    width: u32,
+    height: u32,
+) -> Result<Camera> {
     let (view, fov, near, far, position) = if let Some(id) = &scene.active_camera {
         let EntityKind::Camera {
             vertical_fov_degrees,
