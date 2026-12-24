@@ -396,65 +396,38 @@ class Timeouts(Harness):
             self.assertEqual(harness.wait(10), 128 + signal.SIGTERM)
         self.assert_ended(beats)
 
-    @POSIX
-    def test_signal_while_a_tree_ends_does_not_cut_that(self):
-        # The signal arrives when the step has ended and the process that left its group has not.
-        # That process no longer has a parent in the tree, so nobody could find it later.
-        script = self.tmp / "race.py"
-        script.write_text(
-            textwrap.dedent(f"""
-                import os, signal, sys, threading, time
-                from pathlib import Path
+    # Runs a step in this process. The step starts a process with its own session and hangs.
+    # Arguments: a name for the test to use, and the file for the ID of that process.
+    ONE_STEP = f"""
+        import os, signal, sys, threading, time
+        from pathlib import Path
 
-                sys.path.insert(0, {str(ROOT / "scripts")!r})
-                import acceptlib
+        sys.path.insert(0, {str(ROOT / "scripts")!r})
+        import acceptlib
 
-                thread, pidfile = sys.argv[1], Path(sys.argv[2])
-                STEP = '''
-                import subprocess, sys, time
-                child = subprocess.Popen(["sleep", "60"], start_new_session=True)
-                open(sys.argv[1] + ".part", "w").write(str(child.pid))
-                __import__("os").rename(sys.argv[1] + ".part", sys.argv[1])
-                time.sleep(60)
-                '''
-                real_kill = os.kill
-                signalled = False
+        name, pidfile = sys.argv[1], Path(sys.argv[2])
+        STEP = '; '.join([
+            'import os, subprocess, sys, time',
+            'child = subprocess.Popen(["sleep", "60"], start_new_session=True)',
+            'open(sys.argv[1] + ".part", "w").write(str(child.pid))',
+            'os.rename(sys.argv[1] + ".part", sys.argv[1])',
+            'time.sleep(60)',
+        ])
 
-                def racing_kill(pid, number):
-                    global signalled
-                    real_kill(pid, number)
-                    if number == signal.SIGKILL and not signalled:
-                        signalled = True
-                        time.sleep(0.3)  # until the system has ended the step
-                        real_kill(os.getpid(), signal.SIGTERM)
-                        time.sleep(0.5)
+        def step(timeout):
+            command = [sys.executable, "-c", STEP, str(pidfile)]
+            acceptlib._execute(command, pidfile.parent, {{}}, None, timeout, 1024)
+    """
 
-                def step(timeout):
-                    command = [sys.executable, "-c", STEP, str(pidfile)]
-                    acceptlib._execute(command, pidfile.parent, {{}}, None, timeout, 1024)
-
-                os.kill = racing_kill
-                acceptlib._stop_on_signal(pidfile.with_suffix(".work"))
-                if thread == "main":
-                    step(2)
-                elif thread == "worker":
-                    threading.Thread(target=step, args=(2,), daemon=True).start()
-                else:  # a second signal while the first one ends the tree
-                    threading.Thread(target=step, args=(60,), daemon=True).start()
-                    while not pidfile.exists():
-                        time.sleep(0.01)
-                    signal.raise_signal(signal.SIGTERM)
-                time.sleep(20)
-            """),
-            encoding="utf-8",
-        )
-        names = ("main", "worker", "handler")
+    def assert_one_step_ends(self, code, exit_code, names=("step",)):
+        script = self.tmp / "one_step.py"
+        script.write_text(textwrap.dedent(self.ONE_STEP) + textwrap.dedent(code), encoding="utf-8")
         runs = [
             subprocess.Popen([sys.executable, str(script), name, str(self.tmp / f"{name}.pid")]) for name in names
         ]
         for name, run in zip(names, runs, strict=True):
-            with self.subTest(thread=name):
-                self.assertEqual(run.wait(30), 128 + signal.SIGTERM)
+            with self.subTest(name):
+                self.assertEqual(run.wait(30), exit_code)
                 pid = int((self.tmp / f"{name}.pid").read_text())
                 deadline = time.monotonic() + 3
                 try:
@@ -465,6 +438,61 @@ class Timeouts(Harness):
                     self.fail("the process that left the group survived")
                 except ProcessLookupError:
                     pass
+
+    @POSIX
+    def test_timeout_ends_a_process_that_is_listed_late(self):
+        # A process can be inside the system call that starts another one when the signal to
+        # stop arrives. Measured on a busy Mac: the new process was listed 4 ms later.
+        self.assert_one_step_ends(
+            """
+            find = acceptlib._child_finder
+            first = None
+
+            def late_finder():
+                global first
+                first = first or time.monotonic()
+                return find() if time.monotonic() - first > 0.05 else lambda pid: []
+
+            acceptlib._child_finder = late_finder
+            step(4)
+            """,
+            0,
+        )
+
+    @POSIX
+    def test_signal_while_a_tree_ends_does_not_cut_that(self):
+        # The signal arrives when the step has ended and the process that left its group has not.
+        # That process no longer has a parent in the tree, so nobody could find it later.
+        self.assert_one_step_ends(
+            """
+            real_kill = os.kill
+            signalled = False
+
+            def racing_kill(pid, number):
+                global signalled
+                real_kill(pid, number)
+                if number == signal.SIGKILL and not signalled:
+                    signalled = True
+                    time.sleep(0.3)  # until the system has ended the step
+                    real_kill(os.getpid(), signal.SIGTERM)
+                    time.sleep(0.5)
+
+            os.kill = racing_kill
+            acceptlib._stop_on_signal(pidfile.with_suffix(".work"))
+            if name == "main thread":
+                step(4)
+            elif name == "other thread":
+                threading.Thread(target=step, args=(4,), daemon=True).start()
+            else:
+                threading.Thread(target=step, args=(60,), daemon=True).start()
+                while not pidfile.exists():
+                    time.sleep(0.01)
+                signal.raise_signal(signal.SIGTERM)
+            time.sleep(20)
+            """,
+            128 + signal.SIGTERM,
+            ("main thread", "other thread", "second signal"),
+        )
 
     @POSIX
     def test_signal_while_a_step_starts_ends_that_step(self):
