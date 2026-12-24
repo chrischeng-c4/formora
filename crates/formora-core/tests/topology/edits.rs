@@ -589,3 +589,52 @@ fn split_edge_of_a_face_that_uses_it_on_both_sides() {
     );
     check(&mesh);
 }
+
+/// `n` triangles that share the edge from v0 to v1, like the pages of a book.
+fn book(n: u32) -> Mesh {
+    let mut positions = vec![[0., 0., 0.], [0., 0., 1.]];
+    positions.extend((0..n).map(|i| [1., f64::from(i), 0.]));
+    let faces: Vec<_> = (0..n).map(|i| [0, 1, i + 2]).collect();
+    Mesh::from_faces(&positions, &faces).unwrap()
+}
+
+/// Splits the shared edge, takes the new vertex away again, and then closes all faces.
+fn split_and_join(mesh: &mut Mesh, mut check: impl FnMut(&Mesh)) {
+    let n = mesh.count(Domain::Face);
+    let [v0, v1] = ["v0", "v1"].map(|id| mesh.vertex(id).unwrap());
+    let shared = mesh.edge_between(v0, v1).unwrap();
+    let (middle, half) = mesh.split_edge(shared, 0.5).unwrap();
+    check(mesh);
+    assert_eq!(mesh.edge_corners(shared).len(), n);
+    assert_eq!(mesh.edge_corners(half).len(), n);
+    mesh.join_vertices(v0, middle).unwrap();
+    check(mesh);
+    assert_eq!(mesh.edge_corners(half).len(), n);
+    assert_eq!(mesh.count(Domain::Corner), 3 * n);
+    mesh.join_vertices(v0, v1).unwrap();
+    check(mesh);
+    assert_eq!(mesh.count(Domain::Face), 0);
+    assert_eq!(mesh.count(Domain::Edge), n);
+}
+
+fn remove_newest_first(mesh: &mut Mesh, mut check: impl FnMut(&Mesh)) {
+    let mut faces: Vec<_> = mesh.faces().collect();
+    while let Some(face) = faces.pop() {
+        mesh.remove_face(face).unwrap();
+        check(mesh);
+    }
+    assert_eq!(mesh.count(Domain::Corner), 0);
+}
+
+#[test]
+fn edits_of_an_edge_with_many_faces_keep_every_rule() {
+    split_and_join(&mut book(12), check);
+    remove_newest_first(&mut book(12), check);
+}
+
+/// A search through all faces of the edge for each face would take many minutes.
+#[test]
+fn an_edge_with_very_many_faces_is_not_slow() {
+    split_and_join(&mut book(200_000), |_| ());
+    remove_newest_first(&mut book(200_000), |_| ());
+}

@@ -521,6 +521,24 @@ fn a_vertex_with_very_many_faces_is_not_slow() {
     assert_eq!(triangulate(&mesh).triangles.len(), n as usize - 1);
 }
 
+/// Reading all faces of the shared edge for each of them would take many minutes.
+#[test]
+fn an_edge_with_very_many_faces_is_not_slow() {
+    let n = 200_000;
+    let mut positions = vec![[0., 0., 0.], [0., 0., 1.]];
+    positions.extend((0..n).map(|i| [1., f64::from(i), 0.]));
+    let faces: Vec<_> = (0..n).map(|i| [0, 1, i + 2]).collect();
+    let mesh = Mesh::from_faces(&positions, &faces).unwrap();
+    // The two free sides of each face end at the shared edge.
+    let chains = boundaries(&mesh);
+    assert_eq!(chains.len(), n as usize);
+    assert!(chains.iter().all(|c| c.edges.len() == 2 && !c.closed));
+    let report = validate(&mesh, 10);
+    assert_eq!(kinds(&report), [FindingKind::NonManifoldEdge]);
+    assert_eq!(vertex_fan(&mesh, mesh.vertex("v0").unwrap()), None);
+    assert_eq!(parts(&mesh).len(), 1);
+}
+
 /// The times for `docs/mesh.md`:
 /// `cargo test --release -p formora-mesh --test topology -- --ignored --nocapture`
 #[test]
