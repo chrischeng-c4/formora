@@ -28,6 +28,8 @@ The roadmap is on GitHub: one milestone and one epic (issues #1 to #11) for each
 6. Run `scripts/verify.sh`. Every lane must pass.
 7. Somebody who did not write the code reviews the diff, runs the commands with good and bad input, and looks at rendered images.
 8. Merge to `main` after local verification and review, push, and check the CI run of `main`. If it is red, repair it before other work.
+   CI checks a work branch on Linux and Windows only, and `main` on macOS too, because GitHub has few macOS runners.
+   So run `scripts/verify.sh` on a Mac before the merge. Without a Mac, or for Intel Macs: `gh workflow run contracts.yml --ref BRANCH`.
 9. Update `docs/parity/capabilities.json`, comment the evidence, and close the issue. Only the user closes milestones and sets release tags.
 
 Commit in small steps and push the work branch after each commit, so that another agent can continue.

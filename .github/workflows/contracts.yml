@@ -3,14 +3,16 @@ name: Contract checks (not product acceptance)
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 # Work branches get many small pushes. Only their newest commit needs a run.
 # On main a run always finishes, and the newest commit waits for it.
+# A push does not cancel a manual run, which may be the only one with macOS.
 concurrency:
-  group: contracts-${{ github.ref }}
+  group: contracts-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'manual' || 'auto' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -18,7 +20,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, ubuntu-latest, windows-latest]
+        # GitHub has few macOS runners, and scripts/verify.sh runs on a Mac before each merge.
+        # So a work branch gets macOS only when somebody starts the workflow by hand.
+        os: ${{ fromJSON((github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+          && '["macos-15-intel", "ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
