@@ -15,6 +15,10 @@ pub mod gpu;
 pub mod window_glb;
 
 #[cfg(test)]
+mod glb_tests;
+#[cfg(test)]
+mod test_dir;
+#[cfg(test)]
 mod tests;
 
 use std::path::Path;
