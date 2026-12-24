@@ -2084,7 +2084,7 @@
    "version": "0.5",
    "title": "Rigid body dynamics",
    "required": true,
-   "status": "missing",
+   "status": "partial",
    "blender": {
     "feature": "Rigid Body",
     "url": "https://docs.blender.org/manual/en/5.2/physics/rigid_body/introduction.html"
@@ -2093,11 +2093,14 @@
     "feature": "Physics",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No rigid bodies, gravity or fixed-step simulation.",
+   "today": "Rust only, no command: formora-physics simulates static, dynamic and kinematic bodies with gravity, sleeping, continuous collision, events and snapshots.",
+   "gap": "No physics operations, no rigid bodies in a scene, no physics.simulate.",
    "issue": 166,
    "operations": [],
-   "tests": []
+   "tests": [
+    "crates/formora-physics/tests/motion.rs::a_box_comes_to_rest_on_the_floor",
+    "crates/formora-physics/tests/snapshot.rs::two_processes_compute_the_same_bits"
+   ]
   },
   {
    "id": "physics.colliders",
@@ -2113,11 +2116,14 @@
     "feature": "Collision",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/collision-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime.rs builds static triangle colliders from scene meshes.",
-   "gap": "Static triangles only. No primitive shapes, convex hulls, collision layers, friction or restitution.",
+   "today": "Rust only, no command: formora-physics has sphere, box, capsule, cylinder, convex hull and trimesh colliders, sensors, layers with a mask, density, friction and restitution. crates/formora/src/runtime.rs builds static triangle colliders from scene meshes.",
+   "gap": "No operation sets a collider, and no collider is stored in a scene or made from its meshes for formora-physics.",
    "issue": 166,
    "operations": [],
-   "tests": []
+   "tests": [
+    "crates/formora-physics/tests/changes.rs::layers_and_masks_decide_what_collides",
+    "crates/formora-physics/tests/changes.rs::a_sensor_reports_who_passes_and_pushes_nothing"
+   ]
   },
   {
    "id": "physics.joints",
@@ -2133,11 +2139,14 @@
     "feature": "Physics Constraints",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-constraints-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime/planar.rs has a planar door Hinge that takes no forces.",
-   "gap": "No physics joints. A door is only a rotation at fixed speed.",
+   "today": "Rust only, no command: formora-physics has fixed, point, hinge, slider and spring joints, with limits on hinge and slider. crates/formora/src/runtime/planar.rs has a planar door Hinge that takes no forces.",
+   "gap": "No physics.joint_set operation, no joints in a scene, no joint motors and no breaking joints.",
    "issue": 166,
    "operations": [],
-   "tests": []
+   "tests": [
+    "crates/formora-physics/tests/joints.rs::a_hinge_stops_at_its_limit",
+    "crates/formora-physics/tests/joints.rs::a_spring_stretches_by_weight_over_stiffness"
+   ]
   },
   {
    "id": "physics.queries",
@@ -2150,18 +2159,21 @@
     "feature": "Traces with Raycasts",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/traces-with-raycasts-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime.rs has raycast and segment_hit. crates/formora/src/runtime/occluders.rs has an occlusion tree.",
-   "gap": "No shape sweeps, overlaps, closest points, hit normals or collision layer filter.",
+   "today": "Rust only, no command: formora-physics answers raycast, all hits, shapecast, overlap and closest point with normals and a filter for layers, bodies and sensors. crates/formora/src/runtime.rs has raycast and segment_hit. crates/formora/src/runtime/occluders.rs has an occlusion tree.",
+   "gap": "No physics.raycast, physics.shapecast or physics.overlap operation on a project.",
    "issue": 166,
    "operations": [],
-   "tests": []
+   "tests": [
+    "crates/formora-physics/tests/queries.rs::a_shapecast_stops_at_the_first_touch",
+    "crates/formora-physics/tests/queries.rs::a_filter_selects_by_layer_id_and_sensor"
+   ]
   },
   {
    "id": "physics.force_fields",
    "version": "0.5",
    "title": "Gravity and force fields",
    "required": true,
-   "status": "missing",
+   "status": "partial",
    "blender": {
     "feature": "Force Fields",
     "url": "https://docs.blender.org/manual/en/5.2/physics/forces/force_fields/introduction.html"
@@ -2170,18 +2182,21 @@
     "feature": "Physics Fields",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-fields-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No uniform force, point force, vortex, turbulence or drag.",
+   "today": "Rust only, no command: formora-physics has gravity and uniform, point, vortex, turbulence and drag fields.",
+   "gap": "No physics.field_set operation and no fields in a scene. No falloff with distance.",
    "issue": 166,
    "operations": [],
-   "tests": []
+   "tests": [
+    "crates/formora-physics/tests/joints.rs::a_field_pushes_with_a_force",
+    "crates/formora-physics/tests/joints.rs::turbulence_is_bounded_and_follows_the_seed"
+   ]
   },
   {
    "id": "physics.substep",
    "version": "0.5",
    "title": "Fixed step and substeps",
    "required": true,
-   "status": "missing",
+   "status": "partial",
    "blender": {
     "feature": "Rigid Body World",
     "url": "https://docs.blender.org/manual/en/5.2/physics/rigid_body/world.html"
@@ -2190,28 +2205,32 @@
     "feature": "Physics Sub-Stepping",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-sub-stepping-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No simulation clock.",
+   "today": "Rust only, no command: formora-physics advances in fixed steps with 1 to 32 substeps.",
+   "gap": "No operation or option sets the step or the substeps, and there is no physics.simulate.",
    "issue": 166,
    "operations": [],
-   "tests": []
+   "tests": [
+    "crates/formora-physics/tests/motion.rs::substeps_reduce_the_error_of_the_integrator"
+   ]
   },
   {
    "id": "physics.debug_record",
    "version": "0.5",
    "title": "Query of simulation debug data (contacts, energy, sleep)",
    "required": true,
-   "status": "missing",
+   "status": "partial",
    "blender": null,
    "unreal": {
     "feature": "Chaos Visual Debugger",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-visual-debugger-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "An agent needs queries for contacts and states.",
+   "today": "Rust only, no command: formora-physics reports contacts with point and normal, events, velocities and the sleeping state.",
+   "gap": "No command returns them, no energy, and nothing records them over time.",
    "issue": 166,
    "operations": [],
-   "tests": []
+   "tests": [
+    "crates/formora-physics/tests/changes.rs::contacts_start_once_and_end_when_the_body_leaves"
+   ]
   },
   {
    "id": "character.controller",

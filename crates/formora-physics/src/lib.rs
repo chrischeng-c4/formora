@@ -1,10 +1,14 @@
 //! Rigid bodies, colliders, joints, force fields and spatial queries. See `docs/physics.md`.
-// The signatures come before the code. Remove this with the last `todo!`.
-#![allow(unused_variables, unreachable_code)]
 
+mod broad;
+mod check;
 mod data;
 mod error;
+mod fields;
+mod joints;
 mod query;
+mod snapshot;
+mod tree;
 mod world;
 
 pub use data::*;

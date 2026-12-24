@@ -1,4 +1,5 @@
 //! The plain data from which a world is built. Units: metres, kilograms, seconds, radians.
+use serde::{Deserialize, Serialize};
 
 /// Dynamic and kinematic bodies of a world.
 pub const MAX_BODIES: usize = 10_000;
@@ -16,8 +17,10 @@ pub const MAX_SUBSTEPS: u32 = 32;
 pub const MAX_SNAPSHOT_BYTES: usize = 256 << 20;
 /// The largest magnitude of any number of the input.
 pub const MAX_VALUE: f64 = 1e9;
+/// The smallest size, mass, density and period. Far smaller values overflow the solver.
+pub const MIN_POSITIVE: f64 = 1e-6;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub gravity: [f64; 3],
     pub step_seconds: f64,
@@ -44,7 +47,7 @@ pub struct WorldDesc {
     pub fields: Vec<Field>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BodyKind {
     Static,
     Dynamic,
@@ -188,7 +191,7 @@ pub struct Field {
 }
 
 /// Forces in newtons on dynamic bodies.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum FieldKind {
     Uniform {
         force: [f64; 3],
