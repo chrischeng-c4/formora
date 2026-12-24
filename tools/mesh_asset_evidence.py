@@ -8,6 +8,12 @@ import platform
 import subprocess
 
 
+def code_paths(root):
+    """The files that a build of the binary reads as code or manifest."""
+    return sorted([root / "Cargo.toml", root / "Cargo.lock", *root.glob("crates/*/Cargo.toml"),
+                   *root.glob("crates/*/src/**/*.rs")])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -48,8 +54,7 @@ def main():
     reopened = command("render", "--scene", scene, "--output", output / "reopened.png", "--width", 960, "--height", 600)
     assert (output / "after-edit.png").read_bytes() == (output / "reopened.png").read_bytes()
     assert (output / "before.png").read_bytes() != (output / "after-edit.png").read_bytes()
-    code_paths = sorted([root / "Cargo.toml", root / "Cargo.lock", * (root / "src").rglob("*.rs")])
-    files = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in code_paths}
+    files = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in code_paths(root)}
     manifest = {
         "scope": "issue #30 triangle asset CLI, shared editing, native GPU rendering and process reload",
         "full_product_acceptance": False,

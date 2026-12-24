@@ -18,7 +18,7 @@ A test keeps this table equal to the data.
 
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
-| 0.1 Operation core | 0 | 13 | 10 | 23 | 3 |
+| 0.1 Operation core | 0 | 14 | 9 | 23 | 3 |
 | 0.2 Modeling | 0 | 8 | 22 | 30 | 1 |
 | 0.3 Materials and rendering | 0 | 7 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
@@ -27,7 +27,7 @@ A test keeps this table equal to the data.
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 0 | 54 | 181 | 235 | 42 |
+| All | 0 | 55 | 180 | 235 | 42 |
 
 ## What works today
 
@@ -70,8 +70,8 @@ In the order of the roadmap. Each version builds on the ones before it.
 
 ### 0.1 Operation core
 
-The base for every later version. Operations are not registered in one place, the project is one JSON file in one
-crate (`core.modular`) and old files cannot migrate (`project.migration`). An agent cannot rename, duplicate or group
+The base for every later version. Operations are not registered in one place, the project is one JSON file,
+the game runtime and the importers have no crates of their own yet (`core.modular`), and old files cannot migrate (`project.migration`). An agent cannot rename, duplicate or group
 (`scene.rename`, `scene.duplicate`, `scene.collections`), measure (`measure.geometry`), compare revisions
 (`diff.revisions`) or see depth, normals and object IDs (`render.aux-passes`).
 
