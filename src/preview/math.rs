@@ -25,7 +25,7 @@ pub struct Hit {
 }
 
 pub fn world_transforms(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
-    crate::runtime::world_transforms(scene)
+    crate::transforms::world_matrices(scene)
 }
 
 pub fn camera(scene: &Scene, width: u32, height: u32) -> Result<Camera> {
@@ -101,7 +101,9 @@ fn append_triangle(
         vertices.push(Vertex {
             position: p.to_array(),
             normal: normal.to_array(),
-            color,
+            color: triangle
+                .colors
+                .map_or(color, |colors| colors[index].map(|v| v as f32)),
             surface,
         });
     }
@@ -113,7 +115,7 @@ pub fn vertices(scene: &Scene) -> Result<Vec<Vertex>> {
     let mut result = Vec::new();
     for (id, entity) in &scene.entities {
         if let EntityKind::Mesh { geometry, material } = &entity.content {
-            for triangle in triangles(scene, geometry) {
+            for triangle in triangles(scene, geometry)? {
                 // An entity material is an explicit override of all asset slots.
                 let binding = material.as_deref().or(triangle.material);
                 let (color, surface) = match binding.and_then(|id| scene.materials.get(id)) {
@@ -128,7 +130,7 @@ pub fn vertices(scene: &Scene) -> Result<Vec<Vertex>> {
         }
     }
     for note in &scene.annotations {
-        for triangle in triangles(scene, &Geometry::Cube { size: [0.06; 3] }) {
+        for triangle in triangles(scene, &Geometry::Cube { size: [0.06; 3] })? {
             append_triangle(
                 &mut result,
                 triangle,
@@ -172,7 +174,7 @@ pub fn pick(scene: &Scene, origin: DVec3, direction: DVec3) -> Result<Option<Hit
         let EntityKind::Mesh { geometry, .. } = &entity.content else {
             continue;
         };
-        for triangle in triangles(scene, geometry) {
+        for triangle in triangles(scene, geometry)? {
             let [a, b, c] = triangle.points.map(|p| world[id].transform_point3(p));
             let edge1 = b - a;
             let edge2 = c - a;

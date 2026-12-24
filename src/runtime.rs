@@ -1,6 +1,8 @@
 //! Headless, read-only runtime for validated scene snapshots.
+use crate::mesh::{DiagnosticCode, MeshAsset, PolygonTriangle};
 use crate::scene::{EntityKind, Geometry, Result, Scene, SceneError};
-use glam::{DMat4, DQuat, DVec3};
+use crate::transforms::world_matrices;
+use glam::DVec3;
 use std::{collections::BTreeMap, path::Path};
 
 pub mod motion;
@@ -11,38 +13,6 @@ pub mod surface;
 pub mod visibility;
 pub mod weather;
 pub use occluders::Occluders;
-
-pub(crate) fn world_transforms(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
-    scene.validate()?;
-    let mut result = BTreeMap::new();
-    for id in scene.entities.keys() {
-        let mut chain = Vec::new();
-        let mut current = Some(id.as_str());
-        while let Some(key) = current {
-            if let Some(matrix) = result.get(key) {
-                chain.push(*matrix);
-                break;
-            }
-            let entity = &scene.entities[key];
-            let t = &entity.transform;
-            chain.push(DMat4::from_scale_rotation_translation(
-                DVec3::from_array(t.scale),
-                DQuat::from_array(t.rotation).normalize(),
-                DVec3::from_array(t.translation),
-            ));
-            current = entity.parent.as_deref();
-        }
-        let matrix = chain
-            .into_iter()
-            .rev()
-            .fold(DMat4::IDENTITY, |parent, local| parent * local);
-        if !matrix.is_finite() {
-            return Err(SceneError(format!("transform exceeds runtime range: {id}")));
-        }
-        result.insert(id.clone(), matrix);
-    }
-    Ok(result)
-}
 
 fn quads(geometry: &Geometry) -> Vec<[DVec3; 4]> {
     match geometry {
@@ -100,43 +70,107 @@ fn quads(geometry: &Geometry) -> Vec<[DVec3; 4]> {
     }
 }
 
-pub(crate) struct SurfaceTriangle<'a> {
-    pub(crate) points: [DVec3; 3],
-    pub(crate) normals: Option<[[f64; 3]; 3]>,
-    pub(crate) material: Option<&'a str>,
-    uv_layers: Option<&'a BTreeMap<String, [[f64; 2]; 3]>>,
+/// UV layers of one face, picked apart only when a caller needs them.
+enum CornerUvs<'a> {
+    None,
+    Triangle(&'a BTreeMap<String, [[f64; 2]; 3]>),
+    Polygon(&'a BTreeMap<String, Vec<[f64; 2]>>, [usize; 3]),
 }
 
-pub(crate) fn triangles<'a>(scene: &'a Scene, geometry: &Geometry) -> Vec<SurfaceTriangle<'a>> {
-    if let Geometry::Asset { id } = geometry {
-        let asset = &scene.mesh_assets[id];
-        return asset
-            .triangles
-            .values()
-            .map(|triangle| SurfaceTriangle {
-                points: triangle
-                    .vertices
-                    .each_ref()
-                    .map(|id| DVec3::from_array(asset.vertices[id])),
-                normals: triangle.corner_normals,
-                uv_layers: Some(&triangle.uv_layers),
-                material: triangle
-                    .material_slot
-                    .and_then(|slot| asset.material_slots[slot].as_deref()),
-            })
-            .collect();
+impl CornerUvs<'_> {
+    fn layers(&self) -> BTreeMap<String, [[f64; 2]; 3]> {
+        match self {
+            Self::None => BTreeMap::new(),
+            Self::Triangle(layers) => (*layers).clone(),
+            Self::Polygon(layers, corners) => layers
+                .iter()
+                .map(|(name, uvs)| (name.clone(), corners.map(|corner| uvs[corner])))
+                .collect(),
+        }
     }
-    quads(geometry)
+}
+
+pub(crate) struct SurfaceTriangle<'a> {
+    pub(crate) points: [DVec3; 3],
+    /// A zero normal stands for the normal of the triangle itself.
+    pub(crate) normals: Option<[[f64; 3]; 3]>,
+    pub(crate) colors: Option<[[f64; 4]; 3]>,
+    pub(crate) material: Option<&'a str>,
+    uvs: CornerUvs<'a>,
+}
+
+fn asset_triangles<'a>(id: &str, asset: &'a MeshAsset) -> Result<Vec<SurfaceTriangle<'a>>> {
+    let point = |id: &String| DVec3::from_array(asset.vertices[id]);
+    let material =
+        |slot: Option<usize>| slot.and_then(|slot| asset.material_slots[slot].as_deref());
+    let mut result: Vec<_> = asset
+        .triangles
+        .values()
+        .map(|triangle| SurfaceTriangle {
+            points: triangle.vertices.each_ref().map(point),
+            normals: triangle.corner_normals,
+            colors: triangle.corner_colors,
+            uvs: CornerUvs::Triangle(&triangle.uv_layers),
+            material: material(triangle.material_slot),
+        })
+        .collect();
+    let tessellation = asset.tessellate_valid();
+    // A face without area shows nothing, but a face that crosses itself would leave a hole.
+    if let Some(problem) = tessellation
+        .diagnostics
+        .iter()
+        .find(|problem| problem.code == DiagnosticCode::SelfIntersectingPolygon)
+    {
+        return Err(SceneError(format!(
+            "mesh asset {id}: polygon {} crosses itself and has no surface",
+            problem.polygon
+        )));
+    }
+    for PolygonTriangle { polygon, corners } in &tessellation.triangles {
+        let polygon = &asset.polygons[polygon];
+        let face_normal = polygon.normal.unwrap_or_default();
+        let normals = corners.map(|corner| {
+            polygon
+                .corner_normals
+                .as_ref()
+                .map(|normals| normals[corner])
+                .filter(|normal| *normal != [0.; 3])
+                .unwrap_or(face_normal)
+        });
+        result.push(SurfaceTriangle {
+            points: corners.map(|corner| point(&polygon.vertices[corner])),
+            normals: Some(normals),
+            colors: polygon
+                .corner_colors
+                .as_ref()
+                .map(|colors| corners.map(|corner| colors[corner])),
+            uvs: CornerUvs::Polygon(&polygon.uv_layers, *corners),
+            material: material(polygon.material_slot),
+        });
+    }
+    Ok(result)
+}
+
+/// The surface of a geometry in a valid scene, in entity coordinates.
+pub(crate) fn triangles<'a>(
+    scene: &'a Scene,
+    geometry: &Geometry,
+) -> Result<Vec<SurfaceTriangle<'a>>> {
+    if let Geometry::Asset { id } = geometry {
+        return asset_triangles(id, &scene.mesh_assets[id]);
+    }
+    Ok(quads(geometry)
         .into_iter()
         .flat_map(|quad| {
             [[0, 1, 2], [0, 2, 3]].map(|indices| SurfaceTriangle {
                 points: indices.map(|i| quad[i]),
                 normals: None,
-                uv_layers: None,
+                colors: None,
+                uvs: CornerUvs::None,
                 material: None,
             })
         })
-        .collect()
+        .collect())
 }
 
 /// Material binding resolved against the scene, including the preview default.
@@ -155,6 +189,8 @@ pub struct PreparedTriangle {
     /// First UV layer in lexical order, when present.
     pub uvs: Option<[[f64; 2]; 3]>,
     pub uv_layers: BTreeMap<String, [[f64; 2]; 3]>,
+    /// Linear RGBA of each corner. When present, it replaces the material base color.
+    pub colors: Option<[[f64; 4]; 3]>,
     pub material: PreparedMaterial,
 }
 
@@ -195,7 +231,7 @@ impl PreparedScene {
     }
 
     pub fn new(scene: &Scene) -> Result<Self> {
-        let world = world_transforms(scene)?;
+        let world = world_matrices(scene)?;
         let transforms = world
             .iter()
             .map(|(id, m)| (id.clone(), m.to_cols_array_2d()))
@@ -215,7 +251,7 @@ impl PreparedScene {
                 max: DVec3::splat(f64::NEG_INFINITY),
                 triangles: Vec::new(),
             };
-            for triangle in triangles(scene, geometry) {
+            for triangle in triangles(scene, geometry)? {
                 let points = triangle.points.map(|p| matrix.transform_point3(p));
                 let [a, b, c] = points;
                 let edge1 = b - a;
@@ -240,14 +276,13 @@ impl PreparedScene {
                 });
                 let binding = material.as_deref().or(triangle.material);
                 let surface = binding.map(|id| &scene.materials[id]);
+                let uv_layers = triangle.uvs.layers();
                 prepared.push(PreparedTriangle {
                     positions: points.map(|p| p.to_array()),
                     normals,
-                    uvs: triangle
-                        .uv_layers
-                        .and_then(|layers| layers.values().next())
-                        .copied(),
-                    uv_layers: triangle.uv_layers.cloned().unwrap_or_default(),
+                    uvs: uv_layers.values().next().copied(),
+                    uv_layers,
+                    colors: triangle.colors,
                     material: PreparedMaterial {
                         id: binding.map(str::to_owned),
                         base_color: surface.map_or([0.65, 0.68, 0.72, 1.0], |m| m.base_color),
