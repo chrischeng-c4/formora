@@ -16,11 +16,12 @@ use std::process::ExitCode;
 const OLD_DOMAINS: [&str; 4] = ["material", "render", "scene", "usd"];
 const OLD_FLAGS: [&str; 3] = ["--glb", "--request", "--scene"];
 
-/// One usage line for each alias, from the registry.
+/// One usage line for each alias, from the registry, without a last newline.
 pub fn alias_usage() -> String {
     let registry = registry().expect("a test registers every operation");
-    let line = |(alias, target)| format!("  formora {alias} [options]    the operation {target}\n");
-    registry.aliases().into_iter().map(line).collect()
+    let line = |(alias, target)| format!("  formora {alias} [options]    the operation {target}");
+    let lines: Vec<_> = registry.aliases().into_iter().map(line).collect();
+    lines.join("\n")
 }
 
 /// Runs the command, or returns `None` if it is not one of an operation.

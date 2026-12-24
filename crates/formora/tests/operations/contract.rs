@@ -1346,3 +1346,35 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     let all: BTreeSet<_> = Code::ALL.iter().map(ToString::to_string).collect();
     assert_eq!(covered, all);
 }
+
+// ---- command lines at the edges ----
+
+#[test]
+fn a_command_that_does_not_exist_answers_like_an_operation() {
+    let workspace = Workspace::new();
+    for arguments in [
+        &[][..],
+        &["render", "--project", "a"],
+        &["usd", "--project", "a"],
+    ] {
+        workspace.usage(arguments);
+    }
+    // A command that is not an operation keeps its output.
+    let output = workspace.formora(&["baseline", "nothing"], b"");
+    assert_eq!(output.status.code(), Some(64));
+    assert_eq!(output.stdout, b"");
+    // An alias is listed in the usage text.
+    let output = workspace.formora(&["--help"], b"");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("formora batch [options]"), "{text}");
+}
+
+#[test]
+fn a_batch_needs_a_valid_project_also_for_a_diagnosis() {
+    let workspace = Workspace::room();
+    let mut broken = json!(workspace.scene(PROJECT));
+    broken["active_camera"] = json!("ghost");
+    workspace.write(PROJECT, broken.to_string());
+    let steps = json!([step("scene.diagnose", json!({}))]);
+    workspace.batch_error(steps, "scene.invalid", "");
+}

@@ -86,6 +86,7 @@ Some errors also have `details`, an object with values that a program can read: 
 `cli.usage` covers an unknown command or option, an option twice or without its value, `--project` missing where the
 operation needs one or given where it takes none, the same for `--expect-revision` without a project,
 and a value of `--expect-revision` that is not a whole number from 0. Its `path` is empty.
+A command line without a command, and an argument that is not UTF-8, are wrong in the same way.
 `operation` is the name of the operation, or `null` if the command line does not say one.
 [Old commands](#old-commands) and the commands that are not operations keep their output: a wrong one writes only to standard error.
 
@@ -138,6 +139,9 @@ There, an operation without a project refuses `expect_revision` with `input.unsu
 The steps run in order. Each one gets the scene that the step before left, and is checked like a single call:
 its input against its schema, and the scene after an edit against the rules of the format.
 So a batch cannot pass through a broken state that a later step would repair.
+The project has to be valid before the first step, also for a batch of `scene.diagnose`; call that one by itself on a broken scene.
+A mesh asset that a step left alone is not checked again. A step still copies the scene, so its time grows with the size of
+the project: about 20 ms for a mesh of 80000 triangles.
 A batch with at least one edit raises `revision` by exactly 1 and is one step of undo; a query after the first edit
 already sees the new number. A batch of queries saves nothing.
 
