@@ -336,6 +336,46 @@ class Timeouts(Harness):
         self.assert_ended(beats)
 
     @POSIX
+    def test_ending_a_tree_needs_no_other_program(self):
+        # `ps` once took over ten seconds on a busy machine. The harness then knew only the
+        # step itself and left the process that had its own session.
+        beats = self.tmp / "beats"
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        (tools / "ps").write_text("#!/bin/sh\nexec sleep 30\n")
+        (tools / "ps").chmod(0o755)
+        hangs = self.spawner(beats, "time.sleep(20)").replace("])\\n", "], start_new_session=True)\\n")
+        self.case(f"case.chain('a').step('hangs', {hangs}, timeout=0.4)")
+        started = time.monotonic()
+        run = self.accept("9.0", PATH=f"{tools}{os.pathsep}{os.environ['PATH']}")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertLess(time.monotonic() - started, 8)
+        self.assert_ended(beats)
+
+    @POSIX
+    def test_timeout_ends_a_process_that_keeps_starting_others(self):
+        # A process that starts between the list and the end of its parent is on no list.
+        folder = self.tmp / "many"
+        folder.mkdir()
+        self.case(f"""
+            case.chain('a').step('hangs', {py(f"""
+                import subprocess, time
+                beat = 'i=0; while [ $i -lt 25 ]; do echo >>"$0"; sleep 0.2; i=$((i+1)); done'
+                for number in range(100):
+                    subprocess.Popen(['/bin/sh', '-c', beat, {str(folder)!r} + '/' + str(number)], start_new_session=True)
+                    time.sleep(0.002)
+            """)}, timeout=0.6)
+        """)
+        run = self.accept("9.0")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        time.sleep(0.5)
+        before = {file.name: file.stat().st_size for file in folder.iterdir()}
+        self.assertGreater(len(before), 3)
+        time.sleep(1)
+        after = {file.name: file.stat().st_size for file in folder.iterdir()}
+        self.assertEqual(before, after, "a process of the step still runs")
+
+    @POSIX
     def test_signal_to_the_harness_ends_the_running_steps(self):
         beats = self.tmp / "beats"
         started = self.tmp / "started"
