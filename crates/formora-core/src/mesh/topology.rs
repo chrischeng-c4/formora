@@ -1,10 +1,20 @@
 //! Vertices, edges, faces and corners with stable IDs and named layers. See `docs/mesh.md`.
 //!
-//! The signatures are fixed by the tests. The bodies follow in the next step of #133.
-use super::{MAX_POLYGON_CORNERS, Named};
-use super::{MeshAsset, PrimitiveRecipe, UvLayout, editing::Editing};
-use std::collections::BTreeSet;
+//! `ids` names the elements, `build` connects them, `edits` changes them, `layers` holds
+//! their values, `encoding` stores them and `conversion` reads and writes the older asset.
+use super::MAX_POLYGON_CORNERS;
+use ids::Ids;
+use layers::Layers;
 use std::fmt;
+
+mod build;
+mod conversion;
+mod edits;
+mod encoding;
+mod ids;
+mod layers;
+
+pub use conversion::AssetRest;
 
 pub const MAX_FACES: usize = 2_000_000;
 /// Enough for [`MAX_FACES`] quads that share nothing.
@@ -75,6 +85,16 @@ impl std::error::Error for MeshError {}
 
 pub type Result<T> = std::result::Result<T, MeshError>;
 
+fn fail<T>(code: ErrorCode, message: impl Into<String>) -> Result<T> {
+    let message = message.into();
+    Err(MeshError { code, message })
+}
+
+/// No edge, corner or next element.
+const NONE: u32 = u32::MAX;
+/// Marks a removed element in the array that [`Mesh::contains`] reads.
+const GONE: u32 = u32::MAX - 1;
+
 macro_rules! handles {
     ($($name:ident)*) => {
         $(
@@ -82,6 +102,14 @@ macro_rules! handles {
             /// and is not stored. Use the ID outside the program.
             #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
             pub struct $name(u32);
+
+            impl $name {
+                /// The place in the arrays, less than [`Mesh::places`]. An algorithm can keep
+                /// its own data for each element in an array of that length.
+                pub fn index(self) -> usize {
+                    self.0 as usize
+                }
+            }
 
             impl From<$name> for Element {
                 fn from(handle: $name) -> Self {
@@ -99,9 +127,37 @@ macro_rules! handles {
         pub enum Element {
             $($name($name),)*
         }
+
+        impl Element {
+            pub fn domain(self) -> Domain {
+                match self {
+                    $(Self::$name(_) => Domain::$name,)*
+                }
+            }
+
+            fn slot(self) -> u32 {
+                match self {
+                    $(Self::$name(handle) => handle.0,)*
+                }
+            }
+        }
     };
 }
 handles!(Vertex Edge Face Corner);
+
+impl Domain {
+    fn name(self) -> &'static str {
+        ["vertex", "edge", "face", "corner"][self as usize]
+    }
+
+    fn prefix(self) -> char {
+        ['v', 'e', 'f', 'c'][self as usize]
+    }
+
+    fn limit(self) -> usize {
+        [MAX_VERTICES, MAX_EDGES, MAX_FACES, MAX_CORNERS][self as usize]
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AttributeType {
@@ -133,235 +189,237 @@ pub struct Layer {
 }
 
 /// Two meshes are equal when they encode to the same bytes.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Mesh {}
-
-/// The parts of a [`MeshAsset`] that do not belong to one element each.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct AssetRest {
-    pub material_slots: Vec<Option<String>>,
-    pub active_material_index: usize,
-    pub uv_layout: Option<UvLayout>,
-    pub recipe: Option<PrimitiveRecipe>,
-    pub diagnostics: Vec<String>,
-    pub editing: Option<Editing>,
-    pub vertex_groups: Vec<String>,
-    pub vertex_weights: Option<Named<Named<f64>>>,
-    /// Seams with a generated name that no stored edge has.
-    pub unknown_seams: BTreeSet<String>,
+///
+/// Each array has one item for each place. A removed element leaves its place empty, so that
+/// the order of the places is the order of creation and a handle never gets another meaning.
+#[derive(Debug, Clone, Default)]
+pub struct Mesh {
+    /// One for each [`Domain`].
+    ids: [Ids; 4],
+    positions: Vec<[f64; 3]>,
+    /// The first edge in the list of the vertex, or [`NONE`].
+    vertex_edge: Vec<u32>,
+    edge_ends: Vec<[u32; 2]>,
+    /// The next edge in the list of each end.
+    edge_next: Vec<[u32; 2]>,
+    /// The first corner in the list of the edge, or [`NONE`].
+    edge_corner: Vec<u32>,
+    face_corner: Vec<u32>,
+    corner_vertex: Vec<u32>,
+    corner_edge: Vec<u32>,
+    corner_face: Vec<u32>,
+    corner_next: Vec<u32>,
+    /// The next corner in the list of the same edge.
+    corner_twin: Vec<u32>,
+    layers: Layers,
 }
 
-fn missing<T>() -> T {
-    todo!("#133: mesh topology")
+impl PartialEq for Mesh {
+    fn eq(&self, other: &Self) -> bool {
+        self.encode() == other.encode()
+    }
 }
 
-/// Building and reading. A reader panics for a handle of a removed element, as a slice does.
+/// Reading. A reader panics for a handle of a removed element, as a slice does.
 impl Mesh {
-    /// Faces are lists of indices into `positions`, counterclockwise.
-    pub fn from_faces<F: AsRef<[u32]>>(_positions: &[[f64; 3]], _faces: &[F]) -> Result<Self> {
-        missing()
+    pub fn count(&self, domain: Domain) -> usize {
+        self.ids[domain as usize].live as usize
     }
 
-    pub fn count(&self, _domain: Domain) -> usize {
-        missing()
+    /// More than the index of every handle, see [`Vertex::index`]. Removed elements count too.
+    pub fn places(&self, domain: Domain) -> usize {
+        self.ids[domain as usize].slots as usize
     }
 
     /// In the order of creation, like [`Mesh::edges`] and [`Mesh::faces`].
     pub fn vertices(&self) -> impl Iterator<Item = Vertex> {
-        missing::<std::iter::Empty<_>>()
+        live(&self.vertex_edge).map(Vertex)
     }
 
     pub fn edges(&self) -> impl Iterator<Item = Edge> {
-        missing::<std::iter::Empty<_>>()
+        live(&self.edge_corner).map(Edge)
     }
 
     pub fn faces(&self) -> impl Iterator<Item = Face> {
-        missing::<std::iter::Empty<_>>()
+        live(&self.face_corner).map(Face)
     }
 
     /// Counterclockwise from the first corner of the face.
-    pub fn face_corners(&self, _face: Face) -> impl Iterator<Item = Corner> {
-        missing::<std::iter::Empty<_>>()
+    pub fn face_corners(&self, face: Face) -> impl Iterator<Item = Corner> {
+        self.ring(self.live_slot(face)).map(Corner)
     }
 
-    pub fn contains(&self, _element: impl Into<Element>) -> bool {
-        missing()
+    /// The corner after this one in its face.
+    pub fn next_corner(&self, corner: Corner) -> Corner {
+        Corner(self.corner_next[self.live_slot(corner) as usize])
     }
 
-    pub fn id(&self, _element: impl Into<Element>) -> String {
-        missing()
+    pub fn contains(&self, element: impl Into<Element>) -> bool {
+        let element = element.into();
+        let marks = match element {
+            Element::Vertex(_) => &self.vertex_edge,
+            Element::Edge(_) => &self.edge_corner,
+            Element::Face(_) => &self.face_corner,
+            Element::Corner(_) => &self.corner_face,
+        };
+        marks
+            .get(element.slot() as usize)
+            .is_some_and(|mark| *mark != GONE)
     }
 
-    pub fn vertex(&self, _id: &str) -> Result<Vertex> {
-        missing()
+    pub fn id(&self, element: impl Into<Element>) -> String {
+        let element = element.into();
+        self.id_text(element.domain(), self.live_slot(element))
     }
 
-    pub fn edge(&self, _id: &str) -> Result<Edge> {
-        missing()
+    pub fn vertex(&self, id: &str) -> Result<Vertex> {
+        self.find(Domain::Vertex, id, Vertex)
     }
 
-    pub fn face(&self, _id: &str) -> Result<Face> {
-        missing()
+    pub fn edge(&self, id: &str) -> Result<Edge> {
+        self.find(Domain::Edge, id, Edge)
     }
 
-    pub fn corner(&self, _id: &str) -> Result<Corner> {
-        missing()
+    pub fn face(&self, id: &str) -> Result<Face> {
+        self.find(Domain::Face, id, Face)
     }
 
-    pub fn position(&self, _vertex: Vertex) -> [f64; 3] {
-        missing()
+    pub fn corner(&self, id: &str) -> Result<Corner> {
+        self.find(Domain::Corner, id, Corner)
     }
 
-    pub fn set_position(&mut self, _vertex: Vertex, _position: [f64; 3]) -> Result<()> {
-        missing()
+    pub fn position(&self, vertex: Vertex) -> [f64; 3] {
+        self.positions[self.live_slot(vertex) as usize]
     }
 
     /// In the direction in which the edge was made.
-    pub fn edge_vertices(&self, _edge: Edge) -> [Vertex; 2] {
-        missing()
+    pub fn edge_vertices(&self, edge: Edge) -> [Vertex; 2] {
+        self.edge_ends[self.live_slot(edge) as usize].map(Vertex)
     }
 
-    pub fn corner_vertex(&self, _corner: Corner) -> Vertex {
-        missing()
+    pub fn corner_vertex(&self, corner: Corner) -> Vertex {
+        Vertex(self.corner_vertex[self.live_slot(corner) as usize])
     }
 
     /// The side from this corner to the next one of the face.
-    pub fn corner_edge(&self, _corner: Corner) -> Edge {
-        missing()
+    pub fn corner_edge(&self, corner: Corner) -> Edge {
+        Edge(self.corner_edge[self.live_slot(corner) as usize])
     }
 
-    pub fn corner_face(&self, _corner: Corner) -> Face {
-        missing()
+    pub fn corner_face(&self, corner: Corner) -> Face {
+        Face(self.corner_face[self.live_slot(corner) as usize])
     }
 
     /// In the order of the mesh.
-    pub fn vertex_edges(&self, _vertex: Vertex) -> Vec<Edge> {
-        missing()
+    pub fn vertex_edges(&self, vertex: Vertex) -> Vec<Edge> {
+        let mut edges: Vec<_> = self.edges_at(self.live_slot(vertex)).map(Edge).collect();
+        edges.sort_unstable();
+        edges
     }
 
     /// The corners whose side is this edge, in ID order.
-    pub fn edge_corners(&self, _edge: Edge) -> Vec<Corner> {
-        missing()
+    pub fn edge_corners(&self, edge: Edge) -> Vec<Corner> {
+        let mut corners: Vec<_> = self.corners_on(self.live_slot(edge)).map(Corner).collect();
+        let ids = &self.ids[Domain::Corner as usize];
+        corners.sort_unstable_by(|a, b| ids.get(a.0).cmp(&ids.get(b.0)));
+        corners
     }
 
     /// Each face once, in the order of the mesh.
-    pub fn edge_faces(&self, _edge: Edge) -> Vec<Face> {
-        missing()
+    pub fn edge_faces(&self, edge: Edge) -> Vec<Face> {
+        let corners = self.corners_on(self.live_slot(edge));
+        let mut faces: Vec<_> = corners
+            .map(|c| Face(self.corner_face[c as usize]))
+            .collect();
+        faces.sort_unstable();
+        faces.dedup();
+        faces
     }
 
-    pub fn edge_between(&self, _a: Vertex, _b: Vertex) -> Option<Edge> {
-        missing()
+    pub fn edge_between(&self, a: Vertex, b: Vertex) -> Option<Edge> {
+        self.joining(self.live_slot(a), self.live_slot(b)).map(Edge)
     }
 }
 
-/// Primitive edits. Each one succeeds as a whole or changes nothing.
+fn live(marks: &[u32]) -> impl Iterator<Item = u32> {
+    (0..)
+        .zip(marks)
+        .filter(|(_, m)| **m != GONE)
+        .map(|(i, _)| i)
+}
+
+/// The start of a text that a caller gave, for a message.
+fn short(text: &str) -> String {
+    format!("{:?}", text.chars().take(64).collect::<String>())
+}
+
+/// The links, by place.
 impl Mesh {
-    pub fn add_vertex(&mut self, _position: [f64; 3]) -> Result<Vertex> {
-        missing()
+    fn live_slot(&self, element: impl Into<Element>) -> u32 {
+        let element = element.into();
+        assert!(self.contains(element), "{element:?} was removed");
+        element.slot()
     }
 
-    /// Returns the edge that already joins the vertices, if there is one.
-    pub fn add_edge(&mut self, _a: Vertex, _b: Vertex) -> Result<Edge> {
-        missing()
+    fn id_text(&self, domain: Domain, slot: u32) -> String {
+        self.ids[domain as usize].text(domain, slot)
     }
 
-    /// Makes the edges that are missing.
-    pub fn add_face(&mut self, _vertices: &[Vertex]) -> Result<Face> {
-        missing()
+    fn find<T: Into<Element> + Copy>(
+        &self,
+        domain: Domain,
+        id: &str,
+        handle: impl Fn(u32) -> T,
+    ) -> Result<T> {
+        let found = self.ids[domain as usize].find(domain, id).map(handle);
+        match found.filter(|element| self.contains(*element)) {
+            Some(element) => Ok(element),
+            None => fail(
+                ErrorCode::InvalidReference,
+                format!("the mesh has no {} {}", domain.name(), short(id)),
+            ),
+        }
     }
 
-    /// Only for a vertex without edges.
-    pub fn remove_vertex(&mut self, _vertex: Vertex) -> Result<()> {
-        missing()
+    fn edges_at(&self, vertex: u32) -> impl Iterator<Item = u32> {
+        list(self.vertex_edge[vertex as usize], move |edge| {
+            self.edge_next[edge as usize][self.end_at(edge, vertex)]
+        })
     }
 
-    /// Only for an edge without faces. Its vertices stay.
-    pub fn remove_edge(&mut self, _edge: Edge) -> Result<()> {
-        missing()
+    fn corners_on(&self, edge: u32) -> impl Iterator<Item = u32> {
+        list(self.edge_corner[edge as usize], |corner| {
+            self.corner_twin[corner as usize]
+        })
     }
 
-    /// The edges and vertices of the face stay.
-    pub fn remove_face(&mut self, _face: Face) -> Result<()> {
-        missing()
+    fn ring(&self, face: u32) -> impl Iterator<Item = u32> {
+        let first = self.face_corner[face as usize];
+        list(first, move |corner| {
+            let next = self.corner_next[corner as usize];
+            if next == first { NONE } else { next }
+        })
     }
 
-    /// Puts a vertex at the part `at` of the way along the edge, also in each of its faces.
-    /// The edge keeps the first half, and the new edge is the second one.
-    pub fn split_edge(&mut self, _edge: Edge, _at: f64) -> Result<(Vertex, Edge)> {
-        missing()
+    /// Which end of the edge is at the vertex.
+    fn end_at(&self, edge: u32, vertex: u32) -> usize {
+        usize::from(self.edge_ends[edge as usize][1] == vertex)
     }
 
-    /// Cuts a face between two of its corners. The face keeps the corners from `from` to `to`.
-    pub fn split_face(&mut self, _from: Corner, _to: Corner) -> Result<(Edge, Face)> {
-        missing()
-    }
-
-    /// Puts `keep` in the place of `gone`. Everything at `keep` stays as it is.
-    pub fn join_vertices(&mut self, _keep: Vertex, _gone: Vertex) -> Result<()> {
-        missing()
-    }
-
-    /// Makes one face of the two at this edge. The one with the smaller ID stays.
-    pub fn join_faces(&mut self, _edge: Edge) -> Result<Face> {
-        missing()
+    /// The edge between two vertices. Reads both lists in turn, so that a vertex with very
+    /// many edges costs nothing when the other one has few.
+    fn joining(&self, a: u32, b: u32) -> Option<u32> {
+        let wanted = |edge: &u32| {
+            let ends = self.edge_ends[*edge as usize];
+            ends == [a, b] || ends == [b, a]
+        };
+        self.edges_at(a)
+            .zip(self.edges_at(b))
+            .find_map(|(x, y)| [x, y].into_iter().find(wanted))
     }
 }
 
-/// Named layers. A layer has a value for every element of its domain.
-impl Mesh {
-    /// In name order.
-    pub fn layers(&self) -> Vec<Layer> {
-        missing()
-    }
-
-    /// The values are false, 0 or the empty text.
-    pub fn add_layer(&mut self, _name: &str, _domain: Domain, _kind: AttributeType) -> Result<()> {
-        missing()
-    }
-
-    pub fn remove_layer(&mut self, _name: &str) -> Result<()> {
-        missing()
-    }
-
-    pub fn value(&self, _layer: &str, _element: impl Into<Element>) -> Result<Value> {
-        missing()
-    }
-
-    pub fn set_value(
-        &mut self,
-        _layer: &str,
-        _element: impl Into<Element>,
-        _value: Value,
-    ) -> Result<()> {
-        missing()
-    }
-
-    /// Sets all layers of `target` from weighted elements of the same domain. Positions stay.
-    pub fn blend<E: Into<Element> + Copy>(
-        &mut self,
-        _target: E,
-        _sources: &[(E, f64)],
-    ) -> Result<()> {
-        missing()
-    }
-}
-
-/// Storage.
-impl Mesh {
-    pub fn encode(&self) -> Vec<u8> {
-        missing()
-    }
-
-    /// Accepts only bytes that [`Mesh::encode`] can write.
-    pub fn decode(_bytes: &[u8]) -> Result<Self> {
-        missing()
-    }
-
-    pub fn from_asset(_asset: &MeshAsset) -> Result<(Self, AssetRest)> {
-        missing()
-    }
-
-    pub fn to_asset(&self, _rest: &AssetRest) -> Result<MeshAsset> {
-        missing()
-    }
+fn list(first: u32, next: impl Fn(u32) -> u32) -> impl Iterator<Item = u32> {
+    let some = |slot: u32| (slot != NONE).then_some(slot);
+    std::iter::successors(some(first), move |slot| some(next(*slot)))
 }
