@@ -43,7 +43,7 @@ MCP has a small fixed set of tools: `ops_search`, `ops_describe`, `ops_run`, `op
 Standard output has exactly one JSON document. Logs go to standard error.
 
 ```json
-{"ok": true, "operation": "mesh.bevel", "revision": 12, "changes": {"meshes": {"changed": ["seat"]}}, "result": {}, "warnings": []}
+{"ok": true, "operation": "mesh.bevel", "revision": 12, "changes": {"mesh_assets": {"changed": ["seat"]}}, "result": {}, "warnings": []}
 {"ok": false, "operation": "mesh.bevel", "error": {"code": "mesh.not_found", "message": "mesh \"seet\" does not exist", "path": "/mesh", "hint": "did you mean \"seat\"?"}}
 ```
 
