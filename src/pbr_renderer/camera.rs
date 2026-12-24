@@ -46,6 +46,21 @@ pub fn eight_corners(bmin: DVec3, bmax: DVec3) -> [DVec3; 8] {
     ]
 }
 
+/// The length that depth range, shadow map and shading distances follow, so
+/// that a scene looks the same at any size. A single point has no size; one
+/// metre stands in for it.
+fn scene_scale(bmin: DVec3, bmax: DVec3) -> f64 {
+    let diag = (bmax - bmin).length();
+    if diag > 1e-6 { diag } else { 1.0 }
+}
+
+/// Near and far planes.
+fn depth_range(distance: f64, diag: f64) -> (f64, f64) {
+    let near = (distance * 0.005).min(diag * 0.002).max(diag * 1e-6);
+    let far = (distance * 25.0).max(diag * 80.0).max(10_000.0);
+    (near, far)
+}
+
 /// Exact Reversed-Z right-handed WebGPU (`z in [0, 1]`) perspective matrix (`near -> 1`, `far -> 0`).
 pub fn reversed_z_perspective_rh(fov_y_rad: f64, aspect: f64, near: f64, far: f64) -> DMat4 {
     let f = 1.0 / (fov_y_rad * 0.5).tan();
@@ -144,9 +159,8 @@ impl CameraState {
         let tan_half_v = tan_half_h / aspect;
         let fov_y = 2.0 * tan_half_v.atan();
 
-        let diag = (self.bbox_max - self.bbox_min).length().max(1.0);
-        let near = (self.distance * 0.005).min(diag * 0.002).max(0.05);
-        let far = (self.distance * 25.0).max(diag * 80.0).max(10_000.0);
+        let diag = scene_scale(self.bbox_min, self.bbox_max);
+        let (near, far) = depth_range(self.distance, diag);
 
         let proj_d = reversed_z_perspective_rh(fov_y, aspect, near, far);
         let vp_d = proj_d * view_d;
@@ -185,7 +199,7 @@ impl CameraState {
         }
 
         // Expand slightly and snap XY ortho bounds to shadow texels to eliminate aliasing.
-        let pad_xy = (lmax.x - lmin.x).max(lmax.y - lmin.y).max(1.0) * 0.04;
+        let pad_xy = (lmax.x - lmin.x).max(lmax.y - lmin.y).max(diag * 0.01) * 0.04;
         let pad_z = (lmax.z - lmin.z).max(diag) * 0.25;
         let mut min_x = lmin.x - pad_xy;
         let mut max_x = lmax.x + pad_xy;
@@ -200,8 +214,8 @@ impl CameraState {
             max_y = (max_y / world_units_per_texel_y).ceil() * world_units_per_texel_y;
         }
         // In RH light_view space, objects sit at negative z; near/far for orthographic_rh_z01 are +distances.
-        let shadow_near = (-lmax.z - pad_z).max(0.01);
-        let shadow_far = (-lmin.z + pad_z).max(shadow_near + 1.0);
+        let shadow_near = (-lmax.z - pad_z).max(diag * 0.01);
+        let shadow_far = (-lmin.z + pad_z).max(shadow_near + diag);
         let light_proj = orthographic_rh_z01(min_x, max_x, min_y, max_y, shadow_near, shadow_far);
         let light_vp = light_proj * light_view;
 
@@ -255,7 +269,9 @@ fn solve_8corner_fit_distance(
     let margin = 1.0 / max_screen_fill;
     let corners = eight_corners(bmin, bmax);
 
-    let mut req_dist = 1.0f64;
+    let diag = scene_scale(bmin, bmax);
+    // Only a floor for degenerate boxes; the corners decide the distance.
+    let mut req_dist = diag * 0.01;
     for c in corners {
         let rel = c - center;
         let rx = rel.dot(right).abs();
@@ -266,13 +282,11 @@ fn solve_8corner_fit_distance(
         req_dist = req_dist.max(d_h).max(d_v);
     }
 
-    let diag = (bmax - bmin).length().max(1.0);
     let mut final_fill = 0.0f32;
     for _ in 0..6 {
         let eye = center + view_dir * req_dist;
         let view = glam::dcamera::rh::view::look_at_mat4(eye, center, world_up);
-        let near = (req_dist * 0.005).min(diag * 0.002).max(0.05);
-        let far = (req_dist * 25.0).max(diag * 80.0).max(10_000.0);
+        let (near, far) = depth_range(req_dist, diag);
         let proj = reversed_z_perspective_rh(fov_y, aspect, near, far);
         let vp = proj * view;
 

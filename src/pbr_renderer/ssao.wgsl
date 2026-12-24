@@ -48,12 +48,12 @@ fn hash12(p: vec2<f32>) -> f32 {
     }
 
     let pos_v = reconstruct_view_pos(in.uv, depth);
-    let dist_to_cam = max(-pos_v.z, 0.1);
+    let dist_to_cam = max(-pos_v.z, 1e-7);
     let enc_n = textureLoad(normal_tex, px, 0).xyz;
     let normal_v = normalize(enc_n * 2.0 - 1.0);
 
     // Scale AO radius proportionally to camera distance so small landmarks and 2 km tiles both get clean contact AO.
-    let radius = clamp(params.viewport_and_radius.z * (dist_to_cam * 0.032), 0.2, params.viewport_and_radius.w);
+    let radius = clamp(dist_to_cam * 0.032, params.viewport_and_radius.z, params.viewport_and_radius.w);
     let bias = max(radius * 0.022, dist_to_cam * 0.00085);
 
     let rot = hash12(in.clip.xy) * 6.2831853;
@@ -94,8 +94,8 @@ fn hash12(p: vec2<f32>) -> f32 {
         let geom_v = reconstruct_view_pos(s_uv, s_depth);
         let delta = geom_v.z - (sample_pos.z + bias);
         if delta > 0.0 {
-            let range_check = smoothstep(0.0, 1.0, radius / max(abs(pos_v.z - geom_v.z), 1e-4));
-            occlusion += range_check * min(1.0, delta / max(radius * 0.35, 1e-4));
+            let range_check = smoothstep(0.0, 1.0, radius / max(abs(pos_v.z - geom_v.z), 1e-7));
+            occlusion += range_check * min(1.0, delta / max(radius * 0.35, 1e-7));
         }
     }
 

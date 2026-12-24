@@ -24,6 +24,8 @@ struct PbrMatUniform {
 @group(1) @binding(2) var normal_tex: texture_2d<f32>;
 @group(1) @binding(3) var mr_tex: texture_2d<f32>;
 @group(1) @binding(4) var<uniform> mat_u: PbrMatUniform;
+@group(1) @binding(5) var normal_sampler: sampler;
+@group(1) @binding(6) var mr_sampler: sampler;
 
 struct VsOut {
     @builtin(position) clip: vec4<f32>,
@@ -90,7 +92,7 @@ fn sky_ibl_radiance(dir: vec3<f32>, sun_dir: vec3<f32>, roughness: f32) -> vec3<
 }
 
 fn sample_shadow_pcf(world_pos: vec3<f32>, geom_n: vec3<f32>, sun_dir: vec3<f32>) -> f32 {
-    let scene_diag = max(frame.eye_and_span.w, 1.0);
+    let scene_diag = max(frame.eye_and_span.w, 1e-6);
     let n_dot_l = clamp(dot(geom_n, sun_dir), 0.0, 1.0);
     // Receiver normal-offset bias + minimal slope depth bias eliminates shadow acne and peter-panning
     let normal_offset = scene_diag * 0.00055 * (1.0 - 0.65 * n_dot_l);
@@ -128,7 +130,7 @@ fn sample_shadow_pcf(world_pos: vec3<f32>, geom_n: vec3<f32>, sun_dir: vec3<f32>
         vec2<f32>(0.14383161, -0.14100790)
     );
 
-    let px = floor(world_pos.xy * 13.7);
+    let px = floor(world_pos.xy / scene_diag * 47.0);
     let ang = fract(sin(dot(px, vec2<f32>(12.9898, 78.233))) * 43758.5453) * 6.2831853;
     let c_a = cos(ang);
     let s_a = sin(ang);
@@ -157,7 +159,7 @@ fn sample_shadow_pcf(world_pos: vec3<f32>, geom_n: vec3<f32>, sun_dir: vec3<f32>
     }
 
     let albedo = base_sample.rgb * mat_u.base_color.rgb * in.color.rgb;
-    let mr_sample = textureSample(mr_tex, base_sampler, in.uv);
+    let mr_sample = textureSample(mr_tex, mr_sampler, in.uv);
     var metallic = clamp(mr_sample.b * mat_u.factors.x, 0.0, 1.0);
     var roughness = clamp(mr_sample.g * mat_u.factors.y, 0.045, 1.0);
 
@@ -184,7 +186,7 @@ fn sample_shadow_pcf(world_pos: vec3<f32>, geom_n: vec3<f32>, sun_dir: vec3<f32>
     t_vec /= t_len;
     let b_vec = cross(n_geom, t_vec) * in.tangent.w;
 
-    let n_map = textureSample(normal_tex, base_sampler, in.uv).xyz * 2.0 - 1.0;
+    let n_map = textureSample(normal_tex, normal_sampler, in.uv).xyz * 2.0 - 1.0;
     let horizon_water_smooth = select(1.0, 0.22, use_ocean_horizon && is_water);
     let n_scale = mat_u.factors.z * horizon_water_smooth;
     let n_scaled = normalize(vec3<f32>(

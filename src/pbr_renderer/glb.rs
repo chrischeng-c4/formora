@@ -24,8 +24,8 @@ pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Parsed JSON takes several times its size in memory.
 pub const MAX_JSON_BYTES: usize = 256 * 1024 * 1024;
 pub const MAX_TEXTURE_DIMENSION: u32 = 16_384;
-/// Decoded RGBA8 bytes of all textures, without mipmaps.
-pub const MAX_TEXTURE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+/// Decoded RGBA8 bytes of all textures. Mipmaps add a third on top.
+pub const MAX_TEXTURE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub const MAX_NODE_DEPTH: usize = 1024;
 /// The next three count every instance, because each node that draws a mesh
 /// copies its geometry.
@@ -39,6 +39,9 @@ const MAX_NAME_CHARS: usize = 256;
 /// Deflate cannot expand data by more than this factor.
 const MAX_DEFLATE_RATIO: u64 = 1032;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// Extensions that this loader reads correctly. glTF forbids loading a file
+/// that requires any other.
+const SUPPORTED_EXTENSIONS: &[&str] = &["KHR_mesh_quantization"];
 
 /// Packed PBR vertex uploaded to the GPU (`64 bytes`, 16-byte aligned).
 #[repr(C)]
@@ -82,11 +85,18 @@ pub struct DecodedTexture {
     pub width: u32,
     pub height: u32,
     pub is_srgb: bool,
-    pub sampler: TextureSamplerSpec,
     pub mips: Vec<Vec<u8>>,
 }
 
+/// A material's use of a texture. Two uses can share the decoded pixels and
+/// still sample them differently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextureRef {
+    pub index: usize,
+    pub sampler: TextureSamplerSpec,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TextureSemantic {
     AlbedoSrgb,
     NormalMap,
@@ -112,10 +122,10 @@ pub struct PbrMaterial {
     pub alpha_mode: AlphaMode,
     pub alpha_cutoff: f32,
     pub double_sided: bool,
-    pub base_color_tex: Option<usize>,
-    pub normal_tex: Option<usize>,
-    pub metallic_roughness_tex: Option<usize>,
-    pub occlusion_tex: Option<usize>,
+    pub base_color_tex: Option<TextureRef>,
+    pub normal_tex: Option<TextureRef>,
+    pub metallic_roughness_tex: Option<TextureRef>,
+    pub occlusion_tex: Option<TextureRef>,
 }
 
 impl Default for PbrMaterial {
@@ -153,6 +163,8 @@ pub struct PbrPrimitive {
 /// Complete decoded `.glb` scene ready for GPU upload.
 #[derive(Debug, Clone)]
 pub struct LoadedGlbScene {
+    /// World position that vertices and bounding boxes are relative to.
+    pub origin: [f64; 3],
     pub primitives: Vec<PbrPrimitive>,
     pub materials: Vec<PbrMaterial>,
     pub textures: Vec<DecodedTexture>,
@@ -306,6 +318,8 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
         .map(Vec::as_slice)
         .unwrap_or(&[]);
 
+    check_required_extensions(root)?;
+
     if let Some(buffers) = root.get("buffers").and_then(Value::as_array) {
         if buffers.iter().any(|b| b.get("uri").is_some()) {
             return Err("external buffers (buffer uri) are not supported".to_string());
@@ -316,70 +330,60 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
     let placements = node_placements(root, nodes_json, meshes_json)?;
     check_geometry_budget(&placements, meshes_json, accessors, buffer_views, bin)?;
 
-    // Decode each raw image bytes once, then build semantic mipmaps cleanly (normal vs sRGB vs linear).
-    let mut raw_rgba_cache: HashMap<usize, (u32, u32, Vec<u8>)> = HashMap::new();
-    let mut semantic_tex_cache: HashMap<(usize, u8), usize> = HashMap::new();
+    let origin = scene_origin(&placements, meshes_json, accessors, buffer_views, bin)?;
+
+    // Keyed by the image bytes, not by the image index: a small file can name
+    // the same bytes many times.
+    let mut texture_cache: HashMap<(usize, usize, TextureSemantic), usize> = HashMap::new();
     let mut decoded_textures: Vec<DecodedTexture> = Vec::new();
     let mut texture_bytes = 0u64;
 
-    let mut resolve_texture =
-        |tex_idx_val: Option<usize>, semantic: TextureSemantic| -> Result<Option<usize>, String> {
-            let Some(gltf_tex_idx) = tex_idx_val else {
-                return Ok(None);
-            };
-            let tex_obj = textures_json
-                .get(gltf_tex_idx)
-                .ok_or_else(|| format!("Texture index {gltf_tex_idx} out of bounds"))?;
-            let Some(img_idx) = tex_obj
-                .get("source")
-                .and_then(Value::as_u64)
-                .map(|v| v as usize)
-            else {
-                return Ok(None);
-            };
-            let sampler_spec = tex_obj
-                .get("sampler")
-                .and_then(Value::as_u64)
-                .and_then(|s| samplers_json.get(s as usize))
-                .map(parse_sampler)
-                .unwrap_or_default();
-
-            let sem_tag = match semantic {
-                TextureSemantic::AlbedoSrgb => 0u8,
-                TextureSemantic::NormalMap => 1u8,
-                TextureSemantic::LinearData => 2u8,
-            };
-            let key = (img_idx, sem_tag);
-            if let Some(&existing) = semantic_tex_cache.get(&key) {
-                return Ok(Some(existing));
-            }
-
-            if let std::collections::hash_map::Entry::Vacant(e) = raw_rgba_cache.entry(img_idx) {
-                let img_obj = images_json
-                    .get(img_idx)
-                    .ok_or_else(|| format!("Image index {img_idx} out of bounds"))?;
-                let decoded = decode_gltf_image(img_obj, buffer_views, bin)?;
-                e.insert(decoded);
-            }
-            let (w, h, rgba) = raw_rgba_cache
-                .get(&img_idx)
-                .expect("inserted above")
-                .clone();
-            // One image used in two ways is decoded into two textures.
-            texture_bytes += u64::from(w) * u64::from(h) * 4;
-            check_texture_budget(texture_bytes)?;
-            let mips = generate_mipmap_pyramid(w, h, rgba, semantic);
-            let out_idx = decoded_textures.len();
-            decoded_textures.push(DecodedTexture {
-                width: w,
-                height: h,
-                is_srgb: semantic == TextureSemantic::AlbedoSrgb,
-                sampler: sampler_spec,
-                mips,
-            });
-            semantic_tex_cache.insert(key, out_idx);
-            Ok(Some(out_idx))
+    let mut resolve_texture = |tex_idx_val: Option<usize>,
+                               semantic: TextureSemantic|
+     -> Result<Option<TextureRef>, String> {
+        let Some(gltf_tex_idx) = tex_idx_val else {
+            return Ok(None);
         };
+        let tex_obj = textures_json
+            .get(gltf_tex_idx)
+            .ok_or_else(|| format!("Texture index {gltf_tex_idx} out of bounds"))?;
+        let Some(img_idx) = tex_obj
+            .get("source")
+            .and_then(Value::as_u64)
+            .map(|v| v as usize)
+        else {
+            return Ok(None);
+        };
+        let sampler = tex_obj
+            .get("sampler")
+            .and_then(Value::as_u64)
+            .and_then(|s| samplers_json.get(s as usize))
+            .map(parse_sampler)
+            .unwrap_or_default();
+
+        let img_obj = images_json
+            .get(img_idx)
+            .ok_or_else(|| format!("Image index {img_idx} out of bounds"))?;
+        let image = image_bytes(img_obj, buffer_views, bin)?;
+        // One image used in two ways is decoded into two textures.
+        let key = (image.as_ptr() as usize, image.len(), semantic);
+        if let Some(&index) = texture_cache.get(&key) {
+            return Ok(Some(TextureRef { index, sampler }));
+        }
+
+        let (width, height, rgba) = decode_png(image, texture_bytes)?;
+        texture_bytes += rgba.len() as u64;
+        let mips = generate_mipmap_pyramid(width, height, rgba, semantic);
+        let index = decoded_textures.len();
+        decoded_textures.push(DecodedTexture {
+            width,
+            height,
+            is_srgb: semantic == TextureSemantic::AlbedoSrgb,
+            mips,
+        });
+        texture_cache.insert(key, index);
+        Ok(Some(TextureRef { index, sampler }))
+    };
 
     let mut materials = Vec::with_capacity(materials_json.len().max(1));
     for (idx, m) in materials_json.iter().enumerate() {
@@ -468,9 +472,9 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
             occlusion_tex: resolve_texture(occ_tex_id, TextureSemantic::LinearData)?,
         });
     }
-    if materials.is_empty() {
-        materials.push(PbrMaterial::default());
-    }
+    // For primitives that name no material.
+    let default_material = materials.len();
+    materials.push(PbrMaterial::default());
 
     let y_to_z = y_up_to_z_up_matrix();
     let mut primitives = Vec::new();
@@ -566,15 +570,10 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
             let mut bmin = [f32::INFINITY; 3];
             let mut bmax = [f32::NEG_INFINITY; 3];
             for p in &positions {
-                let wp = world_z_up
-                    .transform_point3(DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64))
-                    .as_vec3();
-                if !wp.to_array().iter().all(|v| v.abs() <= MAX_COORDINATE) {
-                    return Err(format!(
-                        "mesh {mesh_idx} has a world position that is not finite \
-                         or is beyond {MAX_COORDINATE} m"
-                    ));
-                }
+                let wp =
+                    world_z_up.transform_point3(DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64));
+                // Subtract in f64: the difference is what f32 has to hold.
+                let wp = (wp - origin).as_vec3();
                 for k in 0..3 {
                     bmin[k] = bmin[k].min(wp[k]);
                     bmax[k] = bmax[k].max(wp[k]);
@@ -637,10 +636,13 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
                 });
             }
 
-            let material_index = optional_uint(prim, "material")?.unwrap_or(0);
-            if material_index >= materials.len() {
-                return Err(format!("Material index {material_index} out of bounds"));
-            }
+            let material_index = match optional_uint(prim, "material")? {
+                Some(index) if index >= default_material => {
+                    return Err(format!("Material index {index} out of bounds"));
+                }
+                Some(index) => index,
+                None => default_material,
+            };
             let mat_name_l = materials[material_index].name.to_ascii_lowercase();
             let node_l = node_name.to_ascii_lowercase();
             let is_backdrop_like = ["ocean", "sea_plane", "backdrop"]
@@ -682,6 +684,7 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
     };
 
     Ok(LoadedGlbScene {
+        origin: origin.to_array(),
         primitives,
         materials,
         textures: decoded_textures,
@@ -691,6 +694,79 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
         core_bbox_max: core_max,
         mesh_count: placements.len(),
         triangle_count,
+    })
+}
+
+fn check_required_extensions(root: &Value) -> Result<(), String> {
+    let Some(required) = root.get("extensionsRequired") else {
+        return Ok(());
+    };
+    let invalid = || "extensionsRequired must be a list of names".to_string();
+    for name in required.as_array().ok_or_else(invalid)? {
+        let name = name.as_str().ok_or_else(invalid)?;
+        if !SUPPORTED_EXTENSIONS.contains(&name) {
+            return Err(format!(
+                "the file requires the glTF extension '{}', which is not supported",
+                short_name(name)
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Centre of the scene in Formora world coordinates. Vertices are stored
+/// relative to it, because far from the world origin f32 cannot tell
+/// neighbouring vertices apart (0.25 m steps at 4 000 km).
+fn scene_origin(
+    placements: &[Placement],
+    meshes: &[Value],
+    accessors: &[Value],
+    buffer_views: &[Value],
+    bin: &[u8],
+) -> Result<DVec3, String> {
+    let mut min = DVec3::INFINITY;
+    let mut max = DVec3::NEG_INFINITY;
+    for placement in placements {
+        let world = y_up_to_z_up_matrix() * placement.world;
+        let primitives = meshes
+            .get(placement.mesh)
+            .and_then(|m| m.get("primitives"))
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        for primitive in primitives {
+            if primitive.get("mode").and_then(Value::as_u64).unwrap_or(4) != 4 {
+                continue;
+            }
+            let Some(attributes) = primitive.get("attributes").and_then(Value::as_object) else {
+                continue;
+            };
+            let Some(position) = attribute(attributes, "POSITION")? else {
+                continue;
+            };
+            let positions =
+                accessor(accessors, buffer_views, bin, position)?.floats::<3>("POSITION")?;
+            for p in positions {
+                let point = world.transform_point3(DVec3::from_array(p.map(f64::from)));
+                let limit = f64::from(MAX_COORDINATE);
+                if !point.to_array().iter().all(|v| v.abs() <= limit) {
+                    return Err(format!(
+                        "mesh {} has a world position that is not finite \
+                         or is beyond {MAX_COORDINATE} m",
+                        placement.mesh
+                    ));
+                }
+                min = min.min(point);
+                max = max.max(point);
+            }
+        }
+    }
+    let centre = (min + max) * 0.5;
+    // No positions at all: the caller reports that there is nothing to draw.
+    Ok(if centre.is_finite() {
+        centre
+    } else {
+        DVec3::ZERO
     })
 }
 
@@ -939,18 +1015,22 @@ fn parse_sampler(sampler: &Value) -> TextureSamplerSpec {
     }
 }
 
-fn decode_gltf_image(
+fn image_bytes<'a>(
     img_obj: &Value,
     buffer_views: &[Value],
-    bin: &[u8],
-) -> Result<(u32, u32, Vec<u8>), String> {
+    bin: &'a [u8],
+) -> Result<&'a [u8], String> {
     let bv_idx = img_obj
         .get("bufferView")
         .and_then(Value::as_u64)
         .ok_or_else(|| {
             "External/URI glTF images are not supported; expected bufferView".to_string()
         })? as usize;
-    let slice = buffer_view_slice(buffer_views, bin, bv_idx)?;
+    buffer_view_slice(buffer_views, bin, bv_idx)
+}
+
+/// `used` is what earlier textures already take of the budget.
+fn decode_png(slice: &[u8], used: u64) -> Result<(u32, u32, Vec<u8>), String> {
     if !slice.starts_with(PNG_SIGNATURE) {
         return Err("only PNG images are supported; the image is not a PNG".to_string());
     }
@@ -975,7 +1055,7 @@ fn decode_gltf_image(
             "PNG data is too short to hold {width}x{height} pixels"
         ));
     }
-    check_texture_budget(u64::from(width) * u64::from(height) * 4)?;
+    check_texture_budget(used + u64::from(width) * u64::from(height) * 4)?;
     let buf_size = reader
         .output_buffer_size()
         .ok_or_else(|| "PNG buffer size overflow".to_string())?;
@@ -1198,7 +1278,9 @@ fn compute_vertex_tangents(
             let t = tan1[i];
             let ortho = (t - n * n.dot(t)).normalize_or_zero();
             if ortho.length_squared() > 1e-6 {
-                let sign = if n.cross(t).dot(tan2[i]) < 0.0 {
+                // glTF's bitangent points up the image, towards smaller V,
+                // while `tan2` follows growing V.
+                let sign = if n.cross(t).dot(tan2[i]) > 0.0 {
                     -1.0
                 } else {
                     1.0

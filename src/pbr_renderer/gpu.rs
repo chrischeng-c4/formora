@@ -13,10 +13,13 @@ use winit::window::Window;
 
 use super::camera::{CameraState, FrameMatrices};
 use super::glb::{
-    AlphaMode, DecodedTexture, LoadedGlbScene, MAX_TEXTURE_DIMENSION, PbrVertex,
+    AlphaMode, DecodedTexture, LoadedGlbScene, MAX_TEXTURE_DIMENSION, PbrVertex, TextureRef,
     TextureSamplerSpec, WrapMode, load_glb_file,
 };
 use super::{BackdropMode, RenderGlbOptions, RenderGlbReport, validate_render_paths};
+
+/// World height of the `--ocean-horizon` water plane, in metres.
+const WATER_Z: f64 = -0.08;
 
 pub const SHADOW_SHADER: &str = include_str!("shadow.wgsl");
 pub const GBUFFER_SHADER: &str = include_str!("gbuffer.wgsl");
@@ -130,6 +133,8 @@ pub struct PbrGpuRenderer {
     target_format: wgpu::TextureFormat,
     msaa_samples: u32,
     shadow_res: u32,
+    /// Height of the `--ocean-horizon` water, relative to the scene origin.
+    water_z: f32,
     pub width: u32,
     pub height: u32,
     pub adapter: String,
@@ -186,7 +191,6 @@ pub struct PbrGpuRenderer {
     meshes: Vec<GpuMesh>,
     materials: Vec<GpuMaterialBatch>,
     _gpu_textures: Vec<wgpu::Texture>,
-    _gpu_samplers: Vec<wgpu::Sampler>,
 }
 
 impl PbrGpuRenderer {
@@ -420,6 +424,8 @@ impl PbrGpuRenderer {
                     wgpu::ShaderStages::FRAGMENT,
                     size_of_u64::<PbrMatUniform>(),
                 ),
+                sampler_entry(5, wgpu::ShaderStages::FRAGMENT),
+                sampler_entry(6, wgpu::ShaderStages::FRAGMENT),
             ],
         });
 
@@ -779,6 +785,7 @@ impl PbrGpuRenderer {
             target_format,
             msaa_samples,
             shadow_res,
+            water_z: WATER_Z as f32,
             width,
             height,
             adapter: adapter_name,
@@ -822,7 +829,6 @@ impl PbrGpuRenderer {
             meshes: Vec::new(),
             materials: Vec::new(),
             _gpu_textures: Vec::new(),
-            _gpu_samplers: Vec::new(),
         })
     }
 
@@ -879,7 +885,7 @@ impl PbrGpuRenderer {
         self.meshes.clear();
         self.materials.clear();
         self._gpu_textures.clear();
-        self._gpu_samplers.clear();
+        self.water_z = (WATER_Z - scene.origin[2]) as f32;
 
         let limits = self.device.limits();
 
@@ -891,7 +897,6 @@ impl PbrGpuRenderer {
                 width: 1,
                 height: 1,
                 is_srgb: false,
-                sampler: TextureSamplerSpec::default(),
                 mips: vec![vec![255, 255, 255, 255]],
             },
         );
@@ -902,7 +907,6 @@ impl PbrGpuRenderer {
                 width: 1,
                 height: 1,
                 is_srgb: false,
-                sampler: TextureSamplerSpec::default(),
                 mips: vec![vec![128, 128, 255, 255]],
             },
         );
@@ -911,9 +915,7 @@ impl PbrGpuRenderer {
         self._gpu_textures.push(white_tex);
         self._gpu_textures.push(flat_normal_tex);
 
-        let mut sampler_cache: HashMap<TextureSamplerSpec, usize> = HashMap::new();
-        let mut tex_views: Vec<(wgpu::TextureView, usize)> =
-            Vec::with_capacity(scene.textures.len());
+        let mut tex_views: Vec<wgpu::TextureView> = Vec::with_capacity(scene.textures.len());
 
         for tex in &scene.textures {
             if tex.width > limits.max_texture_dimension_2d
@@ -925,19 +927,24 @@ impl PbrGpuRenderer {
                 ));
             }
             let gpu_tex = upload_mip_texture(&self.device, &self.queue, tex);
-            let view = gpu_tex.create_view(&Default::default());
+            tex_views.push(gpu_tex.create_view(&Default::default()));
             self._gpu_textures.push(gpu_tex);
+        }
 
-            let samp_idx = if let Some(&existing) = sampler_cache.get(&tex.sampler) {
-                existing
-            } else {
-                let s = create_gltf_sampler(&self.device, tex.sampler);
-                let idx = self._gpu_samplers.len();
-                self._gpu_samplers.push(s);
-                sampler_cache.insert(tex.sampler, idx);
-                idx
-            };
-            tex_views.push((view, samp_idx));
+        let mut samplers: HashMap<TextureSamplerSpec, wgpu::Sampler> = HashMap::new();
+        for mat in &scene.materials {
+            for slot in [
+                mat.base_color_tex,
+                mat.normal_tex,
+                mat.metallic_roughness_tex,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                samplers
+                    .entry(slot.sampler)
+                    .or_insert_with(|| create_gltf_sampler(&self.device, slot.sampler));
+            }
         }
 
         let mut water_flags = vec![false; scene.materials.len()];
@@ -954,19 +961,13 @@ impl PbrGpuRenderer {
                 .any(|k| name_l.contains(k));
             water_flags[idx] = is_water;
 
-            let (base_view, base_samp): (&wgpu::TextureView, &wgpu::Sampler) =
-                match mat.base_color_tex {
-                    Some(ti) => (&tex_views[ti].0, &self._gpu_samplers[tex_views[ti].1]),
-                    None => (&white_view, &self.linear_repeat_sampler),
-                };
-            let normal_view: &wgpu::TextureView = match mat.normal_tex {
-                Some(ti) => &tex_views[ti].0,
-                None => &flat_normal_view,
+            let bind = |slot: Option<TextureRef>, fallback| match slot {
+                Some(t) => (&tex_views[t.index], &samplers[&t.sampler]),
+                None => (fallback, &self.linear_repeat_sampler),
             };
-            let mr_view: &wgpu::TextureView = match mat.metallic_roughness_tex {
-                Some(ti) => &tex_views[ti].0,
-                None => &white_view,
-            };
+            let (base_view, base_samp) = bind(mat.base_color_tex, &white_view);
+            let (normal_view, normal_samp) = bind(mat.normal_tex, &flat_normal_view);
+            let (mr_view, mr_samp) = bind(mat.metallic_roughness_tex, &white_view);
 
             let mut m_flags: u32 = 0;
             if mat.alpha_mode == AlphaMode::Mask {
@@ -1030,6 +1031,14 @@ impl PbrGpuRenderer {
                     wgpu::BindGroupEntry {
                         binding: 4,
                         resource: pbr_u_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::Sampler(normal_samp),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: wgpu::BindingResource::Sampler(mr_samp),
                     },
                 ],
             });
@@ -1152,8 +1161,9 @@ impl PbrGpuRenderer {
             viewport_and_radius: [
                 self.width as f32,
                 self.height as f32,
-                1.0,
-                (mats.scene_diag * 0.08).max(2.0),
+                // Smallest and largest occlusion radius.
+                (mats.scene_diag * 0.06).min(0.2),
+                (mats.scene_diag * 0.08).max(mats.scene_diag.min(2.0)),
             ],
         };
         self.queue
@@ -1168,7 +1178,7 @@ impl PbrGpuRenderer {
         }
         let sky_u = SkyUniform {
             inv_view_proj: mats.inv_view_proj.to_cols_array_2d(),
-            eye_and_horizon: [mats.eye.x, mats.eye.y, mats.eye.z, -0.08],
+            eye_and_horizon: [mats.eye.x, mats.eye.y, mats.eye.z, self.water_z],
             sun_and_flags: [
                 mats.sun_dir.x,
                 mats.sun_dir.y,
@@ -1541,23 +1551,39 @@ impl PbrGpuRenderer {
             }
         }
 
-        let file = std::fs::File::create(out_path)
-            .map_err(|e| format!("Failed creating PNG {}: {e}", out_path.display()))?;
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), self.width, self.height);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut writer = enc
-            .write_header()
-            .map_err(|e| format!("PNG header error: {e}"))?;
-        writer
-            .write_image_data(&rgba)
-            .map_err(|e| format!("PNG write error: {e}"))?;
-        writer
-            .finish()
-            .map_err(|e| format!("PNG finish error: {e}"))?;
+        write_png(out_path, self.width, self.height, &rgba)?;
 
         Ok((mats, gpu_ms))
     }
+}
+
+/// Write beside the output, then rename over it. Writing into an existing file
+/// would change every hard link to it, and a failure would leave half a PNG.
+fn write_png(out_path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
+    let name = out_path
+        .file_name()
+        .ok_or_else(|| format!("{} is not a file name", out_path.display()))?;
+    let mut temporary_name = std::ffi::OsString::from(".");
+    temporary_name.push(name);
+    temporary_name.push(format!(".{}.tmp", std::process::id()));
+    let temporary = out_path.with_file_name(temporary_name);
+
+    let fail = |e: String| format!("Failed writing PNG {}: {e}", out_path.display());
+    let file = std::fs::File::create_new(&temporary).map_err(|e| fail(e.to_string()))?;
+    let written = (|| -> Result<(), String> {
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(rgba).map_err(|e| e.to_string())?;
+        writer.finish().map_err(|e| e.to_string())?;
+        std::fs::rename(&temporary, out_path).map_err(|e| e.to_string())
+    })();
+    written.map_err(|e| {
+        // Best effort: the first error is the one to report.
+        let _ = std::fs::remove_file(&temporary);
+        fail(e)
+    })
 }
 
 /// High-level one-shot headless PNG render of any glTF 2.0 `.glb` file.

@@ -168,5 +168,25 @@ pub fn validate_render_paths(glb_path: &Path, out_path: &Path) -> Result<(), Str
             return Err("--output and --glb are the same file".to_string());
         }
     }
+    if is_hard_link(glb_path, out_path) {
+        return Err("--output and --glb are the same file".to_string());
+    }
     Ok(())
+}
+
+/// Two names of one file have different paths, so only the inode tells.
+#[cfg(unix)]
+fn is_hard_link(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (a.metadata(), b.metadata()) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        _ => false,
+    }
+}
+
+/// The standard library has no file identity here. The input is still safe,
+/// because the output is replaced, not written into.
+#[cfg(not(unix))]
+fn is_hard_link(_: &Path, _: &Path) -> bool {
+    false
 }
