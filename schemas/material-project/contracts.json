@@ -676,70 +676,12 @@
         ],
         "type": "object"
       },
-      "AuthoringContext": {
-        "additionalProperties": false,
-        "properties": {
-          "cursor_location": {
-            "default": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "items": {
-              "format": "double",
-              "type": "number"
-            },
-            "maxItems": 3,
-            "minItems": 3,
-            "type": "array"
-          },
-          "cursor_orientation": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/Channels"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "cursor_rotation": {
-            "default": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "items": {
-              "format": "double",
-              "type": "number"
-            },
-            "maxItems": 3,
-            "minItems": 3,
-            "type": "array"
-          },
-          "view_rotation": {
-            "default": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "items": {
-              "format": "double",
-              "type": "number"
-            },
-            "maxItems": 3,
-            "minItems": 3,
-            "type": "array"
-          }
-        },
-        "type": "object"
-      },
       "Channels": {
         "additionalProperties": false,
-        "description": "Actual active and inactive source channels. Quaternion order is W/X/Y/Z.",
+        "description": "Every stored rotation channel. Only the channel of `mode` turns the entity.",
         "properties": {
           "axis_angle": {
-            "description": "Angle in radians, then X/Y/Z axis. The stored axis need not be unit.",
+            "description": "Angle in radians, then the X/Y/Z axis. The axis length has no effect.",
             "items": {
               "format": "double",
               "type": "number"
@@ -758,9 +700,10 @@
             "type": "array"
           },
           "mode": {
-            "$ref": "#/$defs/Mode"
+            "$ref": "#/$defs/RotationMode"
           },
           "quaternion_wxyz": {
+            "description": "W/X/Y/Z order. The length has no effect.",
             "items": {
               "format": "double",
               "type": "number"
@@ -777,14 +720,6 @@
           "axis_angle"
         ],
         "type": "object"
-      },
-      "CircleFill": {
-        "enum": [
-          "nothing",
-          "ngon",
-          "trifan"
-        ],
-        "type": "string"
       },
       "Component": {
         "oneOf": [
@@ -841,85 +776,12 @@
           }
         ]
       },
-      "Context": {
-        "additionalProperties": false,
-        "properties": {
-          "active": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "edit_objects": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "uniqueItems": true
-          },
-          "order": {
-            "default": [],
-            "description": "Authored scene order. New objects absent from it follow in ID order.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "origins_only": {
-            "default": false,
-            "type": "boolean"
-          },
-          "selected": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "uniqueItems": true
-          },
-          "skip_children": {
-            "default": false,
-            "type": "boolean"
-          },
-          "states": {
-            "additionalProperties": {
-              "$ref": "#/$defs/State"
-            },
-            "default": {},
-            "type": "object"
-          }
-        },
-        "type": "object"
-      },
-      "CreationFrame": {
-        "additionalProperties": false,
-        "properties": {
-          "matrix": {
-            "items": {
-              "items": {
-                "format": "double",
-                "type": "number"
-              },
-              "maxItems": 4,
-              "minItems": 4,
-              "type": "array"
-            },
-            "maxItems": 3,
-            "minItems": 3,
-            "type": "array"
-          }
-        },
-        "required": [
-          "matrix"
-        ],
-        "type": "object"
-      },
       "Delta": {
         "additionalProperties": false,
+        "description": "A second set of channels on top of the normal ones: translations add, scales\nmultiply, and the delta rotation turns the result of the normal rotation.",
         "properties": {
           "euler": {
+            "description": "Used when the normal rotation is an Euler rotation, in the same order.",
             "items": {
               "format": "double",
               "type": "number"
@@ -929,7 +791,7 @@
             "type": "array"
           },
           "quaternion_wxyz": {
-            "description": "Actual raw channels in W/X/Y/Z order, including inactive values.",
+            "description": "Used when the normal rotation is a quaternion. W/X/Y/Z order, any length.",
             "items": {
               "format": "double",
               "type": "number"
@@ -996,6 +858,7 @@
           },
           "history": {
             "default": [],
+            "description": "Selected components in the order of selection.",
             "items": {
               "$ref": "#/$defs/Component"
             },
@@ -1012,6 +875,7 @@
             "uniqueItems": true
           },
           "preview": {
+            "description": "Whether an editor should highlight the selection.",
             "type": "boolean"
           },
           "selected": {
@@ -1122,6 +986,7 @@
         ]
       },
       "EulerOrder": {
+        "description": "The first letter names the axis that turns first. All axes are fixed parent axes.",
         "enum": [
           "xyz",
           "xzy",
@@ -1193,50 +1058,23 @@
       },
       "IntegerAttributes": {
         "additionalProperties": false,
+        "description": "Attribute name, then element ID, then value. Each attribute covers every element.",
         "properties": {
           "edges": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "format": "int32",
-                "type": "integer"
-              },
-              "type": "object"
-            },
-            "default": {},
-            "type": "object"
+            "$ref": "#/$defs/Named3",
+            "default": {}
           },
           "polygons": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "format": "int32",
-                "type": "integer"
-              },
-              "type": "object"
-            },
-            "default": {},
-            "type": "object"
+            "$ref": "#/$defs/Named3",
+            "default": {}
           },
           "triangles": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "format": "int32",
-                "type": "integer"
-              },
-              "type": "object"
-            },
-            "default": {},
-            "type": "object"
+            "$ref": "#/$defs/Named3",
+            "default": {}
           },
           "vertices": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "format": "int32",
-                "type": "integer"
-              },
-              "type": "object"
-            },
-            "default": {},
-            "type": "object"
+            "$ref": "#/$defs/Named3",
+            "default": {}
           }
         },
         "type": "object"
@@ -1278,6 +1116,7 @@
             "type": "integer"
           },
           "diagnostics": {
+            "description": "Codes that the generator of the mesh reported.",
             "items": {
               "type": "string"
             },
@@ -1299,6 +1138,7 @@
               "minItems": 2,
               "type": "array"
             },
+            "description": "Every side of a polygon needs an edge. Other edges are loose.",
             "type": "object"
           },
           "editing": {
@@ -1376,17 +1216,15 @@
             "type": "array"
           },
           "vertex_weights": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "format": "double",
-                "type": "number"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Named"
               },
-              "type": "object"
-            },
-            "type": [
-              "object",
-              "null"
-            ]
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Vertex ID, then vertex group, then weight from 0 to 1."
           },
           "vertices": {
             "additionalProperties": {
@@ -1408,24 +1246,42 @@
         ],
         "type": "object"
       },
-      "Mode": {
-        "description": "Authored representation, independent of its evaluated physical pose.",
-        "enum": [
-          "xyz",
-          "xzy",
-          "yxz",
-          "yzx",
-          "zxy",
-          "zyx",
-          "quaternion",
-          "axis_angle"
-        ],
-        "type": "string"
+      "Named": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Named2"
+        },
+        "description": "A map with unique keys that can be the value of another map.",
+        "type": "object"
+      },
+      "Named2": {
+        "additionalProperties": {
+          "format": "double",
+          "type": "number"
+        },
+        "description": "A map with unique keys that can be the value of another map.",
+        "type": "object"
+      },
+      "Named3": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Named4"
+        },
+        "description": "A map with unique keys that can be the value of another map.",
+        "type": "object"
+      },
+      "Named4": {
+        "additionalProperties": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "description": "A map with unique keys that can be the value of another map.",
+        "type": "object"
       },
       "Polygon": {
         "additionalProperties": false,
+        "description": "A face with three corners or more. Every list has one value for each corner,\nin the same order as vertices.",
         "properties": {
           "corner_normals": {
+            "description": "Unit vectors. A zero vector uses the polygon normal.",
             "items": {
               "items": {
                 "format": "double",
@@ -1449,6 +1305,7 @@
             ]
           },
           "normal": {
+            "description": "Authored face normal. Without it, the shape gives the normal.",
             "items": {
               "format": "double",
               "type": "number"
@@ -1479,6 +1336,7 @@
             "type": "object"
           },
           "vertices": {
+            "description": "Counterclockwise when seen from the front.",
             "items": {
               "type": "string"
             },
@@ -1493,538 +1351,20 @@
         "type": "object"
       },
       "Precision": {
+        "description": "The precision that the source program used. Formora keeps the value and always\ncalculates in f64.",
         "enum": [
           "f32",
           "f64"
         ],
         "type": "string"
       },
-      "Primitive": {
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "calc_uvs": {
-                "default": true,
-                "type": "boolean"
-              },
-              "creation_rotation": {
-                "default": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "items": {
-                  "format": "double",
-                  "type": "number"
-                },
-                "maxItems": 3,
-                "minItems": 3,
-                "type": "array"
-              },
-              "kind": {
-                "const": "ico_sphere",
-                "type": "string"
-              },
-              "radius": {
-                "default": 1.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "scale": {
-                "default": [
-                  1.0,
-                  1.0,
-                  1.0
-                ],
-                "items": {
-                  "format": "double",
-                  "type": "number"
-                },
-                "maxItems": 3,
-                "minItems": 3,
-                "type": "array"
-              },
-              "subdivisions": {
-                "default": 2,
-                "format": "uint32",
-                "maximum": 10,
-                "minimum": 1,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "calc_uvs": {
-                "default": true,
-                "type": "boolean"
-              },
-              "creation_rotation": {
-                "default": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "items": {
-                  "format": "double",
-                  "type": "number"
-                },
-                "maxItems": 3,
-                "minItems": 3,
-                "type": "array"
-              },
-              "kind": {
-                "const": "monkey",
-                "type": "string"
-              },
-              "size": {
-                "default": 2.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "calc_uvs": {
-                "default": true,
-                "type": "boolean"
-              },
-              "kind": {
-                "const": "plane",
-                "type": "string"
-              },
-              "size": {
-                "default": 2.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "calc_uvs": {
-                "default": true,
-                "type": "boolean"
-              },
-              "kind": {
-                "const": "cube",
-                "type": "string"
-              },
-              "scale": {
-                "default": [
-                  1.0,
-                  1.0,
-                  1.0
-                ],
-                "items": {
-                  "format": "double",
-                  "type": "number"
-                },
-                "maxItems": 3,
-                "minItems": 3,
-                "type": "array"
-              },
-              "size": {
-                "default": 2.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "calc_uvs": {
-                "default": true,
-                "type": "boolean"
-              },
-              "kind": {
-                "const": "grid",
-                "type": "string"
-              },
-              "size": {
-                "default": 2.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "x_subdivisions": {
-                "default": 10,
-                "format": "uint32",
-                "maximum": 10000000,
-                "minimum": 1,
-                "type": "integer"
-              },
-              "y_subdivisions": {
-                "default": 10,
-                "format": "uint32",
-                "maximum": 10000000,
-                "minimum": 1,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "calc_uvs": {
-                "default": true,
-                "type": "boolean"
-              },
-              "fill_type": {
-                "$ref": "#/$defs/CircleFill",
-                "default": "nothing"
-              },
-              "kind": {
-                "const": "circle",
-                "type": "string"
-              },
-              "radius": {
-                "default": 1.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "vertices": {
-                "default": 32,
-                "format": "uint32",
-                "maximum": 10000000,
-                "minimum": 3,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "calc_uvs": {
-                "default": true,
-                "type": "boolean"
-              },
-              "creation_rotation": {
-                "default": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "items": {
-                  "format": "double",
-                  "type": "number"
-                },
-                "maxItems": 3,
-                "minItems": 3,
-                "type": "array"
-              },
-              "kind": {
-                "const": "uv_sphere",
-                "type": "string"
-              },
-              "radius": {
-                "default": 1.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "ring_count": {
-                "default": 16,
-                "format": "uint32",
-                "maximum": 100000,
-                "minimum": 3,
-                "type": "integer"
-              },
-              "scale": {
-                "default": [
-                  1.0,
-                  1.0,
-                  1.0
-                ],
-                "items": {
-                  "format": "double",
-                  "type": "number"
-                },
-                "maxItems": 3,
-                "minItems": 3,
-                "type": "array"
-              },
-              "segments": {
-                "default": 32,
-                "format": "uint32",
-                "maximum": 100000,
-                "minimum": 3,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "calc_uvs": {
-                "default": true,
-                "type": "boolean"
-              },
-              "creation_rotation": {
-                "default": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "items": {
-                  "format": "double",
-                  "type": "number"
-                },
-                "maxItems": 3,
-                "minItems": 3,
-                "type": "array"
-              },
-              "depth": {
-                "default": 2.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "end_fill_type": {
-                "$ref": "#/$defs/CircleFill",
-                "default": "ngon"
-              },
-              "kind": {
-                "const": "cylinder",
-                "type": "string"
-              },
-              "radius": {
-                "default": 1.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "scale": {
-                "default": [
-                  1.0,
-                  1.0,
-                  1.0
-                ],
-                "items": {
-                  "format": "double",
-                  "type": "number"
-                },
-                "maxItems": 3,
-                "minItems": 3,
-                "type": "array"
-              },
-              "vertices": {
-                "default": 32,
-                "format": "uint32",
-                "maximum": 10000000,
-                "minimum": 3,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "calc_uvs": {
-                "default": true,
-                "type": "boolean"
-              },
-              "creation_rotation": {
-                "default": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "items": {
-                  "format": "double",
-                  "type": "number"
-                },
-                "maxItems": 3,
-                "minItems": 3,
-                "type": "array"
-              },
-              "depth": {
-                "default": 2.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "end_fill_type": {
-                "$ref": "#/$defs/CircleFill",
-                "default": "ngon"
-              },
-              "kind": {
-                "const": "cone",
-                "type": "string"
-              },
-              "radius1": {
-                "default": 1.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "radius2": {
-                "default": 0.0,
-                "format": "double",
-                "maximum": 999999995904.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "scale": {
-                "default": [
-                  1.0,
-                  1.0,
-                  1.0
-                ],
-                "items": {
-                  "format": "double",
-                  "type": "number"
-                },
-                "maxItems": 3,
-                "minItems": 3,
-                "type": "array"
-              },
-              "vertices": {
-                "default": 32,
-                "format": "uint32",
-                "maximum": 10000000,
-                "minimum": 3,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "abso_major_rad": {
-                "default": 1.25,
-                "format": "double",
-                "maximum": 10000.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "abso_minor_rad": {
-                "default": 0.75,
-                "format": "double",
-                "maximum": 10000.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "generate_uvs": {
-                "default": true,
-                "type": "boolean"
-              },
-              "kind": {
-                "const": "torus",
-                "type": "string"
-              },
-              "major_radius": {
-                "default": 1.0,
-                "format": "double",
-                "maximum": 10000.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "major_segments": {
-                "default": 48,
-                "format": "uint32",
-                "maximum": 256,
-                "minimum": 3,
-                "type": "integer"
-              },
-              "minor_radius": {
-                "default": 0.25,
-                "format": "double",
-                "maximum": 10000.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              "minor_segments": {
-                "default": 12,
-                "format": "uint32",
-                "maximum": 256,
-                "minimum": 3,
-                "type": "integer"
-              },
-              "mode": {
-                "$ref": "#/$defs/TorusMode",
-                "default": "major_minor"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          }
-        ]
-      },
       "PrimitiveRecipe": {
         "additionalProperties": false,
+        "description": "How a generated mesh was made. Formora keeps the parameters as they are.",
         "properties": {
-          "creation_frame": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/CreationFrame"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
+          "creation_frame": true,
           "edited": {
+            "description": "The mesh changed after it was generated, so building it again loses changes.",
             "type": "boolean"
           },
           "max_components": {
@@ -2032,9 +1372,7 @@
             "minimum": 0,
             "type": "integer"
           },
-          "primitive": {
-            "$ref": "#/$defs/Primitive"
-          }
+          "primitive": true
         },
         "required": [
           "primitive",
@@ -2049,6 +1387,7 @@
             "additionalProperties": false,
             "properties": {
               "angles": {
+                "description": "Radians about X, Y and Z, whatever the order.",
                 "items": {
                   "format": "double",
                   "type": "number"
@@ -2119,73 +1458,16 @@
           }
         ]
       },
-      "State": {
-        "additionalProperties": false,
-        "properties": {
-          "lock_location": {
-            "default": [
-              false,
-              false,
-              false
-            ],
-            "items": {
-              "type": "boolean"
-            },
-            "maxItems": 3,
-            "minItems": 3,
-            "type": "array"
-          },
-          "lock_rotation": {
-            "default": [
-              false,
-              false,
-              false
-            ],
-            "items": {
-              "type": "boolean"
-            },
-            "maxItems": 3,
-            "minItems": 3,
-            "type": "array"
-          },
-          "lock_rotation_w": {
-            "type": "boolean"
-          },
-          "lock_rotations_4d": {
-            "type": "boolean"
-          },
-          "lock_scale": {
-            "items": {
-              "type": "boolean"
-            },
-            "maxItems": 3,
-            "minItems": 3,
-            "type": "array"
-          },
-          "parent_inverse": {
-            "items": {
-              "items": {
-                "format": "double",
-                "type": "number"
-              },
-              "maxItems": 4,
-              "minItems": 4,
-              "type": "array"
-            },
-            "maxItems": 4,
-            "minItems": 4,
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "TorusMode": {
+      "RotationMode": {
         "enum": [
-          "major_minor",
-          "ext_int"
+          "xyz",
+          "xzy",
+          "yxz",
+          "yzx",
+          "zxy",
+          "zyx",
+          "quaternion",
+          "axis_angle"
         ],
         "type": "string"
       },
@@ -2200,7 +1482,7 @@
           },
           "rotation": {
             "$ref": "#/$defs/TransformRotation",
-            "description": "Actual authored mode. Coordinates use metres and a right-handed Z-up space."
+            "description": "Coordinates use metres and a right-handed Z-up space."
           },
           "scale": {
             "items": {
@@ -2231,7 +1513,7 @@
       "TransformRotation": {
         "anyOf": [
           {
-            "description": "The legacy x/y/z/w unit-quaternion representation.",
+            "description": "Unit quaternion, x/y/z/w order.",
             "items": {
               "format": "double",
               "type": "number"
@@ -2308,6 +1590,7 @@
       },
       "UvLayout": {
         "additionalProperties": false,
+        "description": "The UV layers that every face has, in display order.",
         "properties": {
           "active": {
             "type": [
@@ -2330,7 +1613,7 @@
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "additionalProperties": false,
-    "description": "Shape of the complete pinned native scene. Native Scene::validate supplies\nreference, topology, context, numeric and attribute checks after deserialization.",
+    "description": "Shape of a source scene. After deserialization, Scene::validate checks references,\ntopology, numbers and attributes, and the material profile checks the context.",
     "properties": {
       "active_camera": {
         "const": null,
@@ -2347,15 +1630,12 @@
         "type": "array"
       },
       "authoring_context": {
-        "anyOf": [
-          {
-            "$ref": "#/$defs/AuthoringContext"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null
+        "additionalProperties": true,
+        "default": null,
+        "type": [
+          "object",
+          "null"
+        ]
       },
       "doors": {
         "additionalProperties": true,
@@ -2382,15 +1662,12 @@
         "type": "object"
       },
       "object_context": {
-        "anyOf": [
-          {
-            "$ref": "#/$defs/Context"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null
+        "additionalProperties": true,
+        "default": null,
+        "type": [
+          "object",
+          "null"
+        ]
       },
       "revision": {
         "format": "uint64",

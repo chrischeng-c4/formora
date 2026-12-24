@@ -75,7 +75,7 @@ lane_python() {
   run_python -m unittest discover -s tools/tests
 }
 lane_provenance() {
-  scripts/check-provenance.sh
+  scripts/check-provenance.sh && run_python scripts/check-licenses.py
 }
 
 names=(); pids=()

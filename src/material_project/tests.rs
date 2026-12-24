@@ -565,26 +565,6 @@ fn failure_receipts_exclude_all_success_fields_even_when_null() {
 }
 
 #[test]
-fn compiled_compatibility_source_matches_every_pinned_upstream_hash() {
-    let provenance: Value =
-        serde_json::from_str(include_str!("../../compat/bb025/PROVENANCE.json")).unwrap();
-    assert_eq!(provenance["upstream_commit"], PRODUCER);
-    let mut count = 0;
-    for (name, bytes) in NATIVE_INPUTS {
-        let expected = match *name {
-            "Cargo.toml" => &provenance["wrapper_cargo_sha256"],
-            "Cargo.upstream.toml" => &provenance["upstream_cargo_sha256"],
-            _ => {
-                count += 1;
-                &provenance["upstream_source_files"][*name]
-            }
-        };
-        assert_eq!(sha256(bytes), expected.as_str().unwrap(), "{name}");
-    }
-    assert_eq!(count, 54);
-}
-
-#[test]
 fn export_schemas() {
     println!("MATERIAL_SCHEMAS_BEGIN{}MATERIAL_SCHEMAS_END", schemas());
 }

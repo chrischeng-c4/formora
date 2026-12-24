@@ -4,6 +4,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.85"
 publish = false
+license = "MIT"
 description = "Agent-operated 3D creation and runtime"
 
 [features]
@@ -12,7 +13,6 @@ render = ["dep:wgpu"]
 preview = ["render", "dep:arboard", "dep:pollster", "dep:winit"]
 
 [dependencies]
-formora_native_bb025 = { package = "formora-native-bb025", path = "compat/bb025", default-features = false }
 fs2 = "0.4"
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
@@ -36,4 +36,4 @@ all = "warn"
 naga = { version = "26.0.0", features = ["wgsl-in"] }
 
 [workspace]
-exclude = ["compat/bb025", "consumers/material-headless"]
+exclude = ["consumers/material-headless"]

@@ -1,5 +1,5 @@
 use super::*;
-use formora_native_bb025::scene::{EntityKind, Geometry, Scene};
+use crate::scene::{EntityKind, Geometry, Scene};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct PreparedProject {
@@ -168,11 +168,12 @@ pub fn validate_bytes(
         )
         .map_err(|e| Failure::new(ErrorCode::InvalidScene, "scene", e))?;
         // Check named UV presence first, so an absent layer has its own error even
-        // when the upstream native validator would report a layout mismatch.
+        // when the scene validator would report a layout mismatch.
         check_bindings(&project, &scene)?;
         scene
             .validate()
             .map_err(|e| Failure::new(ErrorCode::InvalidScene, "scene", e))?;
+        check_profile(&scene)?;
         check_closure(&project, &scene)?;
         Ok(PreparedProject {
             project,
@@ -242,6 +243,56 @@ fn check_bindings(project: &Project, scene: &Scene) -> Result<(), Failure> {
             "bindings",
             "Every texture binding must be used by a source face",
         ));
+    }
+    Ok(())
+}
+
+const MAX_CONTEXT_BYTES: usize = 1 << 20;
+
+/// The profiles are narrower than the scene types: they have no vertex colors, and
+/// the editor context, which the scene keeps as it is, has a bounded structure.
+fn check_profile(scene: &Scene) -> Result<(), Failure> {
+    let fail = |message: String| Failure::new(ErrorCode::InvalidScene, "scene", message);
+    for (id, mesh) in &scene.mesh_assets {
+        let mut polygons = mesh.polygons.iter();
+        let mut triangles = mesh.triangles.iter();
+        if let Some(face) = polygons
+            .find(|(_, f)| f.corner_colors.is_some())
+            .map(|(face, _)| face)
+            .or_else(|| {
+                triangles
+                    .find(|(_, f)| f.corner_colors.is_some())
+                    .map(|(face, _)| face)
+            })
+        {
+            return Err(fail(format!(
+                "mesh asset {id}, face {face}: remove corner_colors; this profile has no vertex colors"
+            )));
+        }
+    }
+    for (field, context) in [
+        ("authoring_context", &scene.authoring_context),
+        ("object_context", &scene.object_context),
+    ] {
+        let Some(context) = context else { continue };
+        if !context.is_object() {
+            return Err(fail(format!("{field} must be an object or null")));
+        }
+        if context.to_string().len() > MAX_CONTEXT_BYTES {
+            return Err(fail(format!(
+                "{field} is larger than {MAX_CONTEXT_BYTES} bytes as compact JSON"
+            )));
+        }
+    }
+    if let Some(states) = scene.object_context.as_ref().and_then(|c| c.get("states")) {
+        let Some(states) = states.as_object() else {
+            return Err(fail("object_context.states must be an object".into()));
+        };
+        if let Some((entity, _)) = states.iter().find(|(_, state)| !state.is_object()) {
+            return Err(fail(format!(
+                "object_context.states.{entity} must be an object"
+            )));
+        }
     }
     Ok(())
 }

@@ -114,8 +114,8 @@ This profile does not ask an app to downgrade its existing Rust dependency.
 A separate helper can validate it while the app keeps its current game core.
 
 The profile follows that revision's
-[mesh](https://github.com/faberline/formora/blob/5761e683b01bb82e5efc3cfc931e40a3cc55a8c2/src/mesh.rs)
-and [scene](https://github.com/faberline/formora/blob/5761e683b01bb82e5efc3cfc931e40a3cc55a8c2/src/scene.rs)
+[mesh](https://github.com/chrischeng-c4/formora/blob/5761e683b01bb82e5efc3cfc931e40a3cc55a8c2/src/mesh.rs)
+and [scene](https://github.com/chrischeng-c4/formora/blob/5761e683b01bb82e5efc3cfc931e40a3cc55a8c2/src/scene.rs)
 field definitions:
 
 | Value | Allowed fields and values |

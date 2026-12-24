@@ -1,12 +1,15 @@
 use super::*;
-use formora_native_bb025::{
+use crate::{
     scene::{EntityKind, Geometry},
     transforms,
 };
+use glam::DVec3;
 
 pub(super) fn prepare(project: &PreparedProject) -> Result<RenderScene<'_>, RenderError> {
     let scene = &project.scene;
     let mut groups: BTreeMap<Option<String>, Batch> = BTreeMap::new();
+    let worlds =
+        transforms::world_matrices(scene).map_err(|e| RenderError::new("invalid_transform", e))?;
     for (entity_id, entity) in &scene.entities {
         let EntityKind::Mesh {
             geometry: Geometry::Asset { id: mesh_id },
@@ -16,11 +19,9 @@ pub(super) fn prepare(project: &PreparedProject) -> Result<RenderScene<'_>, Rend
             continue;
         };
         let mesh = &scene.mesh_assets[mesh_id];
-        let world = transforms::world(scene, entity_id)
-            .map_err(|e| RenderError::new("invalid_transform", e))?;
-        let tessellation = mesh
-            .tessellate()
-            .map_err(|e| RenderError::new("tessellation_failed", e))?;
+        let world = worlds[entity_id];
+        // Scene validation has already checked the mesh.
+        let tessellation = mesh.tessellate_valid();
         if !tessellation.diagnostics.is_empty() {
             return Err(RenderError::new(
                 "tessellation_diagnostic",
@@ -56,9 +57,14 @@ pub(super) fn prepare(project: &PreparedProject) -> Result<RenderScene<'_>, Rend
                 sources: Vec::new(),
             });
             for (i, id) in ids.iter().enumerate() {
-                let p = transforms::point(world, mesh.vertices[id], entity.transform.precision)
-                    .map_err(|e| RenderError::new("invalid_transform", e))?
-                    .map(|v| v as f32);
+                let p = world.transform_point3(DVec3::from_array(mesh.vertices[id]));
+                if !p.is_finite() {
+                    return Err(RenderError::new(
+                        "invalid_transform",
+                        format!("{entity_id}: the position of vertex {id} is out of range"),
+                    ));
+                }
+                let p = p.as_vec3().to_array();
                 let uv = uvs.map_or([0.0; 2], |u| u[i]).map(|v| v as f32);
                 if !p.iter().chain(uv.iter()).all(|v| v.is_finite()) {
                     return Err(RenderError::new(

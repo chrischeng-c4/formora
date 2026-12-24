@@ -4,11 +4,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-pattern='SPDX-License-Identifier: *(A?GPL|LGPL|MPL)|Blender (Authors|Foundation)|NaN Holding|Epic Games, Inc'
-# compat/bb025 predates this rule. It is listed here until it is removed.
-allowed='^compat/bb025/'
+# A copyleft name anywhere in an expression counts. Long headers without an identifier
+# wrap, so their patterns stop early.
+spdx='SPDX-License-Identifier:(.*[^A-Za-z])?(AGPL|LGPL|GPL|MPL)'
+header='GNU ((Lesser|Library|Affero) )?General|terms of the GNU|Mozilla Public'
+pattern="$spdx|$header|Blender (Authors|Foundation)|NaN Holding|Epic Games, Inc"
 
-found="$(git grep --untracked -lE "$pattern" -- '*.rs' '*.wgsl' '*.c' '*.cc' '*.cpp' '*.h' '*.hh' '*.hpp' '*.py' | grep -vE "$allowed" || true)"
+found="$(git grep --untracked -lE "$pattern" -- '*.rs' '*.wgsl' '*.c' '*.cc' '*.cpp' '*.h' '*.hh' '*.hpp' '*.py' || true)"
 if [ -n "$found" ]; then
   echo "These files carry a notice of another product. Write them again from public behavior:" >&2
   echo "$found" >&2

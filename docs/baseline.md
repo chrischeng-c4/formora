@@ -13,7 +13,7 @@ A source URL in the table must be in the inventory.
 The rest of this page describes the source list and its checker.
 
 GitHub milestones 是路線圖的主要來源。
-目前的實作入口是 [0.0 追蹤 issue](https://github.com/faberline/formora/issues/1)。
+目前的實作入口是 [0.0 追蹤 issue](https://github.com/chrischeng-c4/formora/issues/1)。
 
 ## 固定來源
 

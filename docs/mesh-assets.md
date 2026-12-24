@@ -3,7 +3,7 @@
 A mesh asset stores triangles, polygons and loose edges in Rust. More than one entity can use the same asset.
 An agent can replace the asset or change vertices by ID. These changes affect all its instances.
 
-This is the bounded foundation in [issue #30](https://github.com/faberline/formora/issues/30).
+This is the bounded foundation in [issue #30](https://github.com/chrischeng-c4/formora/issues/30).
 It does not complete the modeling milestone. Primitive generation remains pending.
 This page describes the triangle data and the commands. See [polygon assets](polygon-assets.md)
 for polygons, edges, their other fields and a complete example.

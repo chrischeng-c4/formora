@@ -1,10 +1,10 @@
 use super::*;
 use schemars::JsonSchema;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
-/// Shape of the complete pinned native scene. Native Scene::validate supplies
-/// reference, topology, context, numeric and attribute checks after deserialization.
+/// Shape of a source scene. After deserialization, Scene::validate checks references,
+/// topology, numbers and attributes, and the material profile checks the context.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
@@ -12,17 +12,17 @@ struct NativeSource {
     schema_version: u32,
     revision: u64,
     time_seconds: f64,
-    entities: BTreeMap<String, formora_native_bb025::scene::Entity>,
-    materials: BTreeMap<String, formora_native_bb025::scene::Material>,
+    entities: BTreeMap<String, crate::scene::Entity>,
+    materials: BTreeMap<String, crate::scene::Material>,
     #[serde(default)]
-    mesh_assets: BTreeMap<String, formora_native_bb025::mesh::MeshAsset>,
+    mesh_assets: BTreeMap<String, crate::mesh::MeshAsset>,
     doors: BTreeMap<String, Value>,
     active_camera: Option<String>,
-    annotations: Vec<formora_native_bb025::scene::Annotation>,
+    annotations: Vec<crate::scene::Annotation>,
     #[serde(default)]
-    authoring_context: Option<formora_native_bb025::mesh::creation::AuthoringContext>,
+    authoring_context: Option<Map<String, Value>>,
     #[serde(default)]
-    object_context: Option<formora_native_bb025::objects::Context>,
+    object_context: Option<Map<String, Value>>,
 }
 
 pub fn schemas() -> Value {
@@ -62,6 +62,11 @@ pub fn schemas() -> Value {
                     .as_str()
                     .is_some_and(|kind| allowed.contains(&kind))
             });
+        }
+    }
+    for face in ["Polygon", "Triangle"] {
+        if let Some(properties) = source["$defs"][face]["properties"].as_object_mut() {
+            properties.remove("corner_colors");
         }
     }
     let mut receipt = json!(schemars::schema_for!(Receipt));

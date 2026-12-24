@@ -1,6 +1,6 @@
 # 場景核心
 
-本模組屬於 [0.1 的場景核心工作](https://github.com/faberline/formora/issues/16)。
+本模組屬於 [0.1 的場景核心工作](https://github.com/chrischeng-c4/formora/issues/16)。
 它不包含渲染或視窗。
 MCP 與命令列使用[共用操作介面](agent-interface.md)。
 它的資料測試不能代替 macOS 畫面與試玩驗收。

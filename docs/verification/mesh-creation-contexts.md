@@ -1,7 +1,7 @@
 # 網格建立情境與邊界案例
 
 日期：2026-10-29，Asia/Taipei。
-本次屬於 [issue #28](https://github.com/faberline/formora/issues/28)。
+本次屬於 [issue #28](https://github.com/chrischeng-c4/formora/issues/28)。
 使用已固定的 Blender 5.2.3 LTS / `e13b728c6880`。
 本次只測量上游行為，Formora 執行仍為 `unrun`。
 

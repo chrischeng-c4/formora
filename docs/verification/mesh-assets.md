@@ -1,6 +1,6 @@
 # Triangle asset verification
 
-Scope: [issue #30](https://github.com/faberline/formora/issues/30).
+Scope: [issue #30](https://github.com/chrischeng-c4/formora/issues/30).
 The [fixed contract](../contracts/mesh-assets.md) was committed in `f5aca91` before feature code.
 No milestone has passed full acceptance.
 
