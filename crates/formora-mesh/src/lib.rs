@@ -101,6 +101,25 @@ pub struct Triangulation {
 }
 
 /// The triangles of every face, by the rules of [`tessellate_valid`].
-pub fn triangulate(_mesh: &Mesh) -> Triangulation {
-    todo!("#133: triangulation of a Mesh")
+pub fn triangulate(mesh: &Mesh) -> Triangulation {
+    let mut output = Triangulation::default();
+    for face in mesh.faces() {
+        let corners: Vec<_> = mesh.face_corners(face).collect();
+        let (triangles, problem) = tessellation::triangulate(&points(mesh, &corners));
+        let of_mesh = |triangle: [usize; 3]| triangle.map(|i| corners[i]);
+        output.triangles.extend(triangles.into_iter().map(of_mesh));
+        output
+            .diagnostics
+            .extend(problem.map(|problem| FaceDiagnostic {
+                face,
+                code: problem.code,
+                corners: problem.corners.iter().map(|i| corners[*i]).collect(),
+            }));
+    }
+    output
+}
+
+fn points(mesh: &Mesh, corners: &[Corner]) -> Vec<[f64; 3]> {
+    let point = |corner: &Corner| mesh.position(mesh.corner_vertex(*corner));
+    corners.iter().map(point).collect()
 }

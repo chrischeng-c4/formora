@@ -334,3 +334,46 @@ fn join_vertices_keeps_the_values_of_the_one_that_stays() {
     assert!(mesh.contains(kept) && !mesh.contains(gone));
     assert_eq!(mesh.value("x", kept), Ok(Value::F64(1.)));
 }
+
+#[test]
+fn equal_texts_are_one_and_unused_ones_go() {
+    let mut mesh = with_layer(cube(), Domain::Vertex, AttributeType::String);
+    let all: Vec<_> = mesh.vertices().collect();
+    let expected = |i: usize| Value::String(format!("text {}", i % 3));
+    for round in 0..5 {
+        for (i, v) in all.iter().enumerate() {
+            mesh.set_value("x", *v, expected(i + round)).unwrap();
+        }
+        for (i, v) in all.iter().enumerate() {
+            assert_eq!(mesh.value("x", *v), Ok(expected(i + round)));
+        }
+    }
+    // The value of a removed element is no longer in the table either.
+    let extra = mesh.add_vertex([0.; 3]).unwrap();
+    let before = mesh.encode().len();
+    let only = Value::String("only here".into());
+    mesh.set_value("x", extra, only).unwrap();
+    // The empty text of the new vertex left the table: 4 bytes of length went, 4 + 9 came.
+    assert_eq!(mesh.encode().len(), before + 9);
+    mesh.remove_vertex(extra).unwrap();
+    let other = mesh.add_vertex([0.; 3]).unwrap();
+    mesh.blend(other, &[(all[0], 1.)]).unwrap();
+    assert_eq!(mesh.value("x", other), mesh.value("x", all[0]));
+    assert!(Mesh::decode(&mesh.encode()).unwrap() == mesh);
+}
+
+/// -0 and 0 are equal, but they are different bytes.
+#[test]
+fn blend_keeps_the_sign_of_zero() {
+    let mut mesh = with_layer(cube(), Domain::Vertex, AttributeType::F64);
+    let all: Vec<_> = mesh.vertices().collect();
+    for v in &all[1..4] {
+        mesh.set_value("x", *v, Value::F64(-0.)).unwrap();
+    }
+    let sources: Vec<_> = all[1..4].iter().map(|v| (*v, 1.)).collect();
+    mesh.blend(all[0], &sources).unwrap();
+    let Ok(Value::F64(zero)) = mesh.value("x", all[0]) else {
+        panic!("a float layer");
+    };
+    assert_eq!(zero.to_bits(), (-0_f64).to_bits());
+}

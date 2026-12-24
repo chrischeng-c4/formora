@@ -469,3 +469,123 @@ fn random_edits_keep_every_rule_and_do_not_depend_on_the_past() {
         assert!(succeeded > 60, "seed {seed}: only {succeeded} edits");
     }
 }
+
+#[test]
+fn the_next_corner_goes_around_the_face() {
+    let mut mesh = cube();
+    let face = mesh.face("f2").unwrap();
+    let ring: Vec<_> = mesh.face_corners(face).collect();
+    for (k, corner) in ring.iter().enumerate() {
+        assert_eq!(mesh.next_corner(*corner), ring[(k + 1) % 4]);
+    }
+    // An index is a place in an array of this length, also after a removal.
+    mesh.remove_face(mesh.face("f0").unwrap()).unwrap();
+    assert_eq!(mesh.places(Domain::Face), 6);
+    assert_eq!(mesh.count(Domain::Face), 5);
+    assert!(mesh.faces().map(|f| f.index()).eq(1..6));
+}
+
+#[test]
+#[should_panic(expected = "was removed")]
+fn reading_a_removed_element_panics() {
+    let mut mesh = triangle();
+    let corner = mesh.corner("c1").unwrap();
+    mesh.remove_face(mesh.face("f0").unwrap()).unwrap();
+    mesh.corner_vertex(corner);
+}
+
+#[test]
+fn a_new_edge_of_split_face_runs_like_the_side_of_the_face_that_stays() {
+    let mut mesh = Mesh::from_faces(&CUBE, &CUBE_FACES[1..2]).unwrap();
+    let [from, to] = ["c0", "c2"].map(|id| mesh.corner(id).unwrap());
+    let (edge, _) = mesh.split_face(from, to).unwrap();
+    assert_eq!(ids(&mesh, mesh.edge_vertices(edge)), ["v6", "v4"]);
+}
+
+/// A square with a triangular hole that a bridge from v0 to v4 connects, and the lid of the hole.
+fn plate_and_lid(plate_first: bool) -> Mesh {
+    let plate: &[u32] = &[0, 1, 2, 3, 0, 4, 6, 5, 4];
+    let lid: &[u32] = &[4, 5, 6];
+    let faces = match plate_first {
+        true => [plate, lid],
+        false => [lid, plate],
+    };
+    let mut mesh = Mesh::from_faces(&CUBE, &faces).unwrap();
+    mesh.add_layer("x", Domain::Corner, AttributeType::F64)
+        .unwrap();
+    for corner in mesh
+        .faces()
+        .flat_map(|f| mesh.face_corners(f))
+        .collect::<Vec<_>>()
+    {
+        if mesh.id(mesh.corner_vertex(corner)) == "v4" {
+            let value = mesh.id(corner)[1..].parse().unwrap();
+            mesh.set_value("x", corner, Value::F64(value)).unwrap();
+        }
+    }
+    mesh
+}
+
+#[test]
+fn join_faces_closes_a_hole() {
+    for plate_first in [true, false] {
+        let mut mesh = plate_and_lid(plate_first);
+        check(&mesh);
+        let [v5, v6] = ["v5", "v6"].map(|id| mesh.vertex(id).unwrap());
+        let edge = mesh.edge_between(v5, v6).unwrap();
+        // The three corners at v4 meet: c5, c8 and c9, or c0, c8 and c11.
+        let mean = if plate_first { 22. / 3. } else { 19. / 3. };
+        let face = mesh.join_faces(edge).unwrap();
+        assert_eq!(mesh.id(face), "f0");
+        let mut names = loop_of(&mesh, "f0");
+        let start = names.iter().position(|v| v == "v1").unwrap();
+        names.rotate_left(start);
+        assert_eq!(names, ["v1", "v2", "v3", "v0", "v4", "v0"]);
+        assert_eq!(mesh.count(Domain::Edge), 5);
+        assert!(mesh.vertex_edges(v5).is_empty() && mesh.contains(v6));
+        let value = mesh.value("x", corner_at(&mesh, "f0", "v4"));
+        let Ok(Value::F64(value)) = value else {
+            panic!("{value:?}")
+        };
+        assert!((value - mean).abs() < 1e-12, "{value}");
+        check(&mesh);
+    }
+}
+
+#[test]
+fn join_faces_leaves_a_shared_edge_that_a_third_face_uses() {
+    // f0 and f1 share v0-v1 and v1-v2. f2 has v1-v2 too.
+    let faces: [&[u32]; 3] = [&[0, 1, 2, 3], &[2, 1, 0, 4], &[1, 2, 5]];
+    let mut mesh = Mesh::from_faces(&CUBE, &faces).unwrap();
+    let e1 = mesh.edge("e1").unwrap();
+    refused(&mut mesh, ErrorCode::InvalidEdit, |m| m.join_faces(e1));
+    mesh.join_faces(mesh.edge("e0").unwrap()).unwrap();
+    // The first corner was between the two shared sides and v3, so it is at the end of them.
+    assert_eq!(loop_of(&mesh, "f0"), ["v0", "v4", "v2", "v3"]);
+    assert_eq!(ids(&mesh, mesh.edge_faces(e1)), ["f2"]);
+    check(&mesh);
+}
+
+#[test]
+fn join_faces_does_not_make_a_face_too_large() {
+    let count = 1200;
+    let positions: Vec<_> = (0..count).map(|i| [f64::from(i), 0., 0.]).collect();
+    let first: Vec<u32> = (0..600).collect();
+    let second: Vec<u32> = [1, 0].into_iter().chain(600..1200).collect();
+    let mut mesh = Mesh::from_faces(&positions, &[first, second]).unwrap();
+    let edge = mesh.edge("e0").unwrap();
+    refused(&mut mesh, ErrorCode::LimitExceeded, |m| m.join_faces(edge));
+}
+
+#[test]
+fn split_edge_of_a_face_that_uses_it_on_both_sides() {
+    let mut mesh = Mesh::from_faces(&CUBE, &[[0u32, 1, 2, 3, 2, 1]]).unwrap();
+    // v2-v3 and v3-v2 follow each other.
+    let edge = mesh.edge("e2").unwrap();
+    mesh.split_edge(edge, 0.5).unwrap();
+    assert_eq!(
+        loop_of(&mesh, "f0"),
+        ["v0", "v1", "v2", "v8", "v3", "v8", "v2", "v1"]
+    );
+    check(&mesh);
+}

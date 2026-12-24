@@ -315,3 +315,88 @@ fn integer_attributes_without_any_attribute_become_absent() {
     old.integer_attributes = None;
     assert_eq!(mesh.to_asset(&rest).unwrap(), old);
 }
+
+#[test]
+fn a_triangle_that_was_cut_keeps_its_old_id_on_one_part() {
+    let (mut mesh, _) = Mesh::from_asset(&everything()).unwrap();
+    let rest = AssetRest {
+        material_slots: vec![None; 2],
+        ..Default::default()
+    };
+    mesh.remove_layer("triangle:x").unwrap();
+    let [b, v7] = ["b", "v7"].map(|id| mesh.vertex(id).unwrap());
+    let quad = mesh.face("quad").unwrap();
+    mesh.remove_face(quad).unwrap();
+    let (middle, _) = mesh
+        .split_edge(mesh.edge_between(b, v7).unwrap(), 0.5)
+        .unwrap();
+    let far = corner_at(&mesh, "f13", "v9007199254740992");
+    let near = corner_at(&mesh, "f13", &mesh.id(middle));
+    mesh.split_face(far, near).unwrap();
+    let asset = mesh.to_asset(&rest).unwrap();
+    let names: Vec<_> = asset.triangles.keys().map(String::as_str).collect();
+    assert_eq!(names, ["f12", "f14", "quad"]);
+}
+
+#[test]
+fn an_implied_edge_with_a_value_is_written() {
+    let (mut mesh, rest) = Mesh::from_asset(&asset(TRIANGLES)).unwrap();
+    assert!(mesh.to_asset(&rest).unwrap().edges.is_empty());
+    mesh.add_layer("seam", Domain::Edge, AttributeType::Bool)
+        .unwrap();
+    let edge = mesh.edge("e1").unwrap();
+    mesh.set_value("seam", edge, Value::Bool(true)).unwrap();
+    let new = mesh.to_asset(&rest).unwrap();
+    assert_eq!(new.edges.keys().collect::<Vec<_>>(), ["e1"]);
+    assert!(new.edge_seams.contains("e1"));
+}
+
+#[test]
+fn a_value_without_a_place_in_the_old_format_is_named() {
+    let fails = |mesh: &Mesh, rest: &AssetRest, words: [&str; 2]| {
+        let error = mesh.to_asset(rest).unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotRepresentable);
+        for word in words {
+            assert!(error.message.contains(word), "{error}");
+        }
+    };
+    let (mesh, rest) = Mesh::from_asset(&everything()).unwrap();
+    let change = |layer: &str, face: &str, value: Value| {
+        let mut mesh = mesh.clone();
+        let face = mesh.face(face).unwrap();
+        mesh.set_value(layer, face, value).unwrap();
+        mesh
+    };
+    let lost = change("polygon:x", "f12", Value::I64(1));
+    fails(&lost, &rest, ["triangle f12", "polygon:x"]);
+    let lost = change("triangle:x", "quad", Value::I64(1));
+    fails(&lost, &rest, ["polygon quad", "triangle:x"]);
+    let slot = change("material_slot", "f12", Value::I64(-2));
+    fails(&slot, &rest, ["face f12", "-2"]);
+    let slot = change("material_slot", "f12", Value::I64(2));
+    fails(&slot, &rest, ["triangle f12", "slot 2"]);
+    let normal = change("has:face_normal", "f12", Value::Bool(true));
+    fails(&normal, &rest, ["triangle f12", "normal"]);
+    let twice = change("triangle_id", "f12", Value::String("f13".into()));
+    let twice = {
+        let mut mesh = twice;
+        let face = mesh.face("f13").unwrap();
+        mesh.set_value("triangle_id", face, Value::String("".into()))
+            .unwrap();
+        mesh
+    };
+    fails(&twice, &rest, ["two triangles", "f13"]);
+
+    // Known names with another type or domain, or without the layer that they describe.
+    for (name, domain, kind) in [
+        ("normal", Domain::Vertex, AttributeType::Vec3),
+        ("smooth", Domain::Face, AttributeType::I64),
+        ("uv:a", Domain::Vertex, AttributeType::Vec2),
+        ("has:uv:a", Domain::Face, AttributeType::Bool),
+        ("normal:", Domain::Corner, AttributeType::Vec3),
+    ] {
+        let mut mesh = cube();
+        mesh.add_layer(name, domain, kind).unwrap();
+        fails(&mesh, &AssetRest::default(), ["layer", name]);
+    }
+}

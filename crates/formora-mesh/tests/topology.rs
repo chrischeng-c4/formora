@@ -380,6 +380,129 @@ fn a_face_without_triangles_does_not_stop_the_others() {
     assert_eq!(output.diagnostics[0].corners.len(), 3);
 }
 
+/// Every answer as text, with IDs in place of handles.
+fn answers(mesh: &Mesh) -> Vec<String> {
+    let mut out: Vec<_> = mesh
+        .vertices()
+        .map(|v| format!("{:?}", fan(mesh, &mesh.id(v))))
+        .collect();
+    out.push(format!("{:?}", loops(mesh)));
+    for part in parts(mesh) {
+        let faces = ids(mesh, part.faces);
+        out.push(format!(
+            "{:?} {:?} {faces:?}",
+            ids(mesh, part.vertices),
+            ids(mesh, part.edges)
+        ));
+    }
+    out.push(format!("{:?}", validate(mesh, 1000)));
+    let triangles = triangulate(mesh).triangles;
+    out.extend(triangles.into_iter().map(|t| format!("{:?}", ids(mesh, t))));
+    out
+}
+
+/// Joins and turns random faces, so that all kinds of bad edges appear.
+#[test]
+fn answers_do_not_depend_on_the_edits_that_made_the_mesh() {
+    let mut state = 133_u64;
+    // Knuth's linear congruential generator (MMIX). The high bits are the good ones.
+    let mut below = |n: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 33) as usize % n
+    };
+    let (mut open, mut closed) = (0, 0);
+    for _ in 0..40 {
+        let mut mesh = grid(4);
+        for _ in 0..12 {
+            let vertices: Vec<_> = mesh.vertices().collect();
+            let edges: Vec<_> = mesh.edges().collect();
+            let faces: Vec<_> = mesh.faces().collect();
+            let face = faces[below(faces.len())];
+            let edge = edges[below(edges.len())];
+            // An edit that does not fit the elements is refused, and that is no problem here.
+            match below(5) {
+                0 => {
+                    let mut ring: Vec<_> = mesh
+                        .face_corners(face)
+                        .map(|c| mesh.corner_vertex(c))
+                        .collect();
+                    ring.reverse();
+                    mesh.remove_face(face).unwrap();
+                    mesh.add_face(&ring).unwrap();
+                }
+                1 => mesh.remove_face(face).unwrap(),
+                2 => drop(mesh.join_faces(edge)),
+                3 => drop(mesh.split_edge(edge, 0.5)),
+                _ => {
+                    let [a, b] = [0; 2].map(|_| vertices[below(vertices.len())]);
+                    drop(mesh.join_vertices(a, b));
+                }
+            }
+        }
+        let loaded = Mesh::decode(&mesh.encode()).unwrap();
+        assert_eq!(answers(&mesh), answers(&loaded));
+
+        // Each edge with one side is in one chain, and neighbours in a chain share a vertex.
+        let chains = boundaries(&mesh);
+        let mut in_chains: Vec<_> = chains.iter().flat_map(|b| b.edges.clone()).collect();
+        in_chains.sort();
+        let one_side = |e: &Edge| mesh.edge_corners(*e).len() == 1;
+        assert_eq!(in_chains, mesh.edges().filter(one_side).collect::<Vec<_>>());
+        for chain in &chains {
+            let count = chain.edges.len();
+            for k in 0..count - usize::from(!chain.closed) {
+                let [a, b] = [chain.edges[k], chain.edges[(k + 1) % count]];
+                let ends = mesh.edge_vertices(b);
+                assert!(mesh.edge_vertices(a).iter().any(|v| ends.contains(v)));
+            }
+            *(if chain.closed { &mut closed } else { &mut open }) += 1;
+        }
+    }
+    assert!(open > 10 && closed > 10, "{open} {closed}");
+}
+
+/// Around a strip with one turn the winding changes, but its boundary is one loop.
+#[test]
+fn the_boundary_of_a_moebius_strip() {
+    let faces: [&[u32]; 3] = [&[0, 1, 3, 2], &[2, 3, 5, 4], &[4, 5, 0, 1]];
+    let strip = mesh(&CUBE[..6], &faces);
+    let chains = boundaries(&strip);
+    assert_eq!(chains.len(), 1);
+    assert!(chains[0].closed && chains[0].edges.len() == 6);
+    let report = validate(&strip, 100);
+    assert_eq!(kinds(&report), [FindingKind::InconsistentWinding]);
+}
+
+#[test]
+fn an_open_boundary_starts_at_its_first_edge() {
+    // e0 is the first edge of the mesh, but it is in the middle of the chain.
+    let mut positions = CUBE.to_vec();
+    positions.push([0., -1., 0.]);
+    let faces: [&[u32]; 3] = [&[3, 4, 0, 1, 2], &[1, 0, 5], &[0, 1, 6]];
+    let mesh = mesh(&positions, &faces);
+    let first = &boundaries(&mesh)[0];
+    // e0 = 3-4, e1 = 4-0, e2 = 0-1, e3 = 1-2, e4 = 2-3.
+    assert_eq!(ids(&mesh, first.edges.clone()), ["e1", "e0", "e4", "e3"]);
+    assert!(!first.closed);
+}
+
+#[test]
+fn duplicate_loops_with_repeated_vertices() {
+    let faces: [&[u32]; 4] = [
+        &[0, 1, 0, 2, 0, 3],
+        &[0, 2, 0, 3, 0, 1],
+        // In the other direction, and then with two spikes in another order.
+        &[0, 3, 0, 2, 0, 1],
+        &[0, 1, 0, 1, 0, 2],
+    ];
+    let report = validate(&mesh(&CUBE, &faces), 100);
+    let found = of(&report, FindingKind::DuplicateFaces);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].faces, ["f0", "f1", "f2"]);
+}
+
 // ---- size ----
 
 /// Comparing each pair of faces or edges at the hub would take minutes.

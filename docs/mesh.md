@@ -78,18 +78,37 @@ IDs have an order, which the attribute rule needs: numbers first, by value (`v2`
 
 Inside a program an element is a handle, a 32-bit place in arrays: one array for each property.
 A handle stays valid while its element exists. A removed element leaves a hole that the encoding skips.
+The `index` of a handle is less than `Mesh::places` of its kind, so an algorithm can keep its own data for each element in an array.
 
 IDs with consecutive numbers are stored as one run (first place, first number), so a new mesh pays almost nothing for them.
 Edges and corners also carry links: the first edge of a vertex, the next edge at each end of an edge, the first corner of an edge,
 the next corner of the same edge, and the next corner of the face.
 Building makes the links in linear time, and an edit changes only those around it. They are not stored in a file.
+The lists have one direction. To take an edge from a vertex, or a side from an edge, an edit reads the list up to it.
 
 There is one type instead of a compact mesh and a second one for editing. It costs about twice the memory of positions and
 indices alone, and in return there is no adjacency that can be out of date and no conversion before an edit.
 
+Measured with a grid of 1,000 by 1,000 quads (1,002,001 vertices, 2,002,000 edges, 4,000,000 corners, no layers)
+in a release build with Rust 1.85 on one thread of an Apple M1 Max:
+
+| Step | Time | Result | Highest use during the step, with the result |
+|---|---|---|---|
+| `from_faces`, with links | 80 ms | 152 MB | 152 MB |
+| Read the edges of each vertex and the faces of each edge | 70 ms | – | – |
+| `validate` | 600 ms | – | 25 MB |
+| `boundaries` | 70 ms | – | 34 MB |
+| `parts` | 40 ms | 16 MB | 34 MB |
+| `encode` | 65 ms | 76 MB | 117 MB |
+| `decode` | 80 ms | 152 MB | 168 MB |
+| `triangulate` | 200 ms | 25 MB | 37 MB |
+
+Positions and indices without links are 72 MB of the 152 MB. The use does not include the input of the step.
+The ignored test `a_million_quads` of `formora-mesh` prints the times.
+
 ### Queries
 
-Of `Mesh`: `vertex_edges`, `edge_corners`, `edge_faces`, `edge_between`, `face_corners`.
+Of `Mesh`: `vertex_edges`, `edge_corners`, `edge_faces`, `edge_between`, `face_corners`, `next_corner`.
 Of `formora_mesh::queries`:
 
 | Function | Result |
@@ -107,9 +126,9 @@ The result of a query depends only on the mesh, not on the edits that led to it.
 | `add_vertex`, `add_edge`, `add_face` | `add_edge` returns an existing edge. `add_face` makes missing edges in the order of the sides. New elements have the default value in every layer. |
 | `remove_face`, `remove_edge`, `remove_vertex` | Only the element itself. An edge with a face, or a vertex with an edge, gives `mesh.element_in_use`. Nothing disappears that the caller did not name. |
 | `split_edge(edge, at)` | A new vertex at the part `at` (more than 0, less than 1) from the first to the second vertex, and a new corner in every face of the edge. The edge keeps the first half. |
-| `split_face(from, to)` | A new edge between two corners of a face. The face keeps the corners from `from` to `to`. A new face gets the rest, with copies of the two corners. Both need 3 corners or more, and the two vertices must differ. The first corner of the face stays first if it is still there, otherwise `from` is first. The new face starts with the copy of `to`, and its new corners get their IDs in that order. |
-| `join_vertices(keep, gone)` | `keep` takes the place of `gone`. The edge between them goes. When both had an edge to the same vertex, the one of `keep` stays. Of corners that now follow each other at `keep`, one that was there before stays. A face with fewer than 3 corners left goes, and its other edges stay. |
-| `join_faces(edge)` | One face in place of the two at the edge, with the smaller ID. All sides that they share next to this edge go too, and vertices between those sides stay without these edges. The edge must have exactly two sides, of different faces and in opposite directions, and 3 corners must remain. |
+| `split_face(from, to)` | An edge between two corners of a face: the one that already joins their vertices, or a new one from `to` to `from`. The face keeps the corners from `from` to `to`. A new face gets the rest, with copies of the two corners. Both need 3 corners or more, and the two vertices must differ. The first corner of the face stays first if it is still there, otherwise `from` is first. The new face starts with the copy of `to`, and its new corners get their IDs in that order. |
+| `join_vertices(keep, gone)` | `keep` takes the place of `gone`. The edge between them goes. When both had an edge to the same vertex, the one of `keep` stays. Of corners that now follow each other at `keep`, one that was there before stays, the one with the smallest ID. A face with fewer than 3 corners left goes, and its other edges stay. |
+| `join_faces(edge)` | One face in place of the two at the edge, with the smaller ID. All sides that they share next to this edge go too, and vertices between those sides stay without these edges. An edge that another face also uses stays. At both ends of the shared sides, the corner of the face that stays is kept. If the first corner of that face goes, the one at the end of the shared sides is first. The edge must have exactly two sides, of different faces and in opposite directions, and 3 to 1024 corners must remain. |
 | `blend(target, sources)` | Sets the layers of an element from other elements. See [layers](#layers). |
 
 An edit that fails changes nothing, not even a counter.
@@ -151,7 +170,7 @@ Floats must be finite. Equal strings are stored once.
 | `split_edge` | The new vertex: the ends with `1 - at` and `at`. A new corner: the two corners of that side, the same way. The new edge: a copy of the edge. |
 | `split_face` | The new face and the two new corners: copies. The new edge: defaults. |
 | `join_vertices` | None. Everything at `keep` stays as it is. Call `blend` before it for another result. |
-| `join_faces` | The face, and the corners at both ends of the shared sides: the two that meet, with equal weights |
+| `join_faces` | The face, and the corners at both ends of the shared sides: those that meet, with equal weights. These are two, or three when all sides of one face are shared. |
 
 ## Limits
 
@@ -164,6 +183,7 @@ Floats must be finite. Equal strings are stored once.
 | Layer name, string value | 160 and 1024 bytes |
 
 More gives `mesh.limit_exceeded`. Counts are checked before memory is reserved for them.
+Removed elements keep their places in memory until the mesh is encoded and decoded again. After 4 billion places of one kind, new elements also fail with this code.
 
 ## Validation
 
@@ -247,10 +267,11 @@ The elements are in the order of the asset, which sorts by ID text: polygons fir
 A layer exists only when an element has something else than the default (for `material_slot`, else than -1). Layers of UVs, normals, colors
 and integer attributes exist whenever the asset has the data.
 
-`to_asset` writes a face with 3 corners and `triangle` as a triangle, and each other one as a polygon. It leaves out an `implied` edge that no polygon uses.
+`to_asset` writes a face with 3 corners and `triangle` as a triangle, and each other one as a polygon. It leaves out an `implied` edge that no polygon uses, unless the edge is a seam or has an integer that is not 0.
+When a triangle was cut, the first part keeps its `triangle_id`, and the others get the IDs of their faces.
 Polygons with UVs need a UV layout. If the rest has none, it gets the UV layers in name order and no active one.
 It fails with `mesh.not_representable`, and names the reason, for anything that the old format cannot hold: another layer, an integer outside 32 bits,
-a face with a repeated vertex, normals that are not of unit length after an edit, or a selection that names a removed element.
+a face with a repeated vertex, an integer or a face normal on the wrong kind of face, normals that are not of unit length after an edit, or a selection that names a removed element.
 
 The way there and back gives an equal asset, with one exception: `integer_attributes` without any attribute becomes absent.
 An asset that needs more than 64 layers gives `mesh.limit_exceeded`.
