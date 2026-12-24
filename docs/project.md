@@ -91,7 +91,8 @@ by itself is not kept, and nothing before it can be undone then; the edit still 
 |---|---|
 | `project.json` | The document. This file alone makes a folder a project. |
 | `assets/<sha256>` | Large data. The name is the SHA-256 of the bytes, 64 lowercase hexadecimal digits. |
-| `history/` | The steps for undo and redo |
+| `history/step-<sha256>.json` | One step for undo and redo, with the SHA-256 of its own bytes in the name |
+| `history/index-<sha256>.json` | Which steps can be undone and done again. The name has the SHA-256 of the `project.json` that it belongs to. |
 | `.lock` | An empty file that a writer locks |
 
 For version control, commit `project.json` and `assets/`, and leave out `history/` and `.lock`. A project works without them.
@@ -99,8 +100,10 @@ For version control, commit `project.json` and `assets/`, and leave out `history
 `history/` belongs to the exact bytes of `project.json`. If the file was changed in another way, for example by hand or by a checkout,
 the history does not apply any more, and the next edit starts a new one. The same holds if `history/` was deleted or is damaged:
 the project opens, and undo gives `history.empty`. If only one step is damaged, the history ends there.
+`undo_steps` and `redo_steps` count the steps whose files are there with the right size. Damage inside such a file is found when the step is used.
 
 Other files in the folder are ignored. A crash can leave some with a name that ends in `.tmp`; the next edit may remove them.
+A crash of `project.init` or `project.migrate` can leave a folder `.NAME.<numbers>.tmp` beside the place of the project. It can be deleted.
 
 ### project.json
 
@@ -167,7 +170,7 @@ A save has this order:
 
 1. New assets and the new history are written under temporary names, synced and renamed. Their folders are synced.
 2. `project.json` is written beside the old one, synced, and renamed over it. This is the moment of the change.
-3. The folder is synced, and history files that nobody needs any more are removed.
+3. The folder of the project is synced (Windows has no such step), and history files that nobody needs any more are removed.
 
 A loss of power leaves the old project or the new one, each with the undo history that belongs to it.
 An error of the disk up to step 2 gives `project.io`, and the project is the old one. After it the edit has succeeded,
