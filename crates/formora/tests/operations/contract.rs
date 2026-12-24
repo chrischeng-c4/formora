@@ -994,6 +994,19 @@ const WARNINGS: [&str; 5] = [
     "usd.ignored",
 ];
 
+/// Codes that the table of this build does not run.
+const NOT_RUN: [&str; 2] = [
+    // Only a machine without a graphics adapter has it.
+    "render.no_adapter",
+    // A build has one of these two, by its features. scripts/verify.sh runs the table with
+    // every feature and with none.
+    if cfg!(feature = "preview") {
+        "render.unavailable"
+    } else {
+        "render.input_invalid"
+    },
+];
+
 #[derive(Default)]
 struct Table(BTreeSet<String>);
 
@@ -1179,18 +1192,13 @@ fn render_failures(table: &mut Table) {
     table.run("render.output_exists", &room, "render.image", &taken);
     let folder = json!({"output": "absent/a.png"});
     table.run("render.failed", &room, "render.image", &folder);
-    // Which of these two a build can have depends on its features.
     if cfg!(feature = "preview") {
         let input = json!({"file": "absent.glb", "output": "a.png"});
         table.run("render.input_invalid", &room, "render.glb", &input);
-        table.0.insert("render.unavailable".into());
     } else {
         let input = json!({"output": "a.png"});
         table.run("render.unavailable", &room, "render.image", &input);
-        table.0.insert("render.input_invalid".into());
     }
-    // Only a machine without a graphics adapter has this one.
-    table.0.insert("render.no_adapter".into());
 }
 
 fn material_failures(table: &mut Table) {
@@ -1375,7 +1383,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     model_failures(&mut table);
     call_failures(&mut table);
     let mut covered = table.0;
-    covered.extend(WARNINGS.map(String::from));
+    covered.extend(WARNINGS.iter().chain(&NOT_RUN).map(ToString::to_string));
     let all: BTreeSet<_> = Code::ALL.iter().map(ToString::to_string).collect();
     assert_eq!(covered, all);
 }

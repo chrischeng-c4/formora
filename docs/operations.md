@@ -197,6 +197,10 @@ starts with `/operations/N`, where `N` counts from 0:
 | The batch document | 16 MiB, like every input | `limit.exceeded` |
 | The inputs of all steps together, after references are replaced, as compact JSON | 16 MiB (16777216 bytes) | `limit.exceeded` at `/operations/N/input`, checked while replacing |
 | The results of all steps together, as compact JSON | 16 MiB | `limit.exceeded` at `/operations/N` |
+| The warnings of all steps together, as compact JSON | 16 MiB | `limit.exceeded` at `/operations/N` |
+
+A step that changes a mesh warns again about every polygon of the asset without a clean triangulation.
+A batch of many such steps on such an asset can reach the limit on warnings: repair the polygons first, or use fewer steps.
 
 ### Aliases
 

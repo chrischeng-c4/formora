@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 const MAX_STEPS: usize = 1000;
-/// The most bytes of all step inputs together, and of all results together.
+/// The most bytes of all step inputs together, of all results, and of all warnings.
 const MAX_BYTES: usize = MAX_INPUT_BYTES;
 
 #[derive(Deserialize, JsonSchema)]
@@ -67,7 +67,7 @@ pub(crate) fn run(
     }
     let mut scene = None;
     let mut results = Vec::with_capacity(steps.len());
-    let (mut inputs_left, mut results_left) = (MAX_BYTES, MAX_BYTES);
+    let (mut inputs_left, mut results_left, mut warnings_left) = (MAX_BYTES, MAX_BYTES, MAX_BYTES);
     for (number, step) in steps.into_iter().enumerate() {
         let at = format!("/operations/{number}");
         let operation = find(registry, &step.operation).map_err(|error| Error {
@@ -81,6 +81,7 @@ pub(crate) fn run(
             path: project.path,
         };
         let current = (operation.project() != ProjectUse::None).then_some(current);
+        let warned = warnings.len();
         let (result, after) = schema::check(&operation.input_schema(), &input)
             .and_then(|()| registry.apply(operation, input, current, warnings))
             .map_err(|error| in_step(&at, error))?;
@@ -90,15 +91,22 @@ pub(crate) fn run(
                 next_revision(project.scene.revision).map_err(|error| in_step(&at, error))?;
             scene = Some(after);
         }
-        results_left = results_left
-            .checked_sub(json_bytes(&result))
-            .ok_or_else(|| {
-                let message = format!("the results of the batch are over {MAX_BYTES} bytes");
-                Error::new(Code::LimitExceeded, &at, message).hint("ask for less in one batch")
-            })?;
+        charge(&mut results_left, json_bytes(&result), "results", &at)?;
+        // A step can warn about a whole asset again, whatever the size of its input.
+        let added = warnings[warned..].iter().map(json_bytes).sum();
+        charge(&mut warnings_left, added, "warnings", &at)?;
         results.push(result);
     }
     Ok((json!({ "results": results }), scene))
+}
+
+/// Takes the bytes that the step at `at` added from what is left of one limit.
+fn charge(left: &mut usize, bytes: usize, what: &str, at: &str) -> Result<()> {
+    *left = left.checked_sub(bytes).ok_or_else(|| {
+        let message = format!("the {what} of the batch are over {MAX_BYTES} bytes");
+        Error::new(Code::LimitExceeded, at, message).hint("ask for less in one batch")
+    })?;
+    Ok(())
 }
 
 fn find<'a>(registry: &'a Registry, name: &str) -> Result<&'a Operation> {
