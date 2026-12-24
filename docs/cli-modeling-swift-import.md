@@ -274,7 +274,8 @@ A failed import never reports adopted data or a successful save.
 `validator_revision` identifies compiled-in validator and core source inputs as `sha256:HEX`.
 It is not a Git commit, binary hash, or reproducible-build attestation.
 The CLI exits `0` for a saved package and `1` for a failure. Its output is the document of [operations](operations.md#output):
-`result` is the success receipt, and `error.code` is the code of the failure receipt with `model.` before it.
+`result` is the success receipt. After a failure there is no receipt: `error.code` is its code with `model.` before it,
+and `error.message` has its stage and observed hashes as text. A host that reads the failure receipt from the CLI must change.
 CLI usage errors exit `64` and do not constitute model validation.
 For `model_import` arguments that deserialize as `ImportRequest`, MCP returns
 the same receipt as structured content, with `isError: true` on import failure.
