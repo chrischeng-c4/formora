@@ -102,7 +102,9 @@ Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib)
 | Module | Crate | Why it is there |
 |---|---|---|
 | `operation`, `error`, `schema` | `formora-core` | The registry, the error codes and the check of an input. Every crate registers through them. |
-| `operations` | `formora` | It calls the registration of each crate, and generates the reference |
+| `operations` | each crate | The operations of that crate. The one in `formora` also calls the registration of each crate and generates the reference. |
+| `project`, `command_line` | `formora` | Reading, locking and saving the project of a call, and the commands made from the registry. Only a frontend does either. |
+| `files` | `formora-core` | Whether two paths are one file. Every writer of an output needs it. |
 | `json`, `transforms`, `scene_store` | `formora-core` | Every crate reads scenes, places entities and refuses duplicate keys. `json` also holds `Flag`, a JSON boolean with one permitted value. |
 | `scene` | `formora-core` | The document, its validation, commands and undo |
 | `mesh`: `MeshAsset`, its parts, `mesh::editing`, validation | `formora-core` | A scene contains them. `mesh::editing` is stored selection data, not an algorithm. |

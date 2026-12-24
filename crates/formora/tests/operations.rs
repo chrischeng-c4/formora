@@ -1087,6 +1087,11 @@ fn a_project_that_cannot_be_used_has_a_code() {
         workspace.run_error("scene.advance", file, &json!({"seconds": 1}), code, "");
     }
     assert!(!workspace.path("absent.json").exists());
+    // The lock is a file beside the project, so nothing may make one for a folder.
+    workspace.run_error("scene.inspect", "model", &json!({}), "project.io", "");
+    let input = json!({"seconds": 1});
+    workspace.run_error("scene.advance", "model", &input, "project.io", "");
+    assert!(!workspace.path(".model.formora.lock").exists());
     // This operation exists to say what is broken.
     let arguments = ["scene", "diagnose", "--project", "broken.json"];
     let answer = workspace.answer(&arguments, b"", 2);

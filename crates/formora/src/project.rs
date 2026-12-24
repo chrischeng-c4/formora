@@ -29,7 +29,11 @@ impl ProjectFile {
             });
         }
         // The lock makes a file beside the project, so there has to be a project first.
-        path.metadata().map_err(|error| unreadable(path, &error))?;
+        let found = path.metadata().map_err(|error| unreadable(path, &error))?;
+        if !found.is_file() {
+            let message = format!("{} is not a file", path.display());
+            return Err(Error::new(Code::ProjectIo, "", message));
+        }
         let (path, lock) = WriteLock::take(path)?;
         Ok(Self {
             scene: load(&path)?,
