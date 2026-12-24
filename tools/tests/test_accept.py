@@ -336,6 +336,47 @@ class Timeouts(Harness):
         self.assert_ended(beats)
 
     @POSIX
+    def test_ending_a_tree_needs_no_other_program(self):
+        # `ps` once took over ten seconds on a busy machine. The harness then knew only the
+        # step itself and left the process that had its own session.
+        beats = self.tmp / "beats"
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        (tools / "ps").write_text("#!/bin/sh\nexec sleep 30\n")
+        (tools / "ps").chmod(0o755)
+        hangs = self.spawner(beats, "time.sleep(20)").replace("])\\n", "], start_new_session=True)\\n")
+        self.case(f"case.chain('a').step('hangs', {hangs}, timeout=0.4)")
+        started = time.monotonic()
+        run = self.accept("9.0", PATH=f"{tools}{os.pathsep}{os.environ['PATH']}")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertLess(time.monotonic() - started, 8)
+        self.assert_ended(beats)
+
+    @POSIX
+    def test_timeout_ends_a_process_that_keeps_starting_others(self):
+        # A process that starts between the list and the end of its parent is on no list.
+        folder = self.tmp / "many"
+        folder.mkdir()
+        self.case(f"""
+            case.chain('a').step('hangs', {py(f"""
+                import subprocess, time
+                beat = 'i=0; while [ $i -lt 25 ]; do echo >>"$0"; sleep 0.2; i=$((i+1)); done'
+                for number in range(150):
+                    subprocess.Popen(['/bin/sh', '-c', beat, {str(folder)!r} + '/' + str(number)], start_new_session=True)
+                    time.sleep(0.02)
+                time.sleep(20)
+            """)}, timeout=2)
+        """)
+        run = self.accept("9.0")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        time.sleep(0.5)
+        before = {file.name: file.stat().st_size for file in folder.iterdir()}
+        self.assertGreater(len(before), 3)
+        time.sleep(1)
+        after = {file.name: file.stat().st_size for file in folder.iterdir()}
+        self.assertEqual(before, after, "a process of the step still runs")
+
+    @POSIX
     def test_signal_to_the_harness_ends_the_running_steps(self):
         beats = self.tmp / "beats"
         started = self.tmp / "started"
@@ -354,6 +395,108 @@ class Timeouts(Harness):
             harness.send_signal(signal.SIGTERM)
             self.assertEqual(harness.wait(10), 128 + signal.SIGTERM)
         self.assert_ended(beats)
+
+    # Runs a step in this process. The step starts a process with its own session and hangs.
+    # Arguments: a name for the test to use, and the file for the ID of that process.
+    ONE_STEP = f"""
+        import os, signal, sys, threading, time
+        from pathlib import Path
+
+        sys.path.insert(0, {str(ROOT / "scripts")!r})
+        import acceptlib
+
+        name, pidfile = sys.argv[1], Path(sys.argv[2])
+        STEP = '; '.join([
+            'import os, subprocess, sys, time',
+            'child = subprocess.Popen(["sleep", "60"], start_new_session=True)',
+            'open(sys.argv[1] + ".part", "w").write(str(child.pid))',
+            'os.rename(sys.argv[1] + ".part", sys.argv[1])',
+            'time.sleep(60)',
+        ])
+
+        def step(timeout):
+            command = [sys.executable, "-c", STEP, str(pidfile)]
+            acceptlib._execute(command, pidfile.parent, {{}}, None, timeout, 1024)
+    """
+
+    def assert_one_step_ends(self, code, exit_code, names=("step",)):
+        script = self.tmp / "one_step.py"
+        script.write_text(textwrap.dedent(self.ONE_STEP) + textwrap.dedent(code), encoding="utf-8")
+        runs = [
+            subprocess.Popen([sys.executable, str(script), name, str(self.tmp / f"{name}.pid")]) for name in names
+        ]
+        for name, run in zip(names, runs, strict=True):
+            with self.subTest(name):
+                self.assertEqual(run.wait(30), exit_code)
+                pid = int((self.tmp / f"{name}.pid").read_text())
+                deadline = time.monotonic() + 3
+                try:
+                    while time.monotonic() < deadline:
+                        os.kill(pid, 0)
+                        time.sleep(0.05)
+                    os.kill(pid, signal.SIGKILL)  # do not leave it behind when the test fails
+                    self.fail("the process that left the group survived")
+                except ProcessLookupError:
+                    pass
+
+    @POSIX
+    def test_timeout_ends_a_process_that_is_listed_late(self):
+        # A process can be inside the system call that starts another one when the signal to
+        # stop arrives. Measured on a busy Mac: the new process was listed 4 ms later.
+        self.assert_one_step_ends(
+            """
+            find = acceptlib._child_finder
+            first = None
+
+            def late_finder():
+                global first
+                first = first or time.monotonic()
+                return find() if time.monotonic() - first > 0.05 else lambda pid: []
+
+            acceptlib._child_finder = late_finder
+            if name == "harness is held up":  # for longer than it waits for a new process
+                sleep = time.sleep
+                time.sleep = lambda seconds: sleep(max(seconds, 0.4))
+            step(4)
+            """,
+            0,
+            ("harness runs", "harness is held up"),
+        )
+
+    @POSIX
+    def test_signal_while_a_tree_ends_does_not_cut_that(self):
+        # The signal arrives when the step has ended and the process that left its group has not.
+        # That process no longer has a parent in the tree, so nobody could find it later.
+        self.assert_one_step_ends(
+            """
+            real_kill = os.kill
+            signalled = False
+
+            def racing_kill(pid, number):
+                global signalled
+                real_kill(pid, number)
+                if number == signal.SIGKILL and not signalled:
+                    signalled = True
+                    time.sleep(0.3)  # until the system has ended the step
+                    real_kill(os.getpid(), signal.SIGTERM)
+                    time.sleep(0.5)
+
+            os.kill = racing_kill
+            acceptlib._stop_on_signal(pidfile.with_suffix(".work"))
+            if name == "main thread":
+                step(4)
+            elif name == "other thread":
+                threading.Thread(target=step, args=(4,), daemon=True).start()
+            else:
+                threading.Thread(target=step, args=(60,), daemon=True).start()
+                while not pidfile.exists():
+                    time.sleep(0.01)
+                signal.raise_signal(signal.SIGTERM)
+            time.sleep(20)
+            """,
+            128 + signal.SIGTERM,
+            ("main thread", "other thread", "second signal"),
+        )
 
     @POSIX
     def test_signal_while_a_step_starts_ends_that_step(self):
