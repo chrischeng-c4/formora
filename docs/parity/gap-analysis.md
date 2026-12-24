@@ -106,10 +106,10 @@ retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`,
 
 ### 0.5 Physics and effects
 
-Rigid bodies exist in `formora-physics` only: no operation, scene data or `physics.simulate` uses them
-(`physics.rigid_body`, `physics.colliders`, `physics.joints`, `physics.queries`). Missing are cloth and soft bodies
-(`cloth.simulation`, `cloth.pressure_wind`, `softbody.simulation`), particles (`particle.graph`, `particle.collision_events`, `particle.gpu`), smoke, liquid or
-fracture (`gas.smoke_fire`, `liquid.flip`, `fracture.voronoi`, `fracture.damage`), or caches (`sim.cache`, `sim.export`).
+Rigid bodies have no operation or scene data yet. Missing are cloth and soft bodies
+(`cloth.simulation`, `cloth.pressure_wind`, `softbody.simulation`), particles (`particle.graph`,
+`particle.collision_events`, `particle.gpu`), smoke, liquid or fracture (`gas.smoke_fire`, `liquid.flip`,
+`fracture.voronoi`, `fracture.damage`), and caches (`sim.cache`, `sim.export`).
 
 ### 0.6 Games and multiplayer
 
