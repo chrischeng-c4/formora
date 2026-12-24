@@ -1,9 +1,10 @@
 //! Native result preview. Authoring remains in the shared scene session.
-pub mod math;
+mod buffers;
 mod render;
 mod window;
 
-pub use render::render_png;
+pub use crate::geometry as math;
+pub use render::{PreparedLighting, PreparedScene, Renderer, render_png};
 pub use window::run;
 
 use crate::scene::{Command, Result, Scene};

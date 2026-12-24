@@ -1,7 +1,34 @@
+//! CPU preview geometry, camera and picking. It needs no GPU and no window.
 use crate::runtime::{SurfaceTriangle, Surfaces};
 use crate::scene::{EntityKind, Geometry, Result, Scene, SceneError};
+use crate::scene_store::SceneStore;
 use glam::{DMat4, DVec3, DVec4};
 use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// Preview vertices that rebuild only what changed in content. A clone is a separate branch.
+#[derive(Clone, Default)]
+pub struct GeometryCache {}
+
+impl GeometryCache {
+    /// The same result as [`vertices`].
+    pub fn vertices(&mut self, scene: &Scene) -> Result<Arc<Vec<Vertex>>> {
+        let _ = scene;
+        todo!("cached preview vertices")
+    }
+
+    /// Uses the stamps of the store in place of a comparison of the mesh data.
+    pub fn vertices_store(&mut self, store: &SceneStore) -> Result<Arc<Vec<Vertex>>> {
+        let _ = store;
+        todo!("cached preview vertices of a store")
+    }
+}
+
+/// [`world_transforms`] of a store, without reading the mesh data.
+pub fn world_transforms_store(store: &SceneStore) -> Result<BTreeMap<String, DMat4>> {
+    let _ = store;
+    todo!("world transforms of a store")
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]

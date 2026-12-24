@@ -1,5 +1,6 @@
 use super::math::{self, Vertex};
 use crate::scene::{EntityKind, Result, Scene, SceneError};
+use crate::scene_store::SceneStore;
 use std::path::Path;
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
@@ -19,6 +20,22 @@ struct Light {
     position: [f32; 4],
     color: [f32; 4],
 }
+
+/// Immutable GPU data of one scene, tied to the renderer that prepared it.
+pub struct PreparedScene {}
+
+impl PreparedScene {
+    pub fn vertex_count(&self) -> u32 {
+        todo!("vertex count of a snapshot")
+    }
+
+    pub fn vertex_buffer_count(&self) -> usize {
+        todo!("buffer count of a snapshot")
+    }
+}
+
+/// Immutable light data, tied to the renderer that prepared it.
+pub struct PreparedLighting {}
 
 pub struct Renderer {
     _instance: wgpu::Instance,
@@ -152,9 +169,9 @@ impl Renderer {
             .create_view(&Default::default())
     }
 
-    pub fn resize(&mut self, width: u32, height: u32) {
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
         if width == 0 || height == 0 {
-            return;
+            return Ok(());
         }
         self.width = width;
         self.height = height;
@@ -164,6 +181,66 @@ impl Renderer {
             config.height = height;
             surface.configure(&self.device, config);
         }
+        Ok(())
+    }
+
+    pub fn prepare(&self, scene: &Scene) -> Result<PreparedScene> {
+        let _ = scene;
+        todo!("prepare a snapshot")
+    }
+
+    pub fn prepare_from(&self, previous: &PreparedScene, scene: &Scene) -> Result<PreparedScene> {
+        let _ = (previous, scene);
+        todo!("prepare from a snapshot")
+    }
+
+    pub fn prepare_store(&self, store: &SceneStore) -> Result<PreparedScene> {
+        let _ = store;
+        todo!("prepare a store")
+    }
+
+    pub fn prepare_store_from(
+        &self,
+        previous: &PreparedScene,
+        store: &SceneStore,
+    ) -> Result<PreparedScene> {
+        let _ = (previous, store);
+        todo!("prepare a store from a snapshot")
+    }
+
+    pub fn prepare_lighting(&self, scene: &Scene) -> Result<PreparedLighting> {
+        let _ = scene;
+        todo!("prepare lighting")
+    }
+
+    pub fn draw_layers(
+        &mut self,
+        layers: &[&PreparedScene],
+        camera: &math::Camera,
+        lighting: &PreparedLighting,
+    ) -> Result<()> {
+        let _ = (layers, camera, lighting);
+        todo!("draw layers")
+    }
+
+    pub fn capture_layers(
+        &self,
+        layers: &[&PreparedScene],
+        camera: &math::Camera,
+        lighting: &PreparedLighting,
+        path: &Path,
+    ) -> Result<()> {
+        let _ = (layers, camera, lighting, path);
+        todo!("capture layers")
+    }
+
+    pub fn vertex_buffer_chunk_limit(&self) -> u64 {
+        todo!("vertex buffer chunk limit")
+    }
+
+    pub fn set_vertex_buffer_chunk_limit(&mut self, bytes: Option<u64>) -> Result<()> {
+        let _ = bytes;
+        todo!("set the vertex buffer chunk limit")
     }
 
     fn encode(&self, scene: &Scene, view: &wgpu::TextureView) -> Result<wgpu::CommandEncoder> {
