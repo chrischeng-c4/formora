@@ -27,7 +27,8 @@ fills, `1.0` = to the edge).
 A build without the `preview` feature exits 1 with an error.
 `--output` must not be the input file, or a hard or symbolic link to it. The PNG
 is written beside the output and then renamed over it, so a link at the output
-path is replaced and its target is not changed.
+path is replaced and its target is not changed. An existing output must be a
+regular file.
 
 The camera distance, the clipping planes, the shadow map and the occlusion
 radius follow the size of the scene, so a 1 cm part and a 1 km site both fill

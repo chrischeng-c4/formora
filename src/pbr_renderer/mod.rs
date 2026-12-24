@@ -168,6 +168,13 @@ pub fn validate_render_paths(glb_path: &Path, out_path: &Path) -> Result<(), Str
             return Err("--output and --glb are the same file".to_string());
         }
     }
+    // The PNG is renamed over the output, so a device or a pipe would be lost.
+    if out_path.metadata().is_ok_and(|m| !m.is_file()) {
+        return Err(format!(
+            "--output {} is not a regular file",
+            out_path.display()
+        ));
+    }
     if is_hard_link(glb_path, out_path) {
         return Err("--output and --glb are the same file".to_string());
     }
