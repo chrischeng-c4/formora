@@ -4,14 +4,22 @@ use std::path::{Path, PathBuf};
 
 fn usage(message: &str) -> std::process::ExitCode {
     eprintln!(
-        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID | --mesh-asset ID]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]"
+        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID | --mesh-asset ID]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
     );
     std::process::ExitCode::from(64)
 }
 
 fn options(
+    args: impl Iterator<Item = String>,
+    allowed: &[&str],
+) -> Result<BTreeMap<String, String>, String> {
+    options_with_flags(args, allowed, &["--demo-room", "--preview"])
+}
+
+fn options_with_flags(
     mut args: impl Iterator<Item = String>,
     allowed: &[&str],
+    flags: &[&str],
 ) -> Result<BTreeMap<String, String>, String> {
     let mut values = BTreeMap::new();
     while let Some(key) = args.next() {
@@ -21,7 +29,7 @@ fn options(
         if values.contains_key(&key) {
             return Err(format!("duplicate option: {key}"));
         }
-        let value = if ["--demo-room", "--preview"].contains(&key.as_str()) {
+        let value = if flags.contains(&key.as_str()) {
             String::new()
         } else {
             args.next()
@@ -285,6 +293,129 @@ fn material_cli(action: &str, args: impl Iterator<Item = String>) -> std::proces
     }
 }
 
+fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::process::ExitCode {
+    #[cfg(feature = "preview")]
+    {
+        use formora::pbr_renderer::{BackdropMode, RenderGlbOptions, preview_glb, render_glb_png};
+        let mut allowed = vec![
+            "--glb",
+            "--width",
+            "--height",
+            "--azimuth",
+            "--elevation",
+            "--dist-scale",
+            "--lens",
+            "--sun-azim",
+            "--sun-elev",
+            "--sun-intensity",
+            "--sky-strength",
+            "--exposure",
+            "--ocean-horizon",
+            "--focus-core",
+            "--no-ssao",
+            "--backdrop",
+        ];
+        if render_mode {
+            allowed.push("--output");
+        }
+        let parsed = match options_with_flags(
+            args,
+            &allowed,
+            &["--ocean-horizon", "--focus-core", "--no-ssao"],
+        ) {
+            Ok(v) => v,
+            Err(e) => return usage(&e),
+        };
+        let Some(glb_path) = parsed.get("--glb") else {
+            return usage("--glb is required");
+        };
+        if render_mode && !parsed.contains_key("--output") {
+            return usage("--output is required for render-glb");
+        }
+        let parse_u32 = |key: &str, def: u32| -> Result<u32, String> {
+            parsed
+                .get(key)
+                .map(|v| {
+                    v.parse::<u32>()
+                        .map_err(|_| format!("{key} must be a positive integer"))
+                })
+                .unwrap_or(Ok(def))
+        };
+        let parse_f32 = |key: &str, def: f32| -> Result<f32, String> {
+            parsed
+                .get(key)
+                .map(|v| {
+                    v.parse::<f32>()
+                        .map_err(|_| format!("{key} must be numeric"))
+                })
+                .unwrap_or(Ok(def))
+        };
+        let opts = (|| -> Result<RenderGlbOptions, String> {
+            let backdrop = parsed
+                .get("--backdrop")
+                .map(|v| BackdropMode::parse(v))
+                .transpose()?
+                .unwrap_or_default();
+            let opts = RenderGlbOptions {
+                width: parse_u32("--width", if render_mode { 1920 } else { 1440 })?,
+                height: parse_u32("--height", if render_mode { 1080 } else { 900 })?,
+                azimuth_deg: parse_f32("--azimuth", -132.0)?,
+                elevation_deg: parse_f32("--elevation", 32.0)?,
+                dist_scale: parse_f32("--dist-scale", 1.0)?,
+                lens_mm: parse_f32("--lens", 42.0)?,
+                sun_azim_deg: parse_f32("--sun-azim", 135.0)?,
+                sun_elev_deg: parse_f32("--sun-elev", 24.0)?,
+                sun_intensity: parse_f32("--sun-intensity", 1.0)?,
+                sky_strength: parse_f32("--sky-strength", 1.0)?,
+                exposure: parse_f32("--exposure", -0.25)?,
+                ocean_horizon: parsed.contains_key("--ocean-horizon"),
+                focus_core: parsed.contains_key("--focus-core"),
+                ssao: !parsed.contains_key("--no-ssao"),
+                backdrop,
+                ..Default::default()
+            };
+            opts.validate()?;
+            Ok(opts)
+        })();
+        let opts = match opts {
+            Ok(v) => v,
+            Err(e) => return usage(&e),
+        };
+        let run = (|| -> Result<Option<serde_json::Value>, String> {
+            if render_mode {
+                let report =
+                    render_glb_png(Path::new(glb_path), Path::new(&parsed["--output"]), &opts)?;
+                Ok(Some(
+                    serde_json::to_value(report).map_err(|e| e.to_string())?,
+                ))
+            } else {
+                preview_glb(Path::new(glb_path), &opts)?;
+                Ok(None)
+            }
+        })();
+        match run {
+            Ok(Some(v)) => {
+                println!("{v}");
+                std::process::ExitCode::SUCCESS
+            }
+            Ok(None) => std::process::ExitCode::SUCCESS,
+            Err(e) => {
+                println!("{}", serde_json::json!({ "error": e }));
+                std::process::ExitCode::from(1)
+            }
+        }
+    }
+    #[cfg(not(feature = "preview"))]
+    {
+        let _ = (render_mode, args);
+        println!(
+            "{}",
+            serde_json::json!({"error": "preview support is not enabled; build with --features preview"})
+        );
+        std::process::ExitCode::from(1)
+    }
+}
+
 fn main() -> std::process::ExitCode {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
@@ -309,6 +440,8 @@ fn main() -> std::process::ExitCode {
         Some("mcp") => return scene_cli("mcp", args),
         Some("preview") => return scene_cli("preview", args),
         Some("render") => return scene_cli("render", args),
+        Some("render-glb") => return glb_cli(true, args),
+        Some("preview-glb") => return glb_cli(false, args),
         Some("baseline") if args.next().as_deref() == Some("check") => {}
         _ => return usage("command is required"),
     }
