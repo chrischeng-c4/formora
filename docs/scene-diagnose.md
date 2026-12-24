@@ -47,6 +47,7 @@ A failed check also has `error` with `code` and `message`. The message names the
 | `diagnose.invalid_scene` | `validation` | The scene breaks a rule | Correct the named element |
 | `diagnose.transform_range` | `transforms` | A composed matrix is not finite | Reduce the named scale or translation |
 | `diagnose.camera_range` | `camera` | The active camera cannot be inverted or does not fit `f32` | Correct the camera or its parents |
+| `diagnose.invalid_surface` | `geometry` | A polygon crosses itself and has no triangles | Correct the outline of the named polygon |
 | `diagnose.geometry_range` | `geometry` | A vertex does not fit `f32` | Move the geometry closer to the origin |
 
 `world_sha256` is SHA-256 over every entity in ID order: the ID, one zero byte, then the 16

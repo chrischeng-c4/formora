@@ -207,6 +207,7 @@ pub fn operations() -> BTreeSet<String> {
     let commands = [
         "scene init",
         "scene inspect",
+        "scene diagnose",
         "scene apply",
         "scene serve",
         "scene schema",

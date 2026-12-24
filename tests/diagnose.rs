@@ -208,6 +208,35 @@ fn each_stage_fails_with_its_own_code() {
     assert!(!report["world_sha256"].is_null());
 }
 
+#[test]
+fn a_polygon_that_crosses_itself_has_its_own_geometry_code() {
+    let mut scene = scene();
+    let asset = serde_json::from_value(json!({
+        "vertices": {"a": [0,0,0], "b": [2,2,0], "c": [2,0,0], "d": [0,1,0]},
+        "triangles": {}, "material_slots": [],
+        "edges": {"e1": ["a","b"], "e2": ["b","c"], "e3": ["c","d"], "e4": ["d","a"]},
+        "polygons": {"bow": {"vertices": ["a","b","c","d"], "uv_layers": {},
+            "corner_normals": null, "normal": null, "smooth": false, "material_slot": null}}
+    }))
+    .unwrap();
+    scene.mesh_assets.insert("bow".into(), asset);
+    let content = EntityKind::Mesh {
+        geometry: Geometry::Asset { id: "bow".into() },
+        material: None,
+    };
+    scene
+        .entities
+        .insert("tie".into(), entity(None, [0.; 3], content));
+    let report = diagnose(&scene, &full());
+    assert_eq!(failure(&report), ("geometry", "diagnose.invalid_surface"));
+    let message = report["checks"][4]["error"]["message"].as_str().unwrap();
+    assert!(message.contains("bow"), "{message}");
+    assert_eq!(
+        diagnose(&scene, &DiagnoseRequest::default())["passed"],
+        true
+    );
+}
+
 struct Directory(PathBuf);
 impl Directory {
     fn new() -> Self {
