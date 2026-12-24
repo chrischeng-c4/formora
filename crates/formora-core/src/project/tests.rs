@@ -1,5 +1,5 @@
 //! What only this crate can test: a save that stops in the middle, and small limits of the
-//! history. The other tests of a project are in `crates/formora/tests/project.rs`.
+//! history. The other tests of a project are in `tests/project.rs` of the binary's crate.
 use super::faults::{Step, crash_at, fail_at, trace};
 use super::{HistoryLimits, call_with};
 use crate::call::{Completed, Options};
