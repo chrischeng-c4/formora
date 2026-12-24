@@ -129,8 +129,9 @@ pub fn validate_render_paths(glb_path: &Path, out_path: &Path) -> Result<(), Str
     }
     if let Some(parent) = out_path.parent() {
         if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("Failed creating output directory {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent).map_err(|e| {
+                format!("Failed creating output directory {}: {e}", parent.display())
+            })?;
         }
     }
     Ok(())

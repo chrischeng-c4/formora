@@ -74,16 +74,17 @@ pub fn orthographic_rh_z01(
         DVec4::new(2.0 * r_l, 0.0, 0.0, 0.0),
         DVec4::new(0.0, 2.0 * t_b, 0.0, 0.0),
         DVec4::new(0.0, 0.0, -f_n, 0.0),
-        DVec4::new(-(right + left) * r_l, -(top + bottom) * t_b, -near * f_n, 1.0),
+        DVec4::new(
+            -(right + left) * r_l,
+            -(top + bottom) * t_b,
+            -near * f_n,
+            1.0,
+        ),
     )
 }
 
 impl CameraState {
-    pub fn fit_from_options(
-        bmin: [f32; 3],
-        bmax: [f32; 3],
-        opts: &RenderGlbOptions,
-    ) -> Self {
+    pub fn fit_from_options(bmin: [f32; 3], bmax: [f32; 3], opts: &RenderGlbOptions) -> Self {
         let min_v = DVec3::new(bmin[0] as f64, bmin[1] as f64, bmin[2] as f64);
         let max_v = DVec3::new(bmax[0] as f64, bmax[1] as f64, bmax[2] as f64);
         let target = (min_v + max_v) * 0.5;
@@ -164,12 +165,8 @@ impl CameraState {
         // Direction FROM origin TOWARD the sun matching Blender ShaderNodeTexSky convention.
         let s_az = (sun_azim_deg as f64).to_radians();
         let s_el = (sun_elev_deg as f64).clamp(2.0, 89.0).to_radians();
-        let sun_dir_d = DVec3::new(
-            s_el.cos() * s_az.sin(),
-            s_el.cos() * s_az.cos(),
-            s_el.sin(),
-        )
-        .normalize();
+        let sun_dir_d =
+            DVec3::new(s_el.cos() * s_az.sin(), s_el.cos() * s_az.cos(), s_el.sin()).normalize();
 
         let light_up = if sun_dir_d.z.abs() > 0.99 {
             DVec3::Y
@@ -286,7 +283,9 @@ fn solve_8corner_fit_distance(
             if clip.w <= 0.0 {
                 behind = true;
             } else {
-                max_fill = max_fill.max((clip.x / clip.w).abs()).max((clip.y / clip.w).abs());
+                max_fill = max_fill
+                    .max((clip.x / clip.w).abs())
+                    .max((clip.y / clip.w).abs());
             }
         }
         final_fill = max_fill as f32;

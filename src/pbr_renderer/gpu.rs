@@ -13,10 +13,10 @@ use winit::window::Window;
 
 use super::camera::{CameraState, FrameMatrices};
 use super::glb::{
-    load_glb_file, AlphaMode, DecodedTexture, LoadedGlbScene, PbrVertex, TextureSamplerSpec,
-    WrapMode,
+    AlphaMode, DecodedTexture, LoadedGlbScene, PbrVertex, TextureSamplerSpec, WrapMode,
+    load_glb_file,
 };
-use super::{validate_render_paths, BackdropMode, RenderGlbOptions, RenderGlbReport};
+use super::{BackdropMode, RenderGlbOptions, RenderGlbReport, validate_render_paths};
 
 pub const SHADOW_SHADER: &str = include_str!("shadow.wgsl");
 pub const GBUFFER_SHADER: &str = include_str!("gbuffer.wgsl");
@@ -317,21 +317,33 @@ impl PbrGpuRenderer {
         let shadow_frame_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("shadow_frame_layout"),
-                entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX, size_of_u64::<ShadowFrameUniform>())],
+                entries: &[uniform_entry(
+                    0,
+                    wgpu::ShaderStages::VERTEX,
+                    size_of_u64::<ShadowFrameUniform>(),
+                )],
             });
         let shadow_mat_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow_mat_layout"),
             entries: &[
                 tex2d_entry(0, wgpu::ShaderStages::FRAGMENT, false),
                 sampler_entry(1, wgpu::ShaderStages::FRAGMENT),
-                uniform_entry(2, wgpu::ShaderStages::FRAGMENT, size_of_u64::<ShadowMatUniform>()),
+                uniform_entry(
+                    2,
+                    wgpu::ShaderStages::FRAGMENT,
+                    size_of_u64::<ShadowMatUniform>(),
+                ),
             ],
         });
 
         let gbuffer_frame_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("gbuffer_frame_layout"),
-                entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX, size_of_u64::<GBufferFrameUniform>())],
+                entries: &[uniform_entry(
+                    0,
+                    wgpu::ShaderStages::VERTEX,
+                    size_of_u64::<GBufferFrameUniform>(),
+                )],
             });
 
         let ssao_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -340,7 +352,11 @@ impl PbrGpuRenderer {
                 depth_tex_entry(0, wgpu::ShaderStages::FRAGMENT),
                 tex2d_entry(1, wgpu::ShaderStages::FRAGMENT, false),
                 sampler_entry(2, wgpu::ShaderStages::FRAGMENT),
-                uniform_entry(3, wgpu::ShaderStages::FRAGMENT, size_of_u64::<SsaoParamsUniform>()),
+                uniform_entry(
+                    3,
+                    wgpu::ShaderStages::FRAGMENT,
+                    size_of_u64::<SsaoParamsUniform>(),
+                ),
             ],
         });
         let ssao_blur_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -353,7 +369,11 @@ impl PbrGpuRenderer {
 
         let sky_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sky_layout"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::FRAGMENT, size_of_u64::<SkyUniform>())],
+            entries: &[uniform_entry(
+                0,
+                wgpu::ShaderStages::FRAGMENT,
+                size_of_u64::<SkyUniform>(),
+            )],
         });
 
         let pbr_frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -377,7 +397,11 @@ impl PbrGpuRenderer {
                 sampler_entry(1, wgpu::ShaderStages::FRAGMENT),
                 tex2d_entry(2, wgpu::ShaderStages::FRAGMENT, false),
                 tex2d_entry(3, wgpu::ShaderStages::FRAGMENT, false),
-                uniform_entry(4, wgpu::ShaderStages::FRAGMENT, size_of_u64::<PbrMatUniform>()),
+                uniform_entry(
+                    4,
+                    wgpu::ShaderStages::FRAGMENT,
+                    size_of_u64::<PbrMatUniform>(),
+                ),
             ],
         });
 
@@ -386,12 +410,17 @@ impl PbrGpuRenderer {
             entries: &[
                 tex2d_entry(0, wgpu::ShaderStages::FRAGMENT, false),
                 sampler_entry(1, wgpu::ShaderStages::FRAGMENT),
-                uniform_entry(2, wgpu::ShaderStages::FRAGMENT, size_of_u64::<PostUniform>()),
+                uniform_entry(
+                    2,
+                    wgpu::ShaderStages::FRAGMENT,
+                    size_of_u64::<PostUniform>(),
+                ),
             ],
         });
 
         // Uniform buffers + bind groups
-        let shadow_frame_buf = zero_uniform(&device, "shadow_frame", size_of_u64::<ShadowFrameUniform>());
+        let shadow_frame_buf =
+            zero_uniform(&device, "shadow_frame", size_of_u64::<ShadowFrameUniform>());
         let shadow_frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow_frame_group"),
             layout: &shadow_frame_layout,
@@ -401,7 +430,11 @@ impl PbrGpuRenderer {
             }],
         });
 
-        let gbuffer_frame_buf = zero_uniform(&device, "gbuffer_frame", size_of_u64::<GBufferFrameUniform>());
+        let gbuffer_frame_buf = zero_uniform(
+            &device,
+            "gbuffer_frame",
+            size_of_u64::<GBufferFrameUniform>(),
+        );
         let gbuffer_frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("gbuffer_frame_group"),
             layout: &gbuffer_frame_layout,
@@ -411,7 +444,8 @@ impl PbrGpuRenderer {
             }],
         });
 
-        let ssao_params_buf = zero_uniform(&device, "ssao_params", size_of_u64::<SsaoParamsUniform>());
+        let ssao_params_buf =
+            zero_uniform(&device, "ssao_params", size_of_u64::<SsaoParamsUniform>());
         let ssao_group = build_ssao_group(
             &device,
             &ssao_layout,
@@ -597,11 +631,12 @@ impl PbrGpuRenderer {
             None,
         );
 
-        let ssao_blur_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("ssao_blur_pipe_layout"),
-            bind_group_layouts: &[&ssao_blur_layout],
-            push_constant_ranges: &[],
-        });
+        let ssao_blur_pipe_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("ssao_blur_pipe_layout"),
+                bind_group_layouts: &[&ssao_blur_layout],
+                push_constant_ranges: &[],
+            });
         let ssao_blur_pipe = fullscreen_pipe(
             &device,
             "ssao_blur_pipe",
@@ -848,7 +883,8 @@ impl PbrGpuRenderer {
         self._gpu_textures.push(flat_normal_tex);
 
         let mut sampler_cache: HashMap<TextureSamplerSpec, usize> = HashMap::new();
-        let mut tex_views: Vec<(wgpu::TextureView, usize)> = Vec::with_capacity(scene.textures.len());
+        let mut tex_views: Vec<(wgpu::TextureView, usize)> =
+            Vec::with_capacity(scene.textures.len());
 
         for tex in &scene.textures {
             if tex.width > limits.max_texture_dimension_2d
@@ -1349,7 +1385,11 @@ impl PbrGpuRenderer {
         mats
     }
 
-    pub fn draw_window(&mut self, cam: &CameraState, opts: &RenderGlbOptions) -> Result<(), String> {
+    pub fn draw_window(
+        &mut self,
+        cam: &CameraState,
+        opts: &RenderGlbOptions,
+    ) -> Result<(), String> {
         let Some(surf) = &self.surface else {
             return Err("renderer has no window surface".to_string());
         };
@@ -1426,11 +1466,9 @@ impl PbrGpuRenderer {
         self.queue.submit([copy_enc.finish()]);
 
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |res| {
-                let _ = tx.send(res);
-            });
+        buffer.slice(..).map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
         self.device
             .poll(wgpu::PollType::Wait)
             .map_err(|e| format!("GPU poll failed: {e}"))?;
@@ -1490,8 +1528,12 @@ pub fn render_glb_png(
         (scene.full_bbox_min, scene.full_bbox_max)
     };
     let cam = CameraState::fit_from_options(bmin, bmax, opts);
-    let mut renderer =
-        pollster::block_on(PbrGpuRenderer::new(None, opts.width, opts.height, opts.msaa_samples))?;
+    let mut renderer = pollster::block_on(PbrGpuRenderer::new(
+        None,
+        opts.width,
+        opts.height,
+        opts.msaa_samples,
+    ))?;
     renderer.upload_scene(&scene)?;
     let (mats, gpu_ms) = renderer.capture_png(&cam, opts, out_path)?;
     let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -1516,7 +1558,11 @@ fn size_of_u64<T>() -> u64 {
     std::mem::size_of::<T>() as u64
 }
 
-fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages, min_bytes: u64) -> wgpu::BindGroupLayoutEntry {
+fn uniform_entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    min_bytes: u64,
+) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
@@ -1529,12 +1575,18 @@ fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages, min_bytes: u64) -
     }
 }
 
-fn tex2d_entry(binding: u32, visibility: wgpu::ShaderStages, multisampled: bool) -> wgpu::BindGroupLayoutEntry {
+fn tex2d_entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    multisampled: bool,
+) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
         ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: !multisampled },
+            sample_type: wgpu::TextureSampleType::Float {
+                filterable: !multisampled,
+            },
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled,
         },
@@ -1638,22 +1690,23 @@ fn create_screen_targets(
     height: u32,
     msaa_samples: u32,
 ) -> GpuTargets {
-    let make_tex = |label: &str, format: wgpu::TextureFormat, samples: u32, usage: wgpu::TextureUsages| {
-        device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: samples,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage,
-            view_formats: &[],
-        })
-    };
+    let make_tex =
+        |label: &str, format: wgpu::TextureFormat, samples: u32, usage: wgpu::TextureUsages| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
     let g_normal = make_tex(
         "pbr_g_normal",
         wgpu::TextureFormat::Rgba16Float,
@@ -1702,7 +1755,9 @@ fn create_screen_targets(
     } else {
         None
     };
-    let hdr_msaa_view = hdr_msaa.as_ref().map(|t| t.create_view(&Default::default()));
+    let hdr_msaa_view = hdr_msaa
+        .as_ref()
+        .map(|t| t.create_view(&Default::default()));
 
     let hdr_depth = make_tex(
         "pbr_hdr_depth",
@@ -1846,7 +1901,11 @@ fn build_post_group(
     })
 }
 
-fn upload_mip_texture(device: &wgpu::Device, queue: &wgpu::Queue, tex: &DecodedTexture) -> wgpu::Texture {
+fn upload_mip_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    tex: &DecodedTexture,
+) -> wgpu::Texture {
     let format = if tex.is_srgb {
         wgpu::TextureFormat::Rgba8UnormSrgb
     } else {
