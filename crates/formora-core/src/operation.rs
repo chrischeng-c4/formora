@@ -1,5 +1,5 @@
 //! Operations: what an agent can do, registered once. See `docs/operations.md`.
-use crate::error::{Code, Error, did_you_mean, quoted};
+use crate::error::{Code, Error, did_you_mean, quoted, shortened_message};
 use crate::files::same_file;
 use crate::scene::{Scene, SceneError};
 use crate::schema;
@@ -16,8 +16,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 /// The most characters of a summary.
 pub const MAX_SUMMARY: usize = 120;
-/// Field names that the frontends use themselves.
-pub const RESERVED_FIELDS: [&str; 2] = ["input", "project"];
+/// Field names whose flags the command line reads itself. `glb`, `request` and `scene`
+/// mark a command from the time before operations.
+pub const RESERVED_FIELDS: [&str; 6] = ["glb", "help", "input", "project", "request", "scene"];
 
 /// What a call can change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -613,7 +614,8 @@ impl Registry {
 }
 
 fn scene_invalid(error: SceneError) -> Error {
-    Error::new(Code::SceneInvalid, "", error.0).hint("scene.diagnose checks a saved project")
+    Error::new(Code::SceneInvalid, "", shortened_message(&error.0))
+        .hint("scene.diagnose checks a saved project")
 }
 
 /// The sum over all words, or `None` if one occurs nowhere.

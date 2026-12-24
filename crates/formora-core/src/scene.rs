@@ -1,5 +1,5 @@
 //! Versioned scene data and transactional authoring commands.
-use crate::error::{Code, Error, quoted};
+use crate::error::{Code, Error, quoted, shortened};
 use crate::json::pointer;
 use crate::mesh::MeshAsset;
 use crate::operation;
@@ -255,7 +255,7 @@ pub fn check_new_id(path: &str, id: &str) -> operation::Result<()> {
 fn finite(values: &[f64]) -> bool {
     values.iter().all(|n| n.is_finite())
 }
-fn unit_rotation(q: &Rotation) -> bool {
+pub(crate) fn unit_rotation(q: &Rotation) -> bool {
     finite(q) && (q.iter().map(|n| n * n).sum::<f64>() - 1.0).abs() <= 1e-6
 }
 fn interpolate_rotation(a: Rotation, b: Rotation, progress: f64) -> Rotation {
@@ -552,7 +552,7 @@ impl Command {
                     .ok_or_else(|| unknown_mesh("/id", id))?;
                 for (vertex, position) in positions {
                     *asset.vertices.get_mut(vertex).ok_or_else(|| {
-                        let message = format!("unknown mesh vertex: {vertex}");
+                        let message = format!("unknown mesh vertex: {}", shortened(vertex));
                         Error::new(Code::InputInvalid, pointer("/positions", vertex), message)
                     })? = *position;
                 }
@@ -674,19 +674,18 @@ fn invalid(message: &str) -> Error {
 }
 
 pub fn unknown_entity(path: &str, id: &str) -> Error {
-    Error::new(Code::EntityNotFound, path, format!("unknown entity: {id}"))
+    let message = format!("unknown entity: {}", shortened(id));
+    Error::new(Code::EntityNotFound, path, message)
 }
 
 pub fn unknown_mesh(path: &str, id: &str) -> Error {
-    Error::new(
-        Code::MeshNotFound,
-        path,
-        format!("unknown mesh asset: {id}"),
-    )
+    let message = format!("unknown mesh asset: {}", shortened(id));
+    Error::new(Code::MeshNotFound, path, message)
 }
 
 fn unknown_door(id: &str) -> Error {
-    Error::new(Code::DoorNotFound, "/id", format!("unknown door: {id}"))
+    let message = format!("unknown door: {}", shortened(id));
+    Error::new(Code::DoorNotFound, "/id", message)
 }
 
 /// Removes the saved placement of a deleted entity. Otherwise a new entity with the

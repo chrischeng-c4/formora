@@ -698,6 +698,7 @@ formora ops run usd.export --project room.json --input '{"ids":["box"],"output":
 | `material.invalid_scene` | The scene of the material project is not valid. |
 | `material.io_error` | The file system refused a read or a write. |
 | `material.missing_uv` | A textured face has no UV layer of the bound name. |
+| `material.not_found` | No material has this ID. |
 | `material.output_exists` | The output folder already exists. |
 | `material.project_missing` | The material project file cannot be read. |
 | `material.scene_missing` | The scene of the material project cannot be read. |

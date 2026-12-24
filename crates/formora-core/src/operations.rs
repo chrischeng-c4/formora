@@ -1,12 +1,12 @@
 //! The operations that need only the scene, and `ops.*`. See `docs/operations.md`.
-use crate::error::{Code, Error};
+use crate::error::{Code, Error, quoted};
 use crate::operation::{
     EditContext, Effect, Example, Operation, ProjectUse, QueryContext, RegistrationError, Registry,
     Result,
 };
 use crate::scene::{
     Annotation, Command, Entity, EntityKind, Geometry, Material, Rotation, Transform, check_new_id,
-    unknown_entity, unknown_mesh,
+    unit_rotation, unknown_entity, unknown_mesh,
 };
 use crate::transforms::{EulerOrder, from_euler};
 use schemars::JsonSchema;
@@ -283,6 +283,14 @@ fn invalid(path: &str, message: impl Into<String>) -> Error {
     Error::new(Code::InputInvalid, path, message)
 }
 
+/// The scene format has the same rule, but its message cannot name the field.
+fn check_rotation(path: &str, rotation: &Rotation) -> Result<()> {
+    if unit_rotation(rotation) {
+        return Ok(());
+    }
+    Err(invalid(path, "a quaternion x, y, z, w needs the length 1"))
+}
+
 /// The placement fields that `scene.create` and `scene.set_transform` have in common.
 struct Placement {
     translation: Option<[f64; 3]>,
@@ -315,6 +323,7 @@ impl Placement {
             transform.translation = translation;
         }
         if let Some(rotation) = self.rotation {
+            check_rotation("/rotation", &rotation)?;
             transform.rotation = rotation.into();
         }
         if let Some(degrees) = self.rotation_euler_degrees {
@@ -390,6 +399,13 @@ fn create(cx: &mut EditContext, input: Create) -> Result<Target> {
             return Err(unknown_entity("/parent", parent));
         }
     }
+    if let Some(material) = &input.material {
+        if !scene.materials.contains_key(material) {
+            let message = format!("there is no material {}", quoted(material));
+            return Err(Error::new(Code::MaterialNotFound, "/material", message)
+                .hint("make it with material.set"));
+        }
+    }
     let solid = |geometry| EntityKind::Mesh {
         geometry,
         material: input.material,
@@ -412,11 +428,21 @@ fn create(cx: &mut EditContext, input: Create) -> Result<Target> {
             }
             solid(Geometry::Asset { id })
         }
-        Kind::Camera => EntityKind::Camera {
-            vertical_fov_degrees: input.vertical_fov_degrees.unwrap_or(60.0),
-            near: input.near.unwrap_or(0.1),
-            far: input.far.unwrap_or(1000.0),
-        },
+        Kind::Camera => {
+            let near = input.near.unwrap_or(0.1);
+            let far = input.far.unwrap_or(1000.0);
+            if far <= near {
+                // Without far the caller can only have given near.
+                let path = input.far.map_or("/near", |_| "/far");
+                let message = format!("far ({far} m) needs to be above near ({near} m)");
+                return Err(invalid(path, message));
+            }
+            EntityKind::Camera {
+                vertical_fov_degrees: input.vertical_fov_degrees.unwrap_or(60.0),
+                near,
+                far,
+            }
+        }
         Kind::Light => EntityKind::Light {
             color: input.color.unwrap_or([1.0; 3]),
             intensity: input.intensity.unwrap_or(100.0),
@@ -594,6 +620,8 @@ struct CreateDoor {
 
 fn create_door(cx: &mut EditContext, input: CreateDoor) -> Result<Target> {
     check_new_id("/id", &input.id)?;
+    check_rotation("/closed_rotation", &input.closed_rotation)?;
+    check_rotation("/open_rotation", &input.open_rotation)?;
     apply(cx, input.id, |id| Command::CreateDoor {
         id,
         entity: input.entity,

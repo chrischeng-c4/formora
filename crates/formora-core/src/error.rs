@@ -52,6 +52,7 @@ codes! {
     MaterialInvalidScene "material.invalid_scene" "The scene of the material project is not valid.",
     MaterialIoError "material.io_error" "The file system refused a read or a write.",
     MaterialMissingUv "material.missing_uv" "A textured face has no UV layer of the bound name.",
+    MaterialNotFound "material.not_found" "No material has this ID.",
     MaterialOutputExists "material.output_exists" "The output folder already exists.",
     MaterialProjectMissing "material.project_missing" "The material project file cannot be read.",
     MaterialSceneMissing "material.scene_missing" "The scene of the material project cannot be read.",
@@ -161,12 +162,33 @@ impl std::error::Error for Error {}
 /// The longest name that a message repeats or that is compared with others. Input is untrusted.
 const MAX_SHOWN: usize = 128;
 
+/// The most characters of a message that the rules of the scene format make. It can have several names.
+const MAX_MESSAGE: usize = 1000;
+
+/// The start of a text, and the mark of what is left out.
+fn cut(text: &str, max: usize) -> (&str, &'static str) {
+    match text.char_indices().nth(max) {
+        Some((end, _)) => (&text[..end], "..."),
+        None => (text, ""),
+    }
+}
+
 /// A name from the input as a message shows it: in quotes and never very long.
 pub fn quoted(name: &str) -> String {
-    match name.char_indices().nth(MAX_SHOWN) {
-        Some((end, _)) => format!("{:?}...", &name[..end]),
-        None => format!("{name:?}"),
-    }
+    let (name, more) = cut(name, MAX_SHOWN);
+    format!("{name:?}{more}")
+}
+
+/// Like [`quoted`] without the quotes, for the messages that old commands also print.
+pub fn shortened(name: &str) -> String {
+    let (name, more) = cut(name, MAX_SHOWN);
+    format!("{name}{more}")
+}
+
+/// A whole message whose names were not shortened one by one.
+pub(crate) fn shortened_message(message: &str) -> String {
+    let (message, more) = cut(message, MAX_MESSAGE);
+    format!("{message}{more}")
 }
 
 /// A hint with up to three names that are close to a wrong one. Empty if none is close.

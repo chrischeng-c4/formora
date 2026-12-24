@@ -108,37 +108,10 @@ File names in examples are relative to `tests/fixtures` of the repository.
 
 `ops run` is a command and not an operation: its effect is that of the operation it runs, and its field would have the reserved name `input`.
 
-## The operations of today
+## Notes on some operations
 
-[The reference](reference/operations.md) has every field. This section says what the schemas cannot say.
-
-| Operation | Effect | Input |
-|---|---|---|
-| `annotation.add` | edit | `text`, `position` (world, metres, default 0,0,0), `entity` |
-| `door.create` | edit | `id`, `entity`, `closed_rotation`, `open_rotation` (quaternions), `duration_seconds` |
-| `door.set_duration` | edit | `id`, `duration_seconds` |
-| `door.trigger` | edit | `id`, `open` |
-| `material.import` | external | `file`, `expected_project_sha256`, `output` |
-| `material.inspect` | query | `file`, `expected_project_sha256` |
-| `material.sample` | query | `file`, `expected_project_sha256`, `samples` |
-| `material.schema` | query | – |
-| `material.set` | edit | `id`, `base_color` (linear RGBA, 0 to 1), `roughness`, `metallic` (0 to 1) |
-| `mesh.delete_asset` | edit | `mesh` |
-| `mesh.set_asset` | edit | `mesh`, `asset` |
-| `mesh.set_vertices` | edit | `mesh`, `positions` (vertex ID to x, y, z in metres) |
-| `model.import` | external | `manifest`, `expected_manifest_sha256`, `output` |
-| `model.schema` | query | – |
-| `ops.describe`, `ops.list` | query | above |
-| `render.glb` | external | `file`, `output`, `overwrite`, and the view below |
-| `render.image` | external | `output`, `overwrite`, `width`, `height` |
-| `scene.advance` | edit | `seconds` |
-| `scene.create` | edit | below |
-| `scene.delete` | edit | `id` |
-| `scene.diagnose` | query | `geometry`, `world`, `width`, `height`; see [scene diagnose](scene-diagnose.md) |
-| `scene.inspect` | query | `id` with `world`, or `mesh` with `tessellate`, or nothing for the whole scene |
-| `scene.set_active_camera` | edit | `id`; without it, or with `null`, no camera is active |
-| `scene.set_transform` | edit | `id` and the placement below |
-| `usd.export` | external | `output`, `ids`, `overwrite`; see [USD export](usd-export.md) |
+[The reference](reference/operations.md) lists all operations with every field. This section says what the schemas cannot say.
+[Scene diagnose](scene-diagnose.md) and [USD export](usd-export.md) have their own pages.
 
 `material.*` other than `material.set`, `model.*`, `ops.*` and `render.glb` work without a project and refuse `--project`.
 An edit raises `revision` by exactly 1, also when the new value equals the old one.
@@ -148,6 +121,8 @@ An edit answers with the ID that it made or changed: `{"id": "floor"}`, or `{"me
 `mesh.set_asset` and `mesh.set_vertices` succeed with a warning for each polygon without a clean triangulation
 (`mesh.self_intersecting_polygon`, `mesh.degenerate_polygon` or `mesh.collapsed_polygon_corners`), with the path of the polygon.
 
+`scene.inspect` takes `id` with `world`, or `mesh` with `tessellate`, or nothing for the whole scene.
+`scene.set_active_camera` without `id`, or with `null`, leaves no camera active.
 The result of `scene.inspect` and `scene.diagnose` is the document that the [old commands](#old-commands) print.
 
 ### scene.create and scene.set_transform
@@ -175,7 +150,9 @@ and `transform` together with any other placement field.
 A new `rotation` replaces every stored rotation channel, and is stored as a quaternion.
 
 `entity.exists` and `entity.not_found` have the path of the field, for example `/id` or `/parent`.
-A wrong `material` gives `scene.invalid`. Deleting an entity that has children or that something refers to gives `scene.invalid`; #128 adds more exact codes.
+So does `material.not_found` with `/material`. A `rotation` that is not a unit quaternion and a `far` that is not above `near`
+give `input.invalid` with the path of the field. So do the two rotations of `door.create`.
+Deleting an entity that has children or that something refers to gives `scene.invalid`; #128 adds more exact codes.
 
 ### Images
 
@@ -206,7 +183,7 @@ Both operations are in every build, so that the reference does not depend on it.
 | `render.size_limit` | A side is outside the range of the operation. Checked before anything else, also without a GPU. |
 | `render.output_exists` | The output exists and `overwrite` is not `true` |
 | `render.input_invalid` | The GLB file is absent, damaged or not supported |
-| `render.failed` | Drawing or saving failed |
+| `render.failed` | Drawing or saving failed. `render.image` needs an existing folder for `output`, and `render.glb` makes it. |
 
 ### Packages and material projects
 
@@ -242,7 +219,18 @@ and its output is unchanged. So `formora scene inspect --scene room.json` and `f
 | `render-glb --glb` | `render.glb`. The old command always overwrites. |
 
 **Changed:** `model import`, `model schema` and `material schema` have the same flags as before, so there is only one form.
-Their output is now the document above, and the old one is in `result`.
+Their output is now the document above. After a success the old document is in `result`.
+
+This breaks a caller that reads the failure receipt of `model import`. There is no receipt after a failure, only `error`:
+
+| Before | Now |
+|---|---|
+| `error.code`, for example `hash_mismatch` | `error.code` with the domain, `model.hash_mismatch` |
+| `error.stage` | The start of `error.message`, before the first colon |
+| `observed_manifest_sha256`, `observed_scene_sha256` | Text at the end of `error.message` |
+| `receipt_schema_version` | Not there |
+
+The MCP tool `model_import` still answers with the receipt.
 
 `mcp`, `preview` and `preview-glb` start a program and are not operations. `baseline check`, `parity check` and `parity list`
 examine this repository, not a project, and keep their own commands.
@@ -253,7 +241,7 @@ Each crate has a function `operations::register(&mut Registry)`, and `formora::o
 Nothing registers itself at link time. This is a complete operation with its test:
 
 ```rust
-use formora::error::{Code, Error};
+use formora::error::{Code, Error, quoted};
 use formora::operation::{EditContext, Operation, Project, RegistrationError, Registry, Result};
 use formora::scene::Scene;
 use schemars::JsonSchema;
@@ -282,7 +270,7 @@ struct Raised {
 
 fn raise(cx: &mut EditContext, input: Raise) -> Result<Raised> {
     let Some(entity) = cx.scene_mut().entities.get_mut(&input.id) else {
-        let message = format!("entity {:?} does not exist", input.id);
+        let message = format!("entity {} does not exist", quoted(&input.id));
         return Err(Error::new(Code::EntityNotFound, "/id", message));
     };
     entity.transform.translation[2] += input.height;
@@ -324,12 +312,15 @@ fn raise_moves_along_z() {
 }
 ```
 
-Then run these two commands. The first writes the reference, the second checks everything:
+Put the operation in the `register` function of its crate. Then run these two commands.
+The first writes the reference, the second checks everything:
 
 ```sh
 cargo run --locked -- ops reference > docs/reference/operations.md
 cargo test --locked --test operations
 ```
+
+There is no other list to change. If two branches conflict in the reference, do not merge it by hand: write it again.
 
 ### The parts
 
@@ -357,7 +348,8 @@ A query cannot get a `&mut Scene`, so a query that changes the project does not 
 
 | Name | Use |
 |---|---|
-| `input`, `project` | Reserved. Registering them is a mistake that `audit` reports. |
+| `input`, `project`, `help` | Reserved in every domain, because the command line reads these flags itself. `audit` reports them. |
+| `glb`, `request`, `scene` | Reserved too: their flags mark an [old command](#old-commands) |
 | `file`, `dir` | An external file or folder to read |
 | `output` | A file or folder to write. An existing file needs `overwrite`. |
 | `id` | The target in `scene`, and the thing itself in its own domain |
@@ -370,6 +362,7 @@ A query cannot get a `&mut Scene`, so a query that changes the project does not 
 
 - Return `Err(Error::new(code, path, message))` and never panic. `path` names the input field. Add `.hint(...)` if the caller can do something.
   A failed edit needs no cleanup, because the copy is dropped.
+- Show a name from the input with `quoted`, which cuts a long one. Input is untrusted, and a message must not grow with it.
 - Codes are in one list, `crates/formora-core/src/error.rs`. A new code is one line there. Use an existing one if its meaning fits.
 - Do not change or read `revision` for control, and do not call `validate`: the registry does both after the handler.
 - Do not report what changed. #126 compares the scene before and after.

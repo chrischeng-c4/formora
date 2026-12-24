@@ -507,7 +507,7 @@ fn select<'a>(scene: &'a Scene, ids: Option<&[String]>) -> Result<Selection<'a>,
                     return Err(Error::new(
                         Code::EntityNotFound,
                         format!("/ids/{i}"),
-                        format!("entity {id:?} does not exist"),
+                        format!("entity {} does not exist", crate::error::quoted(id)),
                         "list the entities with scene inspect",
                     ));
                 };

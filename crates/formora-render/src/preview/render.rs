@@ -651,7 +651,8 @@ impl Renderer {
                 pixel.swap(0, 2);
             }
         }
-        let file = std::fs::File::create(path).map_err(error)?;
+        let file = std::fs::File::create(path)
+            .map_err(|e| error(format!("cannot write {}: {e}", path.display())))?;
         let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), self.width, self.height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);

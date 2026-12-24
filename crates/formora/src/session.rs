@@ -1,7 +1,10 @@
 //! Shared, locked, persist-on-success operations for agent interfaces.
 use crate::mesh::{Tessellate, TessellationDiagnostic};
 use crate::project::WriteLock;
-use crate::scene::{Command, Editor, EntityKind, Geometry, Result, Scene, SceneError, fail};
+use crate::scene::{
+    Command, Editor, EntityKind, Geometry, Result, Scene, SceneError, fail, unknown_entity,
+    unknown_mesh,
+};
 use crate::transforms::world_matrix;
 use formora_mesh::tessellate_valid;
 use schemars::JsonSchema;
@@ -87,7 +90,7 @@ impl InspectRequest {
                 let entity = scene
                     .entities
                     .get(id)
-                    .ok_or_else(|| SceneError(format!("unknown entity: {id}")))?;
+                    .ok_or_else(|| unknown_entity("/entity", id))?;
                 let mut result = json!({"revision":revision,"id":id,"entity":entity});
                 if self.world {
                     let matrix = world_matrix(scene, id)?;
@@ -107,7 +110,7 @@ impl InspectRequest {
                 let asset = scene
                     .mesh_assets
                     .get(id)
-                    .ok_or_else(|| SceneError(format!("unknown mesh asset: {id}")))?;
+                    .ok_or_else(|| unknown_mesh("/mesh_asset", id))?;
                 let mut result = json!({"revision":revision,"id":id,"mesh_asset":asset});
                 if self.tessellate {
                     result["tessellation"] = json!(asset.tessellate()?);

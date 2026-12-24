@@ -187,6 +187,17 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
         return Err(Error::new(Code::InputInvalid, "/output", message));
     }
     check_output(&input.output, input.overwrite)?;
+    // The parent of a plain file name is empty and means the current folder.
+    let folder = input.output.parent().filter(|p| !p.as_os_str().is_empty());
+    if let Some(folder) = folder.filter(|folder| !folder.is_dir()) {
+        let message = format!(
+            "cannot write {:?}: there is no folder {folder:?}",
+            input.output
+        );
+        return Err(
+            Error::new(Code::RenderFailed, "/output", message).hint("make the folder first")
+        );
+    }
     let gpu = draw_scene(cx.scene()?, &input)?;
     Ok(Image {
         output: input.output,

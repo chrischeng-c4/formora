@@ -1,6 +1,6 @@
 //! The example of docs/operations.md. A test below keeps the page equal to this file.
 // example: start
-use formora::error::{Code, Error};
+use formora::error::{Code, Error, quoted};
 use formora::operation::{EditContext, Operation, Project, RegistrationError, Registry, Result};
 use formora::scene::Scene;
 use schemars::JsonSchema;
@@ -29,7 +29,7 @@ struct Raised {
 
 fn raise(cx: &mut EditContext, input: Raise) -> Result<Raised> {
     let Some(entity) = cx.scene_mut().entities.get_mut(&input.id) else {
-        let message = format!("entity {:?} does not exist", input.id);
+        let message = format!("entity {} does not exist", quoted(&input.id));
         return Err(Error::new(Code::EntityNotFound, "/id", message));
     };
     entity.transform.translation[2] += input.height;

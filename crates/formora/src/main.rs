@@ -575,8 +575,7 @@ fn main() -> std::process::ExitCode {
         .first()
         .is_some_and(|a| a == "--help" || a == "help")
     {
-        println!("{}", commands());
-        return std::process::ExitCode::SUCCESS;
+        return command_line::print(&format!("{}\n", commands()));
     }
     if let Some(exit) = command_line::run(&arguments) {
         return exit;

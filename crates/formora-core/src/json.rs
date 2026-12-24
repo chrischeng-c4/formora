@@ -1,4 +1,5 @@
 //! Parse wire JSON without discarding duplicate keys before typed validation.
+use crate::error::shortened;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Serialize, Serializer};
@@ -47,6 +48,7 @@ impl<'de> Deserialize<'de> for UniqueValue {
                 let mut items = Map::new();
                 while let Some(key) = access.next_key::<String>()? {
                     if items.contains_key(&key) {
+                        let key = shortened(&key);
                         return Err(de::Error::custom(format!("duplicate JSON key: {key}")));
                     }
                     let UniqueValue(value) = access.next_value()?;

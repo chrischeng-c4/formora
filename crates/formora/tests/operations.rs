@@ -876,7 +876,7 @@ fn a_message_never_repeats_a_long_name() {
     let mut room = workspace.scene("room.json");
     let mesh = json!({"vertices": {"a": [0, 0, 0], "b": [1, 0, 0], "c": [0, 1, 0]},
         "triangles": {"f": {"vertices": ["a", "b", "c"], "uv_layers": {}, "corner_normals": null,
-            "material_slot": null}}});
+            "material_slot": null}}, "material_slots": []});
     room.mesh_assets
         .insert("seat".into(), serde_json::from_value(mesh).unwrap());
     room.save(&workspace.path("room.json")).unwrap();
@@ -923,6 +923,14 @@ fn a_message_never_repeats_a_long_name() {
             message.len()
         );
     }
+    // The scene format makes this message, and it can have several names.
+    let asset = json!({"vertices": {"a": [0, 0, 0], "b": [1, 0, 0]}, "material_slots": [], "triangles": {"f": {
+        "vertices": ["a", "b", long], "uv_layers": {}, "corner_normals": null, "material_slot": null
+    }}});
+    let input = json!({"mesh": "seat", "asset": asset});
+    let error = workspace.run_error("mesh.set_asset", "room.json", &input, "scene.invalid", "");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("xxx") && message.len() < 1100, "{message}");
     let repeated = format!(r#"{{"{long}": 1, "{long}": 2}}"#);
     let arguments = ["ops", "run", "ops.list", "--input", "-"];
     let error = workspace.error(&arguments, repeated.as_bytes());

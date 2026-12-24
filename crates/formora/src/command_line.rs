@@ -124,7 +124,7 @@ fn usage(command: &str, message: &str) -> ExitCode {
 }
 
 /// The reader can stop early, for example `head`. That is not a panic.
-fn print(text: &str) -> ExitCode {
+pub fn print(text: &str) -> ExitCode {
     let mut out = std::io::stdout().lock();
     match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
@@ -458,4 +458,19 @@ fn help(operation: &Operation) -> String {
     )
     .expect("a String accepts text");
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_field_can_have_the_flag_of_an_old_command() {
+        for flag in OLD_FLAGS {
+            assert!(
+                formora::operation::RESERVED_FIELDS.contains(&&flag[2..]),
+                "{flag}"
+            );
+        }
+    }
 }
