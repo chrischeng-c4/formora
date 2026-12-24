@@ -205,6 +205,7 @@ pub struct Filter {
 /// The operation registry (#125) replaces this list.
 pub fn operations() -> BTreeSet<String> {
     let commands = [
+        "usd export",
         "scene init",
         "scene inspect",
         "scene diagnose",

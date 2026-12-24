@@ -194,6 +194,11 @@ impl Session {
         self.editor.scene()
     }
 
+    /// The scene file that this session writes.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn inspect(&self, request: InspectRequest) -> Result<Value> {
         request.inspect(self.scene())
     }

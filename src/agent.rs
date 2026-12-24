@@ -40,6 +40,11 @@ pub fn dispatch(session: &mut Session, name: &str, arguments: Value) -> Result<V
             crate::model_package::ImportRequest,
         >(arguments)?))
         .map_err(|e| e.to_string()),
+        "usd_export" => Ok(crate::usd::export(
+            session.scene(),
+            session.path(),
+            &parse::<crate::usd::ExportRequest>(arguments)?,
+        )),
         "scene_diagnose" => Ok(crate::headless::diagnose(
             session.scene(),
             &parse::<crate::headless::DiagnoseRequest>(arguments)?,
@@ -69,6 +74,7 @@ pub fn tools() -> Value {
         {"name":"model_import","description":"Validate and copy a static main-profile model package to a NEW owned directory. Check the returned receipt ok flag. Never overwrites an existing output or changes this scene/game save. No GPU is used.","inputSchema":crate::model_package::schemas()["import_request"],"annotations":{"readOnlyHint":false,"destructiveHint":false}},
         {"name":"scene_inspect","description":"Inspect the current scene, one entity, or one mesh_asset. With an entity, world adds its world_matrix (rows) and world_vertices. With a mesh_asset, tessellate adds the triangles of its polygons and diagnostics for polygons without a clean triangulation. No changes are made.","inputSchema":schemars::schema_for!(InspectRequest),"annotations":{"readOnlyHint":true}},
         {"name":"scene_diagnose","description":"Check the current scene as the preview prepares it, on the CPU: validation, transforms, camera and with geometry the f32 vertices, their bounds and digest. Read passed and checks; a failed check is not a tool error. No GPU and no changes.","inputSchema":schemars::schema_for!(crate::headless::DiagnoseRequest),"annotations":{"readOnlyHint":true}},
+        {"name":"usd_export","description":"Write the current scene, or the entities ids with their descendants, as a static USD ASCII (.usda) file. Meshes, hierarchy, materials, cameras and lights; metres, Z up. Read warnings for the data that the file does not hold. The scene does not change. An existing output needs overwrite.","inputSchema":schemars::schema_for!(crate::usd::ExportRequest),"annotations":{"readOnlyHint":false,"destructiveHint":true}},
         {"name":"scene_apply","description":"Apply one atomic command batch at expected_revision. Every command must leave a valid scene. Success is saved before returning. The reply lists diagnostics for polygons of added or changed mesh assets; a self_intersecting_polygon stops render and runtime until it is fixed. Query the scene first to obtain its revision.","inputSchema":schemars::schema_for!(ApplyRequest),"annotations":{"readOnlyHint":false,"destructiveHint":true}},
         {"name":"scene_undo","description":"Undo the last successful batch in this process. The restored scene is saved with a new revision. Undo history is not kept across process restarts.","inputSchema":schemars::schema_for!(UndoRequest),"annotations":{"readOnlyHint":false,"destructiveHint":true}}
     ])
@@ -232,6 +238,7 @@ impl McpServer {
                     "scene_apply",
                     "scene_undo",
                     "scene_diagnose",
+                    "usd_export",
                     "model_package_schema",
                     "model_import",
                     "material_project_schema",
@@ -250,6 +257,7 @@ impl McpServer {
                 match dispatch(session, name, arguments) {
                     Ok(value) => {
                         let is_error = [
+                            "usd_export",
                             "model_import",
                             "material_inspect",
                             "material_sample",
