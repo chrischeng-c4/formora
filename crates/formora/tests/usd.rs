@@ -1571,7 +1571,15 @@ fn a_wrong_command_line_exits_with_64() {
     ] {
         let output = project.run(&args, "");
         assert_eq!(output.status.code(), Some(64), "{args:?}");
-        assert!(output.stdout.is_empty(), "{args:?}");
+        // Without the flags of the old command, `usd export` is the operation, and a
+        // wrong command line of an operation also answers on standard output.
+        if args.get(1) == Some(&"export") && !args.contains(&"--scene") {
+            let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(answer["error"]["code"], "cli.usage", "{args:?}");
+            assert_eq!(answer["operation"], "usd.export", "{args:?}");
+        } else {
+            assert!(output.stdout.is_empty(), "{args:?}");
+        }
         assert!(
             String::from_utf8_lossy(&output.stderr).contains("usd export"),
             "{args:?}"

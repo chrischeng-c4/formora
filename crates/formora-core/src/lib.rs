@@ -2,6 +2,7 @@
 //! The registry of operations, through which every other crate offers what it can do.
 //!
 //! Every Formora crate can use this one, so it depends on none of them.
+mod batch;
 pub mod call;
 pub mod changes;
 pub mod error;

@@ -1,8 +1,10 @@
 //! One call as every frontend makes it. What surrounds [`Registry::run`] stands here once,
 //! for the command line, MCP and `serve`.
-use crate::operation::{Project, Registry, Result, Warning};
+use crate::changes;
+use crate::error::{Code, Error};
+use crate::operation::{Effect, Project, ProjectUse, Registry, Result, Warning};
 use crate::scene::Scene;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// What a caller can ask of any operation, besides its input.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -26,6 +28,15 @@ pub struct Completed {
     pub warnings: Vec<Warning>,
 }
 
+fn unsupported(message: String) -> Error {
+    Error::new(Code::InputUnsupported, "", message)
+}
+
+fn document(scene: &Scene) -> Value {
+    // Every key of a scene is text.
+    serde_json::to_value(scene).expect("a scene is JSON")
+}
+
 impl Registry {
     /// Runs an operation with the options of the caller. Nothing is saved.
     pub fn call(
@@ -35,7 +46,42 @@ impl Registry {
         project: Option<Project>,
         options: Options,
     ) -> Result<Completed> {
-        let _ = (name, input, project, options);
-        todo!("#126: dry run, expected revision and changes")
+        let operation = self.find(name)?;
+        let without_project = operation.project() == ProjectUse::None;
+        let project = project.filter(|_| !without_project);
+        if options.dry_run && operation.effect() == Effect::External {
+            let message = format!("{name} writes files by its nature and has no dry run");
+            return Err(unsupported(message));
+        }
+        if let Some(expected) = options.expect_revision {
+            if without_project {
+                let message = format!("{name} takes no project, so it expects no revision");
+                return Err(unsupported(message));
+            }
+            let current = project.map(|project| project.scene.revision);
+            if let Some(current) = current.filter(|current| *current != expected) {
+                let message = format!("the project has the revision {current}, not {expected}");
+                return Err(Error::new(Code::RevisionConflict, "", message)
+                    .hint("read the project again before you repeat the call"));
+            }
+        }
+        let outcome = self.run(name, input, project)?;
+        let changes = project.map(|project| match &outcome.scene {
+            Some(after) => changes::between(&document(project.scene), &document(after)),
+            None => json!({}),
+        });
+        let scene = outcome.scene.filter(|_| !options.dry_run);
+        let revision = project.map(|project| {
+            scene
+                .as_ref()
+                .map_or(project.scene.revision, |scene| scene.revision)
+        });
+        Ok(Completed {
+            scene,
+            revision,
+            changes,
+            result: outcome.result,
+            warnings: outcome.warnings,
+        })
     }
 }

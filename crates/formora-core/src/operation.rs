@@ -1,4 +1,5 @@
 //! Operations: what an agent can do, registered once. See `docs/operations.md`.
+use crate::batch;
 use crate::error::{Code, Error, did_you_mean, quoted, shortened_message};
 use crate::files::same_file;
 use crate::scene::{Scene, SceneError};
@@ -18,7 +19,16 @@ pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_SUMMARY: usize = 120;
 /// Field names whose flags the command line reads itself. `glb`, `request` and `scene`
 /// mark a command from the time before operations.
-pub const RESERVED_FIELDS: [&str; 6] = ["glb", "help", "input", "project", "request", "scene"];
+pub const RESERVED_FIELDS: [&str; 8] = [
+    "dry_run",
+    "expect_revision",
+    "glb",
+    "help",
+    "input",
+    "project",
+    "request",
+    "scene",
+];
 
 /// What a call can change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -148,7 +158,7 @@ impl<'a> ExternalContext<'a> {
     }
 }
 
-fn project_required() -> Error {
+pub(crate) fn project_required() -> Error {
     Error::new(Code::ProjectRequired, "", "the operation needs a project")
 }
 
@@ -162,9 +172,11 @@ enum Run {
     Query(Box<dyn Fn(&mut QueryContext, Value) -> Result<Value> + Send + Sync>),
     Edit(Box<dyn Fn(&mut EditContext, Value) -> Result<Value> + Send + Sync>),
     External(Box<dyn Fn(&mut ExternalContext, Value) -> Result<Value> + Send + Sync>),
+    /// `batch.run`, the only operation that runs operations.
+    Batch,
 }
 
-fn decode<I: DeserializeOwned>(input: Value) -> Result<I> {
+pub(crate) fn decode<I: DeserializeOwned>(input: Value) -> Result<I> {
     serde_json::from_value(input)
         .map_err(|error| Error::new(Code::InputInvalid, "", error.to_string()))
 }
@@ -271,6 +283,17 @@ impl Operation {
         Self::new(name, summary, input_schema::<I>, output_schema::<O>, run)
     }
 
+    /// `batch.run`. It changes the project through the operations that it runs.
+    pub(crate) fn batch<I: JsonSchema, O: JsonSchema>(name: &str, summary: &str) -> Self {
+        Self::new(
+            name,
+            summary,
+            input_schema::<I>,
+            output_schema::<O>,
+            Run::Batch,
+        )
+    }
+
     /// The query or external operation works without a project and refuses one.
     #[must_use]
     pub fn without_project(mut self) -> Self {
@@ -330,9 +353,14 @@ impl Operation {
     pub fn effect(&self) -> Effect {
         match self.run {
             Run::Query(_) => Effect::Query,
-            Run::Edit(_) => Effect::Edit,
+            Run::Edit(_) | Run::Batch => Effect::Edit,
             Run::External(_) => Effect::External,
         }
+    }
+
+    /// Only queries and edits: a batch saves nothing but the project.
+    pub(crate) fn runs_in_batch(&self) -> bool {
+        matches!(self.run, Run::Query(_) | Run::Edit(_))
     }
 
     pub fn project(&self) -> ProjectUse {
@@ -372,7 +400,7 @@ impl fmt::Display for RegistrationError {
             Self::InvalidName(name) => {
                 write!(
                     f,
-                    "{name:?} is not domain.verb in snake case, without digits"
+                    "{name:?} is not domain.verb, or for an alias one word, in snake case without digits"
                 )
             }
             Self::DuplicateName(name) => write!(f, "{name} is registered twice"),
@@ -411,13 +439,16 @@ pub struct Outcome {
 #[derive(Default)]
 pub struct Registry {
     operations: BTreeMap<String, Operation>,
+    aliases: BTreeMap<String, String>,
+}
+
+/// Lowercase words joined by `_`.
+fn words(part: &str) -> bool {
+    part.split('_')
+        .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase()))
 }
 
 fn is_name(name: &str) -> bool {
-    let words = |part: &str| {
-        part.split('_')
-            .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase()))
-    };
     name.split_once('.')
         .is_some_and(|(domain, verb)| words(domain) && words(verb))
 }
@@ -468,13 +499,26 @@ impl Registry {
         alias: &str,
         target: &str,
     ) -> std::result::Result<(), RegistrationError> {
-        let _ = (alias, target);
-        todo!("#126: aliases")
+        // `ops` is the command that runs operations by name.
+        if !words(alias) || alias == "ops" {
+            return Err(RegistrationError::InvalidName(alias.into()));
+        }
+        match self.aliases.entry(alias.into()) {
+            Entry::Vacant(entry) => {
+                entry.insert(target.into());
+                Ok(())
+            }
+            Entry::Occupied(entry) => Err(RegistrationError::DuplicateName(entry.key().clone())),
+        }
     }
 
     /// The aliases whose target is registered, each with it, in the order of the aliases.
     pub fn aliases(&self) -> Vec<(&str, &str)> {
-        todo!("#126: aliases")
+        self.aliases
+            .iter()
+            .filter(|(_, target)| self.operations.contains_key(*target))
+            .map(|(alias, target)| (alias.as_str(), target.as_str()))
+            .collect()
     }
 
     pub fn len(&self) -> usize {
@@ -528,37 +572,17 @@ impl Registry {
             project.scene.validate().map_err(scene_invalid)?;
         }
         let mut warnings = Vec::new();
-        let mut scene = None;
-        let result = match &operation.run {
-            Run::Query(run) => run(
-                &mut QueryContext {
-                    scene: project.map(|project| project.scene),
-                    registry: self,
-                    warnings: &mut warnings,
-                },
-                input,
-            )?,
-            Run::External(run) => run(
-                &mut ExternalContext {
-                    project,
-                    warnings: &mut warnings,
-                },
-                input,
-            )?,
-            Run::Edit(run) => {
-                let before = project.ok_or_else(project_required)?.scene;
-                let mut after = before.clone();
-                let context = &mut EditContext {
-                    scene: &mut after,
-                    warnings: &mut warnings,
-                };
-                let result = run(context, input)?;
-                after.revision = before.revision.checked_add(1).ok_or_else(|| {
-                    Error::new(Code::SceneInvalid, "", "the scene revision is exhausted")
-                })?;
-                after.validate().map_err(scene_invalid)?;
-                scene = Some(after);
-                result
+        let (result, scene) = match operation.run {
+            Run::Batch => {
+                let project = project.ok_or_else(project_required)?;
+                batch::run(self, input, project, &mut warnings)?
+            }
+            _ => {
+                let (result, mut scene) = self.apply(operation, input, project, &mut warnings)?;
+                if let (Some(after), Some(project)) = (&mut scene, project) {
+                    after.revision = next_revision(project.scene.revision)?;
+                }
+                (result, scene)
             }
         };
         Ok(Outcome {
@@ -566,6 +590,51 @@ impl Registry {
             result,
             warnings,
         })
+    }
+
+    /// Calls the handler. The input has passed the schema, and the scene of an edit is
+    /// valid. The new scene still has the old revision.
+    pub(crate) fn apply(
+        &self,
+        operation: &Operation,
+        input: Value,
+        project: Option<Project>,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<(Value, Option<Scene>)> {
+        let mut scene = None;
+        let result = match &operation.run {
+            Run::Query(run) => run(
+                &mut QueryContext {
+                    scene: project.map(|project| project.scene),
+                    registry: self,
+                    warnings,
+                },
+                input,
+            )?,
+            Run::External(run) => run(&mut ExternalContext { project, warnings }, input)?,
+            Run::Edit(run) => {
+                let before = project.ok_or_else(project_required)?.scene;
+                let mut after = before.clone();
+                let context = &mut EditContext {
+                    scene: &mut after,
+                    warnings,
+                };
+                let result = run(context, input)?;
+                // An asset that the edit left alone is still valid. That keeps a long
+                // batch from checking every mesh once for each step.
+                after
+                    .validate_with(|id, asset| match before.mesh_assets.get(id) {
+                        Some(old) if old == asset => Ok(()),
+                        _ => asset.validate(),
+                    })
+                    .map_err(scene_invalid)?;
+                scene = Some(after);
+                result
+            }
+            // `run` handles it, and a batch does not run it.
+            Run::Batch => unreachable!("a batch is not a step"),
+        };
+        Ok((result, scene))
     }
 
     /// Mistakes in the schemas and examples of all operations, one sentence each.
@@ -627,6 +696,12 @@ impl Registry {
         }
         found
     }
+}
+
+pub(crate) fn next_revision(revision: u64) -> Result<u64> {
+    revision
+        .checked_add(1)
+        .ok_or_else(|| Error::new(Code::SceneInvalid, "", "the scene revision is exhausted"))
 }
 
 fn scene_invalid(error: SceneError) -> Error {
