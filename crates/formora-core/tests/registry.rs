@@ -81,7 +81,7 @@ fn registry() -> Registry {
 }
 
 fn project(scene: &Scene) -> Option<Project<'_>> {
-    Some(Project { scene, path: None })
+    Some(Project::of(scene))
 }
 
 #[test]
@@ -228,11 +228,14 @@ fn a_query_and_an_external_operation_return_no_scene() {
         .unwrap();
     assert_eq!((outcome.scene, outcome.result), (None, json!(0)));
     let saved = Project {
-        scene: &scene,
-        path: Some(Path::new("room.json")),
+        path: Some(Path::new("room.formora")),
+        ..Project::of(&scene)
     };
     let outcome = registry.run("note.where", json!({}), Some(saved)).unwrap();
-    assert_eq!((outcome.scene, outcome.result), (None, json!("room.json")));
+    assert_eq!(
+        (outcome.scene, outcome.result),
+        (None, json!("room.formora"))
+    );
     let outcome = registry.run("all.size", json!({}), None).unwrap();
     assert_eq!(outcome.result, json!(5));
 }

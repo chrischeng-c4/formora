@@ -1,6 +1,6 @@
 //! The contract of a call: the result envelope, exit codes, changes, dry runs, expected
 //! revisions, batches and aliases. See `docs/operations.md`.
-use super::{Workspace, repository_file};
+use super::{NEW, ROOM as PROJECT, Workspace, repository_file};
 use formora::call::Options;
 use formora::changes::between;
 use formora::error::Code;
@@ -9,16 +9,12 @@ use formora::operation::{
 };
 use formora::operations::{reference, registry};
 use formora::scene::Scene;
-use formora::session::Session;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-
-/// What `--project` names. #127 makes it a folder; only this and [`Workspace::room`] change.
-const PROJECT: &str = "room.json";
 
 /// The length of the large note below.
 const MIB: usize = 1024 * 1024;
@@ -142,7 +138,7 @@ fn a_check_that_finds_problems_exits_with_2_and_changes_nothing() {
     let workspace = Workspace::room();
     let mut broken = json!(workspace.scene(PROJECT));
     broken["active_camera"] = json!("ghost");
-    workspace.write(PROJECT, broken.to_string());
+    workspace.store(PROJECT, &broken);
     let before = workspace.hashes();
     let answer = workspace.call("scene.diagnose", &json!({}), &[], 2);
     assert_eq!(answer["ok"], true);
@@ -367,11 +363,11 @@ fn a_dry_run_reports_the_changes_of_the_real_call_and_writes_nothing() {
 fn a_dry_run_needs_no_lock_and_fails_like_the_real_call() {
     let workspace = Workspace::room();
     let before = workspace.files();
-    let session = Session::open(&workspace.path(PROJECT)).unwrap();
+    let lock = workspace.lock(PROJECT);
     let input = json!({"seconds": 1});
     let answer = workspace.call("scene.advance", &input, &["--dry-run"], 0);
     assert_eq!(answer["dry_run"], true);
-    drop(session);
+    drop(lock);
     let ghost = json!({"id": "ghost"});
     let dry = workspace.call("scene.delete", &ghost, &["--dry-run"], 1);
     assert_eq!(dry, workspace.call("scene.delete", &ghost, &[], 1));
@@ -501,10 +497,7 @@ fn the_library_gives_nothing_to_save_after_a_dry_run() {
         revision: 7,
         ..Scene::default()
     };
-    let project = Some(Project {
-        scene: &scene,
-        path: None,
-    });
+    let project = Some(Project::of(&scene));
     let input = json!({"id": "a", "kind": "empty"});
     let options = |dry_run, expect_revision| Options {
         dry_run,
@@ -614,7 +607,7 @@ fn a_batch_saves_and_reports_only_the_difference() {
 #[test]
 fn a_batch_of_queries_saves_nothing() {
     let workspace = Workspace::room();
-    let before = workspace.read(PROJECT);
+    let before = workspace.stored(PROJECT);
     // A step without an input, and an operation without a project.
     let answer = workspace.batch(json!([
         {"operation": "scene.inspect"},
@@ -623,7 +616,7 @@ fn a_batch_of_queries_saves_nothing() {
     assert_eq!(answer["revision"], 1);
     assert_eq!(answer["changes"], json!({}));
     assert_eq!(answer["result"]["results"][1]["name"], "scene.create");
-    assert_eq!(workspace.read(PROJECT), before);
+    assert_eq!(workspace.stored(PROJECT), before);
 }
 
 #[test]
@@ -826,7 +819,7 @@ fn large_room() -> Workspace {
     let mut scene = json!(workspace.scene(PROJECT));
     scene["annotations"] =
         json!([{"entity": null, "position": [0, 0, 0], "text": "x".repeat(MIB)}]);
-    workspace.write(PROJECT, scene.to_string());
+    workspace.store(PROJECT, &scene);
     workspace
 }
 
@@ -925,7 +918,7 @@ fn the_example_of_the_page_does_what_it_says() {
     };
     let workspace = Workspace::empty();
     workspace.write("batch.json", block("<!-- batch example -->"));
-    let answer = workspace.ok(&["batch", "--project", "new.json", "--input", "batch.json"]);
+    let answer = workspace.ok(&["batch", "--project", NEW, "--input", "batch.json"]);
     let expected: Value = serde_json::from_str(&block("<!-- batch answer -->")).unwrap();
     assert_eq!(answer, expected);
 }
@@ -980,7 +973,7 @@ fn the_alias_and_the_domain_command_are_the_same() {
     let second = domain.ok(&[&["batch", "run"], &options[..]].concat());
     assert_eq!(first, second);
     assert_eq!(first["operation"], "batch.run");
-    assert!(alias.read(PROJECT) == domain.read(PROJECT));
+    assert!(alias.stored(PROJECT) == domain.stored(PROJECT));
 }
 
 // ---- every error code ----
@@ -1122,14 +1115,14 @@ fn scene_failures(table: &mut Table) {
 
 fn project_failures(table: &mut Table) {
     let room = Workspace::room();
-    let session = Session::open(&room.path(PROJECT)).unwrap();
+    let lock = room.lock(PROJECT);
     table.run(
         "project.locked",
         &room,
         "scene.advance",
         &json!({"seconds": 1}),
     );
-    drop(session);
+    drop(lock);
     std::fs::remove_file(room.path(PROJECT)).unwrap();
     table.run("project.not_found", &room, "scene.inspect", &json!({}));
     room.write(PROJECT, "not JSON");
@@ -1169,7 +1162,7 @@ fn usd_failures(table: &mut Table) {
     let input = json!({"output": "a.usda"});
     table.run("usd.value_out_of_range", &room, "usd.export", &input);
     // A project can have any name, also that of an export.
-    std::fs::copy(room.path(PROJECT), room.path("scene.usda")).unwrap();
+    std::fs::rename(room.path(PROJECT), room.path("scene.usda")).unwrap();
     let arguments = [
         "usd",
         "export",
@@ -1415,7 +1408,7 @@ fn a_batch_needs_a_valid_project_also_for_a_diagnosis() {
     let workspace = Workspace::room();
     let mut broken = json!(workspace.scene(PROJECT));
     broken["active_camera"] = json!("ghost");
-    workspace.write(PROJECT, broken.to_string());
+    workspace.store(PROJECT, &broken);
     let steps = json!([step("scene.diagnose", json!({}))]);
     workspace.batch_error(steps, "scene.invalid", "");
 }

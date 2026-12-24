@@ -427,6 +427,13 @@ pub struct Project<'a> {
     pub path: Option<&'a Path>,
 }
 
+impl<'a> Project<'a> {
+    /// A scene in memory that is saved nowhere.
+    pub fn of(scene: &'a Scene) -> Self {
+        Self { scene, path: None }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
     /// The new scene after an edit. The caller saves it, or drops it.
