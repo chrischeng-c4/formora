@@ -622,3 +622,59 @@ pub fn render_png(scene: &Scene, path: &Path, width: u32, height: u32) -> Result
 }
 
 use bytemuck::Zeroable;
+
+/// Reuse is invisible in the pictures, so the shared buffers are compared here.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::room_demo;
+
+    fn renderer() -> Option<Renderer> {
+        match pollster::block_on(Renderer::new(None, 16, 16)) {
+            Ok(renderer) => Some(renderer),
+            Err(error) if error.0.starts_with("no GPU adapter") => {
+                eprintln!("skipped GPU test: {error}");
+                None
+            }
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    fn shared(a: &PreparedScene, b: &PreparedScene) -> bool {
+        Arc::ptr_eq(&a.vertices, &b.vertices)
+    }
+
+    #[test]
+    fn prepare_reuses_the_unchanged_data_of_the_call_before() {
+        let Some(renderer) = renderer() else {
+            return;
+        };
+        let scene = room_demo().unwrap();
+        let first = renderer.prepare(&scene).unwrap();
+        assert!(shared(&first, &renderer.prepare(&scene).unwrap()));
+        let mut invalid = scene.clone();
+        invalid.materials.clear();
+        assert!(renderer.prepare(&invalid).is_err());
+        assert!(shared(&first, &renderer.prepare(&scene).unwrap()));
+        let store = SceneStore::new(scene).unwrap();
+        let stored = renderer.prepare_store(&store).unwrap();
+        assert!(shared(&stored, &renderer.prepare_store(&store).unwrap()));
+    }
+
+    #[test]
+    fn a_branch_keeps_its_data_when_another_scene_is_prepared() {
+        let Some(renderer) = renderer() else {
+            return;
+        };
+        let scene = room_demo().unwrap();
+        let base = renderer.prepare(&scene).unwrap();
+        renderer.prepare(&Scene::default()).unwrap();
+        let next = renderer.prepare_from(&base, &scene).unwrap();
+        assert!(shared(&base, &next));
+        let store = SceneStore::new(scene).unwrap();
+        let base = renderer.prepare_store(&store).unwrap();
+        renderer.prepare(&Scene::default()).unwrap();
+        let next = renderer.prepare_store_from(&base, &store).unwrap();
+        assert!(shared(&base, &next));
+    }
+}

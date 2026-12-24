@@ -1,6 +1,7 @@
 //! `scene diagnose` through the library, the CLI and MCP.
 use formora::geometry;
 use formora::headless::{DiagnoseRequest, diagnose};
+use formora::mesh::{MeshAsset, Triangle};
 use formora::scene::{Entity, EntityKind, Geometry, Material, Scene, Transform};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -391,4 +392,46 @@ fn parity_knows_the_command_and_the_tool() {
     let operations = formora::parity::operations();
     assert!(operations.contains("scene diagnose"));
     assert!(operations.contains("scene_diagnose"));
+}
+
+#[test]
+fn geometry_above_the_triangle_limit_is_refused_before_it_is_built() {
+    let mut mesh = MeshAsset::default();
+    for (id, point) in [
+        ("a", [0., 0., 0.]),
+        ("b", [1., 0., 0.]),
+        ("c", [0., 1., 0.]),
+    ] {
+        mesh.vertices.insert(id.into(), point);
+    }
+    let face = Triangle {
+        vertices: ["a", "b", "c"].map(str::to_owned),
+        uv_layers: Default::default(),
+        corner_normals: None,
+        corner_colors: None,
+        material_slot: None,
+    };
+    for i in 0..2000 {
+        mesh.triangles.insert(format!("t{i}"), face.clone());
+    }
+    let mut scene = Scene::default();
+    scene.mesh_assets.insert("mesh".into(), mesh);
+    // 2001 instances of 2000 triangles: 2000 more than the limit.
+    for i in 0..2001 {
+        let content = EntityKind::Mesh {
+            geometry: Geometry::Asset { id: "mesh".into() },
+            material: None,
+        };
+        scene
+            .entities
+            .insert(format!("e{i}"), entity(None, [0.; 3], content));
+    }
+    let report = diagnose(&scene, &full());
+    assert_eq!(failure(&report), ("geometry", "diagnose.geometry_limit"));
+    let message = report["checks"][4]["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("4002000") && message.contains("4000000"),
+        "{message}"
+    );
+    assert!(report["geometry"].is_null());
 }
