@@ -94,7 +94,7 @@ GPU images are compared with a tolerance. The CPU rasterizer and the path tracer
 | `formora` (CLI) | Binary, MCP server, preview window, composition of all crates | all |
 
 A crate registers its own operations in a function that `formora` calls by name. No crate below the CLI parses command lines or opens a window.
-A crate exists only when it has code. Today these are core, mesh, render and the CLI, each in `crates/<name>/`.
+A crate exists only when it has code. Today these are core, mesh, render, [physics](physics.md) and the CLI, each in `crates/<name>/`.
 Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib) for GPU access, physics, codecs and file formats.
 
 ### Where the code is today
@@ -126,7 +126,7 @@ Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib)
 Rules that `tools/tests/test_workspace.py` checks:
 
 - Formora crates depend on each other only as the table of crates above permits. This includes dependencies of tests.
-- `formora-core` and `formora-mesh` do not reach `wgpu`, `winit`, `pollster` or `arboard`.
+- `formora-core`, `formora-mesh` and `formora-physics` do not reach `wgpu`, `winit`, `pollster` or `arboard`.
 - A crate does not include source files of a crate above it with `include_str!` or `include_bytes!`.
   Otherwise each edit of the command line builds the renderer again.
 - The root `Cargo.toml` is only a workspace. It states each version once in `[workspace.dependencies]`,

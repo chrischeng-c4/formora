@@ -593,6 +593,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "formora-physics"
+version = "0.0.0"
+dependencies = [
+ "formora-core",
+ "sha2",
+]
+
+[[package]]
 name = "formora-render"
 version = "0.0.0"
 dependencies = [
