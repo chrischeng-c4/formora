@@ -39,6 +39,7 @@ Everything here is partial. Much of the runtime code has no command, so an agent
   (`project.undo`) and a revision check against stale edits (`project.concurrency`). Entities form a hierarchy in
   metres with Z up (`scene.hierarchy`, `scene.units`), can be inspected with their world placement (`scene.query`)
   and are validated on save (`validate.data`). A GPU can render one view to PNG (`render.views`).
+  The code is in four crates with checked dependencies (`core.modular`); the game runtime and the importers have none yet.
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
   that the caller supplies (`mesh.normals`, `uv.unwrap`), vertex groups and weights as stored data
@@ -70,8 +71,8 @@ In the order of the roadmap. Each version builds on the ones before it.
 
 ### 0.1 Operation core
 
-The base for every later version. Operations are not registered in one place, the project is one JSON file,
-the game runtime and the importers have no crates of their own yet (`core.modular`), and old files cannot migrate (`project.migration`). An agent cannot rename, duplicate or group
+The base for every later version. Operations are not registered in one place, the project is one JSON file
+and old files cannot migrate (`project.migration`). An agent cannot rename, duplicate or group
 (`scene.rename`, `scene.duplicate`, `scene.collections`), measure (`measure.geometry`), compare revisions
 (`diff.revisions`) or see depth, normals and object IDs (`render.aux-passes`).
 
