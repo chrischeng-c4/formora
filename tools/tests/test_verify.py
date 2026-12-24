@@ -23,6 +23,7 @@ class Lanes(unittest.TestCase):
             textwrap.dedent(f"""\
                 #!/bin/sh
                 echo "start $1" >>"{self.log}"
+                echo "$CARGO_TARGET_DIR" >>"{self.tmp}/targets"
                 sleep 0.3
                 echo "end $1" >>"{self.log}"
                 [ "$1" != "$FAIL" ]
@@ -66,6 +67,15 @@ class Lanes(unittest.TestCase):
         self.log.unlink()
         _, calls = self.verify("clippy", "test", CI="true", VERIFY_LANES="1")
         self.assertEqual(calls[1], "end clippy")
+
+    def test_lanes_share_a_target_folder_unless_they_run_at_once(self):
+        # A folder for each lane takes several times the space, but one folder for lanes
+        # that run at once would make them wait for the same lock.
+        for lanes_at_once, folders in [("1", {"shared"}), ("2", {"clippy", "test"})]:
+            (self.tmp / "targets").unlink(missing_ok=True)
+            self.verify("clippy", "test", VERIFY_LANES=lanes_at_once)
+            used = (self.tmp / "targets").read_text().split()
+            self.assertEqual({Path(folder).name for folder in used}, folders)
 
     def test_a_failure_does_not_stop_the_other_lanes(self):
         run, calls = self.verify("clippy", "test", FAIL="clippy")
