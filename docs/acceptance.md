@@ -56,12 +56,14 @@ The last line of standard output is the summary, one JSON object:
 
 When a step of a chain does not pass, the later steps of that chain do not run. After a `blocked` step they are
 `blocked` with the same issue. After a `failed` or `skipped` step they are `skipped`, and the reason names that step.
+A step that declares `blocked` itself is `blocked` wherever it is.
 
 | Exit code | Meaning |
 |---|---|
 | 0 | No step is `failed` or `blocked`. Skipped steps are counted in the summary. |
 | 1 | A step is `failed` or `blocked`, the build failed, or the case is not valid |
-| 64 | Wrong command line, unknown version, or a wrong environment value |
+| 64 | Wrong command line, unknown version, a wrong environment value, or no Python 3.12 or later |
+| 128 + N | Signal N (interrupt, terminate, hangup) stopped the harness. It ends the running steps first and prints no summary. |
 
 A blocked step never counts as passed, so a version with a blocked step does not exit 0.
 
@@ -106,7 +108,8 @@ A chain is the ordered steps of one project. Chains run at the same time, so the
 
 Names of chains and steps match `[a-z0-9][a-z0-9_-]*`. A chain name is unique in its case, and a step name in its
 chain. At the timeout the harness ends the step's process and every process that it started. A process that a
-finished step leaves running is ended too (on Windows only at a timeout).
+finished step leaves running is ended too (on Windows only at a timeout). On macOS and Linux, a process that left the
+step's process group and whose parent already ended is not found.
 
 ## Example
 

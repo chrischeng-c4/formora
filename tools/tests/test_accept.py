@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -218,7 +219,7 @@ class Steps(Harness):
         run = self.accept("9.0")
         self.assertEqual(run.returncode, 1, run.stderr)
         self.assertIn("TAIL", run.stdout)
-        self.assertNotIn("HEAD", run.stdout)
+        self.assertNotIn("HEADx", run.stdout)  # the command line itself holds "HEAD"
         self.assertLess(len(run.stdout), 20000)
 
 
@@ -254,6 +255,38 @@ class Timeouts(Harness):
         self.case(f"case.chain('a').step('leaves', {self.spawner(mark, 'pass')})")
         run = self.accept("9.0")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        time.sleep(1.5)
+        self.assertFalse(mark.exists(), "a process of the step survived")
+
+    @POSIX
+    def test_timeout_ends_a_process_that_left_the_group(self):
+        mark = self.tmp / "survived"
+        hangs = self.spawner(mark, "time.sleep(20)").replace("])\\n", "], start_new_session=True)\\n")
+        self.assertIn("start_new_session", hangs)
+        self.case(f"case.chain('a').step('hangs', {hangs}, timeout=0.4)")
+        run = self.accept("9.0")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        time.sleep(1.5)
+        self.assertFalse(mark.exists(), "a process of the step survived")
+
+    @POSIX
+    def test_signal_to_the_harness_ends_the_running_steps(self):
+        mark = self.tmp / "survived"
+        started = self.tmp / "started"
+        self.case(f"""
+            case.chain('a').step('hangs', {self.spawner(mark, f"open({str(started)!r}, 'w').close(); time.sleep(20)")})
+        """)
+        environment = dict(
+            os.environ, ACCEPT_PYTHON=sys.executable, ACCEPT_CASES_DIR=str(self.cases), FORMORA_BIN=sys.executable
+        )
+        with subprocess.Popen(
+            [BASH, str(ROOT / "scripts/accept.sh"), "9.0"], env=environment, stdout=subprocess.DEVNULL
+        ) as harness:
+            deadline = time.monotonic() + 10
+            while not started.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            harness.send_signal(signal.SIGTERM)
+            self.assertEqual(harness.wait(10), 128 + signal.SIGTERM)
         time.sleep(1.5)
         self.assertFalse(mark.exists(), "a process of the step survived")
 
@@ -297,6 +330,16 @@ class NotRun(Harness):
         self.assertEqual([s.get("issue") for s in summary["steps"]], [200, 200, None])
         self.assertIn("#200", self.reason(run, "a/sign"))
         self.assertFalse(mark.exists())
+
+    def test_blocked_step_after_a_skipped_step_stays_blocked(self):
+        self.case(f"""
+            chain = case.chain('a')
+            chain.step('render', {py('pass')}, needs_gpu=True)
+            chain.step('sign', {py('pass')}, blocked=200)
+        """)
+        run = self.accept("9.0", ACCEPT_GPU="0")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertEqual(self.statuses(run), {"a/render": "skipped", "a/sign": "blocked"})
 
     def test_wrong_gpu_value_is_a_usage_error(self):
         self.case(f"case.chain('a').step('s', {py('pass')})")
@@ -392,6 +435,12 @@ class CommandLine(Harness):
         self.assertEqual(run.returncode, 64, run.stdout + run.stderr)
         self.assertIn("FORMORA_BIN", run.stderr)
 
+    def test_python_that_cannot_run_the_harness_is_a_usage_error(self):
+        self.case(f"case.chain('a').step('s', {py('pass')})")
+        run = self.accept("9.0", ACCEPT_PYTHON=self.tmp / "no-python")
+        self.assertEqual(run.returncode, 64, run.stdout + run.stderr)
+        self.assertIn("ACCEPT_PYTHON", run.stderr)
+
     @POSIX
     def test_relative_binary_path_starts_at_the_caller(self):
         self.script("formora", "print('mine')\n")
@@ -448,6 +497,17 @@ class Build(Harness):
         summary = self.results(run)
         self.assertEqual((summary["passed"], summary["steps"]), (False, []))
         self.assertIn("build", summary["error"])
+
+    def test_build_without_cargo_or_without_a_binary_exits_1(self):
+        self.case("case.chain('a').step('s', case.formora())")
+        for cargo, message in (
+            (self.tmp / "no-cargo", "cannot start"),
+            (self.script("idle", ""), "made no"),
+        ):
+            with self.subTest(message):
+                run = self.build("9.0", cargo)
+                self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+                self.assertIn(message, self.results(run)["error"])
 
     def test_unknown_version_builds_nothing(self):
         cargo, log = self.cargo()
