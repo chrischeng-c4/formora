@@ -839,6 +839,39 @@ fn the_results_of_a_batch_are_bounded() {
 }
 
 #[test]
+fn the_warnings_of_a_batch_are_bounded() {
+    let workspace = Workspace::room();
+    // A bow tie many times over. Long IDs make each warning large, so that few steps reach
+    // the limit.
+    let polygon = json!({
+        "vertices": ["a", "b", "c", "d"], "uv_layers": {}, "corner_normals": null,
+        "normal": null, "smooth": false, "material_slot": null
+    });
+    let polygons: serde_json::Map<_, _> = (0..2000)
+        .map(|i| (format!("{i:0>128}"), polygon.clone()))
+        .collect();
+    let asset = json!({
+        "vertices": {"a": [0, 0, 0], "b": [1, 1, 0], "c": [1, 0, 0], "d": [0, 1, 0]},
+        "triangles": {},
+        "edges": {"ab": ["a", "b"], "bc": ["b", "c"], "cd": ["c", "d"], "da": ["d", "a"]},
+        "polygons": polygons,
+        "material_slots": []
+    });
+    let input = json!({"mesh": "bow", "asset": asset});
+    let single = workspace.call("mesh.set_asset", &input, &[], 0);
+    let warnings = single["warnings"].as_array().unwrap();
+    let bytes: usize = warnings.iter().map(|w| w.to_string().len()).sum();
+    // Every change of a vertex warns about all of these polygons again.
+    let change = step(
+        "mesh.set_vertices",
+        json!({"mesh": "bow", "positions": {"a": [0, 0, 0]}}),
+    );
+    let over = 16 * MIB / bytes;
+    let path = format!("/operations/{over}");
+    workspace.batch_error(json!(vec![change; over + 1]), "limit.exceeded", &path);
+}
+
+#[test]
 fn references_cannot_make_the_inputs_larger_than_the_limit() {
     let workspace = large_room();
     let inspect = step("scene.inspect", json!({}));
