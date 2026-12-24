@@ -1,5 +1,6 @@
 //! Shared, locked, persist-on-success operations for agent interfaces.
 use crate::mesh::{Tessellate, TessellationDiagnostic};
+use crate::project::WriteLock;
 use crate::scene::{Command, Editor, EntityKind, Geometry, Result, Scene, SceneError, fail};
 use crate::transforms::world_matrix;
 use formora_mesh::tessellate_valid;
@@ -7,7 +8,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -121,52 +121,12 @@ impl InspectRequest {
 pub struct Session {
     editor: Editor,
     path: PathBuf,
-    _lock: File,
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        // A concurrent fork may keep an inherited descriptor alive until exec.
-        // Release ownership explicitly instead of waiting for its last close.
-        let _ = fs2::FileExt::unlock(&self._lock);
-    }
-}
-
-fn lock_path(path: &Path) -> Result<(PathBuf, File)> {
-    let path = if path.exists() {
-        path.canonicalize().map_err(|e| SceneError(e.to_string()))?
-    } else {
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        parent
-            .canonicalize()
-            .map_err(|e| SceneError(e.to_string()))?
-            .join(
-                path.file_name()
-                    .ok_or_else(|| SceneError("scene path needs a filename".into()))?,
-            )
-    };
-    let name = path
-        .file_name()
-        .ok_or_else(|| SceneError("scene path needs a filename".into()))?
-        .to_string_lossy();
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path.with_file_name(format!(".{name}.formora.lock")))
-        .map_err(|e| SceneError(e.to_string()))?;
-    fs2::FileExt::try_lock_exclusive(&lock)
-        .map_err(|e| SceneError(format!("cannot lock scene for writing: {e}")))?;
-    Ok((path, lock))
+    _lock: WriteLock,
 }
 
 impl Session {
     pub fn open(path: &Path) -> Result<Self> {
-        let (path, lock) = lock_path(path)?;
+        let (path, lock) = WriteLock::take(path)?;
         let editor = Editor::new(Scene::load(&path)?)?;
         Ok(Self {
             editor,
@@ -176,7 +136,7 @@ impl Session {
     }
 
     pub fn create(path: &Path, scene: Scene) -> Result<Self> {
-        let (path, lock) = lock_path(path)?;
+        let (path, lock) = WriteLock::take(path)?;
         if path.exists() {
             return Err(SceneError(
                 "scene already exists; initialization never overwrites a scene".into(),
@@ -262,7 +222,7 @@ mod tests {
         let path = root.join("scene.json");
         let session = Session::create(&path, Scene::default()).unwrap();
         // dup shares an open-file description, just as the fork/exec window does.
-        let inherited = session._lock.try_clone().unwrap();
+        let inherited = session._lock.0.try_clone().unwrap();
         drop(session);
         let next =
             Session::open(&path).expect("the ended session must release ownership immediately");

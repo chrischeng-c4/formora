@@ -19,18 +19,25 @@
     "feature": "Command-Line Arguments",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/command-line-arguments-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/main.rs has hand-written subcommands such as scene, material, model and render.",
-   "gap": "Commands are generated from the operation registry. Output and exit codes are consistent.",
+   "today": "Every operation has a command with flags and help from its schema, one JSON document as its output and the same exit codes. ops run takes the input as JSON.",
+   "gap": "Making a project, undo, the MCP server and the preview are commands with their own output and not operations. A wrong command line has no JSON.",
    "issue": 125,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ops.describe",
+    "ops.list"
+   ],
+   "tests": [
+    "crates/formora/tests/operations.rs::ops_list_has_every_operation_and_each_one_has_help",
+    "crates/formora/tests/operations.rs::flags_and_json_make_the_same_project",
+    "crates/formora/tests/operations.rs::a_wrong_command_line_exits_with_64"
+   ]
   },
   {
    "id": "core.scripting-api",
    "version": "0.1",
    "title": "An operation API that programs can discover and call",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Scripting & Extending Blender",
     "url": "https://docs.blender.org/manual/en/5.2/advanced/scripting/index.html"
@@ -39,11 +46,19 @@
     "feature": "Scripting the Unreal Editor Using Python",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/scripting-the-unreal-editor-using-python?application_version=5.8"
    },
-   "today": "The Command enum in crates/formora-core/src/scene.rs. A hand-written tool list in crates/formora/src/agent.rs.",
-   "gap": "Operation search, description, JSON Schema, examples and reference documents.",
+   "today": "ops list searches the operations and ops describe shows the JSON Schemas, units, defaults and examples of one. Rust programs call the same registry. The reference is generated.",
+   "gap": "",
    "issue": 125,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ops.describe",
+    "ops.list"
+   ],
+   "tests": [
+    "crates/formora/tests/operations.rs::every_example_runs_in_a_new_project",
+    "crates/formora/tests/operations.rs::ops_list_filters_and_limits",
+    "crates/formora/tests/operations.rs::ops_describe_has_the_schemas_the_units_the_defaults_and_the_examples",
+    "crates/formora/tests/operations.rs::the_reference_is_the_generated_text"
+   ]
   },
   {
    "id": "core.mcp",
@@ -4091,8 +4106,7 @@
    "gap": "No USD import, no USDZ, no textures and no animation.",
    "issue": 196,
    "operations": [
-    "usd export",
-    "usd_export"
+    "usd.export"
    ],
    "tests": [
     "crates/formora/tests/usd.rs::the_documented_example_is_the_output",

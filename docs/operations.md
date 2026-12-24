@@ -196,6 +196,7 @@ A wrong `material` gives `scene.invalid`. Deleting an entity that has children o
 | `ssao` | `true` | Ambient occlusion |
 | `backdrop` | `sky` | `sky` or `studio` |
 
+An output that is the project, or the GLB file itself, gives `input.invalid`, also with `overwrite`.
 Both operations are in every build, so that the reference does not depend on it.
 
 | Code | Cause |
@@ -248,7 +249,7 @@ examine this repository, not a project, and keep their own commands.
 
 ## Write an operation
 
-Each crate has a function `register(&mut Registry)`, and `formora::operations::registry` calls all of them by name.
+Each crate has a function `operations::register(&mut Registry)`, and `formora::operations::registry` calls all of them by name.
 Nothing registers itself at link time. This is a complete operation with its test:
 
 ```rust
@@ -382,13 +383,15 @@ and that an edit is not `without_project` or `unchecked`.
 `Registry::audit` generates every schema. A test requires that it finds nothing:
 
 - The input is an object that refuses unknown fields.
-- Field names are snake case and not reserved, and every field of the input has a description.
+- The fields of the input itself have a description and a snake case name that is not reserved. Nested types are not held to this,
+  because a stored document such as a mesh keeps its names.
 - The schemas use only the keywords that `schema::check` knows.
 - Every example is accepted by the input schema, and the operations in `after` exist and are edits.
 
 `schema::check` knows `type`, `properties`, `required`, `additionalProperties`, `items`, `prefixItems`, `minItems`, `maxItems`,
 `uniqueItems`, `minLength`, `maxLength`, `pattern`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `enum`, `const`,
-`oneOf`, `anyOf`, `allOf`, `$ref` to `$defs`, and ignores `title`, `description`, `default`, `examples`, `format`, `$schema` and `$defs`.
+`oneOf`, `anyOf`, `allOf`, `$ref` to `$defs`, and ignores `title`, `description`, `default`, `examples`, `$schema` and `$defs`.
+Of `format` it knows the integer types of Rust, for example `uint32`, and refuses a number outside their range.
 `pattern` is not enforced by the check: the handler does that.
 In `oneOf` and `anyOf` it follows the variant whose `const` fields match, so that an error names the field inside the variant.
 

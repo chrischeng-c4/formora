@@ -1565,3 +1565,135 @@ fn pictures_are_drawn_offscreen() {
     let answer = workspace.answer(&old, b"", 0);
     assert_eq!(answer["output"], "image.png");
 }
+
+#[test]
+fn a_picture_never_replaces_its_source() {
+    let workspace = Workspace::room();
+    let overwrite = ["--overwrite", "--output"];
+    for (command, output) in [
+        (
+            vec!["render", "image", "--project", "room.json"],
+            "room.json",
+        ),
+        (
+            vec!["render", "image", "--project", "room.json"],
+            "./model/../room.json",
+        ),
+        (
+            vec!["render", "glb", "--file", "triangle.glb"],
+            "triangle.glb",
+        ),
+        // A folder is not a file to replace either.
+        (vec!["render", "glb", "--file", "triangle.glb"], "model"),
+    ] {
+        let arguments = [&command[..], &overwrite, &[output]].concat();
+        let error = workspace.error(&arguments, b"");
+        assert_eq!(
+            (&error["code"], &error["path"]),
+            (&json!("input.invalid"), &json!("/output")),
+            "{arguments:?}"
+        );
+    }
+}
+
+#[test]
+fn a_flag_accepts_the_forms_of_its_field() {
+    let workspace = Workspace::empty();
+    let create = ["scene", "create", "--project", "new.json", "--kind", "cube"];
+    let with = |id: &str, more: &[&str]| {
+        workspace.ok(&[&create[..], &["--id", id], more].concat());
+        json!(workspace.scene("new.json").entities[id])
+    };
+    let list = with("a", &["--size", "4,3,0.1", "--translation", "-1,0,2e-1"]);
+    assert_eq!(list["content"]["geometry"]["size"], json!([4.0, 3.0, 0.1]));
+    assert_eq!(list["transform"]["translation"], json!([-1.0, 0.0, 0.2]));
+    let array = with(
+        "b",
+        &["--size", "[4, 3, 0.1]", "--translation", "[-1,0,0.2]"],
+    );
+    assert_eq!(array["content"], list["content"]);
+    assert_eq!(array["transform"], list["transform"]);
+
+    for (flag, text, path) in [
+        ("--size", "1,x,1", "/size/1"),
+        ("--size", "[1,", "/size"),
+        ("--intensity", "bright", "/intensity"),
+        ("--intensity", "true", "/intensity"),
+        ("--transform", "4,3", "/transform"),
+    ] {
+        let arguments = [&create[..], &["--id", "c", flag, text]].concat();
+        let error = workspace.error(&arguments, b"");
+        assert_eq!(error["code"], "input.invalid", "{flag} {text}");
+        assert_eq!(error["path"], path, "{flag} {text}");
+    }
+
+    // A flag alone is true, and it does not take the next flag as its value.
+    let export = [
+        "usd",
+        "export",
+        "--project",
+        "new.json",
+        "--output",
+        "a.usda",
+    ];
+    workspace.ok(&export);
+    workspace.ok(&[&export[..], &["--overwrite", "--ids", "a"]].concat());
+    let refused = workspace.error(&[&export[..], &["--overwrite", "false"]].concat(), b"");
+    assert_eq!(refused["code"], "usd.output_exists");
+}
+
+#[test]
+fn help_is_text_on_every_level() {
+    let workspace = Workspace::new();
+    for (arguments, word) in [
+        (vec!["--help"], "formora DOMAIN ACTION --help"),
+        (vec!["ops", "--help"], "describe"),
+        (vec!["ops", "list", "--help"], "--search"),
+        (vec!["ops", "run", "--help"], "--input"),
+        (vec!["ops", "reference", "--help"], "Markdown"),
+    ] {
+        let output = workspace.formora(&arguments, b"");
+        assert_eq!(output.status.code(), Some(0), "{arguments:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains(word), "{arguments:?}: {text}");
+    }
+    for (arguments, word) in [
+        (vec!["ops", "reference", "stray"], "stray"),
+        (vec!["ops", "describe", "scene.create", "stray"], "stray"),
+        (
+            vec!["scene", "set-transfrom", "--project", "a"],
+            "scene action",
+        ),
+        (vec!["model", "imprt"], "did you mean import?"),
+        (vec!["sceen"], "sceen"),
+    ] {
+        let reason = workspace.usage(&arguments);
+        assert!(reason.lines().next().unwrap().contains(word), "{reason}");
+    }
+}
+
+#[test]
+fn the_export_warns_with_a_path_into_the_scene() {
+    let workspace = Workspace::room();
+    let answer = workspace.run("usd.export", "room.json", &json!({"output": "room.usda"}));
+    let scene = json!(workspace.scene("room.json"));
+    let warnings = answer["warnings"].as_array().unwrap();
+    assert!(!warnings.is_empty());
+    for warning in warnings {
+        assert!(warning["code"].as_str().unwrap().starts_with("usd."));
+        let path = warning["path"].as_str().unwrap();
+        assert!(scene.pointer(path).is_some(), "{warning}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_is_not_utf8_is_a_wrong_command_line() {
+    use std::os::unix::ffi::OsStrExt;
+    let output = Command::new(env!("CARGO_BIN_EXE_formora"))
+        .args(["ops", "list", "--domain"])
+        .arg(std::ffi::OsStr::from_bytes(b"\xff"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(64), "{output:?}");
+}

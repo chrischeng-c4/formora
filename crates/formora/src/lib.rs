@@ -10,6 +10,7 @@ pub mod parity;
 pub mod pbr_renderer;
 #[cfg(feature = "preview")]
 pub mod preview;
+pub mod project;
 pub mod runtime;
 pub mod session;
 pub mod usd;

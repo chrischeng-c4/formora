@@ -1,14 +1,420 @@
 //! Every operation of this binary, and the reference that is generated from them.
-// Signatures only. The implementation of #125 makes this attribute a warning.
-#![expect(unused_variables, reason = "not implemented")]
-use formora_core::operation::{RegistrationError, Registry};
+use crate::error::{Code, Error};
+use crate::json::pointer;
+use crate::model_package::{self, Failure, Imported, Receipt, Stage};
+use crate::operation::{
+    Effect, ExternalContext, Operation, ProjectUse, QueryContext, RegistrationError, Registry,
+    Result, Warning,
+};
+use crate::scene::{unknown_entity, unknown_mesh};
+use crate::session::InspectRequest;
+use crate::usd::{self, ExportRequest, Exported};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::fmt::Write as _;
+use std::path::PathBuf;
 
 /// Calls the registration function of each crate.
-pub fn registry() -> Result<Registry, RegistrationError> {
-    todo!("#125: operations of formora")
+pub fn registry() -> std::result::Result<Registry, RegistrationError> {
+    let mut registry = Registry::new();
+    formora_core::operations::register(&mut registry)?;
+    formora_mesh::operations::register(&mut registry)?;
+    formora_render::operations::register(&mut registry)?;
+    register(&mut registry)?;
+    Ok(registry)
 }
+
+/// The operations of this crate.
+fn register(registry: &mut Registry) -> std::result::Result<(), RegistrationError> {
+    let cube = || ("scene.create", json!({"id": "box", "kind": "cube"}));
+    for operation in [
+        Operation::query(
+            "scene.inspect",
+            "Show the whole scene, one entity or one mesh asset",
+            inspect,
+        )
+        .example(json!({}))
+        .example_after([cube()], json!({"id": "box", "world": true})),
+        Operation::external(
+            "usd.export",
+            "Write the scene or some entities as a USD ASCII file (.usda)",
+            export_usd,
+        )
+        .example_after([cube()], json!({"output": "box.usda", "ids": ["box"]})),
+        Operation::query(
+            "model.schema",
+            "Show the JSON Schemas of model packages and their receipts",
+            model_schema,
+        )
+        .without_project()
+        .example(json!({})),
+        Operation::external(
+            "model.import",
+            "Check a static model package and copy it to a new folder",
+            import_model,
+        )
+        .without_project()
+        .example(json!({
+            "manifest": "model/manifest.json",
+            "expected_manifest_sha256":
+                "ba111f68d1d1e064c575d973d36bd0eb6be70575cce7cef87d0cc1fc7b4b0a31",
+            "output": "imported"
+        })),
+    ] {
+        registry.add(operation)?;
+    }
+    Ok(())
+}
+
+// ---- scene.inspect ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Inspect {
+    /// Only this entity.
+    id: Option<String>,
+    /// With id: add its world matrix as rows, and the world position of its vertices, in metres.
+    #[serde(default)]
+    world: bool,
+    /// Only this mesh asset. Not together with id.
+    mesh: Option<String>,
+    /// With mesh: add the triangles of its polygons, and the polygons that have none.
+    #[serde(default)]
+    tessellate: bool,
+}
+
+/// The revision and the part of the scene document that was asked for. See docs/scene.md.
+#[derive(Serialize, JsonSchema)]
+struct Inspection(Value);
+
+fn inspect(cx: &mut QueryContext, input: Inspect) -> Result<Inspection> {
+    let scene = cx.scene()?;
+    let invalid = |path, message| Err(Error::new(Code::InputInvalid, path, message));
+    if input.id.is_some() && input.mesh.is_some() {
+        return invalid("/mesh", "give either id or mesh");
+    }
+    if input.world && input.id.is_none() {
+        return invalid("/world", "world needs the field id");
+    }
+    if input.tessellate && input.mesh.is_none() {
+        return invalid("/tessellate", "tessellate needs the field mesh");
+    }
+    if let Some(id) = input
+        .id
+        .as_ref()
+        .filter(|id| !scene.entities.contains_key(*id))
+    {
+        return Err(unknown_entity("/id", id));
+    }
+    if let Some(id) = input
+        .mesh
+        .as_ref()
+        .filter(|id| !scene.mesh_assets.contains_key(*id))
+    {
+        return Err(unknown_mesh("/mesh", id));
+    }
+    let request = InspectRequest {
+        entity: input.id,
+        mesh_asset: input.mesh,
+        world: input.world,
+        tessellate: input.tessellate,
+    };
+    // What is left is a placement that is too large for a number.
+    let document = request
+        .inspect(scene)
+        .map_err(|error| Error::new(Code::SceneInvalid, "", error.0))?;
+    Ok(Inspection(document))
+}
+
+// ---- usd.export ----
+
+fn export_usd(cx: &mut ExternalContext, input: ExportRequest) -> Result<Exported> {
+    let (exported, warnings) = usd::write(cx.scene()?, cx.project_path(), &input).map_err(|e| {
+        let code = Code::from_name(e.code).expect("the export makes its errors from codes");
+        // These paths lead into the scene, not into the input.
+        let in_scene = matches!(code, Code::SceneInvalid | Code::UsdValueOutOfRange);
+        let (path, message) = if in_scene {
+            (String::new(), format!("{} (at {})", e.message, e.path))
+        } else {
+            (e.path, e.message)
+        };
+        Error::new(code, path, message).hint(e.hint)
+    })?;
+    for warning in warnings {
+        cx.warn(Warning {
+            code: Code::from_name(warning.code).expect("the export makes its warnings from codes"),
+            path: warning_path(&warning),
+            message: match &warning.id {
+                Some(id) => format!("{id}: {}", warning.message),
+                None => warning.message,
+            },
+        });
+    }
+    Ok(exported)
+}
+
+/// The place in the scene document that a warning of the export is about.
+fn warning_path(warning: &usd::Warning) -> String {
+    match (&warning.id, warning.field) {
+        (None, field) | (_, field @ ("active_camera" | "annotations")) => format!("/{field}"),
+        (Some(id), "name" | "door") => pointer("/entities", id),
+        (Some(id), _) => pointer("/mesh_assets", id),
+    }
+}
+
+// ---- model packages ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Nothing {}
+
+/// One JSON Schema for each document of a model package.
+#[derive(Serialize, JsonSchema)]
+struct Schemas(Value);
+
+fn model_schema(_: &mut QueryContext, _: Nothing) -> Result<Schemas> {
+    Ok(Schemas(model_package::schemas()))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ImportModel {
+    /// The manifest.json of the package. Its scene is the file model.scene.json beside it.
+    #[schemars(length(min = 1))]
+    manifest: PathBuf,
+    /// SHA-256 of the exact bytes of the manifest: 64 lowercase hexadecimal digits.
+    #[schemars(length(equal = 64))]
+    expected_manifest_sha256: String,
+    /// The folder to make. It must not exist.
+    #[schemars(length(min = 1))]
+    output: PathBuf,
+}
+
+fn import_model(_: &mut ExternalContext, input: ImportModel) -> Result<Imported> {
+    let receipt = model_package::import(model_package::ImportRequest {
+        manifest: input.manifest,
+        expected_manifest_sha256: input.expected_manifest_sha256,
+        output: input.output,
+    });
+    match receipt {
+        Receipt::Imported(imported) => Ok(*imported),
+        Receipt::Failed(failure) => Err(model_error(&failure)),
+    }
+}
+
+/// The code of a receipt has its domain before it.
+fn model_error(failure: &Failure) -> Error {
+    let error = &failure.error;
+    let path = match error.stage {
+        // The schema has checked everything else about the request.
+        Stage::Request | Stage::ManifestHash => "/expected_manifest_sha256",
+        Stage::StageOutput | Stage::SaveModel => "/output",
+        _ => "/manifest",
+    };
+    let stage = json!(error.stage);
+    let mut message = format!("{}: {}", stage.as_str().unwrap_or_default(), error.message);
+    for (name, digest) in [
+        ("manifest", &failure.observed_manifest_sha256),
+        ("scene", &failure.observed_scene_sha256),
+    ] {
+        if let Some(digest) = digest {
+            write!(message, " (observed {name} SHA-256 {digest})").expect("a String accepts text");
+        }
+    }
+    Error::new(model_code(error.code), path, message)
+}
+
+fn model_code(code: model_package::ErrorCode) -> Code {
+    let name = json!(code);
+    let name = format!("model.{}", name.as_str().unwrap_or_default());
+    Code::from_name(&name).expect("a test finds every code of a receipt")
+}
+
+// ---- the reference ----
 
 /// The text of `docs/reference/operations.md`.
 pub fn reference(registry: &Registry) -> String {
-    todo!("#125: reference")
+    let mut out = String::from(
+        "<!-- Generated by `formora ops reference`. Change the registration in Rust, not this file. -->\n\n\
+         # Operation reference\n\n\
+         [Operations](../operations.md) says how to call an operation and how to write one.\n\
+         `formora ops describe NAME` prints the complete JSON Schemas, also of nested values.\n\n\
+         ## Overview\n\n\
+         | Operation | Effect | Summary |\n|---|---|---|\n",
+    );
+    let mut line = |text: String| {
+        out.push_str(&text);
+        out.push('\n');
+    };
+    for operation in registry.iter() {
+        line(format!(
+            "| [`{name}`](#{anchor}) | {effect} | {summary} |",
+            name = operation.name(),
+            anchor = operation.name().replace('.', ""),
+            effect = effect(operation),
+            summary = cell(operation.summary()),
+        ));
+    }
+    line("\n## Operations".into());
+    for operation in registry.iter() {
+        line(format!("\n### {}\n", operation.name()));
+        line(format!("{}.\n", operation.summary()));
+        let project = match operation.project() {
+            ProjectUse::Required => "Needs `--project`.",
+            ProjectUse::Unchecked => "Needs `--project`, which can break the rules of the format.",
+            ProjectUse::None => "Works without a project.",
+        };
+        line(format!("Effect: {}. {project}\n", effect(operation)));
+        fields(&mut line, "Input", &operation.input_schema());
+        fields(&mut line, "Result", &operation.output_schema());
+        line("```sh".into());
+        for (i, example) in operation.examples().iter().enumerate() {
+            let project = match operation.project() {
+                ProjectUse::None => "",
+                _ => " --project room.json",
+            };
+            if i != 0 {
+                line(String::new());
+            }
+            for step in &example.after {
+                line(call(&step.operation, " --project room.json", &step.input));
+            }
+            line(call(operation.name(), project, &example.input));
+        }
+        line("```".into());
+    }
+    line("\n## Error and warning codes\n\n| Code | Meaning |\n|---|---|".into());
+    for code in Code::ALL {
+        line(format!("| `{code}` | {} |", cell(code.meaning())));
+    }
+    out
+}
+
+fn effect(operation: &Operation) -> &'static str {
+    match operation.effect() {
+        Effect::Query => "query",
+        Effect::Edit => "edit",
+        Effect::External => "external",
+    }
+}
+
+fn call(name: &str, project: &str, input: &Value) -> String {
+    // A quote inside a quoted text of a shell.
+    let input = input.to_string().replace('\'', r"'\''");
+    format!("formora ops run {name}{project} --input '{input}'")
+}
+
+/// Text in one cell of a table.
+fn cell(text: &str) -> String {
+    text.replace('|', "\\|").replace('\n', " ")
+}
+
+/// The fields of an object as a table, or one line about something else.
+fn fields(line: &mut impl FnMut(String), title: &str, schema: &Value) {
+    let describe = |schema: &Value| cell(schema["description"].as_str().unwrap_or_default());
+    let Some(properties) = schema["properties"].as_object() else {
+        match (title, describe(schema)) {
+            ("Input", _) => line("Input: no fields.\n".into()),
+            (_, text) if text.is_empty() => {
+                line(format!("{title}: {}.\n", type_of(schema, schema)))
+            }
+            (_, text) => line(format!("{title}: {text}\n")),
+        }
+        return;
+    };
+    let input = title == "Input";
+    line(format!(
+        "| {title} | Type |{}Meaning |",
+        if input { " Default | " } else { " " }
+    ));
+    line(
+        if input {
+            "|---|---|---|---|"
+        } else {
+            "|---|---|---|"
+        }
+        .into(),
+    );
+    let required = schema["required"].as_array();
+    for (name, property) in properties {
+        let default = match property.get("default") {
+            _ if required.is_some_and(|names| names.contains(&json!(name))) => "required".into(),
+            None | Some(Value::Null) => "-".into(),
+            Some(value) => format!("`{value}`"),
+        };
+        line(format!(
+            "| `{name}` | {} |{}{} |",
+            cell(&type_of(schema, property)),
+            if input {
+                format!(" {default} | ")
+            } else {
+                " ".into()
+            },
+            describe(property),
+        ));
+    }
+    line(String::new());
+}
+
+/// A short name for the type of a value. The limits of an input are in its description.
+pub fn type_of(root: &Value, schema: &Value) -> String {
+    let schema = crate::schema::resolve(root, schema);
+    for keyword in ["anyOf", "oneOf"] {
+        if let Some(variants) = schema[keyword].as_array() {
+            let mut names: Vec<_> = variants
+                .iter()
+                .filter(|variant| variant["type"] != "null")
+                .map(|variant| type_of(root, variant))
+                .collect();
+            names.dedup();
+            return names.join(" or ");
+        }
+    }
+    if let Some(only) = schema.get("const") {
+        return only.to_string();
+    }
+    if let Some(values) = schema["enum"].as_array() {
+        let values: Vec<_> = values.iter().map(Value::to_string).collect();
+        return values.join(" or ");
+    }
+    let names: Vec<_> = crate::schema::types(schema)
+        .into_iter()
+        .filter(|name| *name != "null")
+        .map(|name| match name {
+            "array" => {
+                let mut item = type_of(root, schema.get("items").unwrap_or(&Value::Null));
+                if ["string", "number", "integer", "boolean", "object"].contains(&item.as_str()) {
+                    item.push('s');
+                }
+                match (schema["minItems"].as_u64(), schema["maxItems"].as_u64()) {
+                    (Some(min), Some(max)) if min == max => format!("list of {min} {item}"),
+                    _ => format!("list of {item}"),
+                }
+            }
+            name => name.into(),
+        })
+        .collect();
+    if names.is_empty() {
+        "any JSON".into()
+    } else {
+        names.join(" or ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_code_of_a_receipt_is_an_operation_code() {
+        let schema = json!(schemars::schema_for!(model_package::ErrorCode));
+        let names = schema["enum"].as_array().unwrap();
+        for name in names {
+            let code: model_package::ErrorCode = serde_json::from_value(name.clone()).unwrap();
+            let expected = format!("model.{}", name.as_str().unwrap());
+            assert_eq!(model_code(code).as_str(), expected);
+        }
+        assert_eq!(names.len(), 16);
+    }
 }
