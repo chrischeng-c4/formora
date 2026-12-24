@@ -66,14 +66,27 @@ pub(super) fn create(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.write_all(first)?;
     reach!(Write, path);
     file.write_all(second)?;
-    reach!(SyncFile, path);
-    flush(&file)
+    flush(&file, path)
 }
 
-/// Waits until the content is on the disk. The tests of this crate make hundreds of saves and
-/// see in the trace that this is reached, so they do not wait. The binary always does.
-fn flush(file: &File) -> io::Result<()> {
-    if cfg!(test) { Ok(()) } else { file.sync_all() }
+/// Waits until the content is on the disk.
+#[cfg(not(test))]
+fn flush(file: &File, _: &Path) -> io::Result<()> {
+    file.sync_all()
+}
+
+/// The tests of this crate make hundreds of saves, so they do not wait. The step is recorded
+/// here and not by the callers: a caller that does not flush is missing in the trace.
+#[cfg(test)]
+fn flush(file: &File, path: &Path) -> io::Result<()> {
+    use super::faults::{Step, reach};
+    let is_folder = file.metadata()?.is_dir();
+    let step = if is_folder {
+        Step::SyncFolder
+    } else {
+        Step::SyncFile
+    };
+    reach(step, path)
 }
 
 /// Makes or replaces `path` in one moment. The name survives a loss of power after
@@ -120,11 +133,15 @@ pub(super) fn subfolder(project: &Path, name: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(unix)]
 pub(super) fn sync_folder(path: &Path) -> io::Result<()> {
-    reach!(SyncFolder, path);
-    // Other systems cannot open a folder as a file.
-    #[cfg(unix)]
-    flush(&File::open(path)?)?;
+    flush(&File::open(path)?, path)
+}
+
+/// Other systems cannot open a folder as a file, so there is nothing to wait for.
+#[cfg(not(unix))]
+pub(super) fn sync_folder(_path: &Path) -> io::Result<()> {
+    reach!(SyncFolder, _path);
     Ok(())
 }
 
@@ -154,7 +171,7 @@ pub(super) fn measure(folder: &Path, counts: impl Fn(&str) -> bool) -> io::Resul
         Err(error) if is_absent(&error) => return Ok((0, 0)),
         entries => entries?,
     };
-    let (mut files, mut bytes) = (0, 0);
+    let (mut files, mut bytes) = (0, 0_u64);
     for entry in entries {
         let entry = entry?;
         if !entry.file_name().to_str().is_some_and(&counts) {
@@ -164,7 +181,8 @@ pub(super) fn measure(folder: &Path, counts: impl Fn(&str) -> bool) -> io::Resul
         if let Ok(found) = entry.path().metadata() {
             if found.is_file() {
                 files += 1;
-                bytes += found.len();
+                // Files with holes can have any size.
+                bytes = bytes.saturating_add(found.len());
             }
         }
     }

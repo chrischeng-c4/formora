@@ -276,19 +276,22 @@ impl Entry {
     }
 }
 
-/// Cuts a list before the nearest step whose file has another size or is absent.
-fn cut(list: &mut Vec<Entry>, project: &Path) {
-    let good = list.iter().rev().take_while(|step| step.is_there(project));
+/// Cuts a list before the nearest step that is not `usable`.
+fn cut(list: &mut Vec<Entry>, usable: impl Fn(&Entry) -> bool) {
+    let good = list.iter().rev().take_while(|step| usable(step));
     let good = good.count();
     list.drain(..list.len() - good);
 }
 
 impl History {
-    /// The history that belongs to the document with this SHA-256.
+    /// The history that belongs to the document with this SHA-256. It ends at a step above
+    /// the limit, because nothing later may allocate or add a size that nobody has checked.
     pub fn load(project: &Path, document: &AssetId) -> Option<Self> {
         let path = project.join(FOLDER).join(index_name(document));
         let bytes = disk::read(&path, MAX_INDEX_BYTES).ok()?;
-        let history: Self = serde_json::from_slice(&bytes).ok()?;
+        let mut history: Self = serde_json::from_slice(&bytes).ok()?;
+        cut(&mut history.undo, |step| step.bytes <= MAX_STEP_BYTES);
+        cut(&mut history.redo, |step| step.bytes <= MAX_STEP_BYTES);
         let mut steps = history.undo.iter().chain(&history.redo);
         steps
             .all(|entry| entry.step.parse::<AssetId>().is_ok())
@@ -298,8 +301,9 @@ impl History {
     /// Without the steps behind a file that is absent. Tells whether there was one.
     pub fn check_files(&mut self, project: &Path) -> bool {
         let before = (self.undo.len(), self.redo.len());
-        cut(&mut self.undo, project);
-        cut(&mut self.redo, project);
+        // The file has another size, or it is absent.
+        cut(&mut self.undo, |step| step.is_there(project));
+        cut(&mut self.redo, |step| step.is_there(project));
         before != (self.undo.len(), self.redo.len())
     }
 
