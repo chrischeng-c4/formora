@@ -16,7 +16,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
@@ -142,14 +142,14 @@ class Case:
 _running: set[subprocess.Popen[bytes]] = set()
 _running_lock = threading.RLock()
 _stopping = False
-_starting = False  # _start is inside Popen, on the thread that holds the lock
-_held_signal: int | None = None  # a signal that arrived meanwhile, raised again by _start
+_holding = False  # the thread that holds the lock is inside _signals_wait
+_held_signal: int | None = None  # a signal that arrived meanwhile, raised again after it
 _print_lock = threading.Lock()
 
 
 def _child_finder() -> Callable[[int], list[int]]:
-    """How to list the children of a process. It starts no program where the system permits that:
-    on a busy machine `ps` has taken more than ten seconds."""
+    """How to list the children of a process on macOS and Linux. It does not start `ps`,
+    which has taken more than ten seconds on a busy machine."""
     if sys.platform == "darwin":
         list_children = ctypes.CDLL(None).proc_listchildpids
         list_children.argtypes = (ctypes.c_int, ctypes.c_void_p, ctypes.c_int)
@@ -165,20 +165,13 @@ def _child_finder() -> Callable[[int], list[int]]:
 
         return children
 
-    if Path("/proc/self/stat").exists():
-        rows = []
-        for entry in Path("/proc").iterdir():
-            if entry.name.isdigit():
-                with contextlib.suppress(OSError):
-                    # pid (name) state ppid ... and the name can hold spaces and brackets.
-                    parent = (entry / "stat").read_text(errors="replace").rpartition(")")[2].split()[1]
-                    rows.append((int(entry.name), int(parent)))
-    else:
-        listing = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True).stdout
-        rows = [(int(pid), int(parent)) for pid, parent in map(str.split, listing.splitlines())]
     known: dict[int, list[int]] = {}
-    for pid, parent in rows:
-        known.setdefault(parent, []).append(pid)
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit():
+            with contextlib.suppress(OSError):
+                # pid (name) state ppid ... and the name can hold spaces and brackets.
+                parent = (entry / "stat").read_text(errors="replace").rpartition(")")[2].split()[1]
+                known.setdefault(int(parent), []).append(int(entry.name))
     return lambda pid: known.get(pid, [])
 
 
@@ -220,22 +213,31 @@ def _tail(file: IO[bytes], keep: int) -> bytes:
     return file.read(min(size, keep))
 
 
-def _start(command: list[str], **options: Any) -> subprocess.Popen[bytes]:
-    """Start a process and list it as running, with no gap that a signal could fall into."""
-    global _starting, _held_signal
+@contextlib.contextmanager
+def _signals_wait() -> Iterator[None]:
+    """Hold the lock, so that a signal is handled only after this part.
+
+    The lock alone stops the handler when another thread is here. The handler runs on the
+    main thread, so when that thread is here itself, the handler sees _holding and leaves."""
+    global _holding, _held_signal
     with _running_lock:
-        if _stopping:
-            raise RuntimeError("the harness is stopping")
-        _starting = True
+        _holding = True
         try:
-            process = subprocess.Popen(command, **options)
-            _running.add(process)
+            yield
         finally:
-            _starting = False
+            _holding = False
             held, _held_signal = _held_signal, None
             if held is not None:
-                # The signal ran in the gap above: end the processes now that this one is listed.
                 signal.raise_signal(held)
+
+
+def _start(command: list[str], **options: Any) -> subprocess.Popen[bytes]:
+    """Start a process and list it as running, with no gap that a signal could fall into."""
+    with _signals_wait():
+        if _stopping:
+            raise RuntimeError("the harness is stopping")
+        process = subprocess.Popen(command, **options)
+        _running.add(process)
     return process
 
 
@@ -266,7 +268,8 @@ def _execute(
             if os.name != "nt":
                 _send(os.killpg, process.pid, signal.SIGKILL)
         except subprocess.TimeoutExpired:
-            _end_tree(process.pid)
+            with _signals_wait():
+                _end_tree(process.pid)
             process.wait()
             exit_code = None
         finally:
@@ -427,10 +430,11 @@ def _stop_on_signal(work: Path) -> None:
     def stop(number: int, _frame: object) -> None:
         global _stopping, _held_signal
         with _running_lock:
-            if _starting:
-                # The process is not listed yet. _start raises the signal again once it is.
+            if _holding:
                 _held_signal = number
                 return
+            if _stopping:
+                return  # the first signal ends everything
             _stopping = True
             for process in _running:
                 _end_tree(process.pid)
