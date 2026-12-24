@@ -16,7 +16,7 @@ pub mod session;
 pub mod usd;
 
 use formora_core::json;
-pub use formora_core::{error, operation, scene, scene_store, schema, transforms};
+pub use formora_core::{call, changes, error, operation, scene, scene_store, schema, transforms};
 #[cfg(feature = "render")]
 pub use formora_render::material_renderer;
 pub use formora_render::{geometry, headless, material_project};

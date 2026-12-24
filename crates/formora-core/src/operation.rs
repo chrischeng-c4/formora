@@ -461,6 +461,22 @@ impl Registry {
         }
     }
 
+    /// Another name for an operation on the command line: one word, for example `batch`.
+    /// The target does not have to be registered.
+    pub fn alias(
+        &mut self,
+        alias: &str,
+        target: &str,
+    ) -> std::result::Result<(), RegistrationError> {
+        let _ = (alias, target);
+        todo!("#126: aliases")
+    }
+
+    /// The aliases whose target is registered, each with it, in the order of the aliases.
+    pub fn aliases(&self) -> Vec<(&str, &str)> {
+        todo!("#126: aliases")
+    }
+
     pub fn len(&self) -> usize {
         self.operations.len()
     }
