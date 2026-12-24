@@ -2,6 +2,8 @@
 //!
 //! Until #127 brings the project folder, a project is one scene file. Only this module
 //! knows that.
+pub use formora_core::project::{AssetId, call};
+
 use crate::error::{Code, Error};
 use crate::operation::{Project, Result};
 use crate::scene::Scene;

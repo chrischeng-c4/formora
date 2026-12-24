@@ -1,0 +1,713 @@
+{
+  "schema_version": 1,
+  "revision": 2,
+  "time_seconds": 0.3,
+  "entities": {
+    "camera": {
+      "name": "Preview camera",
+      "parent": null,
+      "transform": {
+        "translation": [
+          0.0,
+          -8.0,
+          4.0
+        ],
+        "rotation": [
+          0.5923364782216495,
+          0.0,
+          0.0,
+          0.805690695346529
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "camera",
+        "vertical_fov_degrees": 60.0,
+        "near": 0.1,
+        "far": 1000.0
+      }
+    },
+    "door_header": {
+      "name": "door_header",
+      "parent": null,
+      "transform": {
+        "translation": [
+          0.0,
+          -3.0,
+          2.7
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "mesh",
+        "geometry": {
+          "kind": "cube",
+          "size": [
+            1.2,
+            0.2,
+            0.6
+          ]
+        },
+        "material": "wall_material"
+      }
+    },
+    "door_hinge": {
+      "name": "Door hinge",
+      "parent": null,
+      "transform": {
+        "translation": [
+          -0.6,
+          -3.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.2265219084378234,
+          0.9740060703084382
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "empty"
+      }
+    },
+    "door_panel": {
+      "name": "Door",
+      "parent": "door_hinge",
+      "transform": {
+        "translation": [
+          0.6,
+          0.0,
+          1.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "mesh",
+        "geometry": {
+          "kind": "cube",
+          "size": [
+            1.2,
+            0.12,
+            2.4
+          ]
+        },
+        "material": "door_material"
+      }
+    },
+    "east_wall": {
+      "name": "east_wall",
+      "parent": null,
+      "transform": {
+        "translation": [
+          4.0,
+          0.0,
+          1.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "mesh",
+        "geometry": {
+          "kind": "cube",
+          "size": [
+            0.2,
+            6.0,
+            3.0
+          ]
+        },
+        "material": "wall_material"
+      }
+    },
+    "floor": {
+      "name": "floor",
+      "parent": null,
+      "transform": {
+        "translation": [
+          0.0,
+          0.0,
+          -0.1
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "mesh",
+        "geometry": {
+          "kind": "cube",
+          "size": [
+            8.0,
+            6.0,
+            0.2
+          ]
+        },
+        "material": "floor_material"
+      }
+    },
+    "light": {
+      "name": "Room light",
+      "parent": null,
+      "transform": {
+        "translation": [
+          0.3333333333333333,
+          -0.7,
+          4.9
+        ],
+        "rotation": {
+          "kind": "euler",
+          "angles": [
+            0.1,
+            0.2,
+            0.3
+          ],
+          "order": "xyz"
+        },
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "light",
+        "color": [
+          1.0,
+          0.95,
+          0.85
+        ],
+        "intensity": 100.0
+      }
+    },
+    "north_wall": {
+      "name": "north_wall",
+      "parent": null,
+      "transform": {
+        "translation": [
+          0.0,
+          3.0,
+          1.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "mesh",
+        "geometry": {
+          "kind": "cube",
+          "size": [
+            8.0,
+            0.2,
+            3.0
+          ]
+        },
+        "material": "wall_material"
+      }
+    },
+    "south_left": {
+      "name": "south_left",
+      "parent": null,
+      "transform": {
+        "translation": [
+          -2.3,
+          -3.0,
+          1.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "mesh",
+        "geometry": {
+          "kind": "cube",
+          "size": [
+            3.4,
+            0.2,
+            3.0
+          ]
+        },
+        "material": "wall_material"
+      }
+    },
+    "south_right": {
+      "name": "south_right",
+      "parent": null,
+      "transform": {
+        "translation": [
+          2.3,
+          -3.0,
+          1.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "mesh",
+        "geometry": {
+          "kind": "cube",
+          "size": [
+            3.4,
+            0.2,
+            3.0
+          ]
+        },
+        "material": "wall_material"
+      }
+    },
+    "west_wall": {
+      "name": "west_wall",
+      "parent": null,
+      "transform": {
+        "translation": [
+          -4.0,
+          0.0,
+          1.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "mesh",
+        "geometry": {
+          "kind": "cube",
+          "size": [
+            0.2,
+            6.0,
+            3.0
+          ]
+        },
+        "material": "wall_material"
+      }
+    },
+    "window": {
+      "name": "窗",
+      "parent": "north_wall",
+      "transform": {
+        "translation": [
+          0.1,
+          -0.11,
+          0.3
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "content": {
+        "kind": "mesh",
+        "geometry": {
+          "kind": "asset",
+          "id": "window"
+        },
+        "material": null
+      }
+    }
+  },
+  "materials": {
+    "door_material": {
+      "base_color": [
+        0.8,
+        0.35,
+        0.12,
+        1.0
+      ],
+      "roughness": 0.7,
+      "metallic": 0.0
+    },
+    "floor_material": {
+      "base_color": [
+        0.35,
+        0.38,
+        0.42,
+        1.0
+      ],
+      "roughness": 0.7,
+      "metallic": 0.0
+    },
+    "wall_material": {
+      "base_color": [
+        0.75,
+        0.75,
+        0.7,
+        1.0
+      ],
+      "roughness": 0.7,
+      "metallic": 0.0
+    }
+  },
+  "mesh_assets": {
+    "window": {
+      "vertices": {
+        "coincident": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "loose_a": [
+          4.0,
+          0.0,
+          0.0
+        ],
+        "loose_b": [
+          4.0,
+          1.0,
+          0.0
+        ],
+        "v0": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "v1": [
+          3.0,
+          0.0,
+          0.0
+        ],
+        "v2": [
+          3.0,
+          3.0,
+          0.0
+        ],
+        "v3": [
+          2.0,
+          3.0,
+          0.0
+        ],
+        "v4": [
+          2.0,
+          1.0,
+          0.0
+        ],
+        "v5": [
+          1.0,
+          1.0,
+          0.0
+        ],
+        "v6": [
+          1.0,
+          3.0,
+          0.0
+        ],
+        "v7": [
+          0.0,
+          3.0,
+          0.0
+        ]
+      },
+      "triangles": {},
+      "edges": {
+        "e0": [
+          "v0",
+          "v1"
+        ],
+        "e1": [
+          "v1",
+          "v2"
+        ],
+        "e2": [
+          "v2",
+          "v3"
+        ],
+        "e3": [
+          "v3",
+          "v4"
+        ],
+        "e4": [
+          "v4",
+          "v5"
+        ],
+        "e5": [
+          "v5",
+          "v6"
+        ],
+        "e6": [
+          "v6",
+          "v7"
+        ],
+        "e7": [
+          "v7",
+          "v0"
+        ],
+        "loose": [
+          "loose_a",
+          "loose_b"
+        ]
+      },
+      "polygons": {
+        "u": {
+          "vertices": [
+            "v0",
+            "v1",
+            "v2",
+            "v3",
+            "v4",
+            "v5",
+            "v6",
+            "v7"
+          ],
+          "uv_layers": {
+            "OtherUV": [
+              [
+                0.125,
+                0.875
+              ],
+              [
+                0.125,
+                0.875
+              ],
+              [
+                0.125,
+                0.875
+              ],
+              [
+                0.125,
+                0.875
+              ],
+              [
+                0.125,
+                0.875
+              ],
+              [
+                0.125,
+                0.875
+              ],
+              [
+                0.125,
+                0.875
+              ],
+              [
+                0.125,
+                0.875
+              ]
+            ],
+            "SeedUV": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ],
+              [
+                0.6666666666666666,
+                1.0
+              ],
+              [
+                0.6666666666666666,
+                0.3333333333333333
+              ],
+              [
+                0.3333333333333333,
+                0.3333333333333333
+              ],
+              [
+                0.3333333333333333,
+                1.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ]
+          },
+          "corner_normals": [
+            [
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "normal": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "smooth": false,
+          "material_slot": 0
+        }
+      },
+      "uv_layout": {
+        "layers": [
+          "SeedUV",
+          "OtherUV"
+        ],
+        "active": "OtherUV"
+      },
+      "material_slots": [
+        null
+      ]
+    }
+  },
+  "doors": {
+    "front_door": {
+      "entity": "door_hinge",
+      "closed_rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "open_rotation": [
+        0.0,
+        0.0,
+        0.7071067811865475,
+        0.7071067811865476
+      ],
+      "duration_seconds": 1.0,
+      "progress": 0.3,
+      "target_open": true,
+      "trigger_revision": 1
+    }
+  },
+  "active_camera": "camera",
+  "annotations": [
+    {
+      "entity": "door_panel",
+      "position": [
+        0.0,
+        -3.0,
+        1.2
+      ],
+      "text": "門要漆成橘色"
+    },
+    {
+      "entity": null,
+      "position": [
+        1.5,
+        0.0,
+        0.0
+      ],
+      "text": "Put a table here"
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 use crate::batch;
 use crate::error::{Code, Error, did_you_mean, quoted, shortened_message};
 use crate::files::same_file;
+use crate::project::{AssetId, not_implemented};
 use crate::scene::{Scene, SceneError};
 use crate::schema;
 use schemars::{JsonSchema, generate::SchemaSettings};
@@ -10,6 +11,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -89,6 +91,11 @@ impl<'a> QueryContext<'a> {
         self.scene.ok_or_else(project_required)
     }
 
+    /// The content of an asset of the project. It is checked against its name.
+    pub fn asset(&self, _: &AssetId) -> Result<Arc<[u8]>> {
+        not_implemented()
+    }
+
     /// The registry that runs this call, for operations about operations.
     pub fn registry(&self) -> &'a Registry {
         self.registry
@@ -108,6 +115,18 @@ pub struct EditContext<'a> {
 impl EditContext<'_> {
     pub fn scene(&self) -> &Scene {
         self.scene
+    }
+
+    /// The content of an asset of the project, or of one that this call added. It is checked
+    /// against its name.
+    pub fn asset(&self, _: &AssetId) -> Result<Arc<[u8]>> {
+        not_implemented()
+    }
+
+    /// Keeps large data as an asset. Put the ID into the document. The file is written if the
+    /// call succeeds and is no dry run.
+    pub fn add_asset(&mut self, _: Vec<u8>) -> Result<AssetId> {
+        not_implemented()
     }
 
     /// The registry sets `revision` after the handler, so a change to it has no effect.
@@ -140,6 +159,11 @@ impl<'a> ExternalContext<'a> {
         self.project
             .map(|project| project.scene)
             .ok_or_else(project_required)
+    }
+
+    /// The content of an asset of the project. It is checked against its name.
+    pub fn asset(&self, _: &AssetId) -> Result<Arc<[u8]>> {
+        not_implemented()
     }
 
     /// Where the project is saved, so that the operation can refuse to write over it.

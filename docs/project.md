@@ -241,7 +241,7 @@ Its files of the next revision never replace those of the present one, so that a
 
 | Constructor | For | Why it is its own |
 |---|---|---|
-| `Operation::create` | `project.init`, `project.migrate` | It returns the first scene of a project that does not exist yet. `ops.describe` shows `project` as `new`. |
+| `Operation::create` | `project.init`, `project.migrate` | It returns the first scene of a project that does not exist yet. `ops.describe` shows `project` as `new` and the effect `edit`. |
 | one inside the crate | `history.undo`, `history.redo` | They replace the document by an earlier one, which an edit of a scene cannot |
 
 `project.info` and `history.list` are queries.

@@ -955,13 +955,22 @@ fn an_alias_appears_when_its_target_is_registered() {
 }
 
 #[test]
-fn batch_is_the_only_alias_so_far() {
+fn these_aliases_have_a_target() {
     let registry = registry().unwrap();
-    assert_eq!(registry.aliases(), [("batch", "batch.run")]);
+    let expected = [
+        ("batch", "batch.run"),
+        ("redo", "history.redo"),
+        ("undo", "history.undo"),
+    ];
+    assert_eq!(registry.aliases(), expected);
     let text = reference(&registry);
     let aliases = text.split_once("## Aliases").expect("a section").1;
-    assert!(aliases.contains("| `batch` | `batch.run` |"), "{aliases}");
-    assert!(!aliases.contains("history.undo"), "{aliases}");
+    for (alias, target) in expected {
+        let line = format!("| `{alias}` | `{target}` |");
+        assert!(aliases.contains(&line), "{aliases}");
+    }
+    // #128 adds the target of this one.
+    assert!(!aliases.contains("scene.query"), "{aliases}");
 }
 
 #[test]
@@ -1123,12 +1132,18 @@ fn project_failures(table: &mut Table) {
         &json!({"seconds": 1}),
     );
     drop(lock);
-    std::fs::remove_file(room.path(PROJECT)).unwrap();
+    table.run("project.exists", &room, "project.init", &json!({}));
+    table.run("history.empty", &room, "history.undo", &json!({}));
+    let document = room.document_path(PROJECT);
+    std::fs::remove_file(&document).unwrap();
     table.run("project.not_found", &room, "scene.inspect", &json!({}));
-    room.write(PROJECT, "not JSON");
+    std::fs::write(&document, "not JSON").unwrap();
     table.run("project.corrupt", &room, "scene.inspect", &json!({}));
-    std::fs::remove_file(room.path(PROJECT)).unwrap();
-    std::fs::create_dir(room.path(PROJECT)).unwrap();
+    std::fs::write(&document, r#"{"schema_version": 3}"#).unwrap();
+    let version = "schema.unsupported_version";
+    table.run(version, &room, "scene.inspect", &json!({}));
+    std::fs::remove_file(&document).unwrap();
+    std::fs::create_dir(&document).unwrap();
     table.run("project.io", &room, "scene.inspect", &json!({}));
     // The command line asks for --project first, so only a Rust caller gets this one.
     let error = registry()

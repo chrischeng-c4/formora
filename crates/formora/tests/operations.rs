@@ -17,8 +17,8 @@ mod contract;
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 /// The project of [`Workspace::room`], and that of [`Workspace::empty`].
-const ROOM: &str = "room.json";
-const NEW: &str = "new.json";
+const ROOM: &str = "room.formora";
+const NEW: &str = "new.formora";
 
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir(to).unwrap();
@@ -65,18 +65,28 @@ impl Workspace {
     }
 
     /// Makes or replaces a project. The scene has no mesh asset, and it can break a rule.
+    /// The document is written here and not by `project.init`, so that these tests do not
+    /// depend on it. This is all that a project needs.
     fn store(&self, project: &str, scene: &Value) {
-        std::fs::write(self.path(project), scene.to_string()).unwrap();
+        let mut document = scene.clone();
+        assert!(document.get("mesh_assets").is_none());
+        document["schema_version"] = json!(2);
+        std::fs::create_dir_all(self.path(project)).unwrap();
+        std::fs::write(self.document_path(project), document.to_string()).unwrap();
+    }
+
+    fn document_path(&self, project: &str) -> PathBuf {
+        self.path(project).join("project.json")
     }
 
     /// The exact bytes of the document of a project.
     fn stored(&self, project: &str) -> Vec<u8> {
-        self.read(project)
+        std::fs::read(self.document_path(project)).unwrap()
     }
 
     /// Holds the lock of a project as another writer does.
     fn lock(&self, project: &str) -> std::fs::File {
-        let lock = std::fs::File::create(self.path(&format!(".{project}.formora.lock"))).unwrap();
+        let lock = std::fs::File::create(self.path(project).join(".lock")).unwrap();
         fs2::FileExt::try_lock_exclusive(&lock).unwrap();
         lock
     }
@@ -89,9 +99,11 @@ impl Workspace {
         std::fs::read(self.path(name)).unwrap()
     }
 
-    /// The scene of a project.
+    /// The scene of a project, with its meshes.
+    #[track_caller]
     fn scene(&self, project: &str) -> Scene {
-        Scene::load(&self.path(project)).unwrap()
+        let answer = self.run("scene.inspect", project, &json!({}));
+        serde_json::from_value(answer["result"]["scene"].clone()).unwrap()
     }
 
     /// The scene of the old commands.
@@ -191,7 +203,7 @@ impl Workspace {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
                     collect(&path, files);
-                } else if path.extension().is_none_or(|e| e != "lock") {
+                } else if !path.to_str().unwrap().ends_with("lock") {
                     let content = std::fs::read(&path).unwrap();
                     files.insert((path, content));
                 }
@@ -236,7 +248,10 @@ fn run_example(operation: &Operation, index: usize) -> bool {
     }
     assert_eq!(check(&operation.input_schema(), &example.input), Ok(()));
     let mut arguments = vec!["ops", "run", name, "--input", "-"];
-    if operation.project() != ProjectUse::None {
+    let makes_project = json!(operation.project()) == "new";
+    if makes_project {
+        arguments.extend(["--project", "made.formora"]);
+    } else if operation.project() != ProjectUse::None {
         arguments.extend(["--project", NEW]);
     }
     let before = workspace.stored(NEW);
@@ -253,7 +268,10 @@ fn run_example(operation: &Operation, index: usize) -> bool {
     assert_eq!(answer["operation"], name);
     assert!(answer["warnings"].is_array());
     assert_eq!(check(&operation.output_schema(), &answer["result"]), Ok(()));
-    if operation.effect() == Effect::Edit {
+    if makes_project {
+        let made = workspace.scene("made.formora");
+        assert_eq!(answer["revision"], made.revision);
+    } else if operation.effect() == Effect::Edit {
         let revision = serde_json::from_slice::<Value>(&before).unwrap()["revision"].clone();
         let expected = revision.as_u64().unwrap() + 1;
         assert_eq!(answer["revision"], expected);
@@ -1121,45 +1139,50 @@ fn random_bytes_never_panic() {
     }
 }
 
-// ---- the project file ----
+// ---- the project ----
 
 #[test]
 fn a_project_that_cannot_be_used_has_a_code() {
     let workspace = Workspace::room();
-    let scene = json!(workspace.scene(ROOM));
-    let mut broken = scene.clone();
-    broken["active_camera"] = json!("ghost");
-    let mut future = scene;
-    future["surprise"] = json!(1);
-    for (name, text) in [
-        ("text.json", "not JSON".to_owned()),
-        ("empty.json", String::new()),
-        ("list.json", "[]".to_owned()),
-        ("surprise.json", future.to_string()),
-        ("broken.json", broken.to_string()),
+    let document: Value = serde_json::from_slice(&workspace.stored(ROOM)).unwrap();
+    let changed = |field: &str, value: Value| {
+        let mut document = document.clone();
+        document[field] = value;
+        document.to_string()
+    };
+    for (project, text) in [
+        ("text", "not JSON".to_owned()),
+        ("blank", String::new()),
+        ("list", "[]".to_owned()),
+        ("surprise", changed("surprise", json!(1))),
+        ("later", changed("schema_version", json!(3))),
+        ("broken", changed("active_camera", json!("ghost"))),
     ] {
-        std::fs::write(workspace.path(name), text).unwrap();
+        std::fs::create_dir(workspace.path(project)).unwrap();
+        std::fs::write(workspace.document_path(project), text).unwrap();
     }
-    for (file, code) in [
-        ("absent.json", "project.not_found"),
-        ("absent/room.json", "project.not_found"),
-        ("text.json", "project.corrupt"),
-        ("empty.json", "project.corrupt"),
-        ("list.json", "project.corrupt"),
-        ("surprise.json", "project.corrupt"),
-        ("broken.json", "scene.invalid"),
+    for (project, code) in [
+        ("absent", "project.not_found"),
+        ("absent/room", "project.not_found"),
+        // A folder without a document, a file, and something in a file.
+        ("model", "project.not_found"),
+        ("room.json", "project.not_found"),
+        ("room.json/room", "project.not_found"),
+        ("text", "project.corrupt"),
+        ("blank", "project.corrupt"),
+        ("list", "project.corrupt"),
+        ("surprise", "project.corrupt"),
+        ("later", "schema.unsupported_version"),
+        ("broken", "scene.invalid"),
     ] {
-        workspace.run_error("scene.inspect", file, &json!({}), code, "");
-        workspace.run_error("scene.advance", file, &json!({"seconds": 1}), code, "");
+        workspace.run_error("scene.inspect", project, &json!({}), code, "");
+        workspace.run_error("scene.advance", project, &json!({"seconds": 1}), code, "");
     }
-    assert!(!workspace.path("absent.json").exists());
-    // The lock is a file beside the project, so nothing may make one for a folder.
-    workspace.run_error("scene.inspect", "model", &json!({}), "project.io", "");
-    let input = json!({"seconds": 1});
-    workspace.run_error("scene.advance", "model", &input, "project.io", "");
-    assert!(!workspace.path(".model.formora.lock").exists());
+    // Nothing may make a lock where there is no project.
+    assert!(!workspace.path("absent").exists());
+    assert!(!workspace.path("model/.lock").exists());
     // This operation exists to say what is broken.
-    let arguments = ["scene", "diagnose", "--project", "broken.json"];
+    let arguments = ["scene", "diagnose", "--project", "broken"];
     let answer = workspace.answer(&arguments, b"", 2);
     assert_eq!(answer["ok"], true);
     assert_eq!(answer["result"]["passed"], false);
@@ -1654,7 +1677,7 @@ fn a_picture_never_replaces_its_source() {
         (vec!["render", "image", "--project", ROOM], ROOM),
         (
             vec!["render", "image", "--project", ROOM],
-            "./model/../room.json",
+            "./model/../room.formora/project.json",
         ),
         (
             vec!["render", "glb", "--file", "triangle.glb"],

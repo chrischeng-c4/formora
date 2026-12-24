@@ -710,6 +710,7 @@ formora ops run usd.export --project room.json --input '{"ids":["box"],"output":
 | `door.not_found` | No door has this ID. |
 | `entity.exists` | An entity already has this ID. |
 | `entity.not_found` | No entity has this ID. |
+| `history.empty` | There are not that many steps to undo or redo. |
 | `input.bad_reference` | A $ref in a batch leads to no earlier result. |
 | `input.invalid` | The input is not JSON, or a value has the wrong type or range. |
 | `input.unknown_field` | The input has a field that the operation does not know. |
@@ -757,7 +758,8 @@ formora ops run usd.export --project room.json --input '{"ids":["box"],"output":
 | `model.unsupported_schema` | The schema version is not supported. |
 | `model.unsupported_units` | The units or axes are not supported. |
 | `op.not_found` | No operation has this name. |
-| `project.corrupt` | The project file is not a scene document. |
+| `project.corrupt` | The project document is not a scene, or an asset is damaged. |
+| `project.exists` | Something is already at the path of the new project. |
 | `project.io` | The file system refused to read or save the project. |
 | `project.locked` | Another process is writing the project. |
 | `project.not_found` | There is no project at this path. |
@@ -770,6 +772,7 @@ formora ops run usd.export --project room.json --input '{"ids":["box"],"output":
 | `render.unavailable` | This build has no renderer. |
 | `revision.conflict` | The project does not have the expected revision. |
 | `scene.invalid` | The document would break a rule of the scene format. |
+| `schema.unsupported_version` | The project has a schema version that this program cannot read. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |
 | `usd.invalid_request` | The list of entities is empty. |
