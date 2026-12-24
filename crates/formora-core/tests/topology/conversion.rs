@@ -157,7 +157,7 @@ fn the_meshes_of_a_scene_file_convert() {
     assert_eq!(scene.schema_version, 1);
     assert!(!scene.mesh_assets.is_empty());
     for asset in scene.mesh_assets.values() {
-        round_trip(asset);
+        round_trip(asset.get().unwrap());
     }
     round_trip(&MeshAsset::default());
 }

@@ -11,6 +11,7 @@ pub mod json;
 pub mod mesh;
 pub mod operation;
 pub mod operations;
+pub mod project;
 pub mod scene;
 pub mod scene_store;
 pub mod schema;

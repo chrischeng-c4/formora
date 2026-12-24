@@ -56,12 +56,8 @@ fn raise_moves_along_z() {
         ("scene.create", json!({"id": "box", "kind": "cube"})),
         ("scene.raise", json!({"id": "box", "height": 0.5})),
     ] {
-        let project = Project {
-            scene: &scene,
-            path: None,
-        };
         scene = registry
-            .run(name, input, Some(project))
+            .run(name, input, Some(Project::of(&scene)))
             .unwrap()
             .scene
             .unwrap();

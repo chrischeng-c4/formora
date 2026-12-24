@@ -125,8 +125,7 @@ fn delete_asset(cx: &mut EditContext, input: DeleteAsset) -> Result<Target> {
 /// Reports what the caller would otherwise only learn at the next image.
 fn warn_about_polygons(cx: &mut EditContext, mesh: &str) {
     // The registry refuses an invalid mesh after the handler, with the reason.
-    let Some(Ok(tessellation)) = cx.scene().mesh_assets.get(mesh).map(Tessellate::tessellate)
-    else {
+    let Ok(Ok(tessellation)) = cx.scene().mesh(mesh).map(Tessellate::tessellate) else {
         return;
     };
     for diagnostic in tessellation.diagnostics {

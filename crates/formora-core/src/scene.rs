@@ -1,7 +1,7 @@
 //! Versioned scene data and transactional authoring commands.
 use crate::error::{Code, Error, quoted, shortened};
 use crate::json::pointer;
-use crate::mesh::MeshAsset;
+use crate::mesh::{MeshAsset, MeshHandle};
 use crate::operation;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use schemars::JsonSchema;
@@ -152,7 +152,7 @@ pub struct Scene {
         deserialize_with = "unique_map",
         skip_serializing_if = "BTreeMap::is_empty"
     )]
-    pub mesh_assets: BTreeMap<String, MeshAsset>,
+    pub mesh_assets: BTreeMap<String, MeshHandle>,
     #[serde(deserialize_with = "unique_map")]
     pub doors: BTreeMap<String, Door>,
     pub active_camera: Option<String>,
@@ -287,17 +287,54 @@ impl Scene {
         Ok(result)
     }
 
-    pub fn validate(&self) -> Result<()> {
-        self.validate_with(|_, asset| asset.validate())
+    /// The mesh asset `id`. Its file is read now if nobody did that before.
+    pub fn mesh(&self, id: &str) -> operation::Result<&MeshAsset> {
+        let handle = self
+            .mesh_assets
+            .get(id)
+            .ok_or_else(|| unknown_mesh("", id))?;
+        let mesh = handle.get()?;
+        // The rules of the scene passed over it as long as it was not read.
+        self.check_mesh(id, handle)
+            .map_err(operation::scene_invalid)?;
+        Ok(mesh)
     }
 
-    /// [`Scene::validate`] with its costliest part replaceable: `check_asset` can accept
-    /// a mesh asset that is known to be valid without reading all of it again.
-    #[doc(hidden)]
-    pub fn validate_with(
-        &self,
-        mut check_asset: impl FnMut(&str, &MeshAsset) -> Result<()>,
-    ) -> Result<()> {
+    /// Reads the files of all mesh assets, so that [`Scene::validate`] checks each of them.
+    pub fn read_meshes(&self) -> operation::Result<()> {
+        self.mesh_assets
+            .values()
+            .try_for_each(|mesh| mesh.get().map(drop))
+    }
+
+    /// The mesh assets in memory. In a scene that does not come from a project folder these
+    /// are all of them.
+    pub fn loaded_meshes(&self) -> impl Iterator<Item = (&String, &MeshAsset)> {
+        let meshes = self.mesh_assets.iter();
+        meshes.filter_map(|(id, mesh)| Some((id, mesh.loaded()?)))
+    }
+
+    /// Accepts a mesh that nobody has read. [`Scene::mesh`] checks it then.
+    fn check_mesh(&self, id: &str, handle: &MeshHandle) -> Result<()> {
+        let Some(mesh) = handle.loaded() else {
+            return Ok(());
+        };
+        handle
+            .validate()
+            .map_err(|e| SceneError(format!("mesh asset {id}: {e}")))?;
+        for (slot, material) in mesh.material_slots.iter().enumerate() {
+            if let Some(material) = material {
+                if !self.materials.contains_key(material) {
+                    return fail(format!(
+                        "mesh asset {id}: missing material {material} in slot {slot}"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<()> {
         if self.schema_version != 1 {
             return fail("unsupported scene schema version");
         }
@@ -308,16 +345,7 @@ impl Scene {
             if !valid_id(id) {
                 return fail(format!("invalid mesh asset ID: {id}"));
             }
-            check_asset(id, asset).map_err(|e| SceneError(format!("mesh asset {id}: {e}")))?;
-            for (slot, material) in asset.material_slots.iter().enumerate() {
-                if let Some(material) = material {
-                    if !self.materials.contains_key(material) {
-                        return fail(format!(
-                            "mesh asset {id}: missing material {material} in slot {slot}"
-                        ));
-                    }
-                }
-            }
+            self.check_mesh(id, asset)?;
         }
         transforms::validate(self)?;
         for (id, entity) in &self.entities {
@@ -539,7 +567,7 @@ impl Command {
     pub fn apply(&self, scene: &mut Scene) -> operation::Result<()> {
         match self {
             Self::SetMeshAsset { id, asset } => {
-                scene.mesh_assets.insert(id.clone(), asset.clone());
+                scene.mesh_assets.insert(id.clone(), asset.clone().into());
             }
             Self::SetMeshVertices { id, positions } => {
                 if positions.is_empty() {
@@ -549,7 +577,8 @@ impl Command {
                 let asset = scene
                     .mesh_assets
                     .get_mut(id)
-                    .ok_or_else(|| unknown_mesh("/id", id))?;
+                    .ok_or_else(|| unknown_mesh("/id", id))?
+                    .make_mut()?;
                 for (vertex, position) in positions {
                     *asset.vertices.get_mut(vertex).ok_or_else(|| {
                         let message = format!("unknown mesh vertex: {}", shortened(vertex));

@@ -1,5 +1,5 @@
 //! A validated scene with atomic updates and a stamp for each value.
-use crate::mesh::MeshAsset;
+use crate::mesh::MeshHandle;
 use crate::scene::{
     Annotation, Door, Entity, Material, Result, Scene, SceneError, Transform, fail,
     forget_placement,
@@ -31,7 +31,7 @@ impl Eq for ValueStamp {}
 pub struct SceneUpdate {
     pub entities: BTreeMap<String, Option<Entity>>,
     pub transforms: BTreeMap<String, Transform>,
-    pub mesh_assets: BTreeMap<String, Option<MeshAsset>>,
+    pub mesh_assets: BTreeMap<String, Option<MeshHandle>>,
     pub materials: BTreeMap<String, Option<Material>>,
     pub revision: Option<u64>,
     pub time_seconds: Option<f64>,
@@ -168,15 +168,7 @@ impl SceneStore {
         settings_changed |= context
             .as_ref()
             .is_some_and(|old| *old != self.scene.object_context);
-        // Untouched mesh assets were valid before and cannot have changed.
-        let result = self.scene.validate_with(|id, asset| {
-            if update.mesh_assets.contains_key(id) {
-                asset.validate()
-            } else {
-                Ok(())
-            }
-        });
-        if let Err(error) = result {
+        if let Err(error) = self.scene.validate() {
             if let Some(context) = context {
                 self.scene.object_context = context;
             }

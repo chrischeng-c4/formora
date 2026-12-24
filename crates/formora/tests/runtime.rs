@@ -62,11 +62,14 @@ fn prepared_scene_shares_assets_and_resolves_blockers() {
             ]),
             material_slots: vec![Some("wood".into())],
             ..MeshAsset::default()
-        },
+        }
+        .into(),
     );
     scene
         .mesh_assets
         .get_mut("panel")
+        .unwrap()
+        .make_mut()
         .unwrap()
         .vertices
         .insert("d".into(), [0., -1., 0.]);
@@ -167,6 +170,8 @@ fn prepared_scene_shares_assets_and_resolves_blockers() {
     scene
         .mesh_assets
         .get_mut("panel")
+        .unwrap()
+        .make_mut()
         .unwrap()
         .vertices
         .insert("c".into(), [0., -0.5, 0.]);

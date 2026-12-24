@@ -1,5 +1,5 @@
 //! CPU preview geometry, camera and picking. It needs no GPU and no window.
-use crate::mesh::MeshAsset;
+use crate::mesh::{MeshAsset, MeshHandle};
 use crate::scene::{EntityKind, Geometry, Material, Result, Scene, SceneError};
 use crate::scene_store::{SceneStore, ValueStamp};
 use crate::transforms::world_matrices_validated;
@@ -23,7 +23,7 @@ pub struct GeometryCache {
 
 #[derive(Clone)]
 struct CachedAsset {
-    source: Arc<MeshAsset>,
+    source: MeshHandle,
     /// Set when the data came from a store.
     stamp: Option<ValueStamp>,
 }
@@ -34,14 +34,15 @@ struct CachedMesh {
     world: [u64; 16],
     geometry: Geometry,
     material: Option<String>,
-    asset: Option<Arc<MeshAsset>>,
+    asset: Option<MeshHandle>,
     materials: Arc<Materials>,
     vertices: Arc<Vec<Vertex>>,
 }
 
 /// Equality that tells -0.0 from 0.0 in every number that reaches a vertex.
-fn same_asset(a: &MeshAsset, b: &MeshAsset) -> bool {
-    a == b && vertex_bits(a).eq(vertex_bits(b))
+fn same_asset(a: &MeshHandle, b: &MeshHandle) -> bool {
+    let same = |a: &MeshAsset, b: &MeshAsset| a == b && vertex_bits(a).eq(vertex_bits(b));
+    a.is_same(b) || matches!((a.get(), b.get()), (Ok(a), Ok(b)) if same(a, b))
 }
 
 fn vertex_bits(asset: &MeshAsset) -> impl Iterator<Item = u64> + '_ {
@@ -99,20 +100,11 @@ impl GeometryCache {
 
     /// [`GeometryCache::vertices`], with the world matrices that it used.
     pub(crate) fn vertices_and_world(&mut self, scene: &Scene) -> Result<Frame> {
-        scene.validate_with(|id, asset| {
-            // Recipes and weights are free-form data, so they never count as checked.
-            let checked = asset.recipe.is_none()
-                && asset.vertex_weights.is_none()
-                && self
-                    .assets
-                    .get(id)
-                    .is_some_and(|old| same_asset(&old.source, asset));
-            if checked { Ok(()) } else { asset.validate() }
-        })?;
+        scene.validate()?;
         self.update(scene, |_, asset, old| {
             let source = match old {
-                Some(old) if same_asset(&old.source, asset) => Arc::clone(&old.source),
-                _ => Arc::new(asset.clone()),
+                Some(old) if same_asset(&old.source, asset) => old.source.clone(),
+                _ => asset.clone(),
             };
             CachedAsset {
                 source,
@@ -126,8 +118,8 @@ impl GeometryCache {
         let (vertices, _) = self.update(store.scene(), |id, asset, old| {
             let stamp = store.mesh_stamp(id);
             let source = match old {
-                Some(old) if old.stamp == stamp => Arc::clone(&old.source),
-                _ => Arc::new(asset.clone()),
+                Some(old) if old.stamp == stamp => old.source.clone(),
+                _ => asset.clone(),
             };
             CachedAsset { source, stamp }
         })?;
@@ -157,7 +149,7 @@ impl GeometryCache {
     fn update(
         &mut self,
         scene: &Scene,
-        cached_asset: impl Fn(&str, &MeshAsset, Option<&CachedAsset>) -> CachedAsset,
+        cached_asset: impl Fn(&str, &MeshHandle, Option<&CachedAsset>) -> CachedAsset,
     ) -> Result<Frame> {
         let world = world_matrices_validated(scene)?;
         let materials = if same_materials(&self.materials, &scene.materials) {
@@ -177,7 +169,7 @@ impl GeometryCache {
                     let cached: &CachedAsset = assets.entry(id.clone()).or_insert_with(|| {
                         cached_asset(id, &scene.mesh_assets[id], self.assets.get(id))
                     });
-                    Some(Arc::clone(&cached.source))
+                    Some(cached.source.clone())
                 }
                 _ => None,
             };
@@ -187,7 +179,11 @@ impl GeometryCache {
                     && old.geometry == *geometry
                     && old.material == *material
                     && Arc::ptr_eq(&old.materials, &materials)
-                    && old.asset.as_ref().map(Arc::as_ptr) == asset.as_ref().map(Arc::as_ptr)
+                    && match (&old.asset, &asset) {
+                        (Some(old), Some(new)) => old.is_same(new),
+                        // The geometry is the same, so neither has one.
+                        _ => true,
+                    }
             });
             let vertices = match reusable {
                 Some(old) => Arc::clone(&old.vertices),

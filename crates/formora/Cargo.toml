@@ -17,7 +17,6 @@ arboard = { workspace = true, optional = true }
 formora-core.workspace = true
 formora-mesh.workspace = true
 formora-render.workspace = true
-fs2.workspace = true
 glam.workspace = true
 pollster = { workspace = true, optional = true }
 schemars.workspace = true
@@ -27,6 +26,7 @@ sha2.workspace = true
 winit = { workspace = true, optional = true }
 
 [dev-dependencies]
+fs2.workspace = true
 bytemuck.workspace = true
 naga.workspace = true
 png.workspace = true

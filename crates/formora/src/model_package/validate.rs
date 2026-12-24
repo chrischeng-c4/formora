@@ -266,7 +266,7 @@ pub fn validate_bytes(
         materials: scene.materials.len(),
         ..Counts::default()
     };
-    for mesh in scene.mesh_assets.values() {
+    for (_, mesh) in scene.loaded_meshes() {
         counts.vertices += mesh.vertices.len();
         counts.triangles += mesh.triangles.len();
         for material in mesh.material_slots.iter().flatten() {

@@ -17,7 +17,7 @@ fn commands() -> String {
 Usage:
   formora ops list [--domain D] [--search TEXT]
   formora ops describe NAME
-  formora ops run NAME [--project FILE] [--input JSON|FILE|-]
+  formora ops run NAME [--project FOLDER] [--input JSON|FILE|-]
   formora ops reference
   formora DOMAIN ACTION --help
 {aliases}

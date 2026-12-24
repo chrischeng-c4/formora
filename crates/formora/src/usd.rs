@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::fmt::{Display, LowerExp, Write as _};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
@@ -543,12 +543,19 @@ fn select<'a>(scene: &'a Scene, ids: Option<&[String]>) -> Result<Selection<'a>,
     })
 }
 
-/// The mesh assets of the entities `ids`, each with the materials that those entities
-/// have. `None` stands for an entity that keeps the slot materials. A mesh can be shared
-/// by many entities, so work on it starts here and is done once.
-type UsedAssets<'a> = BTreeMap<&'a str, BTreeSet<Option<&'a str>>>;
+/// A mesh asset with the materials of the entities that use it. `None` stands for an entity
+/// that keeps the slot materials.
+struct UsedAsset<'a> {
+    mesh: &'a MeshAsset,
+    materials: BTreeSet<Option<&'a str>>,
+}
 
-fn used_assets<'a>(scene: &'a Scene, ids: &BTreeSet<&str>) -> UsedAssets<'a> {
+/// The mesh assets of the entities `ids`. A mesh can be shared by many entities, so work on
+/// it starts here and is done once.
+type UsedAssets<'a> = BTreeMap<&'a str, UsedAsset<'a>>;
+
+/// Reads the meshes that nobody has read yet.
+fn used_assets<'a>(scene: &'a Scene, ids: &BTreeSet<&str>) -> Result<UsedAssets<'a>, Error> {
     let mut used = UsedAssets::new();
     for id in ids {
         if let EntityKind::Mesh {
@@ -556,10 +563,20 @@ fn used_assets<'a>(scene: &'a Scene, ids: &BTreeSet<&str>) -> UsedAssets<'a> {
             material,
         } = &scene.entities[*id].content
         {
-            used.entry(asset).or_default().insert(material.as_deref());
+            let used = match used.entry(asset.as_str()) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => entry.insert(UsedAsset {
+                    mesh: scene.mesh(asset).map_err(|error| match error.code {
+                        Code::SceneInvalid => invalid_scene(error.message),
+                        _ => Error::new(error.code, error.path, error.message, error.hint),
+                    })?,
+                    materials: BTreeSet::new(),
+                }),
+            };
+            used.materials.insert(material.as_deref());
         }
     }
-    used
+    Ok(used)
 }
 
 /// The IDs of the materials that the meshes of the entities `ids` bind.
@@ -574,9 +591,9 @@ fn bound_materials<'a>(
             bound.extend(material.as_deref());
         }
     }
-    for (id, materials) in used {
+    for UsedAsset { mesh, materials } in used.values() {
         if materials.contains(&None) {
-            let asset = &scene.mesh_assets[*id];
+            let asset = *mesh;
             let slots = used_slots(asset).into_iter();
             bound.extend(slots.filter_map(|slot| asset.material_slots[slot].as_deref()));
         }
@@ -684,8 +701,8 @@ fn warnings(
         }
     }
 
-    for (id, materials) in used {
-        let asset = &scene.mesh_assets[*id];
+    for (id, UsedAsset { mesh, materials }) in used {
+        let asset = *mesh;
         let replaced = materials.iter().any(Option::is_some);
         let shaded = faces(asset).iter().any(|face| {
             face.colors.is_some()
@@ -1008,7 +1025,7 @@ impl Writer {
     }
 
     /// The prim below an entity that holds its mesh, camera or light.
-    fn content(&mut self, scene: &Scene, id: &str) -> Result<(), Error> {
+    fn content(&mut self, scene: &Scene, used: &UsedAssets<'_>, id: &str) -> Result<(), Error> {
         let path = |field: &str| format!("/entities/{id}/content/{field}");
         match &scene.entities[id].content {
             EntityKind::Empty => Ok(()),
@@ -1016,7 +1033,7 @@ impl Writer {
                 let material = material.as_deref();
                 match geometry {
                     Geometry::Asset { id: asset_id } => {
-                        let asset = &scene.mesh_assets[asset_id];
+                        let asset = used[asset_id.as_str()].mesh;
                         let mesh = asset_mesh(scene, asset_id, asset, material)?;
                         self.mesh(&mesh, material, &asset.material_slots)
                     }
@@ -1105,7 +1122,7 @@ pub fn document(
     let selection = select(scene, ids)?;
     let whole = ids.is_none();
 
-    let used = used_assets(scene, &selection.all);
+    let used = used_assets(scene, &selection.all)?;
     let materials = if whole {
         scene.materials.keys().map(String::as_str).collect()
     } else {
@@ -1133,7 +1150,7 @@ pub fn document(
     while let Some((name, step)) = stack.pop() {
         match step {
             Step::Materials => writer.materials(scene, &materials)?,
-            Step::Content(id) => writer.content(scene, id)?,
+            Step::Content(id) => writer.content(scene, &used, id)?,
             Step::Close => writer.close()?,
             Step::Entity(id, root) => {
                 let entity = &scene.entities[id];

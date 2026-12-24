@@ -1,14 +1,17 @@
 //! Shared mesh assets: polygons, triangles and loose edges with data for each corner.
 //! Component IDs are independent of position and ordering.
-use crate::scene::{unique_map, unique_set};
+use crate::scene::{Result, SceneError, fail, unique_map, unique_set};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod editing;
+mod handle;
 pub mod topology;
 mod validate;
+
+pub use handle::MeshHandle;
 
 /// A map with unique keys that can be the value of another map.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -150,6 +153,24 @@ pub struct MeshAsset {
     pub smooth_triangles: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub integer_attributes: Option<IntegerAttributes>,
+}
+
+/// The content of a mesh as an asset of a project. The same mesh gives the same bytes. Only
+/// this function and [`from_bytes`] know the form, so that another encoding can take its place.
+pub fn to_bytes(mesh: &MeshAsset) -> Vec<u8> {
+    // Every key of a mesh is text.
+    let mut value = serde_json::to_value(mesh).expect("a mesh is JSON");
+    value.sort_all_objects();
+    value.to_string().into_bytes()
+}
+
+/// Refuses everything that [`to_bytes`] cannot have written, but does not validate the mesh.
+pub fn from_bytes(bytes: &[u8]) -> Result<MeshAsset> {
+    let mesh = serde_json::from_slice(bytes).map_err(|error| SceneError(error.to_string()))?;
+    if to_bytes(&mesh) != bytes {
+        return fail("the mesh is not in the form in which Formora writes it");
+    }
+    Ok(mesh)
 }
 
 fn is_zero(value: &usize) -> bool {
