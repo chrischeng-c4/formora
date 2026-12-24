@@ -222,6 +222,61 @@ class Steps(Harness):
         self.assertNotIn("HEADx", run.stdout)  # the command line itself holds "HEAD"
         self.assertLess(len(run.stdout), 20000)
 
+    def test_output_over_the_limit_fails_a_step_with_a_check(self):
+        mark = self.tmp / "checked"
+        limit = 16 * 1024 * 1024
+
+        def writes(stream, size):
+            return py(f"import sys; sys.{stream}.buffer.write(b'x' * {size})")
+
+        self.case(f"""
+            def check(output):
+                open({str(mark)!r}, 'w').close()
+            case.chain('out').step('s', {writes('stdout', limit + 1)}, check=check)
+            case.chain('err').step('s', {writes('stderr', limit + 1)}, check=check)
+        """)
+        run = self.accept("9.0")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertEqual(self.statuses(run), {"out/s": "failed", "err/s": "failed"})
+        for stream in ("out", "err"):
+            self.assertIn(f"std{stream} is larger than 16 MiB", self.reason(run, f"{stream}/s"))
+        self.assertFalse(mark.exists(), "the check got cut output")
+        self.assertLess(len(run.stdout), 20000)
+
+        self.case(f"""
+            def whole(output):
+                assert len(output.stdout) == {limit}, len(output.stdout)
+            case.chain('at').step('s', {writes('stdout', limit)}, check=whole)
+            case.chain('unchecked').step('s', {writes('stdout', limit + 1)})
+        """)
+        run = self.accept("9.0")
+        self.assertEqual(run.returncode, 0, run.stdout[-2000:] + run.stderr)
+
+    @POSIX
+    def test_large_output_is_not_read_into_memory(self):
+        noisy = py("""
+            import sys
+            for stream in (sys.stdout, sys.stderr):
+                for _ in range(64):
+                    stream.buffer.write(b'x' * 1048576)
+            sys.exit(1)
+        """)
+        # The case runs inside the harness, so it can measure the harness.
+        self.case(f"""
+            import resource, sys
+            def peak():
+                unit = 1 if sys.platform == 'darwin' else 1024
+                return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * unit
+            before = peak()
+            def small(output):
+                assert peak() - before < 32 * 1048576, f'the harness grew by {{peak() - before}} bytes'
+            chain = case.chain('a')
+            chain.step('noisy', {noisy}, exit=1)
+            chain.step('measure', {py('pass')}, check=small)
+        """)
+        run = self.accept("9.0")
+        self.assertEqual(self.statuses(run), {"a/noisy": "passed", "a/measure": "passed"}, run.stdout[-2000:])
+
 
 class Timeouts(Harness):
     def spawner(self, mark, then):
@@ -515,6 +570,61 @@ class Build(Harness):
         self.assertEqual(run.returncode, 64, run.stdout + run.stderr)
         self.assertFalse(log.exists())
 
+    def signalled_build(self, number):
+        """Start a build that hangs, signal the harness, and return what the build left."""
+        mark = self.tmp / f"survived-{number}"
+        started = self.tmp / f"started-{number}"
+        child = f"import time; time.sleep(1); open({str(mark)!r}, 'w').close()"
+        cargo = self.script(
+            "cargo",
+            f"""
+            import os, subprocess, sys, time
+            subprocess.Popen([sys.executable, '-c', {child!r}])
+            with open({str(started)!r} + '.part', 'w') as out:
+                out.write(f'{{os.getpid()}} {{os.getpgrp()}}')
+            os.rename({str(started)!r} + '.part', {str(started)!r})
+            time.sleep(20)
+            """,
+        )
+        self.case("case.chain('a').step('s', case.formora())")
+        environment = dict(
+            os.environ,
+            ACCEPT_PYTHON=sys.executable,
+            ACCEPT_CASES_DIR=str(self.cases),
+            CARGO=str(cargo),
+            CARGO_TARGET_DIR=str(self.tmp / "target"),
+        )
+        environment.pop("FORMORA_BIN", None)
+        with subprocess.Popen(
+            [BASH, str(ROOT / "scripts/accept.sh"), "9.0"],
+            env=environment,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        ) as harness:
+            deadline = time.monotonic() + 10
+            while not started.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            pid, group = map(int, started.read_text().split())
+            harness.send_signal(number)
+            self.assertEqual(harness.wait(10), 128 + number)
+        time.sleep(1.5)
+        try:
+            os.kill(pid, signal.SIGKILL)  # do not leave it behind when the test fails
+            alive = True
+        except ProcessLookupError:
+            alive = False
+        return harness.pid, group, alive, mark.exists()
+
+    def test_signal_to_the_harness_ends_the_build(self):
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(number=number):
+                harness, group, alive, child_ran = self.signalled_build(number)
+                self.assertFalse(alive, "cargo survived")
+                self.assertFalse(child_ran, "a process of the build survived")
+                # Ctrl-C goes to the process group of the terminal: cargo has to stay in it.
+                self.assertEqual(group, harness)
+
 
 @POSIX
 class CaseZero(Harness):
@@ -570,6 +680,22 @@ class CaseZero(Harness):
             },
         )
         self.assertEqual(self.files(), before)
+
+    def table(self, rows):
+        (self.repo / "docs/parity/capabilities.json").write_text(json.dumps({"capabilities": rows}))
+
+    def test_passes_when_every_row_of_the_table_is_done(self):
+        self.table([{"id": "core.sample", "status": "done", "operations": ["core.sample"], "tests": ["t"]}])
+        run = self.run_case(self.script("formora", self.PARITY))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(self.statuses(run)["parity-unfilled/done-without-operation"], "passed")
+
+    def test_empty_table_fails_the_step_and_says_why(self):
+        self.table([])
+        run = self.run_case(self.script("formora", self.PARITY))
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertEqual(self.statuses(run)["parity-unfilled/done-without-operation"], "failed")
+        self.assertIn("has no row", self.reason(run, "parity-unfilled/done-without-operation"))
 
     def test_fails_clearly_without_the_parity_command(self):
         run = self.run_case(self.script("formora", "import sys\nsys.exit(64)\n"))
