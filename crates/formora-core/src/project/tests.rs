@@ -350,6 +350,49 @@ fn a_read_and_a_dry_run_write_nothing() {
     }
 }
 
+// ---- damage ----
+
+/// The size of the files stays the same, so only reading them shows the damage.
+#[test]
+fn a_damaged_step_ends_the_history_there_in_both_directions() {
+    let folder = Temporary::new();
+    folder.ok("project.init", json!({}));
+    for text in ["1", "2", "3", "4"] {
+        folder.ok("annotation.add", note(text));
+    }
+    folder.ok("history.undo", json!({"steps": 2}));
+    let mut damaged = 0;
+    for entry in fs::read_dir(folder.project().join("history")).unwrap() {
+        let path = entry.unwrap().path();
+        let text = fs::read_to_string(&path).unwrap();
+        for step in ["{\"revision\":1,", "{\"revision\":4,"] {
+            if text.starts_with(step) {
+                fs::write(&path, text.replace("annotation.add", "annotation.odd")).unwrap();
+                damaged += 1;
+            }
+        }
+    }
+    assert_eq!(damaged, 2);
+    let list = folder.ok("history.list", json!({}));
+    let steps = list["steps"].as_array().unwrap().iter();
+    let steps: Vec<_> = steps
+        .map(|step| (step["revision"].as_u64().unwrap(), &step["undone"]))
+        .collect();
+    assert_eq!(steps, [(3, &json!(true)), (2, &json!(false))]);
+    assert_eq!(
+        (&list["undo_steps"], &list["redo_steps"]),
+        (&json!(1), &json!(1))
+    );
+    let before = folder.view().document;
+    for name in ["history.undo", "history.redo"] {
+        let error = folder.call(name, &json!({"steps": 2})).unwrap_err();
+        assert_eq!(error.code.as_str(), "history.empty", "{name}");
+    }
+    assert!(folder.view().document == before);
+    folder.ok("history.redo", json!({}));
+    folder.ok("history.undo", json!({"steps": 2}));
+}
+
 // ---- the limits of the history ----
 
 #[test]

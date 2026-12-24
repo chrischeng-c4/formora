@@ -101,6 +101,7 @@ For version control, commit `project.json` and `assets/`, and leave out `history
 the history does not apply any more, and the next edit starts a new one. The same holds if `history/` was deleted or is damaged:
 the project opens, and undo gives `history.empty`. If only one step is damaged, the history ends there.
 `undo_steps` and `redo_steps` count the steps whose files are there with the right size. Damage inside such a file is found when the step is used.
+If something else has the name `history`, for example a file, reading works and an edit gives `project.io`.
 
 Other files in the folder are ignored. A crash can leave some with a name that ends in `.tmp`; the next edit may remove them.
 A crash of `project.init` or `project.migrate` can leave a folder `.NAME.<numbers>.tmp` beside the place of the project. It can be deleted.

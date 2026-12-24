@@ -67,7 +67,13 @@ pub(super) fn create(path: &Path, bytes: &[u8]) -> io::Result<()> {
     reach!(Write, path);
     file.write_all(second)?;
     reach!(SyncFile, path);
-    file.sync_all()
+    flush(&file)
+}
+
+/// Waits until the content is on the disk. The tests of this crate make hundreds of saves and
+/// see in the trace that this is reached, so they do not wait. The binary always does.
+fn flush(file: &File) -> io::Result<()> {
+    if cfg!(test) { Ok(()) } else { file.sync_all() }
 }
 
 /// Makes or replaces `path` in one moment. The name survives a loss of power after
@@ -118,7 +124,7 @@ pub(super) fn sync_folder(path: &Path) -> io::Result<()> {
     reach!(SyncFolder, path);
     // Other systems cannot open a folder as a file.
     #[cfg(unix)]
-    File::open(path)?.sync_all()?;
+    flush(&File::open(path)?)?;
     Ok(())
 }
 
