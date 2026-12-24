@@ -992,7 +992,7 @@
     "feature": "Interchange Framework",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/interchange-framework-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/pbr_renderer/glb.rs 只能讀 GLB 來畫圖。",
+   "today": "",
    "gap": "不能匯入成可編輯網格，也不能匯出。",
    "issue": 146,
    "operations": [],
@@ -1043,7 +1043,7 @@
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/index.html"
    },
    "unreal": null,
-   "today": "src/preview/render.rs 與 src/material_renderer/mod.rs 各有自己的 wgpu 管線；src/pbr_renderer/ 是第三套",
+   "today": "src/preview/render.rs 與 src/material_renderer/mod.rs 各有自己的 wgpu 管線",
    "gap": "合併成 formora-render 的一套場景抽取、裝置、管線與讀回",
    "issue": 147,
    "operations": [],
@@ -1083,7 +1083,7 @@
     "feature": "Substrate Materials",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/substrate-materials-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/pbr_renderer/ 有 metallic-roughness 與法線貼圖",
+   "today": "src/preview/shader.wgsl 只用 base_color、roughness、metallic 做點光源的簡化著色",
    "gap": "缺 coat、sheen、transmission、emission、opacity 與能量守恆",
    "issue": 148,
    "operations": [],
@@ -1143,7 +1143,7 @@
     "feature": "Textures",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/textures-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/material_project/image.rs 只讀 PNG、nearest、單一 mip；src/pbr_renderer/ 會產生 mip",
+   "today": "src/material_project/image.rs 只讀 PNG、nearest、單一 mip",
    "gap": "內容定址的貼圖資產、mip、wrap、filter、HDR 格式、UDIM",
    "issue": 149,
    "operations": [],
@@ -1211,7 +1211,7 @@
    "version": "0.3",
    "title": "HDRI 環境光",
    "required": true,
-   "status": "partial",
+   "status": "missing",
    "blender": {
     "feature": "World Settings",
     "url": "https://docs.blender.org/manual/en/5.2/render/cycles/world_settings.html"
@@ -1220,7 +1220,7 @@
     "feature": "Sky Lights",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-lights-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/pbr_renderer/ 的 sky.wgsl 有程序天空",
+   "today": "src/preview/shader.wgsl 只有固定強度的環境光，沒有環境貼圖",
    "gap": "匯入 HDR/EXR、預濾波 IBL、重要性取樣表",
    "issue": 150,
    "operations": [],
@@ -1231,7 +1231,7 @@
    "version": "0.3",
    "title": "即時陰影",
    "required": true,
-   "status": "partial",
+   "status": "missing",
    "blender": {
     "feature": "Lights",
     "url": "https://docs.blender.org/manual/en/5.2/render/lights/index.html"
@@ -1240,7 +1240,7 @@
     "feature": "Virtual Shadow Maps",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/virtual-shadow-maps-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/pbr_renderer/ 只有單一方向光 4096 shadow map",
+   "today": "",
    "gap": "cascaded、點光與聚光陰影、軟陰影；不做 virtual shadow map",
    "issue": 150,
    "operations": [],
@@ -1268,7 +1268,7 @@
    "version": "0.3",
    "title": "即時 GI 與反射",
    "required": true,
-   "status": "partial",
+   "status": "missing",
    "blender": {
     "feature": "Raytracing",
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/raytracing.html"
@@ -1277,7 +1277,7 @@
     "feature": "Lumen Global Illumination and Reflections",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/pbr_renderer/ 有 SSAO 與解析式反射",
+   "today": "",
    "gap": "probe 漫反射 GI、SSR 與環境反射退回；不做硬體光追",
    "issue": 151,
    "operations": [],
@@ -1308,7 +1308,7 @@
    "version": "0.3",
    "title": "時間性抗鋸齒",
    "required": true,
-   "status": "partial",
+   "status": "missing",
    "blender": {
     "feature": "Sampling",
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/sampling.html"
@@ -1317,7 +1317,7 @@
     "feature": "Anti-Aliasing and Upscaling",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/anti-aliasing-and-upscaling-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/pbr_renderer/ 有 4x MSAA",
+   "today": "",
    "gap": "TAA；不做超解析度",
    "issue": 157,
    "operations": [],
@@ -1474,7 +1474,7 @@
     "feature": "Movie Render Pipeline",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview/render.rs 與 pbr_renderer 只輸出 PNG",
+   "today": "src/preview/render.rs 只輸出 PNG",
    "gap": "多層浮點 EXR；影片序列留給 0.8",
    "issue": 154,
    "operations": [],
@@ -1494,7 +1494,7 @@
     "feature": "Color Management with OpenColorIO",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/color-management-with-opencolorio-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/pbr_renderer/ 有曝光與 AgX 近似",
+   "today": "src/preview 與 src/material_renderer 只靠 sRGB 目標格式做編碼，沒有曝光和 view transform",
    "gap": "linear 工作空間、sRGB/standard/filmic 類 view、白平衡；不讀 OCIO 設定檔",
    "issue": 154,
    "operations": [],
@@ -3232,7 +3232,7 @@
     "feature": "Sky Atmosphere Component",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-atmosphere-component-in-unreal-engine?application_version=5.8"
    },
-   "today": "main 沒有。分支 src/pbr_renderer/sky.wgsl 只是漸層天空",
+   "today": "",
    "gap": "單次散射大氣、透射率查詢、環境貼圖輸出",
    "issue": 186,
    "operations": [],
@@ -3252,7 +3252,7 @@
     "feature": "Geographically Accurate Sun Positioning Tool",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/geographically-accurate-sun-positioning-tool-in-unreal-engine?application_version=5.8"
    },
-   "today": "main 沒有。分支 src/pbr_renderer 可指定太陽方位角與仰角",
+   "today": "",
    "gap": "由經緯度與 UTC 時間計算太陽方向",
    "issue": 186,
    "operations": [],
