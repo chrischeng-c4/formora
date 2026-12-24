@@ -1839,7 +1839,7 @@
    "status": "missing",
    "blender": null,
    "unreal": {
-    "feature": "StateTree（通用狀態機，不是動畫狀態機頁面）",
+    "feature": "StateTree (general state machine, not an animation state machine page)",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/overview-of-state-tree-in-unreal-engine?application_version=5.8"
    },
    "today": "",
@@ -3346,7 +3346,7 @@
     "url": "https://docs.blender.org/manual/en/5.2/modeling/curves_new/structure.html#curves-spline-types"
    },
    "unreal": {
-    "feature": "City Sample 城市與高速公路生成",
+    "feature": "City Sample city and freeway generation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/city-sample-quick-start-for-generating-a-city-and-freeway-in-unreal-engine-5?application_version=5.8"
    },
    "today": "",
