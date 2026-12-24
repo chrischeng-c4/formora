@@ -21,3 +21,4 @@ pub mod scene;
 pub mod scene_store;
 pub mod session;
 pub mod transforms;
+pub mod usd;

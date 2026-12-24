@@ -394,6 +394,17 @@ pub(crate) fn validate(scene: &Scene) -> Result<()> {
     Ok(())
 }
 
+/// The matrix of an entity below its parent: its transform, then `parent_inverse`.
+/// Without a parent it is the world matrix.
+pub(crate) fn relative_matrix(scene: &Scene, id: &str) -> Result<DMat4> {
+    let entity = &scene.entities[id];
+    let matrix = local_matrix(&entity.transform)?;
+    Ok(match &entity.parent {
+        Some(_) => parent_inverse(scene, id)?.map_or(matrix, |inverse| inverse * matrix),
+        None => matrix,
+    })
+}
+
 /// The world matrix of every entity, including all parents.
 pub fn world_matrices(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
     scene.validate()?;
@@ -404,12 +415,8 @@ pub fn world_matrices(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
 pub(crate) fn world_matrices_validated(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
     let mut result = BTreeMap::new();
     for id in parents_first(&scene.entities)? {
-        let entity = &scene.entities[id];
-        let mut matrix = local_matrix(&entity.transform)?;
-        if let Some(parent) = &entity.parent {
-            if let Some(inverse) = parent_inverse(scene, id)? {
-                matrix = inverse * matrix;
-            }
+        let mut matrix = relative_matrix(scene, id)?;
+        if let Some(parent) = &scene.entities[id].parent {
             matrix = result[parent] * matrix;
         }
         if !matrix.is_finite() {

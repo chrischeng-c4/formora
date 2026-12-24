@@ -29,7 +29,7 @@ async def run(binary):
             async with ClientSession(reader, writer, read_timeout_seconds=10) as client:
                 initialized = await client.initialize()
                 listed = await client.list_tools()
-                assert {t.name for t in listed.tools} == {"scene_inspect", "scene_apply", "scene_undo", "scene_diagnose", "model_package_schema", "model_import", "material_project_schema", "material_inspect", "material_sample", "material_import"}
+                assert {t.name for t in listed.tools} == {"scene_inspect", "scene_apply", "scene_undo", "scene_diagnose", "model_package_schema", "model_import", "material_project_schema", "material_inspect", "material_sample", "material_import", "usd_export"}
                 for tool in listed.tools:
                     Draft202012Validator.check_schema(tool.input_schema)
                 package_schemas = await client.call_tool("model_package_schema", {})

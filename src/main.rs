@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 fn usage(message: &str) -> std::process::ExitCode {
     eprintln!(
-        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora parity check [--root PATH]\n  formora parity list [--root PATH] [--version V] [--domain D] [--status done|partial|missing]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID [--world] | --mesh-asset ID [--tessellate]]\n  formora scene diagnose --scene PATH [--geometry] [--world] [--width N] [--height N]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
+        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora parity check [--root PATH]\n  formora parity list [--root PATH] [--version V] [--domain D] [--status done|partial|missing]\n  formora usd export --scene PATH --output FILE.usda [--ids a,b] [--overwrite true]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID [--world] | --mesh-asset ID [--tessellate]]\n  formora scene diagnose --scene PATH [--geometry] [--world] [--width N] [--height N]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
     );
     std::process::ExitCode::from(64)
 }
@@ -408,6 +408,45 @@ fn parity_cli(action: &str, args: impl Iterator<Item = String>) -> std::process:
     std::process::ExitCode::from(exit)
 }
 
+fn usd_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::ExitCode {
+    if action != "export" {
+        return usage("expected usd export");
+    }
+    let mut options = match options(args, &["--scene", "--output", "--ids", "--overwrite"]) {
+        Ok(options) => options,
+        Err(error) => return usage(&error),
+    };
+    let (Some(scene), Some(output)) = (options.remove("--scene"), options.remove("--output"))
+    else {
+        return usage("usd export requires --scene and --output");
+    };
+    let ids = options
+        .remove("--ids")
+        .map(|ids| ids.split(',').map(str::to_owned).collect::<Vec<_>>());
+    if ids.iter().flatten().any(String::is_empty) {
+        return usage("usd export: --ids has an empty item");
+    }
+    let overwrite = match options.remove("--overwrite").as_deref() {
+        None | Some("false") => false,
+        Some("true") => true,
+        Some(_) => return usage("usd export: --overwrite is true or false"),
+    };
+    let document = formora::usd::export_file(
+        Path::new(&scene),
+        &formora::usd::ExportRequest {
+            output,
+            ids,
+            overwrite,
+        },
+    );
+    // A list of warnings can be longer than a pipe holds.
+    if let Err(error) = writeln!(std::io::stdout(), "{document}") {
+        eprintln!("cannot write the result: {error}");
+        return std::process::ExitCode::from(1);
+    }
+    std::process::ExitCode::from(u8::from(document["ok"] != true))
+}
+
 fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::process::ExitCode {
     let mut allowed = vec![
         "--glb",
@@ -556,6 +595,12 @@ fn main() -> std::process::ExitCode {
             return match args.next() {
                 Some(action) => parity_cli(&action, args),
                 None => usage("parity action is required"),
+            };
+        }
+        Some("usd") => {
+            return match args.next() {
+                Some(action) => usd_cli(&action, args),
+                None => usage("usd export: the action is missing"),
             };
         }
         Some("mcp") => return scene_cli("mcp", args),

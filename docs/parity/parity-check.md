@@ -33,7 +33,7 @@ A `partial` or `missing` row with `required: true` needs an issue.
 There is no operation registry yet (#125). Until then an operation is one of these:
 
 - a command as written after `formora`: `scene init`, `scene inspect`, `scene apply`, `scene serve`, `scene schema`,
-  `mcp`, `preview`, `render`, `render-glb`, `preview-glb`, `model schema`, `model import`, `material schema`, `material inspect`,
+  `usd export`, `mcp`, `preview`, `render`, `render-glb`, `preview-glb`, `model schema`, `model import`, `material schema`, `material inspect`,
   `material sample`, `material import`, `baseline check`, `parity check`, `parity list`
 - the name of an MCP tool, for example `scene_apply`
 

@@ -4078,7 +4078,7 @@
    "version": "0.9",
    "title": "USD import and export",
    "required": true,
-   "status": "missing",
+   "status": "partial",
    "blender": {
     "feature": "Universal Scene Description",
     "url": "https://docs.blender.org/manual/en/5.2/files/import_export/usd.html"
@@ -4087,11 +4087,18 @@
     "feature": "Universal Scene Description (USD)",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/universal-scene-description-usd-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/model_package/validate.rs returns UnsupportedFeature for USDA display export.",
-   "gap": "Meshes, hierarchy, materials, cameras and lights in USDA and USDZ. Issue #86 is also open.",
+   "today": "usd export writes a scene or some entities as static USDA with meshes, hierarchy, materials, cameras and lights.",
+   "gap": "No USD import, no USDZ, no textures and no animation.",
    "issue": 196,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "usd export",
+    "usd_export"
+   ],
+   "tests": [
+    "tests/usd.rs::the_documented_example_is_the_output",
+    "tests/usd.rs::the_mcp_tool_returns_the_same_document_and_file",
+    "tests/usd.rs::the_openusd_tools_accept_the_output"
+   ]
   },
   {
    "id": "io.usd-composition",
