@@ -8,7 +8,7 @@
   {
    "id": "core.cli-automation",
    "version": "0.1",
-   "title": "從命令列操作全部功能",
+   "title": "Operate every function from the command line",
    "required": true,
    "status": "partial",
    "blender": {
@@ -19,8 +19,8 @@
     "feature": "Command-Line Arguments",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/command-line-arguments-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/main.rs 有 scene、material、model、render 等手寫子指令",
-   "gap": "指令由 operation 登錄產生，輸出與 exit code 一致",
+   "today": "src/main.rs has hand-written subcommands such as scene, material, model and render.",
+   "gap": "Commands are generated from the operation registry. Output and exit codes are consistent.",
    "issue": 125,
    "operations": [],
    "tests": []
@@ -28,7 +28,7 @@
   {
    "id": "core.scripting-api",
    "version": "0.1",
-   "title": "可被程式探索與呼叫的操作 API",
+   "title": "An operation API that programs can discover and call",
    "required": true,
    "status": "partial",
    "blender": {
@@ -39,8 +39,8 @@
     "feature": "Scripting the Unreal Editor Using Python",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/scripting-the-unreal-editor-using-python?application_version=5.8"
    },
-   "today": "src/scene.rs 的 Command enum；src/agent.rs 手寫工具清單",
-   "gap": "操作搜尋、描述、JSON Schema、範例、參考文件",
+   "today": "The Command enum in src/scene.rs. A hand-written tool list in src/agent.rs.",
+   "gap": "Operation search, description, JSON Schema, examples and reference documents.",
    "issue": 125,
    "operations": [],
    "tests": []
@@ -48,7 +48,7 @@
   {
    "id": "core.mcp",
    "version": "0.1",
-   "title": "MCP 介面",
+   "title": "MCP interface",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -56,8 +56,8 @@
     "feature": "Unreal MCP",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor?application_version=5.8"
    },
-   "today": "src/agent.rs 有 stdio MCP，九個工具，清單寫兩份",
-   "gap": "固定六個工具、涵蓋全部 operation、回傳影像",
+   "today": "src/agent.rs has a stdio MCP server with nine tools. The list is written twice.",
+   "gap": "Six fixed tools that cover every operation and return images.",
    "issue": 130,
    "operations": [],
    "tests": []
@@ -65,7 +65,7 @@
   {
    "id": "core.batch",
    "version": "0.1",
-   "title": "批次執行與預演",
+   "title": "Batch execution and dry run",
    "required": true,
    "status": "partial",
    "blender": {
@@ -76,8 +76,8 @@
     "feature": "Unreal Automation Tool",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-automation-tool-for-unreal-engine?application_version=5.8"
    },
-   "today": "scene apply 可一次套用多個 command，全部成功才存檔",
-   "gap": "跨 domain 的 batch、dry-run、步驟間引用、固定錯誤碼",
+   "today": "scene apply applies several commands at once. It saves only if all succeed.",
+   "gap": "Batches across domains, dry run, references between steps and fixed error codes.",
    "issue": 126,
    "operations": [],
    "tests": []
@@ -85,13 +85,13 @@
   {
    "id": "core.modular",
    "version": "0.1",
-   "title": "模組化與相依邊界",
+   "title": "Modules and dependency boundaries",
    "required": true,
    "status": "missing",
    "blender": null,
    "unreal": null,
-   "today": "單一 crate formora",
-   "gap": "依 docs/architecture.md 拆 workspace；第三方外掛不在本版",
+   "today": "One crate, formora.",
+   "gap": "Split the workspace as in docs/architecture.md. Third-party plugins are not in this version.",
    "issue": 124,
    "operations": [],
    "tests": []
@@ -99,7 +99,7 @@
   {
    "id": "project.storage",
    "version": "0.1",
-   "title": "專案存檔與版本控制友善格式",
+   "title": "Project storage in a form that suits version control",
    "required": true,
    "status": "partial",
    "blender": {
@@ -110,8 +110,8 @@
     "feature": "Source Control Inside Unreal Editor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/using-source-control-in-the-unreal-editor?application_version=5.8"
    },
-   "today": "src/scene.rs 以單一 JSON 原子寫入；src/session.rs 有 lock 檔",
-   "gap": "專案資料夾、內容定址的 assets、排序固定的 project.json",
+   "today": "src/scene.rs writes one JSON file atomically. src/session.rs has a lock file.",
+   "gap": "A project folder, content-addressed assets and a project.json with stable order.",
    "issue": 127,
    "operations": [],
    "tests": []
@@ -119,7 +119,7 @@
   {
    "id": "project.migration",
    "version": "0.1",
-   "title": "舊版檔案相容與遷移",
+   "title": "Compatibility and migration of old files",
    "required": true,
    "status": "missing",
    "blender": {
@@ -130,8 +130,8 @@
     "feature": "Core Redirects",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/core-redirects-in-unreal-engine?application_version=5.8"
    },
-   "today": "schema_version 只接受 1",
-   "gap": "v1 自動遷移到 v2，較新版本明確拒絕",
+   "today": "schema_version accepts only 1.",
+   "gap": "Migrate v1 to v2 automatically. Reject newer versions clearly.",
    "issue": 127,
    "operations": [],
    "tests": []
@@ -139,7 +139,7 @@
   {
    "id": "project.undo",
    "version": "0.1",
-   "title": "復原與重做",
+   "title": "Undo and redo",
    "required": true,
    "status": "partial",
    "blender": {
@@ -147,8 +147,8 @@
     "url": "https://docs.blender.org/manual/en/5.2/interface/undo_redo.html"
    },
    "unreal": null,
-   "today": "src/scene.rs Editor 只有記憶體內的 undo，每步存整個 Scene",
-   "gap": "保存到磁碟、redo、歷史清單、大小上限",
+   "today": "The Editor in src/scene.rs has undo in memory only. Each step stores the whole Scene.",
+   "gap": "Saved to disk, redo, a history list and a size limit.",
    "issue": 127,
    "operations": [],
    "tests": []
@@ -156,7 +156,7 @@
   {
    "id": "project.recovery",
    "version": "0.1",
-   "title": "當機後復原",
+   "title": "Recovery after a crash",
    "required": true,
    "status": "partial",
    "blender": {
@@ -167,8 +167,8 @@
     "feature": "Recovery Hub",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/recovery-hub-in-unreal-engine?application_version=5.8"
    },
-   "today": "先寫暫存檔再 rename",
-   "gap": "多檔案寫入的當機安全與測試",
+   "today": "A temporary file is written first and then renamed.",
+   "gap": "Crash safety and tests for writes of several files.",
    "issue": 127,
    "operations": [],
    "tests": []
@@ -176,7 +176,7 @@
   {
    "id": "project.concurrency",
    "version": "0.1",
-   "title": "多個使用者同時操作與衝突偵測",
+   "title": "Concurrent users and conflict detection",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -184,8 +184,8 @@
     "feature": "Multi-User Editing in Unreal Engine",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/multi-user-editing-in-unreal-engine?application_version=5.8"
    },
-   "today": "expected_revision 檢查；writer lock 持有到程序結束",
-   "gap": "常駐 serve、並行讀取、revision 衝突回報；即時協作合併不做",
+   "today": "An expected_revision check. The writer lock is held until the process ends.",
+   "gap": "A long-running serve, parallel reads and revision conflict reports. Live collaborative merging is not planned.",
    "issue": 131,
    "operations": [],
    "tests": []
@@ -193,7 +193,7 @@
   {
    "id": "scene.hierarchy",
    "version": "0.1",
-   "title": "建立、父子階層與變換",
+   "title": "Create entities, parent them and transform them",
    "required": true,
    "status": "partial",
    "blender": {
@@ -204,8 +204,8 @@
     "feature": "Actors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/actors-in-unreal-engine?application_version=5.8"
    },
-   "today": "CreateEntity、SetTransform、DeleteEntity",
-   "gap": "換父保持世界位置、遞迴刪除、歐拉角度輸入、相對位移",
+   "today": "CreateEntity, SetTransform and DeleteEntity.",
+   "gap": "Reparent with the world position kept, recursive delete, Euler angle input and relative moves.",
    "issue": 128,
    "operations": [],
    "tests": []
@@ -213,7 +213,7 @@
   {
    "id": "scene.rename",
    "version": "0.1",
-   "title": "改名與批次改名",
+   "title": "Rename and batch rename",
    "required": true,
    "status": "missing",
    "blender": {
@@ -225,7 +225,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-redirectors-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "改名、改 ID 時更新所有參照、批次改名",
+   "gap": "Rename, update every reference when an ID changes, and batch rename.",
    "issue": 128,
    "operations": [],
    "tests": []
@@ -233,7 +233,7 @@
   {
    "id": "scene.duplicate",
    "version": "0.1",
-   "title": "複製與實例",
+   "title": "Duplicate and instance",
    "required": true,
    "status": "missing",
    "blender": {
@@ -244,8 +244,8 @@
     "feature": "Mesh Auto-Instancing",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/using-mesh-auto-instancing-on-mobile-devices-in-unreal-engine?application_version=5.8"
    },
-   "today": "Geometry::Asset 可讓多個 entity 共用 mesh",
-   "gap": "獨立複製、連結複製、集合實例；GPU instancing 不在本版",
+   "today": "Geometry::Asset lets several entities share one mesh.",
+   "gap": "Independent copies, linked copies and collection instances. GPU instancing is not in this version.",
    "issue": 128,
    "operations": [],
    "tests": []
@@ -253,7 +253,7 @@
   {
    "id": "scene.collections",
    "version": "0.1",
-   "title": "集合與群組",
+   "title": "Collections and groups",
    "required": true,
    "status": "missing",
    "blender": {
@@ -265,7 +265,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/grouping-actors-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "集合的建立、成員、可見性、刪除",
+   "gap": "Create and delete collections, membership and visibility.",
    "issue": 128,
    "operations": [],
    "tests": []
@@ -273,7 +273,7 @@
   {
    "id": "scene.query",
    "version": "0.1",
-   "title": "搜尋、篩選與依賴查詢",
+   "title": "Search, filter and dependency queries",
    "required": true,
    "status": "partial",
    "blender": {
@@ -284,8 +284,8 @@
     "feature": "Asset Registry",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-registry-in-unreal-engine?application_version=5.8"
    },
-   "today": "scene inspect 只能看全部、單一 entity 或 mesh",
-   "gap": "過濾、欄位選擇、分頁、被誰參照",
+   "today": "scene inspect shows only the whole scene, one entity or one mesh.",
+   "gap": "Filtering, field selection, pagination and reverse references.",
    "issue": 128,
    "operations": [],
    "tests": []
@@ -293,7 +293,7 @@
   {
    "id": "measure.geometry",
    "version": "0.1",
-   "title": "距離、角度、面積、體積量測",
+   "title": "Measure distance, angle, area and volume",
    "required": true,
    "status": "missing",
    "blender": {
@@ -305,7 +305,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/units-of-measurement-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "bounds、distance、angle、area、volume、count",
+   "gap": "bounds, distance, angle, area, volume and count.",
    "issue": 129,
    "operations": [],
    "tests": []
@@ -313,7 +313,7 @@
   {
    "id": "validate.data",
    "version": "0.1",
-   "title": "場景與 mesh 資料檢查",
+   "title": "Scene and mesh data validation",
    "required": true,
    "status": "partial",
    "blender": {
@@ -324,8 +324,8 @@
     "feature": "Data Validation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/data-validation-in-unreal-engine?application_version=5.8"
    },
-   "today": "Scene::validate 與 MeshAsset::validate 只在存檔時擋錯",
-   "gap": "可單獨執行、列出全部問題、non-manifold、法線、UV、預算",
+   "today": "Scene::validate and MeshAsset::validate only block bad data on save.",
+   "gap": "A separate run that lists every problem: non-manifold, normals, UVs and budgets.",
    "issue": 129,
    "operations": [],
    "tests": []
@@ -333,7 +333,7 @@
   {
    "id": "render.views",
    "version": "0.1",
-   "title": "headless 渲染與多視角",
+   "title": "Headless rendering with several views",
    "required": true,
    "status": "partial",
    "blender": {
@@ -344,8 +344,8 @@
     "feature": "Taking Screenshots",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/taking-screenshots-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview/render.rs 的 render_png 需要 GPU，只有單一視角",
-   "gap": "指定視角、contact sheet、無 GPU 的 CPU 路徑",
+   "today": "render_png in src/preview/render.rs needs a GPU and has one view only.",
+   "gap": "A chosen view, contact sheets and a CPU path without a GPU.",
    "issue": 132,
    "operations": [],
    "tests": []
@@ -353,7 +353,7 @@
   {
    "id": "render.aux-passes",
    "version": "0.1",
-   "title": "深度、法線、物件 ID 輸出",
+   "title": "Depth, normal and object ID output",
    "required": true,
    "status": "missing",
    "blender": {
@@ -365,7 +365,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "depth、normal、object_id、wireframe 圖與 ID 對照表",
+   "gap": "depth, normal, object_id and wireframe images, and an ID lookup table.",
    "issue": 132,
    "operations": [],
    "tests": []
@@ -373,7 +373,7 @@
   {
    "id": "diff.revisions",
    "version": "0.1",
-   "title": "比較兩個版本或兩張圖",
+   "title": "Compare two revisions or two images",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -382,7 +382,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-test-framework-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "revision 差異清單、影像差異與容許值",
+   "gap": "A list of differences between revisions, and image differences with a tolerance.",
    "issue": 129,
    "operations": [],
    "tests": []
@@ -390,7 +390,7 @@
   {
    "id": "scene.units",
    "version": "0.1",
-   "title": "單位與座標系設定",
+   "title": "Unit and coordinate system settings",
    "required": false,
    "status": "partial",
    "blender": {
@@ -401,8 +401,8 @@
     "feature": "Coordinate System and Spaces",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/coordinate-system-and-spaces-in-unreal-engine?application_version=5.8"
    },
-   "today": "固定公尺、右手、Z up",
-   "gap": "顯示單位切換本版不需要：agent 一律用公尺，匯出匯入時的換算屬 formora-io",
+   "today": "Fixed: metres, right-handed, Z up.",
+   "gap": "This version does not need a display unit switch. Agents always use metres. Conversion on export and import belongs to formora-io.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -410,7 +410,7 @@
   {
    "id": "scene.custom-properties",
    "version": "0.1",
-   "title": "自訂屬性",
+   "title": "Custom properties",
    "required": false,
    "status": "missing",
    "blender": {
@@ -419,7 +419,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "有用，但本版沒有使用它的功能；等腳本與遊戲版本再做",
+   "gap": "Useful, but no feature in this version uses them. They wait for the scripting and game versions.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -427,7 +427,7 @@
   {
    "id": "project.linked-libraries",
    "version": "0.1",
-   "title": "跨專案連結與附加資料",
+   "title": "Links and appended data across projects",
    "required": false,
    "status": "missing",
    "blender": {
@@ -439,7 +439,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/reference-viewer-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "需要先有穩定的專案格式與資產版本，本版只做專案內的依賴查詢",
+   "gap": "This needs a stable project format and asset versions first. This version only queries dependencies inside one project.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -447,7 +447,7 @@
   {
    "id": "mesh.topology",
    "version": "0.2",
-   "title": "多邊形網格拓撲",
+   "title": "Polygon mesh topology",
    "required": true,
    "status": "partial",
    "blender": {
@@ -458,8 +458,8 @@
     "feature": "Static Meshes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/static-meshes?application_version=5.8"
    },
-   "today": "src/mesh.rs 只有 vertex 和 triangle。",
-   "gap": "沒有 edge、n-gon、corner 和拓撲查詢。",
+   "today": "src/mesh.rs has only vertices and triangles.",
+   "gap": "No edges, n-gons, corners or topology queries.",
    "issue": 133,
    "operations": [],
    "tests": []
@@ -467,7 +467,7 @@
   {
    "id": "mesh.attributes",
    "version": "0.2",
-   "title": "屬性層（vertex／edge／face／corner）",
+   "title": "Attribute layers (vertex, edge, face, corner)",
    "required": true,
    "status": "partial",
    "blender": {
@@ -478,8 +478,8 @@
     "feature": "Geometry Scripting",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/mesh.rs 有固定的 uv_layers 和 corner_normals。",
-   "gap": "沒有具名、有型別、可內插的屬性層。",
+   "today": "src/mesh.rs has fixed uv_layers and corner_normals.",
+   "gap": "No named, typed attribute layers that can be interpolated.",
    "issue": 133,
    "operations": [],
    "tests": []
@@ -487,7 +487,7 @@
   {
    "id": "mesh.primitives",
    "version": "0.2",
-   "title": "基本形狀",
+   "title": "Primitive shapes",
    "required": true,
    "status": "partial",
    "blender": {
@@ -498,8 +498,8 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/scene.rs 的 Geometry 只有 Cube 和 Plane。",
-   "gap": "缺球、圓柱、圓錐、環面、格面、圓。",
+   "today": "Geometry in src/scene.rs has only Cube and Plane.",
+   "gap": "No sphere, cylinder, cone, torus, grid or circle.",
    "issue": 134,
    "operations": [],
    "tests": []
@@ -507,7 +507,7 @@
   {
    "id": "mesh.selection",
    "version": "0.2",
-   "title": "條件選取",
+   "title": "Selection by condition",
    "required": true,
    "status": "missing",
    "blender": {
@@ -519,7 +519,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有依法線、位置、連通、邊圈、屬性選取。",
+   "gap": "No selection by normal, position, connectivity, edge loop or attribute.",
    "issue": 135,
    "operations": [],
    "tests": []
@@ -527,7 +527,7 @@
   {
    "id": "mesh.transform",
    "version": "0.2",
-   "title": "元素與物件變換、座標系、軸心",
+   "title": "Element and object transforms, coordinate spaces and pivots",
    "required": true,
    "status": "partial",
    "blender": {
@@ -538,8 +538,8 @@
     "feature": "Transforming Actors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/transforming-actors-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/scene.rs 有 Transform 和 set_mesh_vertices。",
-   "gap": "不能指定座標系和軸心，不能變換一組元素。",
+   "today": "src/scene.rs has Transform and set_mesh_vertices.",
+   "gap": "No choice of coordinate space or pivot. No transform of a set of elements.",
    "issue": 136,
    "operations": [],
    "tests": []
@@ -547,7 +547,7 @@
   {
    "id": "mesh.proportional",
    "version": "0.2",
-   "title": "比例編輯",
+   "title": "Proportional editing",
    "required": true,
    "status": "missing",
    "blender": {
@@ -559,7 +559,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有衰減半徑和衰減曲線。",
+   "gap": "No falloff radius or falloff curve.",
    "issue": 136,
    "operations": [],
    "tests": []
@@ -567,7 +567,7 @@
   {
    "id": "mesh.snap",
    "version": "0.2",
-   "title": "吸附與對齊",
+   "title": "Snapping and alignment",
    "required": true,
    "status": "missing",
    "blender": {
@@ -579,7 +579,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/actor-snapping-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有吸附到格點、頂點、邊、面。",
+   "gap": "No snapping to grid, vertex, edge or face.",
    "issue": 136,
    "operations": [],
    "tests": []
@@ -587,7 +587,7 @@
   {
    "id": "mesh.extrude-inset",
    "version": "0.2",
-   "title": "擠出與內插面",
+   "title": "Extrude and inset faces",
    "required": true,
    "status": "missing",
    "blender": {
@@ -599,7 +599,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有 extrude 和 inset。",
+   "gap": "No extrude or inset.",
    "issue": 137,
    "operations": [],
    "tests": []
@@ -607,7 +607,7 @@
   {
    "id": "mesh.bevel",
    "version": "0.2",
-   "title": "倒角",
+   "title": "Bevel",
    "required": true,
    "status": "missing",
    "blender": {
@@ -619,7 +619,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有邊和頂點倒角。",
+   "gap": "No edge or vertex bevel.",
    "issue": 137,
    "operations": [],
    "tests": []
@@ -627,7 +627,7 @@
   {
    "id": "mesh.cut",
    "version": "0.2",
-   "title": "環切、細分、刀切、橋接、補面",
+   "title": "Loop cut, subdivide, knife, bridge and fill",
    "required": true,
    "status": "missing",
    "blender": {
@@ -639,7 +639,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有任何切割和補面操作。",
+   "gap": "No cut or fill operations.",
    "issue": 137,
    "operations": [],
    "tests": []
@@ -647,7 +647,7 @@
   {
    "id": "mesh.cleanup",
    "version": "0.2",
-   "title": "合併、溶解、刪除、切分",
+   "title": "Merge, dissolve, delete and split",
    "required": true,
    "status": "missing",
    "blender": {
@@ -659,7 +659,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "只能整包替換網格。",
+   "gap": "A mesh can only be replaced as a whole.",
    "issue": 138,
    "operations": [],
    "tests": []
@@ -667,7 +667,7 @@
   {
    "id": "mesh.symmetrize",
    "version": "0.2",
-   "title": "對稱化",
+   "title": "Symmetrize",
    "required": true,
    "status": "missing",
    "blender": {
@@ -679,7 +679,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有對稱化。",
+   "gap": "No symmetrize.",
    "issue": 138,
    "operations": [],
    "tests": []
@@ -687,7 +687,7 @@
   {
    "id": "mesh.normals",
    "version": "0.2",
-   "title": "法線、平滑與銳邊",
+   "title": "Normals, smooth shading and sharp edges",
    "required": true,
    "status": "partial",
    "blender": {
@@ -698,8 +698,8 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/mesh.rs 保存呼叫者給的 corner_normals。",
-   "gap": "不能重算、翻面、設銳邊。",
+   "today": "src/mesh.rs stores the corner_normals that the caller gives.",
+   "gap": "No recalculation, flipping or sharp edges.",
    "issue": 138,
    "operations": [],
    "tests": []
@@ -707,7 +707,7 @@
   {
    "id": "mesh.boolean",
    "version": "0.2",
-   "title": "布林運算",
+   "title": "Boolean operations",
    "required": true,
    "status": "missing",
    "blender": {
@@ -719,7 +719,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有 union、difference、intersect。",
+   "gap": "No union, difference or intersect.",
    "issue": 139,
    "operations": [],
    "tests": []
@@ -727,7 +727,7 @@
   {
    "id": "modifier.stack",
    "version": "0.2",
-   "title": "非破壞 modifier 堆疊",
+   "title": "Non-destructive modifier stack",
    "required": true,
    "status": "missing",
    "blender": {
@@ -739,7 +739,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有堆疊、求值和套用。",
+   "gap": "No stack, evaluation or apply.",
    "issue": 140,
    "operations": [],
    "tests": []
@@ -747,7 +747,7 @@
   {
    "id": "modifier.subdivision",
    "version": "0.2",
-   "title": "subdivision surface 與 crease",
+   "title": "Subdivision surfaces and creases",
    "required": true,
    "status": "missing",
    "blender": {
@@ -759,7 +759,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有 Catmull-Clark。",
+   "gap": "No Catmull-Clark.",
    "issue": 140,
    "operations": [],
    "tests": []
@@ -767,7 +767,7 @@
   {
    "id": "modifier.reduce",
    "version": "0.2",
-   "title": "decimate、remesh 與 LOD",
+   "title": "Decimate, remesh and LOD",
    "required": true,
    "status": "missing",
    "blender": {
@@ -779,7 +779,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/static-mesh-automatic-lod-generation-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版做 decimate 和 remesh。LOD 鏈的管理不在本版。",
+   "gap": "This version does decimate and remesh. Management of LOD chains is not in this version.",
    "issue": 140,
    "operations": [],
    "tests": []
@@ -787,7 +787,7 @@
   {
    "id": "procedural.graph",
    "version": "0.2",
-   "title": "程序化節點圖",
+   "title": "Procedural node graph",
    "required": true,
    "status": "missing",
    "blender": {
@@ -799,7 +799,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/pcg-editor-mode-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有 JSON 節點圖、欄位和實例。",
+   "gap": "No JSON node graph, fields or instances.",
    "issue": 141,
    "operations": [],
    "tests": []
@@ -807,7 +807,7 @@
   {
    "id": "curve.mesh",
    "version": "0.2",
-   "title": "曲線轉網格",
+   "title": "Curves to mesh",
    "required": true,
    "status": "missing",
    "blender": {
@@ -819,7 +819,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有 Bezier、擠管和旋轉成形。",
+   "gap": "No Bezier curves, tube extrusion or lathe.",
    "issue": 142,
    "operations": [],
    "tests": []
@@ -827,7 +827,7 @@
   {
    "id": "text.mesh",
    "version": "0.2",
-   "title": "文字轉網格",
+   "title": "Text to mesh",
    "required": true,
    "status": "missing",
    "blender": {
@@ -839,7 +839,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有字型讀取和擠出。",
+   "gap": "No font loading or extrusion.",
    "issue": 142,
    "operations": [],
    "tests": []
@@ -847,7 +847,7 @@
   {
    "id": "volume.mesh",
    "version": "0.2",
-   "title": "隱式體積轉網格",
+   "title": "Implicit volumes to mesh",
    "required": true,
    "status": "missing",
    "blender": {
@@ -859,7 +859,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有 SDF、metaball 和等值面擷取。",
+   "gap": "No SDF, metaballs or isosurface extraction.",
    "issue": 142,
    "operations": [],
    "tests": []
@@ -867,7 +867,7 @@
   {
    "id": "sculpt.stroke",
    "version": "0.2",
-   "title": "筆畫雕刻與動態拓撲",
+   "title": "Stroke sculpting and dynamic topology",
    "required": true,
    "status": "missing",
    "blender": {
@@ -879,7 +879,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有以資料描述的筆畫。",
+   "gap": "No strokes described as data.",
    "issue": 143,
    "operations": [],
    "tests": []
@@ -887,7 +887,7 @@
   {
    "id": "sculpt.multires",
    "version": "0.2",
-   "title": "多重解析度",
+   "title": "Multiresolution",
    "required": true,
    "status": "missing",
    "blender": {
@@ -896,7 +896,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "沒有分層位移。",
+   "gap": "No layered displacement.",
    "issue": 143,
    "operations": [],
    "tests": []
@@ -904,7 +904,7 @@
   {
    "id": "uv.unwrap",
    "version": "0.2",
-   "title": "接縫、展開、投影",
+   "title": "Seams, unwrapping and projection",
    "required": true,
    "status": "partial",
    "blender": {
@@ -915,8 +915,8 @@
     "feature": "UV Editor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/uv-editor-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/mesh.rs 只保存呼叫者給的 UV。",
-   "gap": "不能產生 UV。",
+   "today": "src/mesh.rs only stores the UVs that the caller gives.",
+   "gap": "UVs cannot be generated.",
    "issue": 144,
    "operations": [],
    "tests": []
@@ -924,7 +924,7 @@
   {
    "id": "uv.pack-check",
    "version": "0.2",
-   "title": "UV 打包與檢查",
+   "title": "UV packing and checks",
    "required": true,
    "status": "missing",
    "blender": {
@@ -936,7 +936,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/generating-lightmap-uvs-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有打包、重疊和拉伸檢查。",
+   "gap": "No packing, overlap check or stretch check.",
    "issue": 144,
    "operations": [],
    "tests": []
@@ -944,7 +944,7 @@
   {
    "id": "paint.vertex-weight",
    "version": "0.2",
-   "title": "頂點色與權重",
+   "title": "Vertex colors and weights",
    "required": true,
    "status": "missing",
    "blender": {
@@ -956,7 +956,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有顏色屬性和 vertex group。",
+   "gap": "No color attributes or vertex groups.",
    "issue": 145,
    "operations": [],
    "tests": []
@@ -964,7 +964,7 @@
   {
    "id": "paint.texture",
    "version": "0.2",
-   "title": "貼圖繪製",
+   "title": "Texture painting",
    "required": true,
    "status": "missing",
    "blender": {
@@ -973,7 +973,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "沒有把筆畫寫進圖片。",
+   "gap": "Strokes cannot be written to an image.",
    "issue": 145,
    "operations": [],
    "tests": []
@@ -981,7 +981,7 @@
   {
    "id": "io.interchange",
    "version": "0.2",
-   "title": "glTF、OBJ、STL、PLY 匯入匯出",
+   "title": "glTF, OBJ, STL and PLY import and export",
    "required": true,
    "status": "missing",
    "blender": {
@@ -993,7 +993,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/interchange-framework-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "不能匯入成可編輯網格，也不能匯出。",
+   "gap": "No import to an editable mesh and no export.",
    "issue": 146,
    "operations": [],
    "tests": []
@@ -1001,13 +1001,13 @@
   {
    "id": "io.d25-package",
    "version": "0.2",
-   "title": "D25 靜態模型包匯入",
+   "title": "D25 static model package import",
    "required": true,
    "status": "partial",
    "blender": null,
    "unreal": null,
-   "today": "src/model_package/ 只收 formora-static-triangles-main-v1。",
-   "gap": "不能載入 D25 的多邊形、邊和角點色。",
+   "today": "src/model_package/ accepts only formora-static-triangles-main-v1.",
+   "gap": "The polygons, edges and corner colors of D25 cannot be loaded.",
    "issue": 119,
    "operations": [],
    "tests": []
@@ -1015,7 +1015,7 @@
   {
    "id": "io.usd-fbx",
    "version": "0.2",
-   "title": "USD、FBX、Alembic 交換",
+   "title": "USD, FBX and Alembic exchange",
    "required": false,
    "status": "missing",
    "blender": {
@@ -1027,7 +1027,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/fbx-content-pipeline?application_version=5.8"
    },
    "today": "",
-   "gap": "本版的椅子和有機模型用 glTF 就能交付。動畫版本再做。",
+   "gap": "glTF is enough to deliver the chair and the organic model of this version. This comes with the animation version.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -1035,7 +1035,7 @@
   {
    "id": "render.unified-core",
    "version": "0.3",
-   "title": "單一渲染核心與離屏輸出",
+   "title": "One rendering core with offscreen output",
    "required": true,
    "status": "partial",
    "blender": {
@@ -1043,8 +1043,8 @@
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/index.html"
    },
    "unreal": null,
-   "today": "src/preview/render.rs 與 src/material_renderer/mod.rs 各有自己的 wgpu 管線",
-   "gap": "合併成 formora-render 的一套場景抽取、裝置、管線與讀回",
+   "today": "src/preview/render.rs and src/material_renderer/mod.rs each have their own wgpu pipeline.",
+   "gap": "Merge them into one scene extraction, device, pipeline set and readback in formora-render.",
    "issue": 147,
    "operations": [],
    "tests": []
@@ -1052,7 +1052,7 @@
   {
    "id": "material.node-graph",
    "version": "0.3",
-   "title": "材質節點圖",
+   "title": "Material node graph",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1063,8 +1063,8 @@
     "feature": "Materials",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-materials?application_version=5.8"
    },
-   "today": "src/scene.rs 的 Material 只有 base_color、roughness、metallic",
-   "gap": "JSON 節點圖、型別檢查、WGSL 產生、CPU 求值",
+   "today": "Material in src/scene.rs has only base_color, roughness and metallic.",
+   "gap": "A JSON node graph, type checks, WGSL generation and CPU evaluation.",
    "issue": 148,
    "operations": [],
    "tests": []
@@ -1072,7 +1072,7 @@
   {
    "id": "material.layered-pbr",
    "version": "0.3",
-   "title": "分層 PBR 著色",
+   "title": "Layered PBR shading",
    "required": true,
    "status": "partial",
    "blender": {
@@ -1083,8 +1083,8 @@
     "feature": "Substrate Materials",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/substrate-materials-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview/shader.wgsl 只用 base_color、roughness、metallic 做點光源的簡化著色",
-   "gap": "缺 coat、sheen、transmission、emission、opacity 與能量守恆",
+   "today": "src/preview/shader.wgsl uses only base_color, roughness and metallic for simple point-light shading.",
+   "gap": "No coat, sheen, transmission, emission, opacity or energy conservation.",
    "issue": 148,
    "operations": [],
    "tests": []
@@ -1092,7 +1092,7 @@
   {
    "id": "material.reuse",
    "version": "0.3",
-   "title": "材質函式與實例",
+   "title": "Material functions and instances",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1104,7 +1104,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/instanced-materials-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "參數覆寫實例與可重用子圖",
+   "gap": "Instances with parameter overrides and reusable subgraphs.",
    "issue": 148,
    "operations": [],
    "tests": []
@@ -1112,7 +1112,7 @@
   {
    "id": "material.subsurface-hair",
    "version": "0.3",
-   "title": "次表面散射與毛髮著色",
+   "title": "Subsurface scattering and hair shading",
    "required": false,
    "status": "missing",
    "blender": {
@@ -1124,7 +1124,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/using-subsurface-scattering-in-unreal-engine-materials?application_version=5.8"
    },
    "today": "",
-   "gap": "角色與毛髮流程還沒有，本版本不做",
+   "gap": "The character and hair workflow does not exist yet. Not in this version.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -1132,7 +1132,7 @@
   {
    "id": "texture.assets",
    "version": "0.3",
-   "title": "貼圖匯入、取樣與色彩空間",
+   "title": "Texture import, sampling and color spaces",
    "required": true,
    "status": "partial",
    "blender": {
@@ -1143,8 +1143,8 @@
     "feature": "Textures",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/textures-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/material_project/image.rs 只讀 PNG、nearest、單一 mip",
-   "gap": "內容定址的貼圖資產、mip、wrap、filter、HDR 格式、UDIM",
+   "today": "src/material_project/image.rs reads only PNG, with nearest sampling and one mip level.",
+   "gap": "Content-addressed texture assets, mipmaps, wrap, filter, HDR formats and UDIM.",
    "issue": 149,
    "operations": [],
    "tests": []
@@ -1152,7 +1152,7 @@
   {
    "id": "texture.procedural",
    "version": "0.3",
-   "title": "程序紋理",
+   "title": "Procedural textures",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1164,7 +1164,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/getting-started-with-texture-graph-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "有種子的 noise、voronoi、checker、gradient",
+   "gap": "Seeded noise, voronoi, checker and gradient.",
    "issue": 149,
    "operations": [],
    "tests": []
@@ -1172,7 +1172,7 @@
   {
    "id": "texture.virtual",
    "version": "0.3",
-   "title": "虛擬貼圖串流",
+   "title": "Virtual texture streaming",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -1181,7 +1181,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/virtual-texturing-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "超大貼圖串流屬於世界串流，本版本的場景規模用不到",
+   "gap": "Streaming of very large textures belongs to world streaming. The scene size of this version does not need it.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -1189,7 +1189,7 @@
   {
    "id": "light.types",
    "version": "0.3",
-   "title": "方向光、點光、聚光、面光",
+   "title": "Sun, point, spot and area lights",
    "required": true,
    "status": "partial",
    "blender": {
@@ -1200,8 +1200,8 @@
     "feature": "Light Types and Their Mobility",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/light-types-and-their-mobility-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/scene.rs 的 Light 只有 color 與 intensity；src/preview/shader.wgsl 當點光用",
-   "gap": "四種燈、物理單位、衰減、舊資料遷移",
+   "today": "Light in src/scene.rs has only color and intensity. src/preview/shader.wgsl uses it as a point light.",
+   "gap": "Four light types, physical units, falloff and migration of old data.",
    "issue": 150,
    "operations": [],
    "tests": []
@@ -1209,7 +1209,7 @@
   {
    "id": "light.environment",
    "version": "0.3",
-   "title": "HDRI 環境光",
+   "title": "HDRI environment light",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1220,8 +1220,8 @@
     "feature": "Sky Lights",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-lights-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview/shader.wgsl 只有固定強度的環境光，沒有環境貼圖",
-   "gap": "匯入 HDR/EXR、預濾波 IBL、重要性取樣表",
+   "today": "src/preview/shader.wgsl has only ambient light of fixed strength, with no environment map.",
+   "gap": "HDR and EXR import, prefiltered IBL and importance sampling tables.",
    "issue": 150,
    "operations": [],
    "tests": []
@@ -1229,7 +1229,7 @@
   {
    "id": "light.shadows",
    "version": "0.3",
-   "title": "即時陰影",
+   "title": "Real-time shadows",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1241,7 +1241,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/virtual-shadow-maps-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "cascaded、點光與聚光陰影、軟陰影；不做 virtual shadow map",
+   "gap": "Cascaded, point and spot shadows and soft shadows. No virtual shadow map.",
    "issue": 150,
    "operations": [],
    "tests": []
@@ -1249,7 +1249,7 @@
   {
    "id": "light.linking",
    "version": "0.3",
-   "title": "燈光連結",
+   "title": "Light linking",
    "required": false,
    "status": "missing",
    "blender": {
@@ -1258,7 +1258,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "屬於製作便利功能，沒有它也能完成本版本驗收",
+   "gap": "A production convenience. This version can be accepted without it.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -1266,7 +1266,7 @@
   {
    "id": "realtime.gi-reflections",
    "version": "0.3",
-   "title": "即時 GI 與反射",
+   "title": "Real-time GI and reflections",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1278,7 +1278,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "probe 漫反射 GI、SSR 與環境反射退回；不做硬體光追",
+   "gap": "Probe-based diffuse GI, SSR and an environment reflection fallback. No hardware ray tracing.",
    "issue": 151,
    "operations": [],
    "tests": []
@@ -1286,7 +1286,7 @@
   {
    "id": "realtime.volumetric-fog",
    "version": "0.3",
-   "title": "體積霧",
+   "title": "Volumetric fog",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1298,7 +1298,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/volumetric-fog-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "高度霧與受光的 froxel 體積霧",
+   "gap": "Height fog and lit froxel volumetric fog.",
    "issue": 151,
    "operations": [],
    "tests": []
@@ -1306,7 +1306,7 @@
   {
    "id": "realtime.anti-aliasing",
    "version": "0.3",
-   "title": "時間性抗鋸齒",
+   "title": "Temporal anti-aliasing",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1318,7 +1318,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/anti-aliasing-and-upscaling-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "TAA；不做超解析度",
+   "gap": "TAA. No super resolution.",
    "issue": 157,
    "operations": [],
    "tests": []
@@ -1326,7 +1326,7 @@
   {
    "id": "realtime.lens-effects",
    "version": "0.3",
-   "title": "bloom、景深、動態模糊",
+   "title": "Bloom, depth of field and motion blur",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1338,7 +1338,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/post-process-effects-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "相機鏡頭參數與三種後製效果",
+   "gap": "Camera lens parameters and the three post effects.",
    "issue": 157,
    "operations": [],
    "tests": []
@@ -1346,7 +1346,7 @@
   {
    "id": "offline.path-tracer",
    "version": "0.3",
-   "title": "離線 path tracer",
+   "title": "Offline path tracer",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1358,7 +1358,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/path-tracer-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "確定性的 CPU path tracer、BVH、MIS",
+   "gap": "A deterministic CPU path tracer with BVH and MIS.",
    "issue": 152,
    "operations": [],
    "tests": []
@@ -1366,7 +1366,7 @@
   {
    "id": "offline.denoise",
    "version": "0.3",
-   "title": "降噪",
+   "title": "Denoising",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1378,7 +1378,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nne-denoiser-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "用 albedo 與 normal 引導的非神經網路降噪",
+   "gap": "A denoiser without neural networks, guided by albedo and normals.",
    "issue": 152,
    "operations": [],
    "tests": []
@@ -1386,7 +1386,7 @@
   {
    "id": "offline.gpu-tracing",
    "version": "0.3",
-   "title": "GPU 與硬體光追",
+   "title": "GPU and hardware ray tracing",
    "required": false,
    "status": "missing",
    "blender": {
@@ -1398,7 +1398,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/hardware-ray-tracing-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "CPU 版先當基準；Rust 1.85 與 wgpu 26 的光追支援不穩定",
+   "gap": "The CPU version comes first as the baseline. Ray tracing support in Rust 1.85 with wgpu 26 is unstable.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -1406,7 +1406,7 @@
   {
    "id": "bake.maps",
    "version": "0.3",
-   "title": "法線、AO、曲率烘焙",
+   "title": "Normal, AO and curvature baking",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1415,7 +1415,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "高模到低模投影、cage、邊緣外擴",
+   "gap": "High-to-low projection, a cage and edge padding.",
    "issue": 153,
    "operations": [],
    "tests": []
@@ -1423,7 +1423,7 @@
   {
    "id": "bake.lightmap",
    "version": "0.3",
-   "title": "lightmap 烘焙",
+   "title": "Lightmap baking",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1435,7 +1435,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gpu-lightmass-global-illumination-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "靜態間接光寫入 lightmap，即時渲染讀回",
+   "gap": "Write static indirect light to a lightmap. The real-time renderer reads it back.",
    "issue": 153,
    "operations": [],
    "tests": []
@@ -1443,7 +1443,7 @@
   {
    "id": "output.passes",
    "version": "0.3",
-   "title": "render pass 與 AOV",
+   "title": "Render passes and AOVs",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1455,7 +1455,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-render-passes-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "color、depth、normal、albedo、object id、直接與間接光",
+   "gap": "color, depth, normal, albedo, object ID, direct light and indirect light.",
    "issue": 154,
    "operations": [],
    "tests": []
@@ -1463,7 +1463,7 @@
   {
    "id": "output.exr",
    "version": "0.3",
-   "title": "EXR 輸出",
+   "title": "EXR output",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1474,8 +1474,8 @@
     "feature": "Movie Render Pipeline",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview/render.rs 只輸出 PNG",
-   "gap": "多層浮點 EXR；影片序列留給 0.8",
+   "today": "src/preview/render.rs writes only PNG.",
+   "gap": "Multilayer floating-point EXR. Video sequences are left to 0.8.",
    "issue": 154,
    "operations": [],
    "tests": []
@@ -1483,7 +1483,7 @@
   {
    "id": "color.management",
    "version": "0.3",
-   "title": "色彩管理與 view transform",
+   "title": "Color management and view transforms",
    "required": true,
    "status": "partial",
    "blender": {
@@ -1494,8 +1494,8 @@
     "feature": "Color Management with OpenColorIO",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/color-management-with-opencolorio-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview 與 src/material_renderer 只靠 sRGB 目標格式做編碼，沒有曝光和 view transform",
-   "gap": "linear 工作空間、sRGB/standard/filmic 類 view、白平衡；不讀 OCIO 設定檔",
+   "today": "src/preview and src/material_renderer encode only through sRGB target formats. They have no exposure or view transform.",
+   "gap": "A linear working space, sRGB, standard and filmic views and white balance. OCIO config files are not read.",
    "issue": 154,
    "operations": [],
    "tests": []
@@ -1503,7 +1503,7 @@
   {
    "id": "geometry.cluster-lod",
    "version": "0.3",
-   "title": "叢集 LOD（虛擬化幾何）",
+   "title": "Cluster LOD (virtualized geometry)",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1515,7 +1515,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-virtualized-geometry-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "叢集階層、誤差驅動選取、無裂縫；不做軟體光柵與磁碟串流",
+   "gap": "Cluster hierarchy, error-driven selection and no cracks. No software rasterizer or disk streaming.",
    "issue": 155,
    "operations": [],
    "tests": []
@@ -1523,7 +1523,7 @@
   {
    "id": "quality.image-regression",
    "version": "0.3",
-   "title": "影像比對與回歸集",
+   "title": "Image comparison and regression set",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -1531,8 +1531,8 @@
     "feature": "Automation Test Framework",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-test-framework-in-unreal-engine?application_version=5.8"
    },
-   "today": "protocols/material-render-v1.json 只比對四個像素",
-   "gap": "image.compare 指標、固定場景、基準圖、報告",
+   "today": "protocols/material-render-v1.json compares four pixels only.",
+   "gap": "An image.compare metric, fixed scenes, reference images and a report.",
    "issue": 156,
    "operations": [],
    "tests": []
@@ -1540,7 +1540,7 @@
   {
    "id": "render.npr-lines",
    "version": "0.3",
-   "title": "線稿渲染 (Freestyle)",
+   "title": "Line art rendering (Freestyle)",
    "required": false,
    "status": "missing",
    "blender": {
@@ -1549,7 +1549,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "非寫實線稿不影響本版本驗收",
+   "gap": "Non-photorealistic lines do not affect the acceptance of this version.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -1557,7 +1557,7 @@
   {
    "id": "geometry.gpu-cluster-culling",
    "version": "0.3",
-   "title": "叢集的 GPU 剔除與繪製",
+   "title": "GPU culling and drawing of clusters",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1569,7 +1569,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-virtualized-geometry-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "compute 剔除、遮蔽剔除、indirect draw",
+   "gap": "Compute culling, occlusion culling and indirect draw.",
    "issue": 158,
    "operations": [],
    "tests": []
@@ -1577,7 +1577,7 @@
   {
    "id": "anim.keyframes",
    "version": "0.4",
-   "title": "關鍵影格與動作資料",
+   "title": "Keyframes and animation data",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1589,7 +1589,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/creating-animation-keyframes-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有動作、通道、關鍵影格的資料與操作",
+   "gap": "No data or operations for actions, channels or keyframes.",
    "issue": 159,
    "operations": [],
    "tests": []
@@ -1597,7 +1597,7 @@
   {
    "id": "anim.curves",
    "version": "0.4",
-   "title": "曲線插值、切線與外插",
+   "title": "Curve interpolation, tangents and extrapolation",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1609,7 +1609,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/animation-curve-editor-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "需要 constant、linear、bezier 與循環外插",
+   "gap": "Needs constant, linear and Bezier interpolation and cyclic extrapolation.",
    "issue": 159,
    "operations": [],
    "tests": []
@@ -1617,7 +1617,7 @@
   {
    "id": "anim.drivers",
    "version": "0.4",
-   "title": "Driver（用運算式連動屬性）",
+   "title": "Drivers (link properties with expressions)",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1629,7 +1629,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/pose-driver-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "需要自有的安全運算式與循環偵測。Pose Driver 的姿勢插值不在本版",
+   "gap": "Needs an own safe expression language and cycle detection. Pose driver interpolation is not in this version.",
    "issue": 159,
    "operations": [],
    "tests": []
@@ -1637,7 +1637,7 @@
   {
    "id": "rig.skeleton",
    "version": "0.4",
-   "title": "骨架階層與靜止姿勢",
+   "title": "Skeleton hierarchy and rest pose",
    "required": true,
    "status": "partial",
    "blender": {
@@ -1648,8 +1648,8 @@
     "feature": "Skeletal Meshes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-assets-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/motion.rs 的 Rig 有父子階層與 inverse bind，只能從 Rust 呼叫",
-   "gap": "沒有骨頭名稱、靜止姿勢、專案儲存與 CLI",
+   "today": "Rig in src/runtime/motion.rs has a parent hierarchy and inverse bind matrices. Only Rust code can call it.",
+   "gap": "No bone names, rest pose, project storage or CLI.",
    "issue": 160,
    "operations": [],
    "tests": []
@@ -1657,7 +1657,7 @@
   {
    "id": "rig.skinning",
    "version": "0.4",
-   "title": "蒙皮變形（線性與 dual quaternion）",
+   "title": "Skin deformation (linear and dual quaternion)",
    "required": true,
    "status": "partial",
    "blender": {
@@ -1668,8 +1668,8 @@
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/motion.rs 的 Rig::skin 只算 joint 矩陣；src/runtime/visibility.rs 有 SkinnedBounds",
-   "gap": "沒有頂點權重與變形後的網格",
+   "today": "Rig::skin in src/runtime/motion.rs computes joint matrices only. src/runtime/visibility.rs has SkinnedBounds.",
+   "gap": "No vertex weights and no deformed mesh.",
    "issue": 160,
    "operations": [],
    "tests": []
@@ -1677,7 +1677,7 @@
   {
    "id": "rig.auto_weights",
    "version": "0.4",
-   "title": "自動權重",
+   "title": "Automatic weights",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1689,7 +1689,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-assets-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有自動權重計算",
+   "gap": "No automatic weight computation.",
    "issue": 160,
    "operations": [],
    "tests": []
@@ -1697,7 +1697,7 @@
   {
    "id": "rig.weight_edit",
    "version": "0.4",
-   "title": "權重編輯與正規化",
+   "title": "Weight editing and normalization",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1706,7 +1706,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "直接設值與正規化由 0.2-13 提供；這裡補平滑與鏡射，不做筆刷",
+   "gap": "0.2-13 provides direct values and normalization. This row adds smoothing and mirroring. No brushes.",
    "issue": 160,
    "operations": [],
    "tests": []
@@ -1714,7 +1714,7 @@
   {
    "id": "rig.pose_fk",
    "version": "0.4",
-   "title": "FK 擺姿勢",
+   "title": "FK posing",
    "required": true,
    "status": "partial",
    "blender": {
@@ -1725,8 +1725,8 @@
     "feature": "FK Control Rig",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/fk-control-rig-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/motion.rs 的 LocalPose",
-   "gap": "沒有可儲存、可查詢的姿勢操作",
+   "today": "LocalPose in src/runtime/motion.rs.",
+   "gap": "No pose operations that can be saved or queried.",
    "issue": 160,
    "operations": [],
    "tests": []
@@ -1734,7 +1734,7 @@
   {
    "id": "rig.ik",
    "version": "0.4",
-   "title": "IK（兩骨與骨鏈）",
+   "title": "IK (two bones and chains)",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1746,7 +1746,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/animation-blueprint-ccdik-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "需要 pole、影響值、超出距離警告",
+   "gap": "Needs a pole, an influence value and a warning when the target is out of reach.",
    "issue": 161,
    "operations": [],
    "tests": []
@@ -1754,7 +1754,7 @@
   {
    "id": "rig.constraints",
    "version": "0.4",
-   "title": "骨頭與物件 constraint",
+   "title": "Bone and object constraints",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1766,7 +1766,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/animation-constraint-tools-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "需要 copy、limit、aim、child_of 與固定求值順序",
+   "gap": "Needs copy, limit, aim and child_of, and a fixed evaluation order.",
    "issue": 161,
    "operations": [],
    "tests": []
@@ -1774,7 +1774,7 @@
   {
    "id": "anim.shape_keys",
    "version": "0.4",
-   "title": "Shape key（morph target）",
+   "title": "Shape keys (morph targets)",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1786,7 +1786,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/morph-target-previewer?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有資料、混合與操作",
+   "gap": "No data, blending or operations.",
    "issue": 162,
    "operations": [],
    "tests": []
@@ -1794,7 +1794,7 @@
   {
    "id": "anim.blend",
    "version": "0.4",
-   "title": "姿勢與動作混合、疊加、骨頭遮罩",
+   "title": "Pose and action blending, layering and bone masks",
    "required": true,
    "status": "partial",
    "blender": {
@@ -1805,8 +1805,8 @@
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/motion.rs 的 LocalPose::try_interpolate 可混合兩個姿勢",
-   "gap": "沒有多段加權、additive 與骨頭遮罩",
+   "today": "LocalPose::try_interpolate in src/runtime/motion.rs blends two poses.",
+   "gap": "No weighted blend of several inputs, additive layers or bone masks.",
    "issue": 163,
    "operations": [],
    "tests": []
@@ -1814,7 +1814,7 @@
   {
    "id": "anim.nla",
    "version": "0.4",
-   "title": "非線性動作軌（NLA）",
+   "title": "Non-linear animation tracks (NLA)",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1826,7 +1826,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-animation-track-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "需要 track、strip、淡入淡出與烘焙",
+   "gap": "Needs tracks, strips, fades and baking.",
    "issue": 163,
    "operations": [],
    "tests": []
@@ -1834,7 +1834,7 @@
   {
    "id": "anim.state_machine",
    "version": "0.4",
-   "title": "動畫狀態機",
+   "title": "Animation state machine",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -1843,7 +1843,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/overview-of-state-tree-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "inventory 沒有 Unreal 動畫狀態機頁面",
+   "gap": "The inventory has no Unreal page for animation state machines.",
    "issue": 163,
    "operations": [],
    "tests": []
@@ -1851,7 +1851,7 @@
   {
    "id": "anim.blend_space",
    "version": "0.4",
-   "title": "Blend space（1D、2D）與步伐同步",
+   "title": "Blend spaces (1D, 2D) and gait synchronization",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -1860,7 +1860,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "inventory 沒有 blend space 專頁",
+   "gap": "The inventory has no page for blend spaces.",
    "issue": 163,
    "operations": [],
    "tests": []
@@ -1868,7 +1868,7 @@
   {
    "id": "anim.events",
    "version": "0.4",
-   "title": "動畫事件與腳步接觸標記",
+   "title": "Animation events and foot contact markers",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -1876,8 +1876,8 @@
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/motion.rs 的 FootSample.planted；src/runtime/strike.rs 的 Swing 標記",
-   "gap": "沒有寫在動作上的具名事件與區間",
+   "today": "FootSample.planted in src/runtime/motion.rs. Swing markers in src/runtime/strike.rs.",
+   "gap": "No named events or ranges stored on an action.",
    "issue": 163,
    "operations": [],
    "tests": []
@@ -1885,7 +1885,7 @@
   {
    "id": "anim.retarget",
    "version": "0.4",
-   "title": "動作重定向",
+   "title": "Animation retargeting",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -1894,7 +1894,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "inventory 沒有 retargeting 專頁，Blender 手冊也沒有內建功能頁",
+   "gap": "The inventory has no page for retargeting. The Blender manual has no page for a built-in feature.",
    "issue": 164,
    "operations": [],
    "tests": []
@@ -1902,7 +1902,7 @@
   {
    "id": "anim.root_motion",
    "version": "0.4",
-   "title": "Root motion 擷取與套用",
+   "title": "Root motion extraction and application",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -1911,7 +1911,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "inventory 沒有 root motion 專頁",
+   "gap": "The inventory has no page for root motion.",
    "issue": 164,
    "operations": [],
    "tests": []
@@ -1919,7 +1919,7 @@
   {
    "id": "io.gltf_animation",
    "version": "0.4",
-   "title": "glTF 骨架、蒙皮、morph 與動畫匯入匯出",
+   "title": "glTF import and export of skeletons, skins, morphs and animation",
    "required": true,
    "status": "missing",
    "blender": {
@@ -1930,8 +1930,8 @@
     "feature": "glTF",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/the-gl-transmission-format-gltf-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/model_package 只匯入靜態模型包",
-   "gap": "需要 skin、animation、morph target 的往返",
+   "today": "src/model_package imports static model packages only.",
+   "gap": "Needs a round trip of skins, animations and morph targets.",
    "issue": 165,
    "operations": [],
    "tests": []
@@ -1939,13 +1939,13 @@
   {
    "id": "anim.gait",
    "version": "0.4",
-   "title": "程序化步態",
+   "title": "Procedural gait",
    "required": true,
    "status": "partial",
    "blender": null,
    "unreal": null,
-   "today": "src/runtime/motion.rs 的 Gait::sample，只能從 Rust 呼叫",
-   "gap": "需要能從 CLI 產生可儲存的走、跑動作",
+   "today": "Gait::sample in src/runtime/motion.rs. Only Rust code can call it.",
+   "gap": "The CLI must be able to generate walk and run actions that can be saved.",
    "issue": 165,
    "operations": [],
    "tests": []
@@ -1953,7 +1953,7 @@
   {
    "id": "anim.pose_library",
    "version": "0.4",
-   "title": "姿勢庫",
+   "title": "Pose library",
    "required": false,
    "status": "missing",
    "blender": {
@@ -1962,7 +1962,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "本版用只有一格的 action 即可表示姿勢，不做獨立的庫",
+   "gap": "In this version an action with one frame represents a pose. There is no separate library.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -1970,7 +1970,7 @@
   {
    "id": "rig.bendy_bones",
    "version": "0.4",
-   "title": "Bendy bone 與 Spline IK",
+   "title": "Bendy bones and Spline IK",
    "required": false,
    "status": "missing",
    "blender": {
@@ -1982,7 +1982,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/control-rig-spline-rigging-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "脊椎與尾巴的進階控制，走跑角色不需要",
+   "gap": "Advanced control of spines and tails. Walking and running characters do not need it.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -1990,7 +1990,7 @@
   {
    "id": "rig.full_body_ik",
    "version": "0.4",
-   "title": "全身 IK 與可程式化 control rig",
+   "title": "Full-body IK and programmable control rig",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -1999,7 +1999,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/control-rig-full-body-ik-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版的兩骨、骨鏈 IK 足夠驗收案例",
+   "gap": "Two-bone and chain IK of this version are enough for the acceptance case.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -2007,7 +2007,7 @@
   {
    "id": "anim.sequencer",
    "version": "0.4",
-   "title": "多物件與鏡頭的鏡次時間軸",
+   "title": "Shot timeline for several objects and cameras",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -2016,7 +2016,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-sequencer-movie-tool-overview?application_version=5.8"
    },
    "today": "",
-   "gap": "物件與鏡頭屬性可用 0.4-01 打 key；鏡次剪接留給 0.8 的媒體時間軸",
+   "gap": "0.4-01 can key object and camera properties. Shot editing is left to the media timeline of 0.8.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -2024,7 +2024,7 @@
   {
    "id": "anim.motion_paths",
    "version": "0.4",
-   "title": "運動軌跡顯示",
+   "title": "Motion path display",
    "required": false,
    "status": "missing",
    "blender": {
@@ -2033,7 +2033,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "agent 可用 anim.sample 取得位置數值，不需要畫軌跡",
+   "gap": "An agent can read positions with anim.sample. It does not need drawn paths.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -2041,7 +2041,7 @@
   {
    "id": "rig.deformer_graph",
    "version": "0.4",
-   "title": "自訂與機器學習變形器",
+   "title": "Custom and machine-learning deformers",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -2050,7 +2050,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/deformer-graph-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "需要節點式 GPU 變形系統，本版不做",
+   "gap": "Needs a node-based GPU deformation system. Not in this version.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -2058,7 +2058,7 @@
   {
    "id": "physics.rigid_body",
    "version": "0.5",
-   "title": "剛體動力學",
+   "title": "Rigid body dynamics",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2070,7 +2070,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有剛體、重力、固定步長模擬。",
+   "gap": "No rigid bodies, gravity or fixed-step simulation.",
    "issue": 166,
    "operations": [],
    "tests": []
@@ -2078,7 +2078,7 @@
   {
    "id": "physics.colliders",
    "version": "0.5",
-   "title": "碰撞體、碰撞層與物理材質",
+   "title": "Colliders, collision layers and physics materials",
    "required": true,
    "status": "partial",
    "blender": {
@@ -2089,8 +2089,8 @@
     "feature": "Collision",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/collision-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime.rs 由場景網格建立靜態三角形 collider",
-   "gap": "目前只有靜態三角形。缺基本形狀、凸包、碰撞層、摩擦與彈性。",
+   "today": "src/runtime.rs builds static triangle colliders from scene meshes.",
+   "gap": "Static triangles only. No primitive shapes, convex hulls, collision layers, friction or restitution.",
    "issue": 166,
    "operations": [],
    "tests": []
@@ -2098,7 +2098,7 @@
   {
    "id": "physics.joints",
    "version": "0.5",
-   "title": "剛體關節與馬達",
+   "title": "Rigid body joints and motors",
    "required": true,
    "status": "partial",
    "blender": {
@@ -2109,8 +2109,8 @@
     "feature": "Physics Constraints",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-constraints-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/planar.rs 有平面門板 Hinge，不受力",
-   "gap": "沒有物理關節。門只是固定速度的旋轉。",
+   "today": "src/runtime/planar.rs has a planar door Hinge that takes no forces.",
+   "gap": "No physics joints. A door is only a rotation at fixed speed.",
    "issue": 166,
    "operations": [],
    "tests": []
@@ -2118,7 +2118,7 @@
   {
    "id": "physics.queries",
    "version": "0.5",
-   "title": "射線、掃掠與重疊查詢",
+   "title": "Ray, sweep and overlap queries",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -2126,8 +2126,8 @@
     "feature": "Traces with Raycasts",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/traces-with-raycasts-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime.rs 有 raycast 與 segment_hit；src/runtime/occluders.rs 有遮擋樹",
-   "gap": "缺形狀掃掠、重疊、最近點、命中法線與碰撞層過濾。",
+   "today": "src/runtime.rs has raycast and segment_hit. src/runtime/occluders.rs has an occlusion tree.",
+   "gap": "No shape sweeps, overlaps, closest points, hit normals or collision layer filter.",
    "issue": 166,
    "operations": [],
    "tests": []
@@ -2135,7 +2135,7 @@
   {
    "id": "physics.force_fields",
    "version": "0.5",
-   "title": "重力與力場",
+   "title": "Gravity and force fields",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2147,7 +2147,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-fields-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有均勻力、點力、漩渦、亂流、阻力。",
+   "gap": "No uniform force, point force, vortex, turbulence or drag.",
    "issue": 166,
    "operations": [],
    "tests": []
@@ -2155,7 +2155,7 @@
   {
    "id": "physics.substep",
    "version": "0.5",
-   "title": "固定步長與子步",
+   "title": "Fixed step and substeps",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2167,7 +2167,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-sub-stepping-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有模擬時鐘。",
+   "gap": "No simulation clock.",
    "issue": 166,
    "operations": [],
    "tests": []
@@ -2175,7 +2175,7 @@
   {
    "id": "physics.debug_record",
    "version": "0.5",
-   "title": "模擬除錯資料查詢（接觸、能量、休眠）",
+   "title": "Query of simulation debug data (contacts, energy, sleep)",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2184,7 +2184,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-visual-debugger-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "agent 需要用查詢取得接觸點與狀態。",
+   "gap": "An agent needs queries for contacts and states.",
    "issue": 166,
    "operations": [],
    "tests": []
@@ -2192,7 +2192,7 @@
   {
    "id": "character.controller",
    "version": "0.5",
-   "title": "角色控制器：走、斜坡、階梯、跳",
+   "title": "Character controller: walk, slopes, steps, jump",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -2200,8 +2200,8 @@
     "feature": "Mover",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/mover-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/planar.rs 的 slide 與 path",
-   "gap": "只有平面圓盤滑動，沒有重力、階梯、跳躍。",
+   "today": "slide and path in src/runtime/planar.rs.",
+   "gap": "Only a disc that slides on a plane. No gravity, steps or jump.",
    "issue": 167,
    "operations": [],
    "tests": []
@@ -2209,7 +2209,7 @@
   {
    "id": "character.ragdoll",
    "version": "0.5",
-   "title": "由骨架產生 physics asset 與 ragdoll",
+   "title": "Physics asset and ragdoll from a skeleton",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -2217,8 +2217,8 @@
     "feature": "Physics Asset Editor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-asset-editor-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/motion.rs 有 Rig 蒙皮矩陣，無物理",
-   "gap": "沒有骨骼剛體、角度限制、姿勢回寫。",
+   "today": "src/runtime/motion.rs has Rig skin matrices and no physics.",
+   "gap": "No bone rigid bodies, angle limits or pose write-back.",
    "issue": 167,
    "operations": [],
    "tests": []
@@ -2226,7 +2226,7 @@
   {
    "id": "cloth.simulation",
    "version": "0.5",
-   "title": "布料模擬：固定點、彎曲、碰撞、自碰撞",
+   "title": "Cloth simulation: pins, bending, collision, self-collision",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2238,7 +2238,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cloth-simulation-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "完全沒有。",
+   "gap": "Nothing exists.",
    "issue": 168,
    "operations": [],
    "tests": []
@@ -2246,7 +2246,7 @@
   {
    "id": "cloth.pressure_wind",
    "version": "0.5",
-   "title": "布料風力與內壓",
+   "title": "Cloth wind and internal pressure",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2258,7 +2258,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/clothing-tool-in-unreal-engine---properties-reference?application_version=5.8"
    },
    "today": "",
-   "gap": "完全沒有。",
+   "gap": "Nothing exists.",
    "issue": 168,
    "operations": [],
    "tests": []
@@ -2266,7 +2266,7 @@
   {
    "id": "softbody.simulation",
    "version": "0.5",
-   "title": "軟體變形與體積保持",
+   "title": "Soft body deformation with volume preservation",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2278,7 +2278,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-flesh?application_version=5.8"
    },
    "today": "",
-   "gap": "完全沒有。本版用 XPBD，不做 FEM 肌肉。",
+   "gap": "Nothing exists. This version uses XPBD, not FEM muscles.",
    "issue": 173,
    "operations": [],
    "tests": []
@@ -2286,7 +2286,7 @@
   {
    "id": "particle.emitter",
    "version": "0.5",
-   "title": "粒子發射器與生命週期",
+   "title": "Particle emitters and lifetime",
    "required": true,
    "status": "partial",
    "blender": {
@@ -2297,8 +2297,8 @@
     "feature": "Niagara Overview",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/overview-of-niagara-effects-for-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/weather.rs 有局部 emitter profile 與程序 patina",
-   "gap": "只有 emitter 參數輪廓，沒有粒子模擬。",
+   "today": "src/runtime/weather.rs has local emitter profiles and a procedural patina.",
+   "gap": "Only the outline of emitter parameters. No particle simulation.",
    "issue": 169,
    "operations": [],
    "tests": []
@@ -2306,7 +2306,7 @@
   {
    "id": "particle.graph",
    "version": "0.5",
-   "title": "JSON 粒子圖與模組組合",
+   "title": "JSON particle graph and module composition",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2318,7 +2318,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/key-concepts-in-niagara-effects-for-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有節點圖。",
+   "gap": "No node graph.",
    "issue": 169,
    "operations": [],
    "tests": []
@@ -2326,7 +2326,7 @@
   {
    "id": "particle.collision_events",
    "version": "0.5",
-   "title": "粒子碰撞與事件生成",
+   "title": "Particle collision and event spawning",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2338,7 +2338,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/events-and-event-handlers-in-niagara-effects-for-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "完全沒有。",
+   "gap": "Nothing exists.",
    "issue": 169,
    "operations": [],
    "tests": []
@@ -2346,7 +2346,7 @@
   {
    "id": "particle.gpu",
    "version": "0.5",
-   "title": "GPU 粒子後端",
+   "title": "GPU particle backend",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2355,7 +2355,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/how-to-create-a-gpu-sprite-effect-in-niagara-for-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "可選加速。CPU 是基準結果。",
+   "gap": "Optional acceleration. The CPU result is the reference.",
    "issue": 169,
    "operations": [],
    "tests": []
@@ -2363,7 +2363,7 @@
   {
    "id": "gas.smoke_fire",
    "version": "0.5",
-   "title": "煙與火的網格模擬",
+   "title": "Grid simulation of smoke and fire",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2375,7 +2375,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/niagara-fluids-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "完全沒有。",
+   "gap": "Nothing exists.",
    "issue": 170,
    "operations": [],
    "tests": []
@@ -2383,7 +2383,7 @@
   {
    "id": "liquid.flip",
    "version": "0.5",
-   "title": "液體模擬與表面網格",
+   "title": "Liquid simulation and surface mesh",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2395,7 +2395,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/fluid-simulation-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "完全沒有。",
+   "gap": "Nothing exists.",
    "issue": 174,
    "operations": [],
    "tests": []
@@ -2403,7 +2403,7 @@
   {
    "id": "fracture.voronoi",
    "version": "0.5",
-   "title": "網格碎裂",
+   "title": "Mesh fracture",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2415,7 +2415,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-destruction-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "完全沒有。",
+   "gap": "Nothing exists.",
    "issue": 171,
    "operations": [],
    "tests": []
@@ -2423,7 +2423,7 @@
   {
    "id": "fracture.damage",
    "version": "0.5",
-   "title": "連結強度、受力破壞與事件",
+   "title": "Connection strength, breaking under force and events",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2435,7 +2435,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-destruction-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "完全沒有。",
+   "gap": "Nothing exists.",
    "issue": 171,
    "operations": [],
    "tests": []
@@ -2443,7 +2443,7 @@
   {
    "id": "sim.cache",
    "version": "0.5",
-   "title": "模擬快取、烘焙、續跑與失效偵測",
+   "title": "Simulation cache, baking, resume and invalidation",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2455,7 +2455,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-geometry-cache-track-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "完全沒有。",
+   "gap": "Nothing exists.",
    "issue": 172,
    "operations": [],
    "tests": []
@@ -2463,7 +2463,7 @@
   {
    "id": "sim.export",
    "version": "0.5",
-   "title": "快取影格匯出（OBJ、PLY、原始體素）",
+   "title": "Export of cached frames (OBJ, PLY, raw voxels)",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2472,7 +2472,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "完全沒有。Alembic 與 USD 屬 0.9。",
+   "gap": "Nothing exists. Alembic and USD belong to 0.9.",
    "issue": 172,
    "operations": [],
    "tests": []
@@ -2480,7 +2480,7 @@
   {
    "id": "hair.dynamics",
    "version": "0.5",
-   "title": "毛髮與頭髮模擬",
+   "title": "Hair simulation",
    "required": false,
    "status": "missing",
    "blender": {
@@ -2492,7 +2492,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/hair-physics-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版七個 issue 不含毛髮。milestone 描述有列毛髮，需使用者決定另開 issue 或移到後續版本。",
+   "gap": "The seven issues of this version do not include hair. The milestone description lists hair. The owner must decide: a new issue or a later version.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -2500,7 +2500,7 @@
   {
    "id": "vehicle.physics",
    "version": "0.5",
-   "title": "載具物理",
+   "title": "Vehicle physics",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -2509,7 +2509,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/vehicles-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "可用剛體與馬達組出簡單載具。輪胎模型本版不做。",
+   "gap": "Rigid bodies and motors can make a simple vehicle. A tyre model is not in this version.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -2517,7 +2517,7 @@
   {
    "id": "particle.boids",
    "version": "0.5",
-   "title": "群體行為粒子",
+   "title": "Flocking particles",
    "required": false,
    "status": "missing",
    "blender": {
@@ -2526,7 +2526,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "群體行為較適合 0.6 或 0.7。本版不需要。",
+   "gap": "Flocking fits 0.6 or 0.7 better. This version does not need it.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -2534,7 +2534,7 @@
   {
    "id": "paint.dynamic",
    "version": "0.5",
-   "title": "碰撞驅動的動態繪製",
+   "title": "Collision-driven dynamic paint",
    "required": false,
    "status": "missing",
    "blender": {
@@ -2543,7 +2543,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "不影響本版驗收案例。",
+   "gap": "It does not affect the acceptance case of this version.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -2551,7 +2551,7 @@
   {
    "id": "water.ocean",
    "version": "0.5",
-   "title": "海洋波浪",
+   "title": "Ocean waves",
    "required": false,
    "status": "missing",
    "blender": {
@@ -2560,7 +2560,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "屬 0.7 水體工作。",
+   "gap": "Part of the water work of 0.7.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -2568,7 +2568,7 @@
   {
    "id": "game.fixed-tick",
    "version": "0.6",
-   "title": "固定 tick 模擬與 headless play",
+   "title": "Fixed-tick simulation and headless play",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2577,7 +2577,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-framework-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "src/runtime.rs 只能讀取場景快照，沒有時間推進",
+   "gap": "src/runtime.rs only reads scene snapshots. Time does not advance.",
    "issue": 175,
    "operations": [],
    "tests": []
@@ -2585,7 +2585,7 @@
   {
    "id": "game.rules",
    "version": "0.6",
-   "title": "遊戲規則與遊戲狀態（勝利、失敗、重開）",
+   "title": "Game rules and game state (win, lose, restart)",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2594,7 +2594,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/game-mode-and-game-state-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有遊戲狀態與結束條件",
+   "gap": "No game state or end conditions.",
    "issue": 175,
    "operations": [],
    "tests": []
@@ -2602,7 +2602,7 @@
   {
    "id": "game.replay",
    "version": "0.6",
-   "title": "輸入錄製、重播與狀態雜湊",
+   "title": "Input recording, replay and state hashes",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2611,7 +2611,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-test-framework-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有輸入紀錄，也無法比對兩次執行",
+   "gap": "No input log. Two runs cannot be compared.",
    "issue": 175,
    "operations": [],
    "tests": []
@@ -2619,7 +2619,7 @@
   {
    "id": "game.events",
    "version": "0.6",
-   "title": "事件與計時器",
+   "title": "Events and timers",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2628,7 +2628,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-timers-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有事件佇列與計時器",
+   "gap": "No event queue or timers.",
    "issue": 176,
    "operations": [],
    "tests": []
@@ -2636,7 +2636,7 @@
   {
    "id": "game.state-machine",
    "version": "0.6",
-   "title": "宣告式狀態機",
+   "title": "Declarative state machines",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2645,7 +2645,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/state-tree-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有狀態機",
+   "gap": "No state machine.",
    "issue": 176,
    "operations": [],
    "tests": []
@@ -2653,7 +2653,7 @@
   {
    "id": "script.sandbox",
    "version": "0.6",
-   "title": "沙箱腳本",
+   "title": "Sandboxed scripts",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2665,7 +2665,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/blueprints-visual-scripting-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有任何腳本執行環境",
+   "gap": "No script runtime.",
    "issue": 176,
    "operations": [],
    "tests": []
@@ -2673,7 +2673,7 @@
   {
    "id": "input.mapping",
    "version": "0.6",
-   "title": "輸入動作對應",
+   "title": "Input action mapping",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2682,7 +2682,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/enhanced-input-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "src/preview/window.rs 只處理預覽視窗的操作",
+   "gap": "src/preview/window.rs only handles the controls of the preview window.",
    "issue": 177,
    "operations": [],
    "tests": []
@@ -2690,7 +2690,7 @@
   {
    "id": "camera.follow",
    "version": "0.6",
-   "title": "遊戲相機與避障",
+   "title": "Game camera and obstacle avoidance",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -2698,8 +2698,8 @@
     "feature": "Gameplay Camera System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-camera-system?application_version=5.8"
    },
-   "today": "src/runtime/planar.rs 的 clip 可以裁切相機線段",
-   "gap": "缺相機元件、跟隨與平滑",
+   "today": "clip in src/runtime/planar.rs cuts a camera segment.",
+   "gap": "No camera component, following or smoothing.",
    "issue": 177,
    "operations": [],
    "tests": []
@@ -2707,7 +2707,7 @@
   {
    "id": "game.collision-trigger",
    "version": "0.6",
-   "title": "角色碰撞、射線與觸發區",
+   "title": "Character collision, rays and trigger volumes",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -2715,8 +2715,8 @@
     "feature": "Collision",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/collision-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/planar.rs 有 slide 與 Hinge；src/runtime.rs 有 raycast",
-   "gap": "缺觸發區與進出事件，也沒有接到遊戲迴圈",
+   "today": "src/runtime/planar.rs has slide and Hinge. src/runtime.rs has raycast.",
+   "gap": "No trigger volumes or enter and exit events. Not connected to a game loop.",
    "issue": 177,
    "operations": [],
    "tests": []
@@ -2724,7 +2724,7 @@
   {
    "id": "game.melee",
    "version": "0.6",
-   "title": "近戰命中判定",
+   "title": "Melee hit detection",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -2732,8 +2732,8 @@
     "feature": "Gameplay Targeting System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-targeting-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/strike.rs 有 ArcStrike 與揮擊時間",
-   "gap": "沒有接到事件與遊戲迴圈",
+   "today": "src/runtime/strike.rs has ArcStrike and swing timing.",
+   "gap": "Not connected to events or a game loop.",
    "issue": 177,
    "operations": [],
    "tests": []
@@ -2741,7 +2741,7 @@
   {
    "id": "nav.navmesh",
    "version": "0.6",
-   "title": "導航網格建置與尋路",
+   "title": "Navigation mesh building and pathfinding",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -2749,8 +2749,8 @@
     "feature": "Navigation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/navigation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/planar.rs 的 path 可在平面障礙間找路",
-   "gap": "缺由三角面建導航網格、斜坡與階高",
+   "today": "path in src/runtime/planar.rs finds routes between planar obstacles.",
+   "gap": "No navigation mesh from triangles, slopes or step height.",
    "issue": 178,
    "operations": [],
    "tests": []
@@ -2758,7 +2758,7 @@
   {
    "id": "nav.avoidance",
    "version": "0.6",
-   "title": "角色間閃避",
+   "title": "Avoidance between characters",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2767,7 +2767,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/using-avoidance-with-the-navigation-system-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有局部閃避",
+   "gap": "No local avoidance.",
    "issue": 178,
    "operations": [],
    "tests": []
@@ -2775,7 +2775,7 @@
   {
    "id": "ai.behavior-tree",
    "version": "0.6",
-   "title": "行為樹與黑板",
+   "title": "Behavior trees and blackboard",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2784,7 +2784,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/behavior-trees-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有 AI 決策",
+   "gap": "No AI decisions.",
    "issue": 178,
    "operations": [],
    "tests": []
@@ -2792,7 +2792,7 @@
   {
    "id": "ai.perception",
    "version": "0.6",
-   "title": "視覺與聽覺感知",
+   "title": "Sight and hearing perception",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -2800,8 +2800,8 @@
     "feature": "AI Perception",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/ai-perception-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/occluders.rs 可判斷視線是否被擋",
-   "gap": "缺視錐、聽覺與記憶",
+   "today": "src/runtime/occluders.rs tells whether a line of sight is blocked.",
+   "gap": "No view cone, hearing or memory.",
    "issue": 178,
    "operations": [],
    "tests": []
@@ -2809,7 +2809,7 @@
   {
    "id": "audio.spatial",
    "version": "0.6",
-   "title": "空間音與距離衰減",
+   "title": "Spatial sound and distance attenuation",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2821,7 +2821,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/spatialization-and-sound-attenuation-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有任何音訊功能",
+   "gap": "No audio features.",
    "issue": 179,
    "operations": [],
    "tests": []
@@ -2829,7 +2829,7 @@
   {
    "id": "audio.mixing",
    "version": "0.6",
-   "title": "匯流排混音",
+   "title": "Bus mixing",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2838,7 +2838,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/submixes-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有混音",
+   "gap": "No mixing.",
    "issue": 179,
    "operations": [],
    "tests": []
@@ -2846,7 +2846,7 @@
   {
    "id": "audio.events",
    "version": "0.6",
-   "title": "聲音事件與並發上限",
+   "title": "Sound events and concurrency limits",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2855,7 +2855,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sound-cues-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有聲音事件",
+   "gap": "No sound events.",
    "issue": 179,
    "operations": [],
    "tests": []
@@ -2863,7 +2863,7 @@
   {
    "id": "audio.mixdown",
    "version": "0.6",
-   "title": "離線輸出音檔",
+   "title": "Offline audio file output",
    "required": true,
    "status": "missing",
    "blender": {
@@ -2875,7 +2875,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/audio-mixer-overview-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有音檔輸出",
+   "gap": "No audio file output.",
    "issue": 179,
    "operations": [],
    "tests": []
@@ -2883,7 +2883,7 @@
   {
    "id": "ui.declarative",
    "version": "0.6",
-   "title": "宣告式遊戲 UI 與資料綁定",
+   "title": "Declarative game UI and data binding",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2892,7 +2892,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/creating-user-interfaces-with-umg-and-slate-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有遊戲 UI",
+   "gap": "No game UI.",
    "issue": 180,
    "operations": [],
    "tests": []
@@ -2900,13 +2900,13 @@
   {
    "id": "save.game",
    "version": "0.6",
-   "title": "遊戲存檔與讀檔",
+   "title": "Game save and load",
    "required": true,
    "status": "missing",
    "blender": null,
    "unreal": null,
    "today": "",
-   "gap": "src/scene.rs 只存場景文件，沒有執行中狀態的存檔",
+   "gap": "src/scene.rs stores only the scene document. It does not save running state.",
    "issue": 181,
    "operations": [],
    "tests": []
@@ -2914,7 +2914,7 @@
   {
    "id": "net.authority-replication",
    "version": "0.6",
-   "title": "權威伺服器與狀態同步",
+   "title": "Authoritative server and state replication",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2923,7 +2923,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/networking-and-multiplayer-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有網路功能",
+   "gap": "No networking.",
    "issue": 182,
    "operations": [],
    "tests": []
@@ -2931,7 +2931,7 @@
   {
    "id": "net.prediction",
    "version": "0.6",
-   "title": "客戶端預測、修正與插值",
+   "title": "Client prediction, correction and interpolation",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2940,7 +2940,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/networked-physics?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有預測與修正",
+   "gap": "No prediction or correction.",
    "issue": 182,
    "operations": [],
    "tests": []
@@ -2948,7 +2948,7 @@
   {
    "id": "net.diagnostics",
    "version": "0.6",
-   "title": "網路流量與延遲模擬",
+   "title": "Network traffic and latency simulation",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -2957,7 +2957,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/networking-insights-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有網路統計與模擬",
+   "gap": "No network statistics or simulation.",
    "issue": 182,
    "operations": [],
    "tests": []
@@ -2965,7 +2965,7 @@
   {
    "id": "audio.procedural",
    "version": "0.6",
-   "title": "程序化聲音圖",
+   "title": "Procedural sound graph",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -2974,7 +2974,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/metasounds-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版只播放取樣音檔；程序合成是另一個大範圍",
+   "gap": "This version only plays sampled audio files. Procedural synthesis is another large area.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -2982,7 +2982,7 @@
   {
    "id": "ai.environment-query",
    "version": "0.6",
-   "title": "環境查詢系統",
+   "title": "Environment query system",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -2991,7 +2991,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/environment-query-system-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "行為樹可先用感知與導航節點完成案例",
+   "gap": "Behavior trees can finish the case with perception and navigation nodes first.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -2999,7 +2999,7 @@
   {
    "id": "game.ability-system",
    "version": "0.6",
-   "title": "技能、屬性與效果系統",
+   "title": "Ability, attribute and effect system",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -3008,7 +3008,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-ability-system-for-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "可用腳本與變數先做；通用系統不是本版案例需要",
+   "gap": "Scripts and variables can do it first. The case of this version does not need a general system.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3016,7 +3016,7 @@
   {
    "id": "ai.mass-crowd",
    "version": "0.6",
-   "title": "大量群眾模擬",
+   "title": "Mass crowd simulation",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -3025,7 +3025,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/mass-entity-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "需要另外的資料配置與效能目標",
+   "gap": "Needs a different data layout and performance targets.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3033,7 +3033,7 @@
   {
    "id": "ui.localization",
    "version": "0.6",
-   "title": "介面多語系",
+   "title": "UI localization",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -3042,7 +3042,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/localizing-content-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版的文字直接寫在 UI 文件中",
+   "gap": "In this version the text is written directly in the UI document.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3050,7 +3050,7 @@
   {
    "id": "terrain.heightfield",
    "version": "0.7",
-   "title": "分塊高度場地形",
+   "title": "Tiled heightfield terrain",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3062,7 +3062,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "地形資料、由 seed 產生、匯入匯出、取樣與轉網格",
+   "gap": "Terrain data, generation from a seed, import and export, sampling and meshing.",
    "issue": 183,
    "operations": [],
    "tests": []
@@ -3070,7 +3070,7 @@
   {
    "id": "terrain.layers",
    "version": "0.7",
-   "title": "地形圖層與權重",
+   "title": "Terrain layers and weights",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3082,7 +3082,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/landscape-materials-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "高度編輯層、材質權重層、依坡度與高度的遮罩",
+   "gap": "Height edit layers, material weight layers and masks by slope and height.",
    "issue": 183,
    "operations": [],
    "tests": []
@@ -3090,13 +3090,13 @@
   {
    "id": "terrain.erosion",
    "version": "0.7",
-   "title": "水力與熱力侵蝕",
+   "title": "Hydraulic and thermal erosion",
    "required": true,
    "status": "missing",
    "blender": null,
    "unreal": null,
    "today": "",
-   "gap": "固定 seed、可守恆檢查的侵蝕。兩邊的文件清單沒有對應頁面",
+   "gap": "Erosion with a fixed seed and a conservation check. The document lists of both products have no matching page.",
    "issue": 183,
    "operations": [],
    "tests": []
@@ -3104,7 +3104,7 @@
   {
    "id": "pcg.graph",
    "version": "0.7",
-   "title": "程序化內容圖",
+   "title": "Procedural content graph",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3116,7 +3116,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/procedural-content-generation-pcg-biome-core-and-sample-plugins-overview-guide-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "JSON 節點圖、型別檢查、決定性求值、局部重生成",
+   "gap": "A JSON node graph, type checks, deterministic evaluation and local regeneration.",
    "issue": 184,
    "operations": [],
    "tests": []
@@ -3124,7 +3124,7 @@
   {
    "id": "pcg.scatter",
    "version": "0.7",
-   "title": "植被與物件散佈",
+   "title": "Vegetation and object scattering",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3136,7 +3136,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/procedural-content-generation-pcg-biome-core-and-sample-plugins-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "密度、最小間距、坡度與圖層過濾、排除區",
+   "gap": "Density, minimum distance, filters by slope and layer, and exclusion zones.",
    "issue": 184,
    "operations": [],
    "tests": []
@@ -3144,7 +3144,7 @@
   {
    "id": "pcg.instancing",
    "version": "0.7",
-   "title": "大量實例儲存與查詢",
+   "title": "Storage and query of many instances",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3156,7 +3156,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-foliage?application_version=5.8"
    },
    "today": "",
-   "gap": "實例以二進位 asset 儲存，不展開到 project.json",
+   "gap": "Instances are stored as a binary asset, not expanded into project.json.",
    "issue": 184,
    "operations": [],
    "tests": []
@@ -3164,7 +3164,7 @@
   {
    "id": "stream.partition",
    "version": "0.7",
-   "title": "世界分區與串流",
+   "title": "World partition and streaming",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -3173,7 +3173,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "格網分區、載入半徑、遲滯、記憶體預算、穿越報告",
+   "gap": "Grid partition, load radius, hysteresis, memory budget and a traversal report.",
    "issue": 185,
    "operations": [],
    "tests": []
@@ -3181,7 +3181,7 @@
   {
    "id": "stream.hlod",
    "version": "0.7",
-   "title": "階層式 LOD 代理",
+   "title": "Hierarchical LOD proxies",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3193,7 +3193,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/static-mesh-automatic-lod-generation-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "每個分區的合併簡化代理與切換距離",
+   "gap": "A merged, simplified proxy for each cell, and switch distances.",
    "issue": 185,
    "operations": [],
    "tests": []
@@ -3201,7 +3201,7 @@
   {
    "id": "stream.culling",
    "version": "0.7",
-   "title": "視錐與距離剔除",
+   "title": "Frustum and distance culling",
    "required": true,
    "status": "partial",
    "blender": {
@@ -3212,8 +3212,8 @@
     "feature": "Visibility and Occlusion Culling",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/visibility-and-occlusion-culling-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/visibility.rs 有三角形批次的視錐剔除；src/runtime/occluders.rs 有線段遮擋",
-   "gap": "缺分區層級的距離剔除與統計",
+   "today": "src/runtime/visibility.rs has frustum culling of triangle batches. src/runtime/occluders.rs has segment occlusion.",
+   "gap": "No distance culling or statistics for each cell.",
    "issue": 185,
    "operations": [],
    "tests": []
@@ -3221,7 +3221,7 @@
   {
    "id": "sky.atmosphere",
    "version": "0.7",
-   "title": "物理大氣天空",
+   "title": "Physical atmosphere sky",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3233,7 +3233,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-atmosphere-component-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "單次散射大氣、透射率查詢、環境貼圖輸出",
+   "gap": "Single-scattering atmosphere, transmittance queries and environment map output.",
    "issue": 186,
    "operations": [],
    "tests": []
@@ -3241,7 +3241,7 @@
   {
    "id": "sky.time-of-day",
    "version": "0.7",
-   "title": "日期時間與太陽位置",
+   "title": "Date, time and sun position",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3253,7 +3253,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/geographically-accurate-sun-positioning-tool-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "由經緯度與 UTC 時間計算太陽方向",
+   "gap": "Compute the sun direction from latitude, longitude and UTC time.",
    "issue": 186,
    "operations": [],
    "tests": []
@@ -3261,7 +3261,7 @@
   {
    "id": "sky.clouds",
    "version": "0.7",
-   "title": "體積雲",
+   "title": "Volumetric clouds",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3273,7 +3273,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/volumetric-cloud-component-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "雲層覆蓋率、密度、風向移動",
+   "gap": "Cloud coverage, density and movement with the wind.",
    "issue": 186,
    "operations": [],
    "tests": []
@@ -3281,7 +3281,7 @@
   {
    "id": "sky.weather",
    "version": "0.7",
-   "title": "天氣狀態與轉換",
+   "title": "Weather states and transitions",
    "required": true,
    "status": "partial",
    "blender": null,
@@ -3289,8 +3289,8 @@
     "feature": "Environmental Light with Fog, Clouds, Sky and Atmosphere",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/environmental-light-with-fog-clouds-sky-and-atmosphere-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/runtime/surface.rs 有濕潤度材質參數；src/runtime/weather.rs 是風化貼圖與燈光函式，不是天氣系統",
-   "gap": "晴、陰、雨、霧的預設與時間插值",
+   "today": "src/runtime/surface.rs has wetness material parameters. src/runtime/weather.rs has weathering texture and light functions, not a weather system.",
+   "gap": "Presets for clear, cloudy, rain and fog, and interpolation over time.",
    "issue": 186,
    "operations": [],
    "tests": []
@@ -3298,7 +3298,7 @@
   {
    "id": "sky.fog",
    "version": "0.7",
-   "title": "高度霧",
+   "title": "Height fog",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3310,7 +3310,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/exponential-height-fog-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "指數高度霧與解析透射率",
+   "gap": "Exponential height fog and analytic transmittance.",
    "issue": 186,
    "operations": [],
    "tests": []
@@ -3318,7 +3318,7 @@
   {
    "id": "water.body",
    "version": "0.7",
-   "title": "海、湖、河水體",
+   "title": "Ocean, lake and river water bodies",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3330,7 +3330,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "波浪高度查詢、水面網格、河流沿 spline",
+   "gap": "Wave height queries, water surface meshes and rivers along splines.",
    "issue": 187,
    "operations": [],
    "tests": []
@@ -3338,7 +3338,7 @@
   {
    "id": "world.road",
    "version": "0.7",
-   "title": "沿 spline 的道路",
+   "title": "Roads along splines",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3350,7 +3350,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/city-sample-quick-start-for-generating-a-city-and-freeway-in-unreal-engine-5?application_version=5.8"
    },
    "today": "",
-   "gap": "道路網格、地形整平、植被排除",
+   "gap": "Road meshes, terrain flattening and vegetation exclusion.",
    "issue": 187,
    "operations": [],
    "tests": []
@@ -3358,7 +3358,7 @@
   {
    "id": "world.building",
    "version": "0.7",
-   "title": "程序化建築",
+   "title": "Procedural buildings",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3370,7 +3370,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/city-sample-project-unreal-engine-demonstration?application_version=5.8"
    },
    "today": "",
-   "gap": "由底面輪廓與樓層參數產生封閉建築",
+   "gap": "Generate closed buildings from a footprint and floor parameters.",
    "issue": 187,
    "operations": [],
    "tests": []
@@ -3378,7 +3378,7 @@
   {
    "id": "world.large-coordinates",
    "version": "0.7",
-   "title": "大世界座標",
+   "title": "Large world coordinates",
    "required": true,
    "status": "partial",
    "blender": {
@@ -3389,8 +3389,8 @@
     "feature": "Large World Coordinates",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/large-world-coordinates-in-unreal-engine-5?application_version=5.8"
    },
-   "today": "src/scene.rs 的 Transform 已用 f64",
-   "gap": "缺格網座標、相對原點渲染與精度檢查",
+   "today": "Transform in src/scene.rs already uses f64.",
+   "gap": "No grid cell coordinates, origin-relative rendering or precision checks.",
    "issue": 188,
    "operations": [],
    "tests": []
@@ -3398,7 +3398,7 @@
   {
    "id": "stream.data-layers",
    "version": "0.7",
-   "title": "資料層切換",
+   "title": "Data layer switching",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -3407,7 +3407,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版本不需要。分區先只依位置載入",
+   "gap": "This version does not need it. Cells load by position only at first.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3415,7 +3415,7 @@
   {
    "id": "stream.navmesh",
    "version": "0.7",
-   "title": "分區導航網格",
+   "title": "Partitioned navigation mesh",
    "required": false,
    "status": "partial",
    "blender": null,
@@ -3423,8 +3423,8 @@
     "feature": "World Partitioned Navigation Mesh",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/world-partitioned-navigation-mesh?application_version=5.8"
    },
-   "today": "src/runtime/planar.rs 有平面尋路",
-   "gap": "本版本不需要。屬遊戲 AI，歸 0.6 或之後",
+   "today": "src/runtime/planar.rs has planar pathfinding.",
+   "gap": "This version does not need it. It is game AI and belongs to 0.6 or later.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3432,7 +3432,7 @@
   {
    "id": "stream.textures",
    "version": "0.7",
-   "title": "貼圖與虛擬貼圖串流",
+   "title": "Texture and virtual texture streaming",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -3441,7 +3441,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/texture-streaming-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版本不需要。預算只計整個 asset，不做 mip 串流",
+   "gap": "This version does not need it. The budget counts only whole assets. No mip streaming.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3449,7 +3449,7 @@
   {
    "id": "pcg.gpu",
    "version": "0.7",
-   "title": "GPU 散佈求值",
+   "title": "GPU scatter evaluation",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -3458,7 +3458,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/using-pcg-with-gpu-processing-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版本不需要。CPU 求值較容易保證決定性",
+   "gap": "This version does not need it. CPU evaluation keeps determinism more easily.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3466,7 +3466,7 @@
   {
    "id": "sequence.timeline",
    "version": "0.8",
-   "title": "時間軸、影格率與影格範圍",
+   "title": "Timeline, frame rate and frame range",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3477,8 +3477,8 @@
     "feature": "Sequencer Overview",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-sequencer-movie-tool-overview?application_version=5.8"
    },
-   "today": "src/scene.rs 只有單一 time_seconds 欄位",
-   "gap": "沒有序列、影格率和可重現的時間求值。",
+   "today": "src/scene.rs has only one time_seconds field.",
+   "gap": "No sequence, frame rate or reproducible evaluation over time.",
    "issue": 189,
    "operations": [],
    "tests": []
@@ -3486,7 +3486,7 @@
   {
    "id": "sequence.shots",
    "version": "0.8",
-   "title": "鏡頭段落與子序列",
+   "title": "Shot clips and subsequences",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3498,7 +3498,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sequences-shots-and-takes-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有鏡頭段落、長度與來源時間。子序列只做一層。",
+   "gap": "No shot clips, lengths or source times. Subsequences go one level deep only.",
    "issue": 189,
    "operations": [],
    "tests": []
@@ -3506,7 +3506,7 @@
   {
    "id": "sequence.camera-cut",
    "version": "0.8",
-   "title": "鏡頭切換與標記",
+   "title": "Camera cuts and markers",
    "required": true,
    "status": "partial",
    "blender": {
@@ -3517,8 +3517,8 @@
     "feature": "Camera Cut Track",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-camera-cut-track-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/scene.rs 有 active_camera 與 SetActiveCamera",
-   "gap": "只能指定一台使用中的鏡頭，不能隨時間切換。",
+   "today": "src/scene.rs has active_camera and SetActiveCamera.",
+   "gap": "Only one active camera can be set. It cannot change over time.",
    "issue": 189,
    "operations": [],
    "tests": []
@@ -3526,7 +3526,7 @@
   {
    "id": "camera.lens",
    "version": "0.8",
-   "title": "鏡頭焦距、感光元件與對焦距離",
+   "title": "Focal length, sensor and focus distance",
    "required": true,
    "status": "partial",
    "blender": {
@@ -3537,8 +3537,8 @@
     "feature": "Cine Camera Actor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-cameras-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/scene.rs 的 Camera 只有 vertical_fov_degrees、near、far",
-   "gap": "沒有焦距、感光元件尺寸、光圈與對焦距離。景深畫面由渲染版本負責。",
+   "today": "Camera in src/scene.rs has only vertical_fov_degrees, near and far.",
+   "gap": "No focal length, sensor size, aperture or focus distance. The depth of field image belongs to the rendering version.",
    "issue": 189,
    "operations": [],
    "tests": []
@@ -3546,7 +3546,7 @@
   {
    "id": "camera.motion",
    "version": "0.8",
-   "title": "相機路徑、注視目標與晃動",
+   "title": "Camera paths, look-at targets and shake",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3558,7 +3558,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/camera-jibs-and-dollies-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有沿路徑移動、注視目標和固定種子的晃動。",
+   "gap": "No motion along a path, look-at target or seeded shake.",
    "issue": 189,
    "operations": [],
    "tests": []
@@ -3566,7 +3566,7 @@
   {
    "id": "render.queue",
    "version": "0.8",
-   "title": "影格佇列、批次輸出與續跑",
+   "title": "Frame queue, batch output and resume",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3577,8 +3577,8 @@
     "feature": "Movie Render Pipeline",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview/render.rs 只畫視窗預覽",
-   "gap": "沒有影格佇列、進度、取消與續跑。",
+   "today": "src/preview/render.rs only draws the window preview.",
+   "gap": "No frame queue, progress, cancel or resume.",
    "issue": 190,
    "operations": [],
    "tests": []
@@ -3586,7 +3586,7 @@
   {
    "id": "render.motion-blur",
    "version": "0.8",
-   "title": "時間取樣動態模糊",
+   "title": "Temporal sampling motion blur",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3598,7 +3598,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/rendering-high-quality-frames-with-movie-render-queue-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有子影格取樣與快門角度。",
+   "gap": "No subframe samples or shutter angle.",
    "issue": 190,
    "operations": [],
    "tests": []
@@ -3606,7 +3606,7 @@
   {
    "id": "render.image-output",
    "version": "0.8",
-   "title": "影格格式與多通道輸出",
+   "title": "Frame formats and multichannel output",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3618,7 +3618,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-rendering-export-formats-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有 PNG/EXR 影格序列與 depth、object_id 通道。",
+   "gap": "No PNG or EXR frame sequences and no depth or object_id channels.",
    "issue": 190,
    "operations": [],
    "tests": []
@@ -3626,7 +3626,7 @@
   {
    "id": "video.encode",
    "version": "0.8",
-   "title": "影片封裝與聲音合流",
+   "title": "Video muxing with audio",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3638,7 +3638,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/using-command-line-rendering-with-move-render-queue-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "不能把影格和聲音寫成影片檔。",
+   "gap": "Frames and audio cannot be written to a video file.",
    "issue": 190,
    "operations": [],
    "tests": []
@@ -3646,7 +3646,7 @@
   {
    "id": "video.delivery-codecs",
    "version": "0.8",
-   "title": "H.264、H.265、AV1 與 ProRes 交付編碼",
+   "title": "Delivery codecs: H.264, H.265, AV1 and ProRes",
    "required": false,
    "status": "missing",
    "blender": {
@@ -3658,7 +3658,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-rendering-export-formats-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版本不需要。H.264、H.265、AAC 有專利授權問題，AV1 編碼器體積大。先用 MJPEG/PNG 加 PCM。",
+   "gap": "This version does not need them. H.264, H.265 and AAC have patent licensing problems. AV1 encoders are large. MJPEG or PNG with PCM comes first.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3666,7 +3666,7 @@
   {
    "id": "composite.graph",
    "version": "0.8",
-   "title": "合成節點圖",
+   "title": "Compositing node graph",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3678,7 +3678,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有節點圖、型別檢查與逐影格執行。",
+   "gap": "No node graph, type checks or execution for each frame.",
    "issue": 191,
    "operations": [],
    "tests": []
@@ -3686,7 +3686,7 @@
   {
    "id": "composite.color",
    "version": "0.8",
-   "title": "混合、調色與濾鏡節點",
+   "title": "Blend, grade and filter nodes",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3698,7 +3698,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有 alpha over、曝光、色彩平衡、模糊與變形。",
+   "gap": "No alpha over, exposure, color balance, blur or warp.",
    "issue": 191,
    "operations": [],
    "tests": []
@@ -3706,7 +3706,7 @@
   {
    "id": "composite.keying",
    "version": "0.8",
-   "title": "色鍵去背",
+   "title": "Chroma keying",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3718,7 +3718,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有色鍵和去色溢。",
+   "gap": "No chroma key or despill.",
    "issue": 191,
    "operations": [],
    "tests": []
@@ -3726,7 +3726,7 @@
   {
    "id": "composite.color-management",
    "version": "0.8",
-   "title": "OpenColorIO 色彩管理",
+   "title": "OpenColorIO color management",
    "required": false,
    "status": "missing",
    "blender": {
@@ -3735,7 +3735,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "本版本不需要。只做線性工作空間和 sRGB、Rec.709 轉換。",
+   "gap": "This version does not need it. It has only a linear working space and sRGB and Rec.709 conversion.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3743,7 +3743,7 @@
   {
    "id": "edit.strips",
    "version": "0.8",
-   "title": "剪輯軌道、切割與修剪",
+   "title": "Edit tracks, cutting and trimming",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3755,7 +3755,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sequencer-cinematic-editor-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有軌道、片段、切割、修剪與搬移。",
+   "gap": "No tracks, clips, cut, trim or move.",
    "issue": 192,
    "operations": [],
    "tests": []
@@ -3763,7 +3763,7 @@
   {
    "id": "edit.transitions",
    "version": "0.8",
-   "title": "轉場與變速",
+   "title": "Transitions and speed changes",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3775,7 +3775,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-subscequences-track-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有交叉溶接、劃接和固定倍率變速。",
+   "gap": "No cross dissolve, wipe or constant speed change.",
    "issue": 192,
    "operations": [],
    "tests": []
@@ -3783,7 +3783,7 @@
   {
    "id": "audio.mix",
    "version": "0.8",
-   "title": "聲音軌、音量曲線與混音",
+   "title": "Audio tracks, volume curves and mixing",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3795,7 +3795,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-audio-track-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有聲音匯入、音量、聲像、淡入淡出和混音輸出。",
+   "gap": "No audio import, volume, pan, fades or mix output.",
    "issue": 192,
    "operations": [],
    "tests": []
@@ -3803,7 +3803,7 @@
   {
    "id": "audio.effects",
    "version": "0.8",
-   "title": "聲音效果器與響度正規化",
+   "title": "Audio effects and loudness normalization",
    "required": false,
    "status": "missing",
    "blender": {
@@ -3815,7 +3815,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/submixes-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版本不需要。只量測 peak 和 RMS，等化器、壓縮器和 LUFS 之後再做。",
+   "gap": "This version does not need them. It only measures peak and RMS. Equalizer, compressor and LUFS come later.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3823,7 +3823,7 @@
   {
    "id": "edit.titles",
    "version": "0.8",
-   "title": "字卡與字幕",
+   "title": "Title cards and subtitles",
    "required": false,
    "status": "missing",
    "blender": {
@@ -3832,7 +3832,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "本版本不需要。需要字型排版和可散布的字型。可先用影像素材做字卡。",
+   "gap": "This version does not need them. They need text layout and redistributable fonts. Image media can serve as title cards first.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3840,7 +3840,7 @@
   {
    "id": "edit.edl",
    "version": "0.8",
-   "title": "剪輯清單交換（EDL）",
+   "title": "Edit decision list exchange (EDL)",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -3849,7 +3849,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/import-and-export-edl-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版本不需要。格式交換之後再做。",
+   "gap": "This version does not need it. Format exchange comes later.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3857,7 +3857,7 @@
   {
    "id": "stroke.drawing",
    "version": "0.8",
-   "title": "2D 筆畫、圖層、材質與填色",
+   "title": "2D strokes, layers, materials and fills",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3869,7 +3869,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/paper-2d-overview-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有筆畫資料、圖層、線寬和填色。",
+   "gap": "No stroke data, layers, line width or fill.",
    "issue": 193,
    "operations": [],
    "tests": []
@@ -3877,7 +3877,7 @@
   {
    "id": "stroke.animation",
    "version": "0.8",
-   "title": "逐格動畫、洋蔥皮與補間",
+   "title": "Frame-by-frame animation, onion skin and interpolation",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3886,7 +3886,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "沒有逐格關鍵影格、洋蔥皮和筆畫補間。",
+   "gap": "No frame-by-frame keyframes, onion skin or stroke interpolation.",
    "issue": 193,
    "operations": [],
    "tests": []
@@ -3894,7 +3894,7 @@
   {
    "id": "stroke.modifiers",
    "version": "0.8",
-   "title": "筆畫修改器與手繪筆刷質感",
+   "title": "Stroke modifiers and hand-drawn brush texture",
    "required": false,
    "status": "missing",
    "blender": {
@@ -3903,7 +3903,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "本版本不需要。先提供簡化與平滑。",
+   "gap": "This version does not need them. Simplify and smooth come first.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3911,7 +3911,7 @@
   {
    "id": "tracking.points",
    "version": "0.8",
-   "title": "影片特徵點追蹤",
+   "title": "Feature point tracking in video",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3920,7 +3920,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "沒有片段匯入和 2D 追蹤。",
+   "gap": "No clip import or 2D tracking.",
    "issue": 194,
    "operations": [],
    "tests": []
@@ -3928,7 +3928,7 @@
   {
    "id": "tracking.solve",
    "version": "0.8",
-   "title": "相機運動解算",
+   "title": "Camera motion solve",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3940,7 +3940,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/camera-lens-calibration-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沒有相機解算和重投影誤差報告。只做固定焦距與一組徑向畸變。",
+   "gap": "No camera solve or reprojection error report. Only a fixed focal length and one set of radial distortion.",
    "issue": 194,
    "operations": [],
    "tests": []
@@ -3948,7 +3948,7 @@
   {
    "id": "mask.spline",
    "version": "0.8",
-   "title": "曲線遮罩與動畫",
+   "title": "Spline masks and their animation",
    "required": true,
    "status": "missing",
    "blender": {
@@ -3957,7 +3957,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "沒有可做關鍵影格的樣條遮罩和羽化。",
+   "gap": "No keyable spline masks or feathering.",
    "issue": 194,
    "operations": [],
    "tests": []
@@ -3965,7 +3965,7 @@
   {
    "id": "media.live-production",
    "version": "0.8",
-   "title": "虛擬製片與專業影像 I/O",
+   "title": "Virtual production and professional video I/O",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -3974,7 +3974,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/incamera-vfx-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版本不需要。需要 LED 牆、追蹤器與擷取卡，不能自動化測試。",
+   "gap": "This version does not need it. It needs LED walls, trackers and capture cards, and cannot be tested automatically.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3982,7 +3982,7 @@
   {
    "id": "sequence.take-record",
    "version": "0.8",
-   "title": "執行期錄製（Take Recorder）",
+   "title": "Runtime recording (Take Recorder)",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -3991,7 +3991,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/take-recorder-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版本不需要。先有固定 tick 的執行環境後再錄成序列。",
+   "gap": "This version does not need it. A fixed-tick runtime must exist before recording to sequences.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -3999,7 +3999,7 @@
   {
    "id": "asset.library",
    "version": "0.9",
-   "title": "資產庫、分類與搜尋",
+   "title": "Asset library, categories and search",
    "required": true,
    "status": "missing",
    "blender": {
@@ -4011,7 +4011,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-management-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "登錄資料夾為資產庫，用名稱、類型、標籤搜尋",
+   "gap": "Register folders as asset libraries. Search by name, type and tag.",
    "issue": 195,
    "operations": [],
    "tests": []
@@ -4019,7 +4019,7 @@
   {
    "id": "asset.link-append",
    "version": "0.9",
-   "title": "連結、複製與覆寫",
+   "title": "Link, copy and override",
    "required": true,
    "status": "missing",
    "blender": {
@@ -4031,7 +4031,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-redirectors-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "跨專案 link、append、有限欄位覆寫、改名後重新連結",
+   "gap": "Link and append across projects, override of limited fields and relink after a rename.",
    "issue": 195,
    "operations": [],
    "tests": []
@@ -4039,7 +4039,7 @@
   {
    "id": "asset.dependencies",
    "version": "0.9",
-   "title": "相依查詢",
+   "title": "Dependency queries",
    "required": true,
    "status": "missing",
    "blender": {
@@ -4051,7 +4051,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/reference-viewer-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "正向與反向相依、大小統計、未使用資產",
+   "gap": "Forward and reverse dependencies, size statistics and unused assets.",
    "issue": 195,
    "operations": [],
    "tests": []
@@ -4059,7 +4059,7 @@
   {
    "id": "asset.validation",
    "version": "0.9",
-   "title": "資產檢查",
+   "title": "Asset checks",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -4068,7 +4068,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/data-validation-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "缺檔、hash 不符、循環參照、命名與大小規則",
+   "gap": "Missing files, hash mismatches, circular references, and naming and size rules.",
    "issue": 195,
    "operations": [],
    "tests": []
@@ -4076,7 +4076,7 @@
   {
    "id": "io.usd",
    "version": "0.9",
-   "title": "USD 匯入與匯出",
+   "title": "USD import and export",
    "required": true,
    "status": "missing",
    "blender": {
@@ -4087,8 +4087,8 @@
     "feature": "Universal Scene Description (USD)",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/universal-scene-description-usd-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/model_package/validate.rs 對 usda 顯示匯出回傳 UnsupportedFeature",
-   "gap": "USDA 與 USDZ 的 mesh、階層、材質、相機、燈光；另有未完成的 issue #86",
+   "today": "src/model_package/validate.rs returns UnsupportedFeature for USDA display export.",
+   "gap": "Meshes, hierarchy, materials, cameras and lights in USDA and USDZ. Issue #86 is also open.",
    "issue": 196,
    "operations": [],
    "tests": []
@@ -4096,7 +4096,7 @@
   {
    "id": "io.usd-composition",
    "version": "0.9",
-   "title": "USD 組合與 crate 二進位格式",
+   "title": "USD composition and the binary crate format",
    "required": false,
    "status": "missing",
    "blender": {
@@ -4108,7 +4108,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/universal-scene-description-usd-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "usdc、variant、payload、即時組合本版不做；規格範圍大，需另立工作",
+   "gap": "usdc, variants, payloads and live composition are not in this version. The specification is large and needs separate work.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -4116,7 +4116,7 @@
   {
    "id": "io.fbx",
    "version": "0.9",
-   "title": "FBX 匯入與匯出",
+   "title": "FBX import and export",
    "required": true,
    "status": "missing",
    "blender": {
@@ -4128,7 +4128,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/fbx-content-pipeline?application_version=5.8"
    },
    "today": "",
-   "gap": "binary FBX 7.4 的 mesh、骨架、蒙皮、動畫",
+   "gap": "Meshes, skeletons, skins and animation in binary FBX 7.4.",
    "issue": 197,
    "operations": [],
    "tests": []
@@ -4136,7 +4136,7 @@
   {
    "id": "io.alembic",
    "version": "0.9",
-   "title": "Alembic 快取交換",
+   "title": "Alembic cache exchange",
    "required": true,
    "status": "missing",
    "blender": {
@@ -4148,7 +4148,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/alembic-file-importer-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "Ogawa 的 xform 與逐影格 polygon mesh",
+   "gap": "Ogawa xforms and a polygon mesh for each frame.",
    "issue": 197,
    "operations": [],
    "tests": []
@@ -4156,7 +4156,7 @@
   {
    "id": "plugin.extend",
    "version": "0.9",
-   "title": "安裝第三方 operation",
+   "title": "Install third-party operations",
    "required": true,
    "status": "missing",
    "blender": {
@@ -4168,7 +4168,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/plugins-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "沙箱 WASM 外掛，出現在 ops list 與 MCP",
+   "gap": "Sandboxed WASM plugins that appear in the ops list and in MCP.",
    "issue": 198,
    "operations": [],
    "tests": []
@@ -4176,7 +4176,7 @@
   {
    "id": "plugin.repository",
    "version": "0.9",
-   "title": "線上擴充套件庫",
+   "title": "Online extension repository",
    "required": false,
    "status": "missing",
    "blender": {
@@ -4188,7 +4188,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/working-with-plugins-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版只從本機檔案安裝；線上庫需要主機與簽章政策",
+   "gap": "This version installs only from local files. An online repository needs hosting and a signing policy.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -4196,7 +4196,7 @@
   {
    "id": "collab.diff-merge",
    "version": "0.9",
-   "title": "場景比較與三方合併",
+   "title": "Scene comparison and three-way merge",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -4205,7 +4205,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/collaboration-and-version-control-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "語意 diff、三方 merge、衝突解決、git merge driver",
+   "gap": "Semantic diff, three-way merge, conflict resolution and a git merge driver.",
    "issue": 199,
    "operations": [],
    "tests": []
@@ -4213,7 +4213,7 @@
   {
    "id": "collab.multi-user",
    "version": "0.9",
-   "title": "多人即時協作編輯",
+   "title": "Live multi-user editing",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -4222,7 +4222,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/multi-user-editing-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "本版用 revision 與 merge 協作；即時同步不做",
+   "gap": "This version collaborates through revisions and merge. No live synchronization.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -4230,7 +4230,7 @@
   {
    "id": "build.cook",
    "version": "0.9",
-   "title": "內容 cook",
+   "title": "Content cooking",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -4239,7 +4239,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cooking-content-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "只收集用到的資產，產生可驗證的內容包",
+   "gap": "Collect only the assets in use and produce a verifiable content package.",
    "issue": 200,
    "operations": [],
    "tests": []
@@ -4247,7 +4247,7 @@
   {
    "id": "build.package",
    "version": "0.9",
-   "title": "封裝與執行",
+   "title": "Packaging and running",
    "required": true,
    "status": "missing",
    "blender": {
@@ -4259,7 +4259,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/packaging-your-project?application_version=5.8"
    },
    "today": "",
-   "gap": "產生單一資料夾，內含 runtime 執行檔與內容，可 headless 執行",
+   "gap": "Produce one folder with the runtime executable and content that can run headless.",
    "issue": 200,
    "operations": [],
    "tests": []
@@ -4267,7 +4267,7 @@
   {
    "id": "build.mobile-console",
    "version": "0.9",
-   "title": "行動裝置與主機封裝",
+   "title": "Mobile and console packaging",
    "required": false,
    "status": "missing",
    "blender": null,
@@ -4276,7 +4276,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/packaging-ios-projects-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "目標只有 Windows、Linux、macOS",
+   "gap": "The targets are Windows, Linux and macOS only.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -4284,7 +4284,7 @@
   {
    "id": "profile.stats",
    "version": "0.9",
-   "title": "影格時間與繪製統計",
+   "title": "Frame time and draw statistics",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -4293,7 +4293,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/stat-commands-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "headless 量測 tick、render 時間、draw call、三角形、記憶體",
+   "gap": "Headless measurement of tick time, render time, draw calls, triangles and memory.",
    "issue": 201,
    "operations": [],
    "tests": []
@@ -4301,7 +4301,7 @@
   {
    "id": "profile.budget",
    "version": "0.9",
-   "title": "預算檢查",
+   "title": "Budget checks",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -4310,7 +4310,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/performance-budgeting-using-effect-types-in-niagara-for-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "依目標平台設定上限，超過時 exit 2",
+   "gap": "Limits for each target platform. Exit 2 when one is exceeded.",
    "issue": 201,
    "operations": [],
    "tests": []
@@ -4318,7 +4318,7 @@
   {
    "id": "profile.trace",
    "version": "0.9",
-   "title": "時間軸追蹤",
+   "title": "Timeline traces",
    "required": true,
    "status": "missing",
    "blender": null,
@@ -4327,7 +4327,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-insights-in-unreal-engine?application_version=5.8"
    },
    "today": "",
-   "gap": "輸出 Chrome trace JSON；互動分析介面不做",
+   "gap": "Chrome trace JSON output. No interactive analysis interface.",
    "issue": 201,
    "operations": [],
    "tests": []
@@ -4335,7 +4335,7 @@
   {
    "id": "ci.headless",
    "version": "0.9",
-   "title": "命令列 headless 建置與渲染",
+   "title": "Headless build and render from the command line",
    "required": true,
    "status": "partial",
    "blender": {
@@ -4346,8 +4346,8 @@
     "feature": "Automation System User Guide",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-system-user-guide-in-unreal-engine?application_version=5.8"
    },
-   "today": ".github/workflows/contracts.yml 在三平台跑 scripts/verify.sh，不跑 GPU 與端到端案例",
-   "gap": "三平台以軟體 GPU 或 runner GPU 渲染、封裝、執行",
+   "today": ".github/workflows/contracts.yml runs scripts/verify.sh on three platforms. It runs no GPU or end-to-end cases.",
+   "gap": "Render, package and run on three platforms with a software GPU or the runner GPU.",
    "issue": 202,
    "operations": [],
    "tests": []
@@ -4355,7 +4355,7 @@
   {
    "id": "view.viewport",
    "version": "0.9",
-   "title": "看結果的視窗",
+   "title": "A window to look at results",
    "required": true,
    "status": "partial",
    "blender": {
@@ -4366,8 +4366,8 @@
     "feature": "Cinematic Viewport",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-viewport-controls-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview/window.rs 顯示方塊、平面、材質、點光源，可開門與留註記",
-   "gap": "用新渲染器看專案、切換視角與顯示模式、自動重載",
+   "today": "src/preview/window.rs shows cubes, planes, materials and point lights. It can open doors and leave notes.",
+   "gap": "View a project with the new renderer, switch views and display modes and reload automatically.",
    "issue": 203,
    "operations": [],
    "tests": []
@@ -4375,7 +4375,7 @@
   {
    "id": "view.overlays",
    "version": "0.9",
-   "title": "顯示模式與疊加資訊",
+   "title": "Display modes and overlays",
    "required": true,
    "status": "missing",
    "blender": {
@@ -4384,7 +4384,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "wireframe、法線、物件 ID、格線、選取框",
+   "gap": "Wireframe, normals, object IDs, grid and selection outlines.",
    "issue": 203,
    "operations": [],
    "tests": []
@@ -4392,7 +4392,7 @@
   {
    "id": "view.gizmo-editing",
    "version": "0.9",
-   "title": "在視窗拖曳編輯",
+   "title": "Drag editing in the window",
    "required": false,
    "status": "missing",
    "blender": {
@@ -4401,7 +4401,7 @@
    },
    "unreal": null,
    "today": "",
-   "gap": "依架構不做 GUI 編輯器",
+   "gap": "By the architecture there is no GUI editor.",
    "issue": null,
    "operations": [],
    "tests": []
@@ -4409,7 +4409,7 @@
   {
    "id": "agent.guide",
    "version": "0.9",
-   "title": "給 agent 的指南與 skill",
+   "title": "Guide and skills for agents",
    "required": true,
    "status": "missing",
    "blender": {
@@ -4420,8 +4420,8 @@
     "feature": "Unreal MCP",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor?application_version=5.8"
    },
-   "today": "docs/agent-interface.md 說明現有 MCP 工具",
-   "gap": "工作流程指南、skill、可執行範例與自動檢查",
+   "today": "docs/agent-interface.md describes the current MCP tools.",
+   "gap": "A workflow guide, skills, runnable examples and automatic checks.",
    "issue": 204,
    "operations": [],
    "tests": []
