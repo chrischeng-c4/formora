@@ -407,7 +407,9 @@ fn positions_out_of_range_do_not_render() {
         s["entities"]["uv_panel"]["transform"] = at(0.0, 1e200);
         let vertices = &mut s["mesh_assets"]["mesh_mesh"]["vertices"];
         for position in vertices.as_object_mut().unwrap().values_mut() {
-            position[0] = json!(position[0].as_f64().unwrap() * 1e200);
+            for axis in position.as_array_mut().unwrap() {
+                *axis = json!(axis.as_f64().unwrap() * 1e200);
+            }
         }
     });
     assert_eq!(render(vertices_and_scale), "invalid_transform");
