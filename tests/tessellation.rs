@@ -439,8 +439,24 @@ fn one_bad_polygon_does_not_hide_the_others() {
 #[test]
 fn crossings_hidden_by_overlapping_sides_are_reported() {
     let shapes: [[P2; 7]; 2] = [
-        [[4., 1.], [3., 3.], [1., 5.], [3., 4.], [2., 2.], [2., 4.], [5., 1.]],
-        [[5., 2.], [3., 1.], [0., 4.], [2., 0.], [3., 4.], [2., 2.], [4., 0.]],
+        [
+            [4., 1.],
+            [3., 3.],
+            [1., 5.],
+            [3., 4.],
+            [2., 2.],
+            [2., 4.],
+            [5., 1.],
+        ],
+        [
+            [5., 2.],
+            [3., 1.],
+            [0., 4.],
+            [2., 0.],
+            [3., 4.],
+            [2., 2.],
+            [4., 0.],
+        ],
     ];
     for shape in shapes {
         for mut shape in [shape.to_vec(), shape.iter().rev().copied().collect()] {

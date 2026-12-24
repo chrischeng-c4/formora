@@ -3,7 +3,7 @@ use crate::mesh::{DiagnosticCode, MeshAsset, PolygonTriangle};
 use crate::scene::{EntityKind, Geometry, Result, Scene, SceneError};
 use crate::transforms::world_matrices;
 use glam::DVec3;
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::Path, rc::Rc};
 
 pub mod motion;
 mod occluders;
@@ -71,6 +71,7 @@ fn quads(geometry: &Geometry) -> Vec<[DVec3; 4]> {
 }
 
 /// UV layers of one face, picked apart only when a caller needs them.
+#[derive(Clone, Copy)]
 enum CornerUvs<'a> {
     None,
     Triangle(&'a BTreeMap<String, [[f64; 2]; 3]>),
@@ -90,6 +91,7 @@ impl CornerUvs<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct SurfaceTriangle<'a> {
     pub(crate) points: [DVec3; 3],
     /// A zero normal stands for the normal of the triangle itself.
@@ -151,15 +153,42 @@ fn asset_triangles<'a>(id: &str, asset: &'a MeshAsset) -> Result<Vec<SurfaceTria
     Ok(result)
 }
 
-/// The surface of a geometry in a valid scene, in entity coordinates.
-pub(crate) fn triangles<'a>(
+/// Surfaces of the geometry in a valid scene. Each mesh asset is triangulated once,
+/// however many entities use it.
+pub(crate) struct Surfaces<'a> {
     scene: &'a Scene,
-    geometry: &Geometry,
-) -> Result<Vec<SurfaceTriangle<'a>>> {
-    if let Geometry::Asset { id } = geometry {
-        return asset_triangles(id, &scene.mesh_assets[id]);
+    assets: BTreeMap<&'a str, Rc<[SurfaceTriangle<'a>]>>,
+}
+
+impl<'a> Surfaces<'a> {
+    pub(crate) fn new(scene: &'a Scene) -> Self {
+        Self {
+            scene,
+            assets: BTreeMap::new(),
+        }
     }
-    Ok(quads(geometry)
+
+    /// Triangles in entity coordinates.
+    pub(crate) fn triangles(&mut self, geometry: &Geometry) -> Result<Rc<[SurfaceTriangle<'a>]>> {
+        let Geometry::Asset { id } = geometry else {
+            return Ok(primitive_triangles(geometry).into());
+        };
+        let (id, asset) = self
+            .scene
+            .mesh_assets
+            .get_key_value(id)
+            .expect("validated asset");
+        if let Some(found) = self.assets.get(id.as_str()) {
+            return Ok(found.clone());
+        }
+        let found: Rc<[_]> = asset_triangles(id, asset)?.into();
+        self.assets.insert(id, found.clone());
+        Ok(found)
+    }
+}
+
+fn primitive_triangles<'a>(geometry: &Geometry) -> Vec<SurfaceTriangle<'a>> {
+    quads(geometry)
         .into_iter()
         .flat_map(|quad| {
             [[0, 1, 2], [0, 2, 3]].map(|indices| SurfaceTriangle {
@@ -170,7 +199,7 @@ pub(crate) fn triangles<'a>(
                 material: None,
             })
         })
-        .collect())
+        .collect()
 }
 
 /// Material binding resolved against the scene, including the preview default.
@@ -238,6 +267,7 @@ impl PreparedScene {
             .collect();
         let mut meshes = BTreeMap::new();
         let mut colliders = Vec::new();
+        let mut surfaces = Surfaces::new(scene);
         for (id, entity) in &scene.entities {
             let EntityKind::Mesh { geometry, material } = &entity.content else {
                 continue;
@@ -251,7 +281,7 @@ impl PreparedScene {
                 max: DVec3::splat(f64::NEG_INFINITY),
                 triangles: Vec::new(),
             };
-            for triangle in triangles(scene, geometry)? {
+            for triangle in surfaces.triangles(geometry)?.iter() {
                 let points = triangle.points.map(|p| matrix.transform_point3(p));
                 let [a, b, c] = points;
                 let edge1 = b - a;
