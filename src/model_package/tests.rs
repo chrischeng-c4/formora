@@ -47,6 +47,37 @@ fn failure(error: Failure, code: ErrorCode) {
     }
 }
 
+/// The scene model reads polygon scenes, but consumers of this fixed profile do not.
+#[test]
+fn fields_outside_the_triangle_profile_stay_invalid() {
+    let identity =
+        json!({"translation":[0,0,0],"euler":[0,0,0],"quaternion_wxyz":[1,0,0,0],"scale":[1,1,1]});
+    for (path, field, value) in [
+        ("", "object_context", json!({})),
+        ("", "authoring_context", Value::Null),
+        ("/mesh_assets/mesh", "edges", json!({})),
+        ("/mesh_assets/mesh", "smooth_triangles", json!(["face"])),
+        (
+            "/mesh_assets/mesh/triangles/face",
+            "corner_colors",
+            Value::Null,
+        ),
+        ("/entities/part/transform", "precision", json!("f64")),
+        ("/entities/part/transform", "delta", identity),
+        (
+            "/entities/part/transform",
+            "rotation",
+            json!({"kind":"euler","angles":[0,0,0]}),
+        ),
+    ] {
+        let mut source = scene();
+        source.pointer_mut(path).unwrap()[field] = value;
+        let error = validate(&source, |_| {}).unwrap_err();
+        assert!(error.error.message.contains(field), "{:?}", error.error);
+        failure(error, ErrorCode::InvalidScene);
+    }
+}
+
 #[test]
 fn preserves_source_bytes_signed_zero_unused_vertices_and_all_slots() {
     let mut source = scene();
