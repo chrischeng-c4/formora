@@ -3,4 +3,5 @@ mod buffers;
 mod render;
 
 pub use crate::geometry as math;
+pub(crate) use render::NO_ADAPTER;
 pub use render::{PreparedLighting, PreparedScene, Renderer, render_png};

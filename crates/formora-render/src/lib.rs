@@ -8,6 +8,7 @@ pub mod headless;
 pub mod material_project;
 #[cfg(feature = "render")]
 pub mod material_renderer;
+pub mod operations;
 #[cfg(feature = "preview")]
 pub mod pbr_renderer;
 #[cfg(feature = "preview")]
