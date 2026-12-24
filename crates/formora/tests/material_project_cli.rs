@@ -330,7 +330,7 @@ fn schema_cli_matches_frozen_bundle_and_bad_request_never_starts_import() {
         .unwrap();
     assert!(output.status.success());
     assert_eq!(
-        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()["result"],
         serde_json::from_str::<Value>(include_str!(
             "../../../schemas/material-project/contracts.json"
         ))

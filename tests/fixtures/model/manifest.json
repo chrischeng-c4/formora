@@ -1,0 +1,18 @@
+{
+ "manifest_schema_version": 1,
+ "scene_file": "model.scene.json",
+ "scene_sha256": "11411699b1b6f2f416a68534674bb3aef0fad634ffd0e33c1ce1901de0534c0b",
+ "scene_schema_version": 1,
+ "scene_profile": "formora-static-triangles-main-v1",
+ "producer_commit": "5761e683b01bb82e5efc3cfc931e40a3cc55a8c2",
+ "roots": [
+  "root"
+ ],
+ "meters_per_unit": 1.0,
+ "up_axis": "Z",
+ "coordinate_system": "right_handed",
+ "capabilities": [
+  "triangle_meshes"
+ ],
+ "display_exports": []
+}

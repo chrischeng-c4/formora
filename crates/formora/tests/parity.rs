@@ -11,30 +11,6 @@ const BLENDER: &str = "https://docs.blender.org/manual/en/5.2/modeling/bevel.htm
 const UNREAL: &str =
     "https://dev.epicgames.com/documentation/unreal-engine/bevel?application_version=5.8";
 
-const COMMANDS: [&str; 21] = [
-    "scene init",
-    "scene inspect",
-    "scene apply",
-    "scene serve",
-    "scene schema",
-    "scene diagnose",
-    "mcp",
-    "preview",
-    "render",
-    "render-glb",
-    "preview-glb",
-    "model schema",
-    "model import",
-    "material schema",
-    "material inspect",
-    "material sample",
-    "material import",
-    "baseline check",
-    "parity check",
-    "parity list",
-    "usd export",
-];
-
 // The tests that the fixture rows can name.
 const SAMPLE: &str = r#"
 #[test]
@@ -135,7 +111,7 @@ fn with(mut row: Value, field: &str, value: Value) -> Value {
 
 fn done(id: &str) -> Value {
     let row = with(row(id), "status", json!("done"));
-    let row = with(row, "operations", json!(["scene apply", "scene_apply"]));
+    let row = with(row, "operations", json!(["scene.create", "ops.list"]));
     with(row, "tests", json!(["tests/sample.rs::proves_it"]))
 }
 
@@ -207,7 +183,10 @@ fn a_done_row_needs_an_operation_that_the_binary_has() {
         json!([]),
         json!(["mesh.bevel"]),
         json!(["scene"]),
-        json!(["scene_apply", "scene apply "]),
+        json!(["scene.create", "scene.create "]),
+        // The old commands and MCP tools are not operations.
+        json!(["scene apply"]),
+        json!(["scene_apply"]),
     ] {
         let fixture = Fixture::new(&[with(done("mesh.bevel"), "operations", operations.clone())]);
         assert_eq!(
@@ -566,25 +545,11 @@ fn a_wrong_command_line_exits_64_without_a_document() {
 }
 
 #[test]
-fn operations_are_exactly_the_commands_and_mcp_tools_of_the_binary() {
-    let mut expected: BTreeSet<String> = COMMANDS.iter().map(|c| c.to_string()).collect();
-    for tool in formora::agent::tools().as_array().unwrap() {
-        expected.insert(tool["name"].as_str().unwrap().into());
-    }
+fn operations_are_exactly_the_registered_ones() {
+    let registry = formora::operations::registry().unwrap();
+    let expected: BTreeSet<String> = registry.iter().map(|o| o.name().to_owned()).collect();
+    assert!(expected.contains("scene.create"));
     assert_eq!(formora::parity::operations(), expected);
-    // Each command is one that the binary parses: it gets as far as its options.
-    for command in COMMANDS {
-        let mut args: Vec<_> = command.split(' ').collect();
-        args.push("--no-such-option");
-        let output = formora(&args);
-        assert_eq!(output.status.code(), Some(64), "{command}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let reason = stderr.lines().next().unwrap_or_default();
-        assert!(
-            reason.contains("--no-such-option"),
-            "{command} is not a command: {reason}"
-        );
-    }
 }
 
 fn repository_file(path: &str) -> String {
