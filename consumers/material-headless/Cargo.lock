@@ -273,15 +273,25 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 name = "formora"
 version = "0.0.0"
 dependencies = [
- "bytemuck",
+ "formora-core",
+ "formora-mesh",
+ "formora-render",
  "fs2",
  "glam",
- "png",
  "schemars",
  "serde",
  "serde_json",
  "sha2",
- "wgpu",
+]
+
+[[package]]
+name = "formora-core"
+version = "0.0.0"
+dependencies = [
+ "glam",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -291,6 +301,31 @@ dependencies = [
  "formora",
  "pollster",
  "serde_json",
+]
+
+[[package]]
+name = "formora-mesh"
+version = "0.0.0"
+dependencies = [
+ "formora-core",
+ "glam",
+ "serde",
+]
+
+[[package]]
+name = "formora-render"
+version = "0.0.0"
+dependencies = [
+ "bytemuck",
+ "formora-core",
+ "formora-mesh",
+ "glam",
+ "png",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+ "wgpu",
 ]
 
 [[package]]

@@ -1,39 +1,35 @@
-[package]
-name = "formora"
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["consumers/material-headless"]
+
+[workspace.package]
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.85"
 publish = false
 license = "MIT"
-description = "Agent-operated 3D creation and runtime"
 
-[features]
-default = []
-render = ["dep:wgpu"]
-preview = ["render", "dep:arboard", "dep:pollster", "dep:winit"]
-
-[dependencies]
+[workspace.dependencies]
+arboard = { version = "3.6", default-features = false }
+bytemuck = { version = "1", features = ["derive"] }
+formora-core = { path = "crates/formora-core" }
+formora-mesh = { path = "crates/formora-mesh" }
+formora-render = { path = "crates/formora-render" }
 fs2 = "0.4"
+glam = "0.34"
+naga = { version = "26.0.0", features = ["wgsl-in"] }
+png = "0.18"
+pollster = "0.4"
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
-bytemuck = { version = "1", features = ["derive"] }
-arboard = { version = "3.6", default-features = false, optional = true }
-glam = "0.34"
-png = "0.18"
-pollster = { version = "0.4", optional = true }
-wgpu = { version = "26.0.1", default-features = false, features = ["std", "parking_lot", "metal", "vulkan", "dx12", "wgsl"], optional = true }
-winit = { version = "0.30.12", optional = true }
+wgpu = { version = "26.0.1", default-features = false, features = ["std", "parking_lot", "metal", "vulkan", "dx12", "wgsl"] }
+winit = "0.30.12"
 
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "forbid"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = "warn"
-
-[dev-dependencies]
-naga = { version = "26.0.0", features = ["wgsl-in"] }
-
-[workspace]
-exclude = ["consumers/material-headless"]

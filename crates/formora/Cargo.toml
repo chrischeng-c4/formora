@@ -1,0 +1,35 @@
+[package]
+name = "formora"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Agent-operated 3D creation and runtime"
+
+[features]
+default = []
+render = ["formora-render/render"]
+preview = ["render", "formora-render/preview", "dep:arboard", "dep:pollster", "dep:winit"]
+
+[dependencies]
+arboard = { workspace = true, optional = true }
+formora-core.workspace = true
+formora-mesh.workspace = true
+formora-render.workspace = true
+fs2.workspace = true
+glam.workspace = true
+pollster = { workspace = true, optional = true }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+winit = { workspace = true, optional = true }
+
+[dev-dependencies]
+bytemuck.workspace = true
+naga.workspace = true
+png.workspace = true
+
+[lints]
+workspace = true
