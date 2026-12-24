@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import json
 import math
 import os
@@ -146,28 +147,54 @@ _held_signal: int | None = None  # a signal that arrived meanwhile, raised again
 _print_lock = threading.Lock()
 
 
+def _child_finder() -> Callable[[int], list[int]]:
+    """How to list the children of a process. It starts no program where the system permits that:
+    on a busy machine `ps` has taken more than ten seconds."""
+    if sys.platform == "darwin":
+        list_children = ctypes.CDLL(None).proc_listchildpids
+        list_children.argtypes = (ctypes.c_int, ctypes.c_void_p, ctypes.c_int)
+
+        def children(pid: int) -> list[int]:
+            size = 256
+            while True:
+                pids = (ctypes.c_int * size)()
+                count = list_children(pid, pids, ctypes.sizeof(pids))
+                if count < size:
+                    return pids[: max(count, 0)]
+                size *= 2
+
+        return children
+
+    if Path("/proc/self/stat").exists():
+        rows = []
+        for entry in Path("/proc").iterdir():
+            if entry.name.isdigit():
+                with contextlib.suppress(OSError):
+                    # pid (name) state ppid ... and the name can hold spaces and brackets.
+                    parent = (entry / "stat").read_text(errors="replace").rpartition(")")[2].split()[1]
+                    rows.append((int(entry.name), int(parent)))
+    else:
+        listing = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True).stdout
+        rows = [(int(pid), int(parent)) for pid, parent in map(str.split, listing.splitlines())]
+    known: dict[int, list[int]] = {}
+    for pid, parent in rows:
+        known.setdefault(parent, []).append(pid)
+    return lambda pid: known.get(pid, [])
+
+
 def _process_tree(pid: int) -> list[int]:
     """`pid` and its descendants, also those that left its process group."""
-    try:
-        listing = subprocess.run(
-            ["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=10
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return [pid]
-    children: dict[int, list[int]] = {}
-    for line in listing.splitlines():
-        child, parent = map(int, line.split())
-        children.setdefault(parent, []).append(child)
+    children = _child_finder()
     tree = [pid]
     for member in tree:
-        tree.extend(children.get(member, []))
+        tree.extend(children(member))
     return tree
 
 
-def _kill(send: Callable[[int, int], None], pid: int) -> None:
+def _send(send: Callable[[int, int], None], pid: int, number: int) -> None:
     # macOS answers EPERM for a group that holds only processes that have ended.
     with contextlib.suppress(ProcessLookupError, PermissionError):
-        send(pid, signal.SIGKILL)
+        send(pid, number)
 
 
 def _end_tree(pid: int) -> None:
@@ -175,10 +202,16 @@ def _end_tree(pid: int) -> None:
     if os.name == "nt":
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
         return
-    # The list is made first: after a parent ends, its children no longer name it.
-    for member in _process_tree(pid):
-        _kill(os.killpg, member)
-        _kill(os.kill, member)
+    # Nobody ends before the list is complete: the children of an ended process no longer name it.
+    # A stopped process starts no others, so the list is complete when it has nobody new.
+    stopped: list[int] = []
+    while new := [member for member in _process_tree(pid) if member not in stopped]:
+        for member in new:
+            _send(os.kill, member, signal.SIGSTOP)
+        stopped += new
+    for member in stopped:
+        _send(os.killpg, member, signal.SIGKILL)
+        _send(os.kill, member, signal.SIGKILL)
 
 
 def _tail(file: IO[bytes], keep: int) -> bytes:
@@ -231,7 +264,7 @@ def _execute(
         try:
             exit_code: int | None = process.wait(timeout)
             if os.name != "nt":
-                _kill(os.killpg, process.pid)
+                _send(os.killpg, process.pid, signal.SIGKILL)
         except subprocess.TimeoutExpired:
             _end_tree(process.pid)
             process.wait()
