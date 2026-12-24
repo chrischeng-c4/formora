@@ -1,0 +1,1787 @@
+[
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Read the CPU material project, source, request and receipt schemas.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "title": "SchemaRequest",
+      "type": "object"
+    },
+    "name": "material_project_schema"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Validate a CPU texture project and all raw resource hashes. No scene/game state changes or GPU.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "expected_project_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "project": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "expected_project_sha256"
+      ],
+      "title": "InspectRequest",
+      "type": "object"
+    },
+    "name": "material_inspect"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Sample explicit texture-space UV points on a bound source face using nearest/clamp/srgb. No rendering or scene/game changes.",
+    "inputSchema": {
+      "$defs": {
+        "Face": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "polygon",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "triangle",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Query": {
+          "additionalProperties": false,
+          "properties": {
+            "entity": {
+              "type": "string"
+            },
+            "face": {
+              "$ref": "#/$defs/Face"
+            },
+            "uv": {
+              "description": "Texture-space coordinates, not a world-space or projected pixel position.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "entity",
+            "face",
+            "uv"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "expected_project_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "project": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "samples": {
+          "items": {
+            "$ref": "#/$defs/Query"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "project",
+        "expected_project_sha256",
+        "samples"
+      ],
+      "title": "SampleRequest",
+      "type": "object"
+    },
+    "name": "material_sample"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Validate and copy exact polygon source, PNG and descriptor bytes to a NEW owned project directory. Check ok before adoption. Never overwrite output or change the open scene/game save.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "expected_project_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "output": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "project": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "expected_project_sha256",
+        "output"
+      ],
+      "title": "ImportRequest",
+      "type": "object"
+    },
+    "name": "material_import"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Read the model package manifest, request, and receipt schemas. No model or game state changes.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "title": "SchemaRequest",
+      "type": "object"
+    },
+    "name": "model_package_schema"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Validate and copy a static main-profile model package to a NEW owned directory. Check the returned receipt ok flag. Never overwrites an existing output or changes this scene/game save. No GPU is used.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "expected_manifest_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "manifest": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "output": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "manifest",
+        "expected_manifest_sha256",
+        "output"
+      ],
+      "title": "ImportRequest",
+      "type": "object"
+    },
+    "name": "model_import"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Inspect the current scene, one entity, or one mesh_asset. With an entity, world adds its world_matrix (rows) and world_vertices. With a mesh_asset, tessellate adds the triangles of its polygons and diagnostics for polygons without a clean triangulation. No changes are made.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "entity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mesh_asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tessellate": {
+          "default": false,
+          "description": "With a mesh asset: add the triangles of its polygons and diagnostics.",
+          "type": "boolean"
+        },
+        "world": {
+          "default": false,
+          "description": "With an entity: add its world matrix and the world position of its vertices.",
+          "type": "boolean"
+        }
+      },
+      "title": "InspectRequest",
+      "type": "object"
+    },
+    "name": "scene_inspect"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Check the current scene as the preview prepares it, on the CPU: validation, transforms, camera and with geometry the f32 vertices, their bounds and digest. Read passed and checks; a failed check is not a tool error. No GPU and no changes.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "geometry": {
+          "default": false,
+          "description": "Build the f32 vertices of the preview, without a GPU.",
+          "type": "boolean"
+        },
+        "height": {
+          "default": 800,
+          "description": "Image height in pixels, for the camera.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "default": 1280,
+          "description": "Image width in pixels, for the camera.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "world": {
+          "default": false,
+          "description": "Add the row-major world matrices. Their digest is always reported.",
+          "type": "boolean"
+        }
+      },
+      "title": "DiagnoseRequest",
+      "type": "object"
+    },
+    "name": "scene_diagnose"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Write the current scene, or the entities ids with their descendants, as a static USD ASCII (.usda) file. Meshes, hierarchy, materials, cameras and lights; metres, Z up. Read warnings for the data that the file does not hold. The scene does not change. An existing output needs overwrite.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "description": "Entity IDs, each written with its descendants. Without it, the whole scene.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "output": {
+          "description": "The file to write. It ends in `.usda`.",
+          "type": "string"
+        },
+        "overwrite": {
+          "default": false,
+          "description": "Replace an existing output. The scene file is never replaced.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "output"
+      ],
+      "title": "ExportRequest",
+      "type": "object"
+    },
+    "name": "usd_export"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Apply one atomic command batch at expected_revision. Every command must leave a valid scene. Success is saved before returning. The reply lists diagnostics for polygons of added or changed mesh assets; a self_intersecting_polygon stops render and runtime until it is fixed. Query the scene first to obtain its revision.",
+    "inputSchema": {
+      "$defs": {
+        "Annotation": {
+          "additionalProperties": false,
+          "properties": {
+            "entity": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "position": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "position",
+            "text"
+          ],
+          "type": "object"
+        },
+        "Channels": {
+          "additionalProperties": false,
+          "description": "Every stored rotation channel. Only the channel of `mode` turns the entity.",
+          "properties": {
+            "axis_angle": {
+              "description": "Angle in radians, then the X/Y/Z axis. The axis length has no effect.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            "euler": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "mode": {
+              "$ref": "#/$defs/RotationMode"
+            },
+            "quaternion_wxyz": {
+              "description": "W/X/Y/Z order. The length has no effect.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            }
+          },
+          "required": [
+            "mode",
+            "euler",
+            "quaternion_wxyz",
+            "axis_angle"
+          ],
+          "type": "object"
+        },
+        "Command": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "asset": {
+                  "$ref": "#/$defs/MeshAsset"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "operation": {
+                  "const": "set_mesh_asset",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation",
+                "id",
+                "asset"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "operation": {
+                  "const": "set_mesh_vertices",
+                  "type": "string"
+                },
+                "positions": {
+                  "additionalProperties": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "operation",
+                "id",
+                "positions"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "operation": {
+                  "const": "delete_mesh_asset",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation",
+                "id"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "entity": {
+                  "$ref": "#/$defs/Entity"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "operation": {
+                  "const": "create_entity",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation",
+                "id",
+                "entity"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "operation": {
+                  "const": "set_transform",
+                  "type": "string"
+                },
+                "transform": {
+                  "$ref": "#/$defs/Transform"
+                }
+              },
+              "required": [
+                "operation",
+                "id",
+                "transform"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "operation": {
+                  "const": "delete_entity",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation",
+                "id"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "material": {
+                  "$ref": "#/$defs/Material"
+                },
+                "operation": {
+                  "const": "set_material",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation",
+                "id",
+                "material"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "operation": {
+                  "const": "set_active_camera",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "closed_rotation": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                "duration_seconds": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "entity": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "open_rotation": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                "operation": {
+                  "const": "create_door",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation",
+                "id",
+                "entity",
+                "closed_rotation",
+                "open_rotation",
+                "duration_seconds"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "duration_seconds": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "operation": {
+                  "const": "set_door_duration",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation",
+                "id",
+                "duration_seconds"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "boolean"
+                },
+                "operation": {
+                  "const": "trigger_door",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation",
+                "id",
+                "open"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "operation": {
+                  "const": "advance",
+                  "type": "string"
+                },
+                "seconds": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "operation",
+                "seconds"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "annotation": {
+                  "$ref": "#/$defs/Annotation"
+                },
+                "operation": {
+                  "const": "annotate",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operation",
+                "annotation"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Component": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "domain": {
+                  "const": "vertex",
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "domain",
+                "id"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "domain": {
+                  "const": "edge",
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "domain",
+                "id"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "domain": {
+                  "const": "face",
+                  "type": "string"
+                },
+                "face": {
+                  "$ref": "#/$defs/FaceRef"
+                }
+              },
+              "required": [
+                "domain",
+                "face"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Delta": {
+          "additionalProperties": false,
+          "description": "A second set of channels on top of the normal ones: translations add, scales\nmultiply, and the delta rotation turns the result of the normal rotation.",
+          "properties": {
+            "euler": {
+              "description": "Used when the normal rotation is an Euler rotation, in the same order.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "quaternion_wxyz": {
+              "description": "Used when the normal rotation is a quaternion. W/X/Y/Z order, any length.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            "scale": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "translation": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "translation",
+            "euler",
+            "quaternion_wxyz",
+            "scale"
+          ],
+          "type": "object"
+        },
+        "Domain": {
+          "enum": [
+            "vertex",
+            "edge",
+            "face"
+          ],
+          "type": "string"
+        },
+        "Editing": {
+          "additionalProperties": false,
+          "properties": {
+            "active_face": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FaceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "hidden": {
+              "$ref": "#/$defs/Elements",
+              "default": {
+                "edges": [],
+                "faces": [],
+                "vertices": []
+              }
+            },
+            "history": {
+              "default": [],
+              "description": "Selected components in the order of selection.",
+              "items": {
+                "$ref": "#/$defs/Component"
+              },
+              "type": "array"
+            },
+            "mode": {
+              "default": [
+                "vertex"
+              ],
+              "items": {
+                "$ref": "#/$defs/Domain"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "preview": {
+              "description": "Whether an editor should highlight the selection.",
+              "type": "boolean"
+            },
+            "selected": {
+              "$ref": "#/$defs/Elements",
+              "default": {
+                "edges": [],
+                "faces": [],
+                "vertices": []
+              }
+            }
+          },
+          "type": "object"
+        },
+        "Elements": {
+          "additionalProperties": false,
+          "properties": {
+            "edges": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "faces": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/FaceRef"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "vertices": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "type": "object"
+        },
+        "Entity": {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "$ref": "#/$defs/EntityKind"
+            },
+            "name": {
+              "type": "string"
+            },
+            "parent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "transform": {
+              "$ref": "#/$defs/Transform"
+            }
+          },
+          "required": [
+            "name",
+            "transform",
+            "content"
+          ],
+          "type": "object"
+        },
+        "EntityKind": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "empty",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "geometry": {
+                  "$ref": "#/$defs/Geometry"
+                },
+                "kind": {
+                  "const": "mesh",
+                  "type": "string"
+                },
+                "material": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "geometry"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "far": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "kind": {
+                  "const": "camera",
+                  "type": "string"
+                },
+                "near": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "vertical_fov_degrees": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "kind",
+                "vertical_fov_degrees",
+                "near",
+                "far"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "color": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "intensity": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "kind": {
+                  "const": "light",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "color",
+                "intensity"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "EulerOrder": {
+          "description": "The first letter names the axis that turns first. All axes are fixed parent axes.",
+          "enum": [
+            "xyz",
+            "xzy",
+            "yxz",
+            "yzx",
+            "zxy",
+            "zyx"
+          ],
+          "type": "string"
+        },
+        "FaceRef": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "polygon",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "triangle",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Geometry": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "cube",
+                  "type": "string"
+                },
+                "size": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "size"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "plane",
+                  "type": "string"
+                },
+                "size": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "size"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "asset",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "IntegerAttributes": {
+          "additionalProperties": false,
+          "description": "Attribute name, then element ID, then value. Each attribute covers every element.",
+          "properties": {
+            "edges": {
+              "$ref": "#/$defs/Named3",
+              "default": {}
+            },
+            "polygons": {
+              "$ref": "#/$defs/Named3",
+              "default": {}
+            },
+            "triangles": {
+              "$ref": "#/$defs/Named3",
+              "default": {}
+            },
+            "vertices": {
+              "$ref": "#/$defs/Named3",
+              "default": {}
+            }
+          },
+          "type": "object"
+        },
+        "Material": {
+          "additionalProperties": false,
+          "properties": {
+            "base_color": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            "metallic": {
+              "format": "double",
+              "type": "number"
+            },
+            "roughness": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "base_color",
+            "roughness",
+            "metallic"
+          ],
+          "type": "object"
+        },
+        "MeshAsset": {
+          "additionalProperties": false,
+          "properties": {
+            "active_material_index": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "diagnostics": {
+              "description": "Codes that the generator of the mesh reported.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "edge_seams": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "edges": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "description": "Every side of a polygon needs an edge. Other edges are loose.",
+              "type": "object"
+            },
+            "editing": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Editing"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "integer_attributes": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IntegerAttributes"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "material_slots": {
+              "items": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": "array"
+            },
+            "polygons": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Polygon"
+              },
+              "type": "object"
+            },
+            "recipe": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PrimitiveRecipe"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "smooth_triangles": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "triangles": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Triangle"
+              },
+              "type": "object"
+            },
+            "uv_layout": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UvLayout"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "vertex_groups": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "vertex_weights": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Named"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Vertex ID, then vertex group, then weight from 0 to 1."
+            },
+            "vertices": {
+              "additionalProperties": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "vertices",
+            "triangles",
+            "material_slots"
+          ],
+          "type": "object"
+        },
+        "Named": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Named2"
+          },
+          "description": "A map with unique keys that can be the value of another map.",
+          "type": "object"
+        },
+        "Named2": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "A map with unique keys that can be the value of another map.",
+          "type": "object"
+        },
+        "Named3": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Named4"
+          },
+          "description": "A map with unique keys that can be the value of another map.",
+          "type": "object"
+        },
+        "Named4": {
+          "additionalProperties": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "description": "A map with unique keys that can be the value of another map.",
+          "type": "object"
+        },
+        "Polygon": {
+          "additionalProperties": false,
+          "description": "A face with three corners or more. Every list has one value for each corner,\nin the same order as vertices.",
+          "properties": {
+            "corner_colors": {
+              "description": "Linear RGBA with straight alpha. It replaces the base color of the material.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "corner_normals": {
+              "description": "Unit vectors. A zero vector uses the polygon normal.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "material_slot": {
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "normal": {
+              "description": "Authored face normal. Without it, the shape gives the normal.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "smooth": {
+              "type": "boolean"
+            },
+            "uv_layers": {
+              "additionalProperties": {
+                "items": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            "vertices": {
+              "description": "Counterclockwise when seen from the front.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "vertices",
+            "uv_layers",
+            "smooth"
+          ],
+          "type": "object"
+        },
+        "Precision": {
+          "description": "The precision that the source program used. Formora keeps the value and always\ncalculates in f64.",
+          "enum": [
+            "f32",
+            "f64"
+          ],
+          "type": "string"
+        },
+        "PrimitiveRecipe": {
+          "additionalProperties": false,
+          "description": "How a generated mesh was made. Formora keeps the parameters as they are.",
+          "properties": {
+            "creation_frame": true,
+            "edited": {
+              "description": "The mesh changed after it was generated, so building it again loses changes.",
+              "type": "boolean"
+            },
+            "max_components": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "primitive": true
+          },
+          "required": [
+            "primitive",
+            "max_components",
+            "edited"
+          ],
+          "type": "object"
+        },
+        "RotationAngles": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "angles": {
+                  "description": "Radians about X, Y and Z, whatever the order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "kind": {
+                  "const": "euler",
+                  "type": "string"
+                },
+                "order": {
+                  "$ref": "#/$defs/EulerOrder",
+                  "default": "xyz"
+                }
+              },
+              "required": [
+                "kind",
+                "angles"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "axis": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "kind": {
+                  "const": "axis_angle",
+                  "type": "string"
+                },
+                "radians": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "kind",
+                "axis",
+                "radians"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "channels": {
+                  "$ref": "#/$defs/Channels"
+                },
+                "kind": {
+                  "const": "channels",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "channels"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "RotationMode": {
+          "enum": [
+            "xyz",
+            "xzy",
+            "yxz",
+            "yzx",
+            "zxy",
+            "zyx",
+            "quaternion",
+            "axis_angle"
+          ],
+          "type": "string"
+        },
+        "Transform": {
+          "additionalProperties": false,
+          "properties": {
+            "delta": {
+              "$ref": "#/$defs/Delta"
+            },
+            "precision": {
+              "$ref": "#/$defs/Precision"
+            },
+            "rotation": {
+              "$ref": "#/$defs/TransformRotation",
+              "description": "Coordinates use metres and a right-handed Z-up space."
+            },
+            "scale": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "translation": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "translation",
+            "rotation",
+            "scale"
+          ],
+          "type": "object"
+        },
+        "TransformRotation": {
+          "anyOf": [
+            {
+              "description": "Unit quaternion, x/y/z/w order.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            {
+              "$ref": "#/$defs/RotationAngles"
+            }
+          ]
+        },
+        "Triangle": {
+          "additionalProperties": false,
+          "properties": {
+            "corner_colors": {
+              "description": "Linear RGBA with straight alpha. It replaces the base color of the material.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "corner_normals": {
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "material_slot": {
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "uv_layers": {
+              "additionalProperties": {
+                "items": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "description": "One value for each corner, in the same order as vertices.",
+              "type": "object"
+            },
+            "vertices": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "vertices",
+            "uv_layers"
+          ],
+          "type": "object"
+        },
+        "UvLayout": {
+          "additionalProperties": false,
+          "description": "The UV layers that every face has, in display order.",
+          "properties": {
+            "active": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "layers"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "commands": {
+          "items": {
+            "$ref": "#/$defs/Command"
+          },
+          "type": "array"
+        },
+        "expected_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_revision",
+        "commands"
+      ],
+      "title": "ApplyRequest",
+      "type": "object"
+    },
+    "name": "scene_apply"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Undo the last successful batch in this process. The restored scene is saved with a new revision. Undo history is not kept across process restarts.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_revision"
+      ],
+      "title": "UndoRequest",
+      "type": "object"
+    },
+    "name": "scene_undo"
+  }
+]
