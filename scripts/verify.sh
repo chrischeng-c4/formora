@@ -32,7 +32,7 @@ if ! [[ "$at_once" =~ ^[1-9][0-9]?$ ]]; then
   exit 64
 fi
 for lane in "${lanes[@]}"; do
-  if [[ " ${all_lanes[*]} " != *" $lane "* ]]; then
+  if [[ "$lane" == *[[:space:]]* || " ${all_lanes[*]} " != *" $lane "* ]]; then
     echo "unknown lane: $lane (known: ${all_lanes[*]})" >&2
     exit 64
   fi

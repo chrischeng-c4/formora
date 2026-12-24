@@ -73,11 +73,18 @@ class Lanes(unittest.TestCase):
         self.assertRegex(run.stdout, r"clippy +FAILED")
         self.assertRegex(run.stdout, r"test +passed")
 
+    def test_each_call_of_cargo_can_be_replaced(self):
+        lanes = ["format", "features", "consumer_test", "consumer_clippy", "consumer_gpu"]
+        run, calls = self.verify(*lanes, VERIFY_LANES="9")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(len(calls), 2 * (2 + 8 + 1 + 1 + 1))
+
     def test_a_wrong_number_or_name_runs_nothing(self):
         for lanes, environment in [
             (["clippy"], {"VERIFY_LANES": "0"}),
             (["clippy"], {"VERIFY_LANES": "two"}),
             (["clippy", "clipy"], {}),
+            (["clippy test"], {}),
         ]:
             run, calls = self.verify(*lanes, **environment)
             self.assertEqual((run.returncode, calls), (64, []), run.stderr)
