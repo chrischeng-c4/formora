@@ -122,7 +122,11 @@ fn inspect(cx: &mut QueryContext, input: Inspect) -> Result<Inspection> {
     };
     // The answer of the request has no place for the code of a damaged asset.
     match (&request.entity, &request.mesh_asset) {
-        (None, None) => scene.read_meshes()?,
+        // This also checks each mesh. The registry passed over those that nobody had read.
+        (None, None) => scene
+            .mesh_assets
+            .keys()
+            .try_for_each(|id| scene.mesh(id).map(drop))?,
         (None, Some(id)) => drop(scene.mesh(id)?),
         (Some(id), _) if request.world => read_mesh_of(scene, id)?,
         (Some(_), _) => {}

@@ -99,7 +99,7 @@ For version control, commit `project.json` and `assets/`, and leave out `history
 
 `history/` belongs to the exact bytes of `project.json`. If the file was changed in another way, for example by hand or by a checkout,
 the history does not apply any more, and the next edit starts a new one. The same holds if `history/` was deleted or is damaged:
-the project opens, and undo gives `history.empty`. If only one step is damaged, the history ends there.
+the project opens, and undo gives `history.empty`. If only one step is damaged, or has more than 256 MiB, the history ends there.
 `undo_steps` and `redo_steps` count the steps whose files are there with the right size. Damage inside such a file is found when the step is used.
 If something else has the name `history`, for example a file, reading works and an edit gives `project.io`.
 
