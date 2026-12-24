@@ -20,7 +20,7 @@ The roadmap is on GitHub: one milestone and one epic (issues #1 to #11) for each
 
 ## Order of the work
 
-1. Take an issue whose dependencies are closed. Comment that you start it.
+1. Take an issue whose dependencies are closed. The labels `order:1` to `order:5` come first, in this order. Comment that you start it.
 2. Write or update the page in `docs/`. State units, axes, limits and errors.
 3. If a person will see a window change, update the Claude Design canvas first and wait for the user. CLI output does not need this step.
 4. Write the tests from the acceptance criteria. Run them and see them fail because the behavior is missing. Commit them.
