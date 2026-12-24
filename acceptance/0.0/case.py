@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import sys
 
 # Split so that the provenance check of this repository does not reject this file.
 GPL_HEADER = "// SPDX-License-" + "Identifier: GPL-3.0-or-later\n"
@@ -77,7 +78,11 @@ def parity_unfilled(case):
     # Without the table the step still runs, so that it fails and says why.
     if (case.root / TABLE).is_file():
         table = json.loads((case.root / TABLE).read_text(encoding="utf-8"))
-        row = next(row for row in table["capabilities"] if row["status"] != "done")
+        if not table["capabilities"]:
+            no_row(chain)
+            return
+        # Any row will do: a finished table has only `done` rows, and the copy is overwritten.
+        row = table["capabilities"][0]
         row_id = row["id"]
         row.update(status="done", operations=[], tests=[])
         (chain.dir / TABLE).parent.mkdir(parents=True)
@@ -100,3 +105,10 @@ def parity_unfilled(case):
         check=names_the_row,
         hint=NEEDS_PARITY,
     )
+
+
+def no_row(chain):
+    def fails(output):
+        raise AssertionError(f"{TABLE} has no row, so there is nothing to mark as done")
+
+    chain.step("done-without-operation", [sys.executable, "-c", ""], check=fails)
