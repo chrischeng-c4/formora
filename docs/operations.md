@@ -13,16 +13,16 @@ A field with degrees has a name that ends in `_degrees`.
 ```sh
 formora ops list [--domain scene] [--search "parent"] [--limit 20]
 formora ops describe scene.create
-formora ops run scene.create --project room.json --input '{"id":"floor","kind":"cube","size":[4,3,0.1]}'
-formora scene create --project room.json --id floor --kind cube --size 4,3,0.1     # the same operation
-formora scene delete --project room.json --id floor --dry-run                      # only report the changes
-formora batch --project room.json --input batch.json                               # many operations, all or none
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[4,3,0.1]}'
+formora scene create --project room.formora --id floor --kind cube --size 4,3,0.1     # the same operation
+formora scene delete --project room.formora --id floor --dry-run                      # only report the changes
+formora batch --project room.formora --input batch.json                               # many operations, all or none
 formora scene create --help
 formora scene --help
 ```
 
-`--project` is the scene file, because the project folder does not exist before #127. Make one with
-`formora scene init --scene room.json`. Where #125 speaks of `project.json`, this file is meant.
+`--project` is the folder of [a project](project.md). Make one with `formora project init --project room.formora`,
+or from an old scene file with `formora project migrate --file room.json --project room.formora`.
 
 ### Input
 
@@ -115,7 +115,7 @@ An object is compared by its keys, also `authoring_context` and `object_context`
 
 `--dry-run` runs the operation completely and then saves nothing. The answer has `dry_run: true`, the `changes`, `result`
 and `warnings` of the real call, and the `revision` that the project still has.
-It writes no file, not even the lock file, so it works while another process writes.
+It writes no file and takes no lock, so it works while another process writes.
 An error is the same as without it. An `external` operation writes files by its nature: it fails with `input.unsupported`.
 A query accepts `--dry-run` and changes nothing either way. `--dry-run false` is a normal call.
 
@@ -133,15 +133,14 @@ There, an operation without a project refuses `expect_revision` with `input.unsu
 | Field | Default | Meaning |
 |---|---|---|
 | `operations` | required | 1 to 1000 steps |
-| `operations[].operation` | required | A `query` or `edit` operation other than `batch.run` |
+| `operations[].operation` | required | A `query` or `edit` operation other than `batch.run`, `history.undo`, `history.redo`, `project.init` and `project.migrate` |
 | `operations[].input` | `{}` | The input of that operation. It can have [references](#references). |
 
 The steps run in order. Each one gets the scene that the step before left, and is checked like a single call:
 its input against its schema, and the scene after an edit against the rules of the format.
 So a batch cannot pass through a broken state that a later step would repair.
 The project has to be valid before the first step, also for a batch of `scene.diagnose`; call that one by itself on a broken scene.
-A mesh asset that a step left alone is not checked again. A step still copies the scene, so its time grows with the size of
-the project: about 20 ms for a mesh of 80000 triangles.
+A mesh asset that a step left alone is not copied, checked or saved again.
 A batch with at least one edit raises `revision` by exactly 1 and is one step of undo; a query after the first edit
 already sees the new number. A batch of queries saves nothing.
 
@@ -160,7 +159,7 @@ This `batch.json` for a new project:
 ]}
 ```
 
-gives with `formora batch --project room.json --input batch.json`:
+gives with `formora batch --project room.formora --input batch.json`:
 
 <!-- batch answer -->
 ```json
@@ -188,7 +187,8 @@ starts with `/operations/N`, where `N` counts from 0:
 |---|---|
 | `/operations/N/input/...` | A field of the input of step `N` is wrong. The rest of the path is the path of the single call. |
 | `/operations/N` | The single call would have an empty path, for example `scene.invalid` |
-| `/operations/N/operation` | `op.not_found`, or `input.unsupported` for an `external` operation or `batch.run` |
+| `/assets/...` | An asset of the project is damaged. This path is the same in every call. |
+| `/operations/N/operation` | `op.not_found`, or `input.unsupported` for an operation that a batch does not run |
 | `/operations` | No step (`input.invalid`), or more than 1000 (`limit.exceeded`) |
 
 | Limit | Value | Error |
@@ -211,7 +211,7 @@ The reference lists those that work.
 | Alias | Operation | Comes with |
 |---|---|---|
 | `batch` | `batch.run` | now |
-| `undo`, `redo` | `history.undo`, `history.redo` | #127 |
+| `undo`, `redo` | `history.undo`, `history.redo` | now |
 | `query` | `scene.query` | #128 |
 | `validate` | `validate.run` | #129 |
 | `serve` | `serve.run` | #131 |
@@ -236,8 +236,9 @@ A panic is a bug.
 | `input.bad_reference` | the reference | A `$ref` in a batch leads to no earlier result |
 | `limit.exceeded` | empty, or the step | A limit of the input, the batch or its results |
 | `project.required` | empty | A Rust caller gave no project. The command line answers `cli.usage` instead. |
-| `project.not_found` | empty | There is no file at `--project` |
-| `project.corrupt` | empty | The file is not JSON, or not a scene document |
+| `project.not_found` | empty | There is no project folder at `--project` |
+| `project.corrupt` | empty, or [a place in the project](project.md#errors) | `project.json` is not a scene document, or an asset is damaged |
+| `schema.unsupported_version` | empty | The project has another `schema_version` |
 | `project.locked` | empty | Another process is writing. Only an edit can get this error: reading takes no lock. |
 | `project.io` | empty | The file system refused the read or the save |
 | `revision.conflict` | empty | The project does not have the revision of `--expect-revision` |
@@ -259,7 +260,7 @@ A word that occurs nowhere excludes the operation. The highest sum is first, and
 
 ### ops.describe
 
-The result has `name`, `summary`, `effect` (`query`, `edit` or `external`), `project` (`required`, `unchecked` or `none`),
+The result has `name`, `summary`, `effect` (`query`, `edit` or `external`), `project` (`required`, `unchecked`, `new` or `none`),
 `input` and `output` (JSON Schemas with units and defaults), and `examples`.
 An example has an `input`, and in `after` the operations that a new project needs first.
 File names in examples are relative to `tests/fixtures` of the repository.
@@ -269,7 +270,7 @@ File names in examples are relative to `tests/fixtures` of the repository.
 ## Notes on some operations
 
 [The reference](reference/operations.md) lists all operations with every field. This section says what the schemas cannot say.
-[Scene diagnose](scene-diagnose.md) and [USD export](usd-export.md) have their own pages.
+[Projects and undo](project.md), [scene diagnose](scene-diagnose.md) and [USD export](usd-export.md) have their own pages.
 
 `material.*` other than `material.set`, `model.*`, `ops.*` and `render.glb` work without a project and refuse `--project`.
 An edit raises `revision` by exactly 1, also when the new value equals the old one.
@@ -331,7 +332,7 @@ Deleting an entity that has children or that something refers to gives `scene.in
 | `ssao` | `true` | Ambient occlusion |
 | `backdrop` | `sky` | `sky` or `studio` |
 
-An output that is the project, or the GLB file itself, gives `input.invalid`, also with `overwrite`.
+An output inside the project folder, or that is the GLB file itself, gives `input.invalid`, also with `overwrite`.
 Both operations are in every build, so that the reference does not depend on it.
 
 | Code | Cause |
@@ -356,7 +357,8 @@ The field `project` of the material requests is `file` here, because `project` i
 ## Old commands
 
 Old commands call the same code as the operations. A command line with `--scene`, `--request` or `--glb` is an old one,
-and its output is unchanged. So `formora scene inspect --scene room.json` and `formora scene inspect --project room.json` both work.
+and its output is unchanged. So `formora scene inspect --scene room.json` and `formora scene inspect --project room.formora` both work.
+The old ones take a scene file, and `--project` takes only a folder.
 
 | Old | Now |
 |---|---|
@@ -371,8 +373,8 @@ and its output is unchanged. So `formora scene inspect --scene room.json` and `f
 | `annotate` | `annotation.add` |
 | several commands in one `scene apply` | `batch.run` |
 | `scene schema` | `ops.list` and `ops.describe`. The old command prints the old MCP tools until #130. |
-| `scene init` | `project.init` (#127) |
-| `scene serve`, MCP `scene_undo` | `serve.run` (#131), `history.undo` (#127) |
+| `scene init` | `project.init`. There is no demo room: use `project.migrate` on the file of `scene init --demo-room`. |
+| `scene serve`, MCP `scene_undo` | `serve.run` (#131), `history.undo` |
 | `usd export --scene` | `usd.export` |
 | `material inspect`, `sample`, `import` with `--request` | `material.inspect`, `material.sample`, `material.import` |
 | `render --scene` | `render.image`. The old command keeps its default of 1280 by 800 and always overwrites. |
@@ -491,10 +493,12 @@ There is no other list to change. If two branches conflict in the reference, do 
 | Constructor | The function receives | It can |
 |---|---|---|
 | `Operation::query` | `&mut QueryContext` | read the scene |
-| `Operation::edit` | `&mut EditContext` | change a copy of the scene |
+| `Operation::edit` | `&mut EditContext` | change a copy of the scene, and add assets |
 | `Operation::external` | `&mut ExternalContext` | read the scene, and write files or use the GPU |
+| `Operation::create` | `&mut QueryContext` without a project | return the scene of a new project |
 
-The constructor of `batch.run` is the fourth, and only for it.
+`batch.run`, `history.undo` and `history.redo` have constructors that only `formora-core` can use.
+Every context reads [assets](project.md#large-data-in-an-operation) with `asset`.
 
 A query cannot get a `&mut Scene`, so a query that changes the project does not compile.
 `QueryContext` also does not tell where the project is saved. Do not write files in a query: the compiler cannot see that.
@@ -550,9 +554,10 @@ In `oneOf` and `anyOf` it follows the variant whose `const` fields match, so tha
 
 `Registry::run` takes a name, a JSON input and a borrowed project, and returns the new scene, the result and the warnings.
 It finds the operation, checks the input against the schema, decodes it, and calls the function with a copy of the scene.
-After an edit it checks the scene and raises `revision`. It does not read or save a file; the frontend does.
+After an edit it checks the scene and raises `revision`. It does not open or save a project.
 
-A frontend calls `Registry::call`, which puts around `run` what every call can have: the expected revision,
+A frontend calls `formora_core::project::call` with the path of the project. It opens the folder, saves the change, and
+holds the lock between them. Inside it, `Registry::call` puts around `run` what every call can have: the expected revision,
 the dry run and the changes. `batch.run` needs what no other operation gets, to run operations. It has its own
 constructor, whose context runs only queries and edits on the scene of the batch, so a query still cannot change a project.
 
@@ -560,7 +565,6 @@ That is the room for the next issues:
 
 | Issue | What it adds, without a change to a registered operation |
 |---|---|
-| #127 | `Project` gets assets, and the access layer in the frontend opens a folder. Operations on the folder itself, for example `history.undo`, get a fourth constructor. |
 | #128 | The contexts offer the evaluated scene |
 | #130, #131 | Queries run at the same time on one borrowed scene |
 | Long operations | The bounds are input fields; the contexts offer the place for saved progress |
