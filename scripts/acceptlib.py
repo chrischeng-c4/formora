@@ -24,7 +24,7 @@ from typing import IO, Any
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TIMEOUT = 60.0
 STATUSES = ("passed", "failed", "skipped", "blocked")
-SETTLE_SECONDS = 0.25  # without a new process before the list of a tree is complete
+SETTLE_SECONDS = 0.25  # without a new process before a list of them is complete
 SHOWN_BYTES = 4096
 OUTPUT_LIMIT = 16 * 1024 * 1024  # of each stream, for a check
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -176,10 +176,10 @@ def _child_finder() -> Callable[[int], list[int]]:
     return lambda pid: known.get(pid, [])
 
 
-def _process_tree(pid: int) -> list[int]:
-    """`pid` and its descendants, also those that left its process group."""
+def _process_trees(roots: list[int]) -> list[int]:
+    """The processes and their descendants, also those that left the process group."""
     children = _child_finder()
-    tree = [pid]
+    tree = list(roots)
     for member in tree:
         tree.extend(children(member))
     return tree
@@ -191,22 +191,27 @@ def _send(send: Callable[[int, int], None], pid: int, number: int) -> None:
         send(pid, number)
 
 
-def _end_tree(pid: int) -> None:
-    """End a process that still runs, and every process that it started."""
+def _end_trees(roots: list[int]) -> None:
+    """End processes that still run, and every process that they started."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+        for pid in roots:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
         return
     # Nobody ends before the list is complete: the children of an ended process no longer name it.
     # A stopped process starts no others, but it first completes a system call that starts one.
-    # So the list is complete when nobody new has appeared for some time.
+    # So the list is complete when a look at the end of a quiet time finds nobody new.
     stopped: list[int] = []
-    complete_at = 0.0
-    while time.monotonic() < complete_at or not stopped:
-        if new := [member for member in _process_tree(pid) if member not in stopped]:
-            for member in new:
-                _send(os.kill, member, signal.SIGSTOP)
+    quiet_until = 0.0
+    while True:
+        quiet = time.monotonic() >= quiet_until
+        new = [member for member in _process_trees(roots) if member not in stopped]
+        if quiet and not new:
+            break
+        for member in new:
+            _send(os.kill, member, signal.SIGSTOP)
+        if new:
             stopped += new
-            complete_at = time.monotonic() + SETTLE_SECONDS
+            quiet_until = time.monotonic() + SETTLE_SECONDS
         time.sleep(0.01)
     for member in stopped:
         _send(os.killpg, member, signal.SIGKILL)
@@ -275,7 +280,7 @@ def _execute(
                 _send(os.killpg, process.pid, signal.SIGKILL)
         except subprocess.TimeoutExpired:
             with _signals_wait():
-                _end_tree(process.pid)
+                _end_trees([process.pid])
             process.wait()
             exit_code = None
         finally:
@@ -442,8 +447,7 @@ def _stop_on_signal(work: Path) -> None:
             if _stopping:
                 return  # the first signal ends everything
             _stopping = True
-            for process in _running:
-                _end_tree(process.pid)
+            _end_trees([process.pid for process in _running])
         shutil.rmtree(work, ignore_errors=True)
         os._exit(128 + number)
 
