@@ -58,6 +58,7 @@ lane_test() {
 lane_binary() {
   cargo build --locked &&
     "$CARGO_TARGET_DIR/debug/formora" baseline check --root . &&
+    "$CARGO_TARGET_DIR/debug/formora" parity check --root . &&
     run_python tools/mcp_smoke.py "$CARGO_TARGET_DIR/debug/formora"
 }
 lane_consumer_test() {
