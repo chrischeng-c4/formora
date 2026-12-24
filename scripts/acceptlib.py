@@ -136,7 +136,7 @@ class Case:
         return [self._binary, *args]
 
 
-# Processes of the steps that run now, so that a signal to the harness can end them.
+# The build or the steps that run now, so that a signal to the harness can end them.
 _running: set[subprocess.Popen[bytes]] = set()
 _running_lock = threading.RLock()
 _stopping = False
@@ -323,10 +323,18 @@ def _build(target: Path, binary: Path) -> str | None:
     environment.setdefault("RUSTUP_TOOLCHAIN", "1.85.0")
     print(f"accept: {shlex.join(command)}", file=sys.stderr, flush=True)
     try:
-        # Standard output holds only results.
-        status = subprocess.run(command, cwd=ROOT, env=environment, stdout=sys.stderr).returncode
+        with _running_lock:
+            # Not a new session, unlike a step: Ctrl-C has to reach cargo too.
+            # Standard output holds only results.
+            process = subprocess.Popen(command, cwd=ROOT, env=environment, stdout=sys.stderr)
+            _running.add(process)
     except OSError as error:
         return f"the build cannot start: {error}"
+    try:
+        status = process.wait()
+    finally:
+        with _running_lock:
+            _running.discard(process)
     if status != 0:
         return f"the build failed with exit code {status}"
     if not binary.is_file():
@@ -356,7 +364,7 @@ def _usage(message: str) -> int:
 
 
 def _stop_on_signal(work: Path) -> None:
-    """Steps have their own process groups, so a signal for the harness does not reach them."""
+    """A signal for the harness alone reaches neither the steps nor the build."""
 
     def stop(number: int, _frame: object) -> None:
         global _stopping

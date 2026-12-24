@@ -22,7 +22,8 @@ Python 3.12 or later and only its standard library.
 | `CARGO`, `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN` | Used by the build | `cargo`, `/tmp/cargo-target/formora-<checkout>/accept`, `1.85.0` |
 
 Without `FORMORA_BIN` the harness runs `cargo build --release --all-features --locked` once, before the first
-step. The build log goes to standard error, and the build has no time limit.
+step. The build log goes to standard error, and the build has no time limit. A signal that stops the harness
+ends the build too.
 
 ## Results
 
@@ -63,7 +64,7 @@ A step that declares `blocked` itself is `blocked` wherever it is.
 | 0 | No step is `failed` or `blocked`. Skipped steps are counted in the summary. |
 | 1 | A step is `failed` or `blocked`, the build failed, or the case is not valid |
 | 64 | Wrong command line, unknown version, a wrong environment value, or no Python 3.12 or later |
-| 128 + N | Signal N (interrupt, terminate, hangup) stopped the harness. It ends the running steps first and prints no summary. |
+| 128 + N | Signal N (interrupt, terminate, hangup) stopped the harness. It ends the build or the running steps first and prints no summary. |
 
 A blocked step never counts as passed, so a version with a blocked step does not exit 0.
 
