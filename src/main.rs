@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 fn usage(message: &str) -> std::process::ExitCode {
     eprintln!(
-        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID | --mesh-asset ID]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]"
+        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora parity check [--root PATH]\n  formora parity list [--root PATH] [--version V] [--domain D] [--status done|partial|missing]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID | --mesh-asset ID]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]"
     );
     std::process::ExitCode::from(64)
 }
@@ -285,6 +285,60 @@ fn material_cli(action: &str, args: impl Iterator<Item = String>) -> std::proces
     }
 }
 
+fn parity_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::ExitCode {
+    let allowed: &[&str] = match action {
+        "check" => &["--root"],
+        "list" => &["--root", "--version", "--domain", "--status"],
+        _ => return usage("expected parity check or parity list"),
+    };
+    let mut options = match options(args, allowed) {
+        Ok(options) => options,
+        Err(error) => return usage(&error),
+    };
+    let status = options.remove("--status");
+    if let Some(status) = &status {
+        if !formora::parity::STATUSES.contains(&status.as_str()) {
+            return usage(&format!("unknown parity status: {status}"));
+        }
+    }
+    let root = PathBuf::from(options.remove("--root").unwrap_or_else(|| ".".into()));
+    let operation = format!("parity.{action}");
+    let outcome = if action == "check" {
+        formora::parity::check(&root).map(|report| {
+            let exit = if report.passed { 0 } else { 2 };
+            (serde_json::json!(report), exit)
+        })
+    } else {
+        let filter = formora::parity::Filter {
+            version: options.remove("--version"),
+            domain: options.remove("--domain"),
+            status,
+        };
+        formora::parity::list(&root, &filter).map(|rows| {
+            (
+                serde_json::json!({"total":rows.len(),"capabilities":rows}),
+                0,
+            )
+        })
+    };
+    let (document, exit) = match outcome {
+        Ok((result, exit)) => (
+            serde_json::json!({"ok":true,"operation":operation,"result":result,"warnings":[]}),
+            exit,
+        ),
+        Err(error) => (
+            serde_json::json!({"ok":false,"operation":operation,"error":error}),
+            1,
+        ),
+    };
+    // A list can be longer than a pipe holds, and its reader can stop early.
+    if let Err(error) = writeln!(std::io::stdout(), "{document}") {
+        eprintln!("cannot write the result: {error}");
+        return std::process::ExitCode::from(1);
+    }
+    std::process::ExitCode::from(exit)
+}
+
 fn main() -> std::process::ExitCode {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
@@ -304,6 +358,12 @@ fn main() -> std::process::ExitCode {
             return match args.next() {
                 Some(action) => scene_cli(&action, args),
                 None => usage("scene action is required"),
+            };
+        }
+        Some("parity") => {
+            return match args.next() {
+                Some(action) => parity_cli(&action, args),
+                None => usage("parity action is required"),
             };
         }
         Some("mcp") => return scene_cli("mcp", args),

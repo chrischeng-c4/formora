@@ -682,3 +682,128 @@ fn the_lists_of_the_gap_analysis_match_the_table() {
     roadmap.dedup();
     assert_eq!(versions, roadmap);
 }
+
+// Source that looks like a test and is not one, around tests that are.
+const TRICKY: &str = r##"
+/* outer /* nested */
+#[test]
+fn in_a_block_comment() {}
+*/
+const TEXT: &str = "a \" quote
+#[test]
+fn in_a_string() {}";
+const RAW: &str = r#"a " quote
+#[test]
+fn in_a_raw_string() {}"#;
+const BYTES: &[u8] = br"#[test] fn in_a_byte_string() {}";
+const QUOTES: [char; 4] = ['"', '\'', '\u{22}', 'é'];
+fn lifetime<'a>(x: &'a str) -> &'a str { x }
+
+#[test]
+#[should_panic(expected = "[fn not_this]")]
+pub(crate) async unsafe extern "C" fn after_more_attributes() {}
+
+#[test]
+struct NotAFunction;
+fn after_a_struct() {}
+
+#[cfg(test)]
+fn only_configured() {}
+
+#[test]
+fn ñame() {}
+"##;
+
+#[test]
+fn only_real_test_functions_count() {
+    let fixture = Fixture::new(&[]);
+    fixture.write("tests/tricky.rs", TRICKY);
+    let reference = |name: &str| json!(format!("tests/tricky.rs::{name}"));
+    let real = ["after_more_attributes", "ñame"].map(reference);
+    fixture.table(&[with(done("mesh.bevel"), "tests", json!(real))]);
+    document(&fixture.run(&["parity", "check"]), 0);
+    for name in [
+        "in_a_block_comment",
+        "in_a_string",
+        "in_a_raw_string",
+        "in_a_byte_string",
+        "lifetime",
+        "not_this",
+        "after_a_struct",
+        "only_configured",
+    ] {
+        fixture.table(&[with(done("mesh.bevel"), "tests", json!([reference(name)]))]);
+        assert_eq!(
+            problems(&fixture),
+            [problem("parity.missing_test", "mesh.bevel")],
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn broken_source_is_read_without_a_panic() {
+    let fixture = Fixture::new(&[done("mesh.bevel")]);
+    for end in [
+        "\"open",
+        "\"\\",
+        "\"\\é",
+        "r##\"open\"#",
+        "/* open",
+        "/*é",
+        "'",
+        "'\\",
+        "'\\é",
+        "#[",
+        "#[test] fn",
+    ] {
+        fixture.write("tests/sample.rs", &format!("{SAMPLE}{end}"));
+        document(&fixture.run(&["parity", "check"]), 0);
+    }
+    fs::write(fixture.0.join("tests/sample.rs"), [0xff, 0xfe]).unwrap();
+    assert_eq!(
+        problems(&fixture),
+        [problem("parity.missing_test", "mesh.bevel")]
+    );
+}
+
+#[test]
+fn a_duplicate_key_or_a_directory_is_an_error() {
+    let table = "docs/parity/capabilities.json";
+    let fixture = Fixture::new(&[]);
+    fixture.write(
+        table,
+        r#"{"schema_version":1,"reference":{"blender":"1","unreal":"1"},"capabilities":[],"capabilities":[]}"#,
+    );
+    assert_error(
+        &fixture.run(&["parity", "check"]),
+        "parity.check",
+        "parity.invalid_file",
+        table,
+    );
+    fs::remove_file(fixture.0.join(table)).unwrap();
+    fs::create_dir(fixture.0.join(table)).unwrap();
+    assert_error(
+        &fixture.run(&["parity", "list"]),
+        "parity.list",
+        "parity.unreadable_file",
+        table,
+    );
+}
+
+#[test]
+fn a_reader_that_stops_early_is_not_a_panic() {
+    // More than a pipe holds, so that the write cannot finish before the pipe closes.
+    let long = with(row("mesh.bevel"), "gap", json!("x".repeat(1024 * 1024)));
+    let fixture = Fixture::new(&[long]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_formora"))
+        .args(["parity", "list", "--root", fixture.0.to_str().unwrap()])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).starts_with("cannot write the result"));
+}

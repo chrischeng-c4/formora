@@ -43,6 +43,7 @@ There is no operation registry yet (#125). Until then an operation is one of the
 
 `path` is a `.rs` file inside the repository, relative to its root. `test_name` is the name of a function
 in that file that has the `#[test]` attribute. Other attributes and comments can stand between the two.
+Text in a comment or a string does not count.
 A module path is not part of the name, for example `tests/mesh.rs::shared_assets_round_trip`.
 The check reads the source. It does not run the test.
 
@@ -84,12 +85,13 @@ An error means that there is nothing to report on. The command exits with 1:
 {"ok": false, "operation": "parity.check", "error": {"code": "parity.invalid_file", "message": "...", "path": "docs/parity/capabilities.json", "hint": "..."}}
 ```
 
-`path` is the file that failed, relative to the root.
+`path` is the file that failed, relative to the root. From the inventory, `check` reads only `schema_version`
+and the URL of each source; `formora baseline check` checks the rest.
 
 | Code | Cause |
 |---|---|
-| `parity.unreadable_file` | A file is absent, cannot be read or leaves the repository |
-| `parity.invalid_file` | Not JSON, a missing, unknown or mistyped field, or a `schema_version` other than 1 |
+| `parity.unreadable_file` | A file is absent, is not a regular file, cannot be read or leaves the repository |
+| `parity.invalid_file` | Not JSON, a duplicate key, a missing, unknown or mistyped field, or a `schema_version` other than 1 |
 | `parity.file_too_large` | `capabilities.json` is over 4 MiB, or `inventory.json` is over 16 MiB |
 
 A test source file over 4 MiB is not read; its tests count as missing.
