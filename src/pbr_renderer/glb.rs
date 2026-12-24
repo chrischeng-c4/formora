@@ -153,8 +153,8 @@ pub fn y_up_to_z_up_matrix() -> DMat4 {
 }
 
 pub fn load_glb_file(path: &Path) -> Result<LoadedGlbScene, String> {
-    let bytes = std::fs::read(path)
-        .map_err(|e| format!("Failed reading GLB {}: {e}", path.display()))?;
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("Failed reading GLB {}: {e}", path.display()))?;
     load_glb_bytes(&bytes)
 }
 
@@ -254,56 +254,61 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
     let mut semantic_tex_cache: HashMap<(usize, u8), usize> = HashMap::new();
     let mut decoded_textures: Vec<DecodedTexture> = Vec::new();
 
-    let mut resolve_texture = |tex_idx_val: Option<usize>, semantic: TextureSemantic| -> Result<Option<usize>, String> {
-        let Some(gltf_tex_idx) = tex_idx_val else {
-            return Ok(None);
-        };
-        let tex_obj = textures_json
-            .get(gltf_tex_idx)
-            .ok_or_else(|| format!("Texture index {gltf_tex_idx} out of bounds"))?;
-        let Some(img_idx) = tex_obj.get("source").and_then(Value::as_u64).map(|v| v as usize) else {
-            return Ok(None);
-        };
-        let sampler_spec = tex_obj
-            .get("sampler")
-            .and_then(Value::as_u64)
-            .and_then(|s| samplers_json.get(s as usize))
-            .map(parse_sampler)
-            .unwrap_or_default();
+    let mut resolve_texture =
+        |tex_idx_val: Option<usize>, semantic: TextureSemantic| -> Result<Option<usize>, String> {
+            let Some(gltf_tex_idx) = tex_idx_val else {
+                return Ok(None);
+            };
+            let tex_obj = textures_json
+                .get(gltf_tex_idx)
+                .ok_or_else(|| format!("Texture index {gltf_tex_idx} out of bounds"))?;
+            let Some(img_idx) = tex_obj
+                .get("source")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+            else {
+                return Ok(None);
+            };
+            let sampler_spec = tex_obj
+                .get("sampler")
+                .and_then(Value::as_u64)
+                .and_then(|s| samplers_json.get(s as usize))
+                .map(parse_sampler)
+                .unwrap_or_default();
 
-        let sem_tag = match semantic {
-            TextureSemantic::AlbedoSrgb => 0u8,
-            TextureSemantic::NormalMap => 1u8,
-            TextureSemantic::LinearData => 2u8,
-        };
-        let key = (img_idx, sem_tag);
-        if let Some(&existing) = semantic_tex_cache.get(&key) {
-            return Ok(Some(existing));
-        }
+            let sem_tag = match semantic {
+                TextureSemantic::AlbedoSrgb => 0u8,
+                TextureSemantic::NormalMap => 1u8,
+                TextureSemantic::LinearData => 2u8,
+            };
+            let key = (img_idx, sem_tag);
+            if let Some(&existing) = semantic_tex_cache.get(&key) {
+                return Ok(Some(existing));
+            }
 
-        if let std::collections::hash_map::Entry::Vacant(e) = raw_rgba_cache.entry(img_idx) {
-            let img_obj = images_json
-                .get(img_idx)
-                .ok_or_else(|| format!("Image index {img_idx} out of bounds"))?;
-            let decoded = decode_gltf_image(img_obj, buffer_views, bin)?;
-            e.insert(decoded);
-        }
-        let (w, h, rgba) = raw_rgba_cache
-            .get(&img_idx)
-            .expect("inserted above")
-            .clone();
-        let mips = generate_mipmap_pyramid(w, h, rgba, semantic);
-        let out_idx = decoded_textures.len();
-        decoded_textures.push(DecodedTexture {
-            width: w,
-            height: h,
-            is_srgb: semantic == TextureSemantic::AlbedoSrgb,
-            sampler: sampler_spec,
-            mips,
-        });
-        semantic_tex_cache.insert(key, out_idx);
-        Ok(Some(out_idx))
-    };
+            if let std::collections::hash_map::Entry::Vacant(e) = raw_rgba_cache.entry(img_idx) {
+                let img_obj = images_json
+                    .get(img_idx)
+                    .ok_or_else(|| format!("Image index {img_idx} out of bounds"))?;
+                let decoded = decode_gltf_image(img_obj, buffer_views, bin)?;
+                e.insert(decoded);
+            }
+            let (w, h, rgba) = raw_rgba_cache
+                .get(&img_idx)
+                .expect("inserted above")
+                .clone();
+            let mips = generate_mipmap_pyramid(w, h, rgba, semantic);
+            let out_idx = decoded_textures.len();
+            decoded_textures.push(DecodedTexture {
+                width: w,
+                height: h,
+                is_srgb: semantic == TextureSemantic::AlbedoSrgb,
+                sampler: sampler_spec,
+                mips,
+            });
+            semantic_tex_cache.insert(key, out_idx);
+            Ok(Some(out_idx))
+        };
 
     let mut materials = Vec::with_capacity(materials_json.len().max(1));
     for (idx, m) in materials_json.iter().enumerate() {
@@ -313,7 +318,8 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
             .map(str::to_string)
             .unwrap_or_else(|| format!("material_{idx}"));
         let pbr = m.get("pbrMetallicRoughness").unwrap_or(&Value::Null);
-        let base_color_factor = read_f32_array::<4>(pbr.get("baseColorFactor"), [1.0, 1.0, 1.0, 1.0]);
+        let base_color_factor =
+            read_f32_array::<4>(pbr.get("baseColorFactor"), [1.0, 1.0, 1.0, 1.0]);
         let metallic_factor = pbr
             .get("metallicFactor")
             .and_then(Value::as_f64)
@@ -337,10 +343,7 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
             Some("BLEND") => AlphaMode::Blend,
             _ => AlphaMode::Opaque,
         };
-        let alpha_cutoff = m
-            .get("alphaCutoff")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.5) as f32;
+        let alpha_cutoff = m.get("alphaCutoff").and_then(Value::as_f64).unwrap_or(0.5) as f32;
 
         let base_tex_id = pbr
             .get("baseColorTexture")
@@ -435,7 +438,12 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
             }
 
             let normals = match attrs.get("NORMAL").and_then(Value::as_u64) {
-                Some(acc) => Some(read_vec3_accessor(accessors, buffer_views, bin, acc as usize)?),
+                Some(acc) => Some(read_vec3_accessor(
+                    accessors,
+                    buffer_views,
+                    bin,
+                    acc as usize,
+                )?),
                 None => None,
             };
             let uvs = match attrs.get("TEXCOORD_0").and_then(Value::as_u64) {
@@ -447,7 +455,12 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
                 None => vec![[1.0, 1.0, 1.0, 1.0]; positions.len()],
             };
             let tangents_attr = match attrs.get("TANGENT").and_then(Value::as_u64) {
-                Some(acc) => Some(read_vec4_accessor(accessors, buffer_views, bin, acc as usize)?),
+                Some(acc) => Some(read_vec4_accessor(
+                    accessors,
+                    buffer_views,
+                    bin,
+                    acc as usize,
+                )?),
                 None => None,
             };
 
@@ -519,7 +532,12 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
                             fallback_tangent(n)
                         };
                         let sign = if det < 0.0 { -t[3] } else { t[3] };
-                        [t_dir.x, t_dir.y, t_dir.z, if sign < 0.0 { -1.0 } else { 1.0 }]
+                        [
+                            t_dir.x,
+                            t_dir.y,
+                            t_dir.z,
+                            if sign < 0.0 { -1.0 } else { 1.0 },
+                        ]
                     })
                     .collect::<Vec<_>>()
             } else {
@@ -692,9 +710,22 @@ fn parse_sampler(sampler: &Value) -> TextureSamplerSpec {
             _ => WrapMode::Repeat,
         }
     };
-    let wrap_u = wrap(sampler.get("wrapS").and_then(Value::as_u64).unwrap_or(10497));
-    let wrap_v = wrap(sampler.get("wrapT").and_then(Value::as_u64).unwrap_or(10497));
-    let mag = sampler.get("magFilter").and_then(Value::as_u64).unwrap_or(9729);
+    let wrap_u = wrap(
+        sampler
+            .get("wrapS")
+            .and_then(Value::as_u64)
+            .unwrap_or(10497),
+    );
+    let wrap_v = wrap(
+        sampler
+            .get("wrapT")
+            .and_then(Value::as_u64)
+            .unwrap_or(10497),
+    );
+    let mag = sampler
+        .get("magFilter")
+        .and_then(Value::as_u64)
+        .unwrap_or(9729);
     TextureSamplerSpec {
         wrap_u,
         wrap_v,
@@ -710,8 +741,9 @@ fn decode_gltf_image(
     let bv_idx = img_obj
         .get("bufferView")
         .and_then(Value::as_u64)
-        .ok_or_else(|| "External/URI glTF images are not supported; expected bufferView".to_string())?
-        as usize;
+        .ok_or_else(|| {
+            "External/URI glTF images are not supported; expected bufferView".to_string()
+        })? as usize;
     let slice = buffer_view_slice(buffer_views, bin, bv_idx)?;
 
     let mut decoder = png::Decoder::new(Cursor::new(slice));
@@ -734,10 +766,7 @@ fn decode_gltf_image(
             .chunks_exact(3)
             .flat_map(|c| [c[0], c[1], c[2], 255])
             .collect(),
-        png::ColorType::Grayscale => raw
-            .iter()
-            .flat_map(|&g| [g, g, g, 255])
-            .collect(),
+        png::ColorType::Grayscale => raw.iter().flat_map(|&g| [g, g, g, 255]).collect(),
         png::ColorType::GrayscaleAlpha => raw
             .chunks_exact(2)
             .flat_map(|c| [c[0], c[0], c[0], c[1]])
@@ -974,17 +1003,15 @@ fn accessor_layout<'a>(
     let bv_idx = acc
         .get("bufferView")
         .and_then(Value::as_u64)
-        .ok_or_else(|| format!("Accessor {acc_idx} missing bufferView"))?
-        as usize;
+        .ok_or_else(|| format!("Accessor {acc_idx} missing bufferView"))? as usize;
     let bv = buffer_views
         .get(bv_idx)
         .ok_or_else(|| format!("BufferView {bv_idx} out of bounds"))?;
     let bv_offset = bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let bv_len = bv
-        .get("byteLength")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| format!("BufferView {bv_idx} missing byteLength"))?
-        as usize;
+    let bv_len =
+        bv.get("byteLength")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| format!("BufferView {bv_idx} missing byteLength"))? as usize;
     let bv_end = bv_offset
         .checked_add(bv_len)
         .ok_or_else(|| "BufferView range overflow".to_string())?;
@@ -998,10 +1025,7 @@ fn accessor_layout<'a>(
         .get("componentType")
         .and_then(Value::as_u64)
         .ok_or_else(|| format!("Accessor {acc_idx} missing componentType"))?;
-    let type_str = acc
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or("SCALAR");
+    let type_str = acc.get("type").and_then(Value::as_str).unwrap_or("SCALAR");
     let elem_size = component_byte_size(component_type)? * type_component_count(type_str)?;
     let stride = bv
         .get("byteStride")
@@ -1066,7 +1090,12 @@ fn type_component_count(kind: &str) -> Result<usize, String> {
     }
 }
 
-fn read_component_f32(slice: &[u8], offset: usize, comp: u64, normalized: bool) -> Result<f32, String> {
+fn read_component_f32(
+    slice: &[u8],
+    offset: usize,
+    comp: u64,
+    normalized: bool,
+) -> Result<f32, String> {
     match comp {
         5126 => read_f32_le(slice, offset),
         5121 => {
@@ -1083,7 +1112,11 @@ fn read_component_f32(slice: &[u8], offset: usize, comp: u64, normalized: bool) 
         }
         5122 => {
             let v = (read_u16_le(slice, offset)? as i16) as f32;
-            Ok(if normalized { (v / 32767.0).max(-1.0) } else { v })
+            Ok(if normalized {
+                (v / 32767.0).max(-1.0)
+            } else {
+                v
+            })
         }
         5125 => Ok(read_u32_le(slice, offset)? as f32),
         other => Err(format!("Unsupported componentType {other}")),
@@ -1212,7 +1245,10 @@ fn read_index_accessor(
     for i in 0..layout.count {
         let off = i * layout.stride;
         let idx = match layout.component_type {
-            5121 => *layout.data.get(off).ok_or_else(|| "u8 idx OOB".to_string())? as u32,
+            5121 => *layout
+                .data
+                .get(off)
+                .ok_or_else(|| "u8 idx OOB".to_string())? as u32,
             5123 => read_u16_le(layout.data, off)? as u32,
             5125 => read_u32_le(layout.data, off)?,
             other => return Err(format!("Unsupported index componentType: {other}")),

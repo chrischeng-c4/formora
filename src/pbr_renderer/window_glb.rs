@@ -53,8 +53,7 @@ impl ViewerApp {
             self.opts.sun_elev_deg = (self.opts.sun_elev_deg - dy as f32 * 0.25).clamp(4.0, 88.0);
         } else {
             self.cam.azimuth_rad -= dx * 0.006;
-            self.cam.elevation_rad =
-                (self.cam.elevation_rad + dy * 0.005).clamp(-1.45, 1.54);
+            self.cam.elevation_rad = (self.cam.elevation_rad + dy * 0.005).clamp(-1.45, 1.54);
         }
         self.update_title();
     }
@@ -155,8 +154,10 @@ impl ApplicationHandler<()> for ViewerApp {
                     MouseScrollDelta::PixelDelta(pos) => pos.y * 0.02,
                 };
                 let factor = (1.0 - scroll_y * 0.08).clamp(0.5, 2.0);
-                self.cam.distance =
-                    (self.cam.distance * factor).clamp(self.cam.base_fit_distance * 0.05, self.cam.base_fit_distance * 20.0);
+                self.cam.distance = (self.cam.distance * factor).clamp(
+                    self.cam.base_fit_distance * 0.05,
+                    self.cam.base_fit_distance * 20.0,
+                );
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 match &event.logical_key {
@@ -179,7 +180,8 @@ impl ApplicationHandler<()> for ViewerApp {
                     }
                     _ if event.physical_key == PhysicalKey::Code(KeyCode::KeyS) => {
                         if let Some(r) = &self.renderer {
-                            if let Err(err) = r.capture_png(&self.cam, &self.opts, &self.capture_path)
+                            if let Err(err) =
+                                r.capture_png(&self.cam, &self.opts, &self.capture_path)
                             {
                                 eprintln!("Capture failed: {err}");
                             } else {

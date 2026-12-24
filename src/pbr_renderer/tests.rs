@@ -1,12 +1,11 @@
-use super::camera::{eight_corners, reversed_z_perspective_rh, CameraState};
-use super::glb::{
-    generate_mipmap_pyramid, load_glb_bytes, y_up_to_z_up_matrix, TextureSemantic,
-};
-use super::gpu::{
-    render_glb_png, GBUFFER_SHADER, PBR_SHADER, POST_SHADER, SHADOW_SHADER, SKY_SHADER,
-    SSAO_BLUR_SHADER, SSAO_SHADER,
-};
 use super::RenderGlbOptions;
+use super::camera::{CameraState, eight_corners, reversed_z_perspective_rh};
+use super::glb::{TextureSemantic, generate_mipmap_pyramid, load_glb_bytes, y_up_to_z_up_matrix};
+use super::gpu::{
+    GBUFFER_SHADER, PBR_SHADER, POST_SHADER, SHADOW_SHADER, SKY_SHADER, SSAO_BLUR_SHADER,
+    SSAO_SHADER, render_glb_png,
+};
+use super::test_dir::TestDir;
 
 use glam::{DMat4, DVec3, DVec4};
 use serde_json::json;
@@ -51,10 +50,10 @@ fn reversed_z_perspective_maps_near_to_one_and_far_to_zero() {
 }
 
 #[test]
-fn y_up_to_z_up_matrix_preserves_right_handed_orientation_and_inverts_taiwan_mesh() {
+fn y_up_to_z_up_matrix_preserves_handedness_and_inverts_a_z_up_export() {
     let m = y_up_to_z_up_matrix();
     assert!((m.determinant() - 1.0).abs() < 1e-12);
-    // taiwan-mesh gltf exports Z-up (X, Y, Z) -> glTF Y-up (X, Z, -Y)
+    // A Z-up (X, Y, Z) scene exported to glTF Y-up is (X, Z, -Y).
     let x = 123.0;
     let y = -456.0;
     let z = 789.0;
@@ -219,10 +218,9 @@ fn loads_synthetic_glb_and_renders_png_on_gpu() {
     assert_eq!(parsed.textures.len(), 1);
     assert!((parsed.full_bbox_max[0] - 1.0).abs() < 1e-4);
 
-    let dir = std::env::temp_dir().join("formora-pbr-test");
-    std::fs::create_dir_all(&dir).unwrap();
-    let glb_path = dir.join("test_quad.glb");
-    let png_path = dir.join("test_quad.png");
+    let dir = TestDir::new("render");
+    let glb_path = dir.path("test_quad.glb");
+    let png_path = dir.path("test_quad.png");
     std::fs::write(&glb_path, &glb_bytes).unwrap();
 
     let report = render_glb_png(
@@ -234,8 +232,14 @@ fn loads_synthetic_glb_and_renders_png_on_gpu() {
             ocean_horizon: true,
             ..Default::default()
         },
-    )
-    .unwrap();
+    );
+    let report = match report {
+        Err(e) if e.contains("GPU adapter") => {
+            eprintln!("skipped GPU render: no adapter ({e})");
+            return;
+        }
+        other => other.unwrap(),
+    };
     assert_eq!(report.width, 320);
     assert_eq!(report.height, 240);
     assert_eq!(report.triangles, 2);

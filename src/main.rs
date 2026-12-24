@@ -296,7 +296,7 @@ fn material_cli(action: &str, args: impl Iterator<Item = String>) -> std::proces
 fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::process::ExitCode {
     #[cfg(feature = "preview")]
     {
-        use formora::pbr_renderer::{preview_glb, render_glb_png, BackdropMode, RenderGlbOptions};
+        use formora::pbr_renderer::{BackdropMode, RenderGlbOptions, preview_glb, render_glb_png};
         let mut allowed = vec![
             "--glb",
             "--width",
@@ -344,7 +344,10 @@ fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::proces
         let parse_f32 = |key: &str, def: f32| -> Result<f32, String> {
             parsed
                 .get(key)
-                .map(|v| v.parse::<f32>().map_err(|_| format!("{key} must be numeric")))
+                .map(|v| {
+                    v.parse::<f32>()
+                        .map_err(|_| format!("{key} must be numeric"))
+                })
                 .unwrap_or(Ok(def))
         };
         let run = (|| -> Result<Option<serde_json::Value>, String> {
@@ -372,8 +375,11 @@ fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::proces
                 ..Default::default()
             };
             if render_mode {
-                let report = render_glb_png(Path::new(glb_path), Path::new(&parsed["--output"]), &opts)?;
-                Ok(Some(serde_json::to_value(report).map_err(|e| e.to_string())?))
+                let report =
+                    render_glb_png(Path::new(glb_path), Path::new(&parsed["--output"]), &opts)?;
+                Ok(Some(
+                    serde_json::to_value(report).map_err(|e| e.to_string())?,
+                ))
             } else {
                 preview_glb(Path::new(glb_path), &opts)?;
                 Ok(None)
