@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 const FOLDER: &str = "history";
 /// More than an index with every permitted step needs.
 const MAX_INDEX_BYTES: u64 = 16 * 1024 * 1024;
+/// The limit of the whole history, so no step that is kept can be larger.
+pub(super) const MAX_STEP_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Which steps can be undone and done again. The last one of each list is the next to go.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

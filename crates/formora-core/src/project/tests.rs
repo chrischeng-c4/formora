@@ -1,6 +1,7 @@
 //! What only this crate can test: a save that stops in the middle, and small limits of the
 //! history. The other tests of a project are in `tests/project.rs` of the binary's crate.
 use super::faults::{Step, crash_at, fail_at, trace};
+use super::history::MAX_STEP_BYTES;
 use super::{HistoryLimits, call_with};
 use crate::call::{Completed, Options};
 use crate::mesh::MeshAsset;
@@ -393,12 +394,68 @@ fn a_damaged_step_ends_the_history_there_in_both_directions() {
     folder.ok("history.undo", json!({"steps": 2}));
 }
 
+/// Three notes, and the index of the history says that the second step has this many bytes.
+fn with_a_step_of(bytes: u64) -> Temporary {
+    let folder = Temporary::new();
+    folder.ok("project.init", json!({}));
+    for text in ["1", "2", "3"] {
+        folder.ok("annotation.add", note(text));
+    }
+    let history = folder.project().join("history");
+    let files = fs::read_dir(&history).unwrap();
+    let index = files
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("index-")
+        })
+        .unwrap();
+    let mut value: Value = serde_json::from_slice(&fs::read(&index).unwrap()).unwrap();
+    value["undo"][1]["bytes"] = json!(bytes);
+    fs::write(&index, value.to_string()).unwrap();
+    // The file agrees, so only the limit can end the history there.
+    if bytes <= MAX_STEP_BYTES + 1 {
+        let name = format!("step-{}.json", value["undo"][1]["step"].as_str().unwrap());
+        let file = fs::File::options().write(true).open(history.join(name));
+        file.unwrap().set_len(bytes).unwrap();
+    }
+    folder
+}
+
+/// The index is untrusted, so its sizes must not reach an allocation or a sum.
+#[test]
+fn a_step_above_the_limit_ends_the_history_there() {
+    for bytes in [MAX_STEP_BYTES + 1, u64::MAX] {
+        let folder = with_a_step_of(bytes);
+        let info = folder.ok("project.info", json!({}));
+        assert_eq!(info["undo_steps"], 1, "{bytes}");
+        let list = folder.ok("history.list", json!({}));
+        assert_eq!(list["undo_steps"], 1, "{bytes}");
+        let error = folder.call("history.undo", &json!({"steps": 2}));
+        assert_eq!(error.unwrap_err().code.as_str(), "history.empty", "{bytes}");
+        // An edit adds its step to those that are left.
+        folder.ok("annotation.add", note("4"));
+        folder.ok("history.undo", json!({"steps": 2}));
+        let info = folder.ok("project.info", json!({}));
+        assert_eq!(
+            (&info["undo_steps"], &info["redo_steps"]),
+            (&json!(0), &json!(2)),
+            "{bytes}"
+        );
+    }
+}
+
 // ---- the limits of the history ----
 
 #[test]
 fn the_history_keeps_1000_steps_and_256_mib() {
     let limits = HistoryLimits::default();
     assert_eq!((limits.steps, limits.bytes), (1000, 268_435_456));
+    // Every step that is kept can be read again.
+    assert_eq!(MAX_STEP_BYTES, limits.bytes);
 }
 
 #[test]

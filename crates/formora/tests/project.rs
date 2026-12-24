@@ -1280,6 +1280,34 @@ fn a_changed_byte_in_an_asset_is_found() {
     assert_eq!(folder.fails(ROOM, "scene.inspect", json!({})), corrupt);
 }
 
+/// The names fit the content, so only the rules of the scene show what is wrong.
+#[test]
+fn a_mesh_that_breaks_a_rule_is_refused_by_every_reader() {
+    let mut unknown_vertex = triangle(1.0);
+    unknown_vertex["triangles"]["t"]["vertices"][2] = json!("zz");
+    let mut unknown_material = triangle(1.0);
+    unknown_material["material_slots"] = json!(["zz"]);
+    for bad in [unknown_vertex, unknown_material] {
+        let folder = with_meshes();
+        let good = folder.asset_file("seat");
+        let good = good.file_name().unwrap().to_str().unwrap();
+        let bad = to_bytes(&serde_json::from_value(bad).unwrap());
+        let name = sha256(&bad);
+        fs::write(folder.inside("assets").join(&name), bad).unwrap();
+        let document = folder.text(ROOM).replace(good, &name);
+        fs::write(folder.inside("project.json"), document).unwrap();
+        for (name, input) in [
+            ("scene.inspect", json!({})),
+            ("scene.inspect", json!({"mesh": "seat"})),
+            ("scene.inspect", json!({"id": "chair", "world": true})),
+            ("usd.export", json!({"output": folder.path("a.usda")})),
+        ] {
+            let error = folder.fails(ROOM, name, input.clone());
+            assert_eq!(error, pair("scene.invalid", ""), "{name} {input}");
+        }
+    }
+}
+
 #[test]
 fn a_damaged_asset_can_be_replaced_with_the_same_mesh() {
     let folder = with_meshes();
