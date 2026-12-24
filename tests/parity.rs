@@ -11,7 +11,7 @@ const BLENDER: &str = "https://docs.blender.org/manual/en/5.2/modeling/bevel.htm
 const UNREAL: &str =
     "https://dev.epicgames.com/documentation/unreal-engine/bevel?application_version=5.8";
 
-const COMMANDS: [&str; 17] = [
+const COMMANDS: [&str; 19] = [
     "scene init",
     "scene inspect",
     "scene apply",
@@ -20,6 +20,8 @@ const COMMANDS: [&str; 17] = [
     "mcp",
     "preview",
     "render",
+    "render-glb",
+    "preview-glb",
     "model schema",
     "model import",
     "material schema",
