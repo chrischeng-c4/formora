@@ -24,6 +24,7 @@ from typing import IO, Any
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TIMEOUT = 60.0
 STATUSES = ("passed", "failed", "skipped", "blocked")
+SETTLE_SECONDS = 0.25  # without a new process before the list of a tree is complete
 SHOWN_BYTES = 4096
 OUTPUT_LIMIT = 16 * 1024 * 1024  # of each stream, for a check
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -196,12 +197,17 @@ def _end_tree(pid: int) -> None:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
         return
     # Nobody ends before the list is complete: the children of an ended process no longer name it.
-    # A stopped process starts no others, so the list is complete when it has nobody new.
+    # A stopped process starts no others, but it first completes a system call that starts one.
+    # So the list is complete when nobody new has appeared for some time.
     stopped: list[int] = []
-    while new := [member for member in _process_tree(pid) if member not in stopped]:
-        for member in new:
-            _send(os.kill, member, signal.SIGSTOP)
-        stopped += new
+    complete_at = 0.0
+    while time.monotonic() < complete_at or not stopped:
+        if new := [member for member in _process_tree(pid) if member not in stopped]:
+            for member in new:
+                _send(os.kill, member, signal.SIGSTOP)
+            stopped += new
+            complete_at = time.monotonic() + SETTLE_SECONDS
+        time.sleep(0.01)
     for member in stopped:
         _send(os.killpg, member, signal.SIGKILL)
         _send(os.kill, member, signal.SIGKILL)
