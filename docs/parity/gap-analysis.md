@@ -2,8 +2,9 @@
 
 State of `main` on 2026-12-24, compared with Blender 5.2.3 and Unreal Engine 5.8.4.
 
-**The short answer: very far.** Formora has a small scene core, a CPU mesh format, two simple GPU pipelines
-and some runtime functions that only Rust code can call. No row is done yet.
+**The short answer: very far.** Formora has a small scene core, a CPU mesh format with polygons, a PBR renderer
+for GLB files, two simple GPU pipelines for its own data and some runtime functions that only Rust code can call.
+No row is done yet.
 
 The data is in [capabilities.json](capabilities.json); [parity-check.md](parity-check.md) explains it.
 A row is a capability that a user would name, not one manual page, so the counts show direction, not effort.
@@ -18,15 +19,15 @@ A test keeps this table equal to the data.
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
 | 0.1 Operation core | 0 | 13 | 10 | 23 | 3 |
-| 0.2 Modeling | 0 | 7 | 23 | 30 | 1 |
-| 0.3 Materials and rendering | 0 | 6 | 22 | 28 | 5 |
+| 0.2 Modeling | 0 | 8 | 22 | 30 | 1 |
+| 0.3 Materials and rendering | 0 | 7 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
 | 0.5 Physics and effects | 0 | 6 | 21 | 27 | 5 |
 | 0.6 Games and multiplayer | 0 | 5 | 23 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 2 | 21 | 23 | 5 |
-| All | 0 | 51 | 184 | 235 | 42 |
+| All | 0 | 53 | 182 | 235 | 42 |
 
 ## What works today
 
@@ -36,14 +37,18 @@ Everything here is partial. Much of the runtime code has no command, so an agent
   (`core.cli-automation`, `core.scripting-api`, `core.mcp`). Commands apply in one all-or-nothing batch (`core.batch`)
   to one JSON file that is written atomically (`project.storage`, `project.recovery`), with undo in memory
   (`project.undo`) and a revision check against stale edits (`project.concurrency`). Entities form a hierarchy in
-  metres with Z up (`scene.hierarchy`, `scene.units`), can be inspected (`scene.query`) and are validated on save
-  (`validate.data`). A GPU can render one view to PNG (`render.views`).
-- **Modeling.** Triangle meshes with stable IDs, UV layers and corner normals that the caller supplies
-  (`mesh.topology`, `mesh.attributes`, `mesh.normals`, `uv.unwrap`), cubes and planes (`mesh.primitives`),
-  transforms and vertex moves (`mesh.transform`), and import of one static model package profile (`io.d25-package`).
-- **Materials and rendering.** Two separate GPU pipelines (`render.unified-core`): simple point-light shading
-  (`material.layered-pbr`, `light.types`) and textured drawing from PNG (`texture.assets`), with sRGB output
-  (`color.management`) and a four-pixel reference check (`quality.image-regression`).
+  metres with Z up (`scene.hierarchy`, `scene.units`), can be inspected with their world placement (`scene.query`)
+  and are validated on save (`validate.data`). A GPU can render one view to PNG (`render.views`).
+- **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
+  (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
+  that the caller supplies (`mesh.normals`, `uv.unwrap`), vertex groups and weights as stored data
+  (`paint.vertex-weight`), cubes and planes (`mesh.primitives`), quaternion, Euler, axis-angle and delta transforms
+  and vertex moves (`mesh.transform`), and import of one static model package profile (`io.d25-package`).
+- **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
+  (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
+  (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). Projects cannot
+  use it yet: they have simple point-light shading and a material renderer. These are three separate GPU pipelines
+  (`render.unified-core`). A four-pixel reference check covers the material renderer (`quality.image-regression`).
 - **Animation, from Rust only.** Joint hierarchy and matrices (`rig.skeleton`, `rig.skinning`), poses and their
   blending (`rig.pose_fk`, `anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
 - **Physics and effects, from Rust only.** Static triangle colliders and ray casts (`physics.colliders`,
@@ -56,7 +61,7 @@ Everything here is partial. Much of the runtime code has no command, so an agent
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
 - **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), checks on three
-  platforms without a GPU (`ci.headless`) and a preview window (`view.viewport`).
+  platforms without a GPU (`ci.headless`) and preview windows for projects and GLB files (`view.viewport`).
 
 ## Biggest gaps
 
@@ -76,13 +81,13 @@ This is the largest distance from Blender. Missing: selection, proportional edit
 `mesh.boolean`); cleanup and symmetry (`mesh.cleanup`, `mesh.symmetrize`); modifiers and procedural graphs
 (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`, `procedural.graph`); curves, text and volumes
 (`curve.mesh`, `text.mesh`, `volume.mesh`); sculpting and painting (`sculpt.stroke`, `sculpt.multires`,
-`paint.vertex-weight`, `paint.texture`); UV packing (`uv.pack-check`); and glTF, OBJ, STL and PLY exchange
+`paint.texture`); UV packing (`uv.pack-check`); and glTF, OBJ, STL and PLY exchange
 (`io.interchange`).
 
 ### 0.3 Materials and rendering
 
-No material graph or instances (`material.node-graph`, `material.reuse`, `texture.procedural`), no environment light
-or shadows (`light.environment`, `light.shadows`), none of the real-time effects (`realtime.gi-reflections`,
+No material graph or instances (`material.node-graph`, `material.reuse`, `texture.procedural`), no HDRI environment
+light (`light.environment`), none of these real-time effects (`realtime.gi-reflections`,
 `realtime.volumetric-fog`, `realtime.anti-aliasing`, `realtime.lens-effects`), no path tracer or baking
 (`offline.path-tracer`, `offline.denoise`, `bake.maps`, `bake.lightmap`), no passes or EXR (`output.passes`,
 `output.exr`) and no virtualized geometry (`geometry.cluster-lod`, `geometry.gpu-cluster-culling`).

@@ -204,8 +204,8 @@
     "feature": "Actors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/actors-in-unreal-engine?application_version=5.8"
    },
-   "today": "CreateEntity, SetTransform and DeleteEntity.",
-   "gap": "Reparent with the world position kept, recursive delete, Euler angle input and relative moves.",
+   "today": "CreateEntity, SetTransform and DeleteEntity. Rotations accept a quaternion, Euler angles or axis-angle. scene inspect --world returns the world matrix.",
+   "gap": "Reparent with the world position kept, recursive delete and relative moves.",
    "issue": 128,
    "operations": [],
    "tests": []
@@ -284,7 +284,7 @@
     "feature": "Asset Registry",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-registry-in-unreal-engine?application_version=5.8"
    },
-   "today": "scene inspect shows only the whole scene, one entity or one mesh.",
+   "today": "scene inspect shows the whole scene, one entity or one mesh. It can add world positions or triangles.",
    "gap": "Filtering, field selection, pagination and reverse references.",
    "issue": 128,
    "operations": [],
@@ -324,7 +324,7 @@
     "feature": "Data Validation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/data-validation-in-unreal-engine?application_version=5.8"
    },
-   "today": "Scene::validate and MeshAsset::validate only block bad data on save.",
+   "today": "Scene::validate and MeshAsset::validate block bad data on save and name the element. scene apply reports tessellation diagnostics.",
    "gap": "A separate run that lists every problem: non-manifold, normals, UVs and budgets.",
    "issue": 129,
    "operations": [],
@@ -344,8 +344,8 @@
     "feature": "Taking Screenshots",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/taking-screenshots-in-unreal-engine?application_version=5.8"
    },
-   "today": "render_png in src/preview/render.rs needs a GPU and has one view only.",
-   "gap": "A chosen view, contact sheets and a CPU path without a GPU.",
+   "today": "render draws one fixed view of a project and needs a GPU. render-glb draws a GLB file from a chosen direction and distance.",
+   "gap": "A chosen view of a project, contact sheets and a CPU path without a GPU.",
    "issue": 132,
    "operations": [],
    "tests": []
@@ -458,8 +458,8 @@
     "feature": "Static Meshes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/static-meshes?application_version=5.8"
    },
-   "today": "src/mesh.rs has only vertices and triangles.",
-   "gap": "No edges, n-gons, corners or topology queries.",
+   "today": "Mesh assets store polygons with 3 to 1024 corners, triangles and loose edges. Polygons are triangulated with diagnostics. scene inspect --tessellate shows the result.",
+   "gap": "No topology queries such as neighbors or edge loops. No operations that edit single elements.",
    "issue": 133,
    "operations": [],
    "tests": []
@@ -478,8 +478,8 @@
     "feature": "Geometry Scripting",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/mesh.rs has fixed uv_layers and corner_normals.",
-   "gap": "No named, typed attribute layers that can be interpolated.",
+   "today": "Mesh assets store named UV layers, corner normals, corner colors and named integer attributes on vertices, edges, polygons and triangles.",
+   "gap": "No attribute types other than these, such as named float or vector layers. No interpolation.",
    "issue": 133,
    "operations": [],
    "tests": []
@@ -518,7 +518,7 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
+   "today": "A mesh asset can store a selection that another program made. No operation makes one.",
    "gap": "No selection by normal, position, connectivity, edge loop or attribute.",
    "issue": 135,
    "operations": [],
@@ -538,7 +538,7 @@
     "feature": "Transforming Actors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/transforming-actors-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/scene.rs has Transform and set_mesh_vertices.",
+   "today": "src/transforms.rs places entities with quaternion, Euler and axis-angle rotations and delta channels. set_mesh_vertices moves vertices by ID.",
    "gap": "No choice of coordinate space or pivot. No transform of a set of elements.",
    "issue": 136,
    "operations": [],
@@ -698,8 +698,8 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/mesh.rs stores the corner_normals that the caller gives.",
-   "gap": "No recalculation, flipping or sharp edges.",
+   "today": "Mesh assets store the corner normals, polygon normals and smooth flags that the caller gives. Runtime and preview do not use the smooth flags.",
+   "gap": "No recalculation or flipping. No sharp edges. Smooth flags have no effect.",
    "issue": 138,
    "operations": [],
    "tests": []
@@ -946,7 +946,7 @@
    "version": "0.2",
    "title": "Vertex colors and weights",
    "required": true,
-   "status": "missing",
+   "status": "partial",
    "blender": {
     "feature": "Weight Paint",
     "url": "https://docs.blender.org/manual/en/5.2/sculpt_paint/weight_paint/introduction.html"
@@ -955,8 +955,8 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No color attributes or vertex groups.",
+   "today": "Mesh assets store corner colors, vertex groups and vertex weights. set_mesh_asset replaces them as a whole.",
+   "gap": "No operations that paint, set or normalize single colors or weights. No named color layers.",
    "issue": 145,
    "operations": [],
    "tests": []
@@ -992,7 +992,7 @@
     "feature": "Interchange Framework",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/interchange-framework-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
+   "today": "render-glb reads GLB files only to draw them.",
    "gap": "No import to an editable mesh and no export.",
    "issue": 146,
    "operations": [],
@@ -1007,7 +1007,7 @@
    "blender": null,
    "unreal": null,
    "today": "src/model_package/ accepts only formora-static-triangles-main-v1.",
-   "gap": "The polygons, edges and corner colors of D25 cannot be loaded.",
+   "gap": "The importer refuses polygons, edges and corner colors, although mesh assets can now store them.",
    "issue": 119,
    "operations": [],
    "tests": []
@@ -1043,7 +1043,7 @@
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/index.html"
    },
    "unreal": null,
-   "today": "src/preview/render.rs and src/material_renderer/mod.rs each have their own wgpu pipeline.",
+   "today": "Three separate wgpu pipelines: src/preview, src/material_renderer and src/pbr_renderer.",
    "gap": "Merge them into one scene extraction, device, pipeline set and readback in formora-render.",
    "issue": 147,
    "operations": [],
@@ -1083,8 +1083,8 @@
     "feature": "Substrate Materials",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/substrate-materials-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview/shader.wgsl uses only base_color, roughness and metallic for simple point-light shading.",
-   "gap": "No coat, sheen, transmission, emission, opacity or energy conservation.",
+   "today": "The project preview uses simple point-light shading. render-glb shades GLB files with metallic-roughness PBR, normal maps, emissive factors and alpha modes.",
+   "gap": "No coat, sheen or transmission. No full energy conservation. Projects cannot use the GLB shading.",
    "issue": 148,
    "operations": [],
    "tests": []
@@ -1143,8 +1143,8 @@
     "feature": "Textures",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/textures-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/material_project/image.rs reads only PNG, with nearest sampling and one mip level.",
-   "gap": "Content-addressed texture assets, mipmaps, wrap, filter, HDR formats and UDIM.",
+   "today": "src/material_project/image.rs reads PNG with nearest sampling and one mip level. render-glb reads PNG images embedded in a GLB file and builds mipmaps.",
+   "gap": "Content-addressed texture assets, HDR formats and UDIM. Mipmaps, wrap and filter settings for project textures.",
    "issue": 149,
    "operations": [],
    "tests": []
@@ -1200,8 +1200,8 @@
     "feature": "Light Types and Their Mobility",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/light-types-and-their-mobility-in-unreal-engine?application_version=5.8"
    },
-   "today": "Light in src/scene.rs has only color and intensity. src/preview/shader.wgsl uses it as a point light.",
-   "gap": "Four light types, physical units, falloff and migration of old data.",
+   "today": "Light in src/scene.rs has only color and intensity and is drawn as a point light. render-glb has one sun that is set by command options.",
+   "gap": "Sun, spot and area lights in the scene, physical units, falloff and migration of old data.",
    "issue": 150,
    "operations": [],
    "tests": []
@@ -1220,7 +1220,7 @@
     "feature": "Sky Lights",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-lights-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview/shader.wgsl has only ambient light of fixed strength, with no environment map.",
+   "today": "The project preview has ambient light of fixed strength. render-glb has a procedural sky light. Neither reads an environment map.",
    "gap": "HDR and EXR import, prefiltered IBL and importance sampling tables.",
    "issue": 150,
    "operations": [],
@@ -1231,7 +1231,7 @@
    "version": "0.3",
    "title": "Real-time shadows",
    "required": true,
-   "status": "missing",
+   "status": "partial",
    "blender": {
     "feature": "Lights",
     "url": "https://docs.blender.org/manual/en/5.2/render/lights/index.html"
@@ -1240,8 +1240,8 @@
     "feature": "Virtual Shadow Maps",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/virtual-shadow-maps-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Cascaded, point and spot shadows and soft shadows. No virtual shadow map.",
+   "today": "render-glb and preview-glb draw one shadow map for one sun, with 16-tap filtering. Projects have no shadows.",
+   "gap": "Shadows for project scenes, cascades and point and spot shadows. No virtual shadow map.",
    "issue": 150,
    "operations": [],
    "tests": []
@@ -1277,7 +1277,7 @@
     "feature": "Lumen Global Illumination and Reflections",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
+   "today": "render-glb has screen-space ambient occlusion and sky light. It has no indirect light between surfaces and no scene reflections.",
    "gap": "Probe-based diffuse GI, SSR and an environment reflection fallback. No hardware ray tracing.",
    "issue": 151,
    "operations": [],
@@ -1317,7 +1317,7 @@
     "feature": "Anti-Aliasing and Upscaling",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/anti-aliasing-and-upscaling-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
+   "today": "render-glb uses 4x MSAA. It has no temporal anti-aliasing.",
    "gap": "TAA. No super resolution.",
    "issue": 157,
    "operations": [],
@@ -1474,7 +1474,7 @@
     "feature": "Movie Render Pipeline",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview/render.rs writes only PNG.",
+   "today": "render and render-glb write only PNG.",
    "gap": "Multilayer floating-point EXR. Video sequences are left to 0.8.",
    "issue": 154,
    "operations": [],
@@ -1494,8 +1494,8 @@
     "feature": "Color Management with OpenColorIO",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/color-management-with-opencolorio-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview and src/material_renderer encode only through sRGB target formats. They have no exposure or view transform.",
-   "gap": "A linear working space, sRGB, standard and filmic views and white balance. OCIO config files are not read.",
+   "today": "The project preview and material renderer encode only through sRGB target formats. render-glb has exposure and AgX tone mapping.",
+   "gap": "Exposure and view transforms for projects, a choice of views and white balance. OCIO config files are not read.",
    "issue": 154,
    "operations": [],
    "tests": []
@@ -1668,8 +1668,8 @@
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "Rig::skin in src/runtime/motion.rs computes joint matrices only. src/runtime/visibility.rs has SkinnedBounds.",
-   "gap": "No vertex weights and no deformed mesh.",
+   "today": "Rig::skin in src/runtime/motion.rs computes joint matrices only. src/runtime/visibility.rs has SkinnedBounds. Mesh assets can store vertex weights, but skinning does not read them.",
+   "gap": "No link from vertex weights to a rig and no deformed mesh.",
    "issue": 160,
    "operations": [],
    "tests": []
@@ -3232,7 +3232,7 @@
     "feature": "Sky Atmosphere Component",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-atmosphere-component-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
+   "today": "render-glb draws an analytic gradient sky with a sun disc. It does not simulate scattering.",
    "gap": "Single-scattering atmosphere, transmittance queries and environment map output.",
    "issue": 186,
    "operations": [],
@@ -3329,7 +3329,7 @@
     "feature": "Building Virtual Worlds",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
+   "today": "render-glb can draw a flat water plane, and it shades materials by name as water. A project has no water bodies.",
    "gap": "Wave height queries, water surface meshes and rivers along splines.",
    "issue": 187,
    "operations": [],
@@ -3389,8 +3389,8 @@
     "feature": "Large World Coordinates",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/large-world-coordinates-in-unreal-engine-5?application_version=5.8"
    },
-   "today": "Transform in src/scene.rs already uses f64.",
-   "gap": "No grid cell coordinates, origin-relative rendering or precision checks.",
+   "today": "Transform in src/scene.rs uses f64. render-glb stores vertices relative to the scene centre.",
+   "gap": "No grid cell coordinates, origin-relative rendering of projects or precision checks.",
    "issue": 188,
    "operations": [],
    "tests": []
@@ -3537,7 +3537,7 @@
     "feature": "Cine Camera Actor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-cameras-in-unreal-engine?application_version=5.8"
    },
-   "today": "Camera in src/scene.rs has only vertical_fov_degrees, near and far.",
+   "today": "Camera in src/scene.rs has only vertical_fov_degrees, near and far. render-glb takes a focal length with --lens for its own camera.",
    "gap": "No focal length, sensor size, aperture or focus distance. The depth of field image belongs to the rendering version.",
    "issue": 189,
    "operations": [],
@@ -4366,8 +4366,8 @@
     "feature": "Cinematic Viewport",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-viewport-controls-in-unreal-engine?application_version=5.8"
    },
-   "today": "src/preview/window.rs shows cubes, planes, materials and point lights. It can open doors and leave notes.",
-   "gap": "View a project with the new renderer, switch views and display modes and reload automatically.",
+   "today": "preview shows a project with cubes, planes, materials and point lights. It can open doors and leave notes. preview-glb shows a GLB file with orbit, pan and zoom.",
+   "gap": "View a project with the new renderer, switch display modes and reload automatically.",
    "issue": 203,
    "operations": [],
    "tests": []
