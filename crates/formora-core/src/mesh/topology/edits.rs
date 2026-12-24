@@ -458,6 +458,7 @@ impl Mesh {
         self.corner_face.push(face);
         self.corner_next.push(NONE);
         self.corner_twin.push(NONE);
+        self.corner_twin_before.push(NONE);
         let corner = self.add_place(Domain::Corner);
         self.link_corner(corner);
         corner
@@ -541,16 +542,25 @@ impl Mesh {
 
     pub(super) fn link_corner(&mut self, corner: u32) {
         let edge = self.corner_edge[corner as usize] as usize;
-        self.corner_twin[corner as usize] = self.edge_corner[edge];
+        let next = self.edge_corner[edge];
+        self.corner_twin[corner as usize] = next;
+        self.corner_twin_before[corner as usize] = NONE;
+        if next != NONE {
+            self.corner_twin_before[next as usize] = corner;
+        }
         self.edge_corner[edge] = corner;
     }
 
     fn unlink_corner(&mut self, corner: u32) {
         let edge = self.corner_edge[corner as usize];
         let next = self.corner_twin[corner as usize];
-        match self.corners_on(edge).take_while(|c| *c != corner).last() {
-            Some(before) => self.corner_twin[before as usize] = next,
-            None => self.edge_corner[edge as usize] = next,
+        let before = self.corner_twin_before[corner as usize];
+        match before {
+            NONE => self.edge_corner[edge as usize] = next,
+            _ => self.corner_twin[before as usize] = next,
+        }
+        if next != NONE {
+            self.corner_twin_before[next as usize] = before;
         }
     }
 }

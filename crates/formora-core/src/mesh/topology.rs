@@ -211,6 +211,9 @@ pub struct Mesh {
     corner_next: Vec<u32>,
     /// The next corner in the list of the same edge.
     corner_twin: Vec<u32>,
+    /// The corner before it in that list. An edit can take all corners from an edge with very
+    /// many faces, so it must not search for each one.
+    corner_twin_before: Vec<u32>,
     layers: Layers,
 }
 

@@ -82,9 +82,11 @@ The `index` of a handle is less than `Mesh::places` of its kind, so an algorithm
 
 IDs with consecutive numbers are stored as one run (first place, first number), so a new mesh pays almost nothing for them.
 Edges and corners also carry links: the first edge of a vertex, the next edge at each end of an edge, the first corner of an edge,
-the next corner of the same edge, and the next corner of the face.
+the next and the previous corner of the same edge, and the next corner of the face.
 Building makes the links in linear time, and an edit changes only those around it. They are not stored in a file.
-The lists have one direction. To take an edge from a vertex, or a side from an edge, an edit reads the list up to it.
+Taking a side from an edge needs no search, so an edit of an edge with very many faces takes linear time for them.
+The list of the edges of a vertex has one direction, to save memory. To take an edge from a vertex, an edit reads that list up to the edge,
+so removing all edges of a vertex one by one can take time that grows with the square of their number.
 
 There is one type instead of a compact mesh and a second one for editing. It costs about twice the memory of positions and
 indices alone, and in return there is no adjacency that can be out of date and no conversion before an edit.
@@ -94,16 +96,16 @@ in a release build with Rust 1.85 on one thread of an Apple M1 Max:
 
 | Step | Time | Result | Highest use during the step, with the result |
 |---|---|---|---|
-| `from_faces`, with links | 80 ms | 152 MB | 152 MB |
+| `from_faces`, with links | 80 ms | 168 MB | 168 MB |
 | Read the edges of each vertex and the faces of each edge | 70 ms | – | – |
 | `validate` | 600 ms | – | 25 MB |
-| `boundaries` | 70 ms | – | 34 MB |
+| `boundaries` | 40 ms | – | 42 MB |
 | `parts` | 40 ms | 16 MB | 34 MB |
 | `encode` | 65 ms | 76 MB | 117 MB |
-| `decode` | 80 ms | 152 MB | 168 MB |
+| `decode` | 85 ms | 168 MB | 184 MB |
 | `triangulate` | 200 ms | 25 MB | 37 MB |
 
-Positions and indices without links are 72 MB of the 152 MB. The use does not include the input of the step.
+Positions and indices without links are 72 MB of the 168 MB. The use does not include the input of the step.
 The ignored test `a_million_quads` of `formora-mesh` prints the times.
 
 ### Queries

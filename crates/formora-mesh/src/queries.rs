@@ -77,12 +77,14 @@ pub fn vertex_fan(mesh: &Mesh, vertex: Vertex) -> Option<Fan> {
     (faces.len() == count && different.len() == count).then_some(Fan { faces, closed })
 }
 
-/// The only side of an edge that has one.
-fn only_side(mesh: &Mesh, edge: Edge) -> Option<Corner> {
-    match mesh.edge_corners(edge)[..] {
-        [corner] => Some(corner),
-        _ => None,
+/// How many sides of faces each edge has, by index. A walk that comes to an edge asks this
+/// first, because reading a million sides each time would not be linear.
+fn side_counts(mesh: &Mesh) -> Vec<u32> {
+    let mut counts = vec![0; mesh.places(Domain::Edge)];
+    for corner in mesh.faces().flat_map(|f| mesh.face_corners(f)) {
+        counts[mesh.corner_edge(corner).index()] += 1;
     }
+    counts
 }
 
 /// The corner before each one in its face, by index.
@@ -98,6 +100,7 @@ fn previous_corners(mesh: &Mesh) -> Vec<Option<Corner>> {
 /// around the vertex. None when it comes to an edge with more than two sides.
 fn next_boundary(
     mesh: &Mesh,
+    counts: &[u32],
     previous: &[Option<Corner>],
     side: Corner,
     at_end: bool,
@@ -113,10 +116,14 @@ fn next_boundary(
             true => mesh.next_corner(side),
             false => previous[side.index()]?,
         };
-        match mesh.edge_corners(mesh.corner_edge(side))[..] {
+        let edge = mesh.corner_edge(side);
+        match counts[edge.index()] {
             // The chain leaves the vertex, so it goes on at the other end of the edge.
-            [_] => return Some((side, mesh.corner_vertex(side) == vertex)),
-            [a, b] => side = if a == side { b } else { a },
+            1 => return Some((side, mesh.corner_vertex(side) == vertex)),
+            2 => {
+                let sides = mesh.edge_corners(edge);
+                side = sides[usize::from(sides[0] == side)];
+            }
             _ => return None,
         }
         at_end = mesh.corner_vertex(side) != vertex;
@@ -124,21 +131,20 @@ fn next_boundary(
 }
 
 pub fn boundaries(mesh: &Mesh) -> Vec<Boundary> {
+    let counts = side_counts(mesh);
     let previous = previous_corners(mesh);
     let mut visited = vec![false; mesh.places(Domain::Edge)];
     let mut result = Vec::new();
     for start in mesh.edges() {
-        if visited[start.index()] {
+        if visited[start.index()] || counts[start.index()] != 1 {
             continue;
         }
-        let Some(side) = only_side(mesh, start) else {
-            continue;
-        };
+        let side = mesh.edge_corners(start)[0];
         visited[start.index()] = true;
         let mut walk = |at_end: bool| {
             let mut edges = Vec::new();
             let mut at = (side, at_end);
-            while let Some(next) = next_boundary(mesh, &previous, at.0, at.1) {
+            while let Some(next) = next_boundary(mesh, &counts, &previous, at.0, at.1) {
                 let edge = mesh.corner_edge(next.0);
                 if edge == start {
                     return (edges, true);

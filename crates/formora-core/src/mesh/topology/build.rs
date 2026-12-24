@@ -125,6 +125,7 @@ impl Mesh {
             edge_next: vec![[NONE; 2]; edge_ends.len()],
             edge_corner: vec![NONE; edge_ends.len()],
             corner_twin: vec![NONE; corners],
+            corner_twin_before: vec![NONE; corners],
             positions,
             edge_ends,
             face_corner,

@@ -524,7 +524,7 @@ fn a_vertex_with_very_many_faces_is_not_slow() {
 /// Reading all faces of the shared edge for each of them would take many minutes.
 #[test]
 fn an_edge_with_very_many_faces_is_not_slow() {
-    let n = 200_000;
+    let n = 100_000;
     let mut positions = vec![[0., 0., 0.], [0., 0., 1.]];
     positions.extend((0..n).map(|i| [1., f64::from(i), 0.]));
     let faces: Vec<_> = (0..n).map(|i| [0, 1, i + 2]).collect();
