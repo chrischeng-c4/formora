@@ -3,8 +3,7 @@
 use crate::changes;
 use crate::error::{Code, Error};
 use crate::operation::{Effect, Project, ProjectUse, Registry, Result, Warning};
-use crate::project::document::without_meshes;
-use crate::project::{NewAssets, history::History};
+use crate::project::{NewAssets, document, history::History};
 use crate::scene::Scene;
 use serde_json::{Value, json};
 
@@ -24,6 +23,8 @@ pub struct Completed {
     pub scene: Option<Scene>,
     /// The assets that go with the scene, besides its meshes.
     pub assets: NewAssets,
+    /// The documents before and after a change. A big one takes time to make.
+    pub(crate) documents: Option<[Value; 2]>,
     /// What can be undone after an undo or redo. Any other edit adds a step.
     pub(crate) history: Option<History>,
     /// The revision of the project after the call. `None` without a project.
@@ -36,22 +37,6 @@ pub struct Completed {
 
 fn unsupported(message: String) -> Error {
     Error::new(Code::InputUnsupported, "", message)
-}
-
-/// What differs between two scenes. The content of a mesh stays out of the documents.
-fn changes(before: &Scene, after: &Scene) -> Value {
-    let (mut old, mut new) = (without_meshes(before), without_meshes(after));
-    let meshes = |scene: &Scene, mark: &dyn Fn(&String) -> bool| {
-        let marks = scene.mesh_assets.keys().map(|id| (id.clone(), mark(id)));
-        Value::Object(marks.map(|(id, mark)| (id, mark.into())).collect())
-    };
-    let is_new = |id: &String| {
-        let old = before.mesh_assets.get(id);
-        old.is_some_and(|old| *old != after.mesh_assets[id])
-    };
-    old["mesh_assets"] = meshes(before, &|_| false);
-    new["mesh_assets"] = meshes(after, &is_new);
-    changes::between(&old, &new)
 }
 
 impl Registry {
@@ -67,6 +52,7 @@ impl Registry {
         if options.dry_run {
             completed.scene = None;
             completed.assets = NewAssets::new();
+            completed.documents = None;
             completed.history = None;
         }
         Ok(completed)
@@ -109,8 +95,11 @@ impl Registry {
         // A new project is compared with an empty one.
         let before = project.map(|project| project.scene);
         let before = before.or(is_new.then_some(&nothing));
-        let changes = before.map(|before| match &outcome.scene {
-            Some(after) => changes(before, after),
+        let documents = before.zip(outcome.scene.as_ref());
+        // A document has the names of its meshes, so their content is not compared.
+        let documents = documents.map(|(before, after)| [before, after].map(document::of));
+        let changes = before.map(|_| match &documents {
+            Some([before, after]) => changes::between(before, after),
             None => json!({}),
         });
         let after = outcome.scene.as_ref();
@@ -119,6 +108,7 @@ impl Registry {
         let revision = after.or(before).map(|scene| scene.revision);
         Ok(Completed {
             assets: outcome.assets,
+            documents,
             history: outcome.history,
             scene: outcome.scene,
             revision,

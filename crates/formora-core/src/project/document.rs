@@ -13,19 +13,14 @@ use std::sync::Arc;
 pub(crate) const NAME: &str = "project.json";
 const MESHES: &str = "mesh_assets";
 
-/// The scene as JSON without its meshes.
-pub(crate) fn without_meshes(scene: &Scene) -> Value {
-    let scene = Scene {
+/// The document of a scene. It has the names of the meshes, so it reads none.
+pub(crate) fn of(scene: &Scene) -> Value {
+    let without_meshes = Scene {
         mesh_assets: BTreeMap::new(),
         ..scene.clone()
     };
     // Every key of a scene is text.
-    serde_json::to_value(scene).expect("a scene is JSON")
-}
-
-/// The document of a scene.
-pub(super) fn of(scene: &Scene) -> Value {
-    let mut document = without_meshes(scene);
+    let mut document = serde_json::to_value(without_meshes).expect("a scene is JSON");
     document["schema_version"] = json!(SCHEMA_VERSION);
     if !scene.mesh_assets.is_empty() {
         let name = |(id, mesh): (&String, &MeshHandle)| {

@@ -135,8 +135,9 @@ pub(crate) fn call_with(
     if operation.project() == ProjectUse::New {
         check_place(path)?;
         let mut completed = registry.complete(name, input, None, options)?;
-        let scene = completed.scene.as_ref();
-        let document = document::to_bytes(&document::of(scene.expect("a new project")))?;
+        let documents = completed.documents.take();
+        let [_, document] = documents.expect("a new project has a document");
+        let document = document::to_bytes(&document)?;
         if options.dry_run {
             completed.scene = None;
         } else {
@@ -417,10 +418,9 @@ impl Folder {
         options: Options,
         limits: HistoryLimits,
     ) -> Result<Completed> {
-        let Some(scene) = &completed.scene else {
+        let Some([before, after]) = completed.documents.take() else {
             return Ok(completed);
         };
-        let after = document::of(scene);
         let document = document::to_bytes(&after)?;
         let new = all_assets(&completed, Some(&self.path))?;
         if options.dry_run {
@@ -433,8 +433,8 @@ impl Folder {
             None => {
                 let mut history = History::load(&self.path, self.hash()).unwrap_or_default();
                 let changes = completed.changes.clone().unwrap_or_default();
-                let before = document::of(&self.scene);
-                let step = Step::new(scene.revision, name, changes, &before, &after);
+                let revision = completed.revision.unwrap_or_default();
+                let step = Step::new(revision, name, changes, &before, &after);
                 let step = history.push(&step, limits);
                 (history, step)
             }
@@ -465,7 +465,7 @@ pub(crate) fn history_empty(direction: Direction, count: usize) -> Error {
     };
     let message = match count {
         0 => format!("there is nothing to {what}"),
-        _ => format!("there are only {count} steps to {what}"),
+        _ => format!("{what} can go no further than {count}"),
     };
     Error::new(Code::HistoryEmpty, "/steps", message)
         .hint("history.list shows the steps of the project")

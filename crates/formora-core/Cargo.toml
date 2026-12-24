@@ -16,5 +16,10 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 
+# The Rust code of sha2 does not use the SHA instructions of these processors, and a
+# project is hashed at each save. The feature brings them in as assembler.
+[target.'cfg(all(target_arch = "aarch64", unix))'.dependencies]
+sha2 = { workspace = true, features = ["asm"] }
+
 [lints]
 workspace = true
