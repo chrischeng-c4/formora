@@ -10,8 +10,9 @@ permissions:
 
 # Work branches get many small pushes. Only their newest commit needs a run.
 # On main a run always finishes, and the newest commit waits for it.
+# A push does not cancel a manual run, which may be the only one with macOS.
 concurrency:
-  group: contracts-${{ github.ref }}
+  group: contracts-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'manual' || 'auto' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
