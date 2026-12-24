@@ -57,7 +57,7 @@ pub fn dispatch(session: &mut Session, name: &str, arguments: Value) -> Result<V
 
 pub fn tools() -> Value {
     json!([
-        {"name":"material_project_schema","description":"Read the CPU material project, full bb025 source, request and receipt schemas.","inputSchema":schemars::schema_for!(crate::model_package::SchemaRequest),"annotations":{"readOnlyHint":true}},
+        {"name":"material_project_schema","description":"Read the CPU material project, source, request and receipt schemas.","inputSchema":schemars::schema_for!(crate::model_package::SchemaRequest),"annotations":{"readOnlyHint":true}},
         {"name":"material_inspect","description":"Validate a CPU texture project and all raw resource hashes. No scene/game state changes or GPU.","inputSchema":crate::material_project::schemas()["inspect_request"],"annotations":{"readOnlyHint":true}},
         {"name":"material_sample","description":"Sample explicit texture-space UV points on a bound source face using nearest/clamp/srgb. No rendering or scene/game changes.","inputSchema":crate::material_project::schemas()["sample_request"],"annotations":{"readOnlyHint":true}},
         {"name":"material_import","description":"Validate and copy exact polygon source, PNG and descriptor bytes to a NEW owned project directory. Check ok before adoption. Never overwrite output or change the open scene/game save.","inputSchema":crate::material_project::schemas()["import_request"],"annotations":{"readOnlyHint":false,"destructiveHint":false}},

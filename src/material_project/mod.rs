@@ -38,42 +38,38 @@ pub fn request_json(action: &str, bytes: &[u8]) -> Receipt {
     }
 }
 
-include!("../../compat/bb025/source_inputs.rs");
+macro_rules! repository_files {
+    ($($path:literal),* $(,)?) => {
+        &[$(($path, include_bytes!(concat!("../../", $path)))),*]
+    };
+}
 
 /// Repository paths and bytes of the files that decide a result.
-/// Not filled yet: `validator_revision` still has its own list.
-pub const VALIDATOR_INPUTS: &[(&str, &[u8])] = &[];
+pub const VALIDATOR_INPUTS: &[(&str, &[u8])] = repository_files![
+    "Cargo.lock",
+    "Cargo.toml",
+    "src/agent.rs",
+    "src/json.rs",
+    "src/lib.rs",
+    "src/main.rs",
+    "src/material_project/image.rs",
+    "src/material_project/mod.rs",
+    "src/material_project/schema.rs",
+    "src/material_project/storage.rs",
+    "src/material_project/types.rs",
+    "src/material_project/validate.rs",
+    "src/mesh.rs",
+    "src/mesh/editing.rs",
+    "src/mesh/tessellation.rs",
+    "src/mesh/validate.rs",
+    "src/model_package/types.rs",
+    "src/scene.rs",
+    "src/transforms.rs",
+];
 
 pub fn validator_revision() -> String {
     let mut digest = Sha256::new();
-    for (name, bytes) in NATIVE_INPUTS.iter().copied().chain([
-        ("material/mod.rs", include_bytes!("mod.rs").as_slice()),
-        ("material/types.rs", include_bytes!("types.rs").as_slice()),
-        ("material/image.rs", include_bytes!("image.rs").as_slice()),
-        (
-            "material/validate.rs",
-            include_bytes!("validate.rs").as_slice(),
-        ),
-        (
-            "material/storage.rs",
-            include_bytes!("storage.rs").as_slice(),
-        ),
-        ("material/schema.rs", include_bytes!("schema.rs").as_slice()),
-        ("main.rs", include_bytes!("../main.rs").as_slice()),
-        ("agent.rs", include_bytes!("../agent.rs").as_slice()),
-        ("lib.rs", include_bytes!("../lib.rs").as_slice()),
-        (
-            "model_flags.rs",
-            include_bytes!("../model_package/types.rs").as_slice(),
-        ),
-        (
-            "native_source_inputs.rs",
-            include_bytes!("../../compat/bb025/source_inputs.rs").as_slice(),
-        ),
-        ("json.rs", include_bytes!("../json.rs").as_slice()),
-        ("Cargo.toml", include_bytes!("../../Cargo.toml").as_slice()),
-        ("Cargo.lock", include_bytes!("../../Cargo.lock").as_slice()),
-    ]) {
+    for (name, bytes) in VALIDATOR_INPUTS {
         digest.update(name.as_bytes());
         digest.update([0]);
         digest.update((bytes.len() as u64).to_le_bytes());

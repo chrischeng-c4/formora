@@ -25,7 +25,7 @@ and exposes an optional renderer for a caller's existing GPU pass.
 Its external headless consumer defaults to CPU checks. GPU execution and Swift app
 integration require separate evidence.
 
-The [GitHub milestones](https://github.com/faberline/formora/milestones) define the roadmap.
+The [GitHub milestones](https://github.com/chrischeng-c4/formora/milestones) define the roadmap.
 The current work is the [source-backed acceptance baseline](docs/baseline.md).
 No product milestone has passed acceptance yet.
 

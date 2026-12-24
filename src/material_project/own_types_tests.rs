@@ -313,7 +313,7 @@ fn context_that_is_not_an_object_or_has_a_malformed_state_fails_and_names_the_fi
             accepted(|s| s[field] = value);
         }
     }
-    for states in [json!([]), json!(1), json!("x")] {
+    for states in [json!(null), json!([]), json!(1), json!("x")] {
         invalid_scene(
             |s| s["object_context"] = json!({"states": states}),
             "states",
@@ -363,6 +363,61 @@ fn data_without_an_effect_on_the_result_is_no_longer_checked() {
         bits(&vertices(&project)),
         bits(&vertices(&accepted(|_| {})))
     );
+}
+
+#[test]
+fn sizes_above_the_limits_of_the_scene_types_fail_to_load() {
+    invalid_scene(
+        |s| {
+            let ids: Vec<_> = (0..1025).map(|i| format!("n{i}")).collect();
+            let mesh = &mut s["mesh_assets"]["mesh_mesh"];
+            for id in &ids {
+                mesh["vertices"][id] = json!([0, 0, 0]);
+            }
+            mesh["polygons"]["p0000"]["vertices"] = json!(ids);
+        },
+        "1024",
+    );
+    invalid_scene(
+        |s| {
+            let transform = s["entities"]["uv_panel"]["transform"].clone();
+            let mut parent = "uv_panel".to_owned();
+            for i in 0..1025 {
+                let id = format!("c{i}");
+                s["entities"][&id] = json!({"name":"c","parent":parent,
+                    "transform":transform,"content":{"kind":"empty"}});
+                parent = id;
+            }
+        },
+        "parent depth",
+    );
+}
+
+#[test]
+fn positions_out_of_range_do_not_render() {
+    let at = |translation: f64, scale: f64| {
+        json!({"translation":[translation, 0, 0],"rotation":[0, 0, 0, 1],
+            "scale":[scale, scale, scale]})
+    };
+    let render = |project: PreparedProject| RenderScene::from_project(&project).err().unwrap().code;
+    let placed =
+        |transform: Value| accepted(|s| s["entities"]["uv_panel"]["transform"] = transform);
+    assert_eq!(render(placed(at(1e39, 1.0))), "gpu_range");
+    let vertices_and_scale = accepted(|s| {
+        s["entities"]["uv_panel"]["transform"] = at(0.0, 1e200);
+        let vertices = &mut s["mesh_assets"]["mesh_mesh"]["vertices"];
+        for position in vertices.as_object_mut().unwrap().values_mut() {
+            position[0] = json!(position[0].as_f64().unwrap() * 1e200);
+        }
+    });
+    assert_eq!(render(vertices_and_scale), "invalid_transform");
+    // The overflow is in the placement of an empty child, not of the mesh.
+    let child = accepted(|s| {
+        s["entities"]["uv_panel"]["transform"] = at(0.0, 10.0);
+        s["entities"]["far"] = json!({"name":"far","parent":"uv_panel",
+            "transform":at(1e308, 1.0),"content":{"kind":"empty"}});
+    });
+    assert_eq!(render(child), "invalid_transform");
 }
 
 #[test]

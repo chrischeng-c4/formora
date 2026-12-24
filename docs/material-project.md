@@ -58,6 +58,9 @@ A source gives the same results as before, with these exceptions.
 | Corners on a straight side | They render. Before, the render step failed. |
 | Degenerate, crossing or partly collapsed polygons | The render error code is always `tessellation_diagnostic`. `tessellation_failed` no longer exists. |
 | A quaternion rotation or delta channel of four zeros | No rotation. Before, the entity had another orientation. |
+| Size limits | As for every [scene](scene.md), a polygon has at most 1024 corners and an entity at most 1024 ancestors. A larger source fails with `invalid_scene`. Before, it loaded. |
+| A placement outside the f64 range | The render step fails with `invalid_transform`, also when only an empty entity is placed there. |
+| Error messages | The error codes are the same. The message text for an invalid source is different. |
 
 These are no longer checked, because inspect, sample, import and rendering do not read them:
 

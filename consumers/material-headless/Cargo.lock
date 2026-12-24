@@ -274,7 +274,6 @@ name = "formora"
 version = "0.0.0"
 dependencies = [
  "bytemuck",
- "formora-native-bb025",
  "fs2",
  "glam",
  "png",
@@ -292,18 +291,6 @@ dependencies = [
  "formora",
  "pollster",
  "serde_json",
-]
-
-[[package]]
-name = "formora-native-bb025"
-version = "0.0.0"
-dependencies = [
- "fs2",
- "schemars",
- "serde",
- "serde_json",
- "sha2",
- "zmij",
 ]
 
 [[package]]
