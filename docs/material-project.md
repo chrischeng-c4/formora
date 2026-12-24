@@ -22,45 +22,88 @@ It does not render a mesh or compute a camera pixel, ray hit, or interpolated su
 | Address mode | `clamp_to_edge` |
 
 The producer field is a declaration. It is not proof that the old program ran.
-The complete pinned Rust scene and mesh types validate the source.
-This includes native polygons, edges, UV layout, recipes, editing state,
-integer attributes, vertex groups/weights, transform modes, and scene contexts.
+The profile names and the producer value name the program that first wrote such files.
+They stay as they are, so that existing projects keep loading. Formora contains none of its code.
+
+Formora's own [scene](scene.md) and [polygon asset](polygon-assets.md) types validate the source.
+This includes polygons, edges, UV layout, recipes, editing state,
+integer attributes, vertex groups and weights, and transforms.
 The adapter keeps the exact source bytes. It does not save a serialized replacement.
-Native optional fields retain their pinned defaults when read.
+Optional fields have the defaults that those pages state.
 Missing normals remain missing. Unused vertices and all material slots remain present.
+
+A polygon or triangle with `corner_colors` fails with `invalid_scene`.
+The profiles have no vertex colors, and the render output does not read them.
+
+Units are metres in a right-handed Z-up space. Rotations are radians,
+and a quaternion array in `rotation` is x, y, z, w. UV values are texture coordinates without a unit.
+
+## Editor context
+
+`authoring_context` and `object_context` hold editor state. Each one can be left out, `null` or a JSON object.
+One such object can have at most 1048576 bytes as compact JSON.
+In `object_context`, `states` can be left out. Otherwise it is an object, and each of its values is an object.
+`states.<entity>.parent_inverse` can be left out or `null`. Otherwise it is four rows of a finite
+affine matrix, and it is part of the [placement](scene.md#preserved-context).
+A violation fails with `invalid_scene`. The message names the field.
+
+## Differences from the first implementation of the profiles
+
+A source gives the same results as before, with these exceptions.
+
+| Subject | Now |
+| --- | --- |
+| `precision: "f32"` | Kept, but the calculation is always f64. A derived f32 position can differ by rounding. |
+| Triangulation | A polygon can be split along other diagonals. The covered surface and the corner attributes are the same. |
+| Corners on a straight side | They render. Before, the render step failed. |
+| Degenerate, crossing or partly collapsed polygons | The render error code is always `tessellation_diagnostic`. `tessellation_failed` no longer exists. |
+| A quaternion rotation or delta channel of four zeros | No rotation. Before, the entity had another orientation. |
+
+These are no longer checked, because inspect, sample, import and rendering do not read them:
+
+- The member names and value types in `authoring_context` and `object_context`, other than those above.
+  This includes entity IDs in `states`, `selected`, `active`, `order` and `edit_objects`.
+- The primitive parameters in `recipe`, other than a text `kind`; `max_components`; and `creation_frame`.
+- That `editing.history` has no repeats and agrees with the selection.
+
+One check is stricter than the general scene format allows, and one is weaker than before.
+`corner_colors` fails, as above. A generated edge name (`edge_` and 64 hexadecimal digits)
+is accepted for a source with stored triangles, although it may not belong to one of their sides.
+
+## Closure
 
 This profile permits only empty entities and mesh entities with asset geometry.
 It requires time zero, empty doors/annotations, and no active camera.
 Roots must be distinct top-level entities. Their descendants must equal all entities.
 All and only referenced meshes must be present.
 The v1 source profile keeps its original exact material-set rule.
-The v2 source profile also preserves valid native material definitions with no references.
-Native unused palette definitions are model data, not external image resources.
+The v2 source profile also preserves valid material definitions with no references.
+Unused palette definitions are model data, not external image resources.
 Every referenced material must still exist. Material references include unused non-null mesh slots.
-The native validator checks every material definition, including unused ones.
+Validation checks every material definition, including unused ones.
 Every texture binding must be used by at least one face.
 Every image must be referenced by a binding.
-An entity material overrides asset slots, as in the pinned native preview.
+An entity material overrides asset slots, as in the preview.
 Every face using a bound material must contain its named UV layer.
-The native validator checks UV corner counts, finite numbers, topology, contexts,
-and all native references. A missing named layer returns `missing_uv` first.
+Validation checks UV corner counts, finite numbers, topology, contexts,
+and all references. A missing named layer returns `missing_uv` first.
 
 The old main-only model importer remains separate.
 It does not load this source profile. D25 is also outside this profile.
-There is no source field removal, automatic profile upgrade, or native triangulation save.
+There is no source field removal, automatic profile upgrade, or saved triangulation.
 This CPU slice adds no skeletal animation or game state interpretation.
 
 ## Project files
 
 The [frozen schema bundle](../schemas/material-project/contracts.json) contains
 `project`, `source`, `inspect_request`, `sample_request`, `import_request`, and `receipt`.
-JSON Schema checks shape. Rust also checks hashes, paths, references, native validity,
+JSON Schema checks shape. Rust also checks hashes, paths, references, scene validity,
 resource closure, binding use, and the supported image subset.
 
 [project.json](../tests/fixtures/texture/project.json) is a complete example.
 It binds the unchanged Ashfall panel, image, `fixture_white` material, and `uv0` layer.
 The image bindings live in this new descriptor.
-The old native `Material` type still has no image field.
+The `Material` type has no image field.
 An old `Scene::load` call alone cannot load a texture project.
 
 The caller supplies `expected_project_sha256` for the exact descriptor bytes.
@@ -101,7 +144,7 @@ Queries identify an existing entity and source polygon or triangle.
 They supply texture-space coordinates directly. They do not specify a location on the model.
 The result includes the selected material/image, texel index, exact RGB8 with alpha 255,
 and linear RGB with alpha one.
-These are image texels. They do not multiply the native material's base color,
+These are image texels. They do not multiply the material's base color,
 apply lighting/roughness/metallic, or represent a rendered surface color.
 
 Convert normalized sRGB component `c` to `c/12.92` when `c <= 0.04045`.
@@ -179,21 +222,17 @@ Success receipts state the operation, validated source/profile, source/image/pro
 roots, counts, and requested samples. Only import success has `saved_location`.
 Failure receipts contain only version, `ok: false`, code, stage, message,
 and an optional observed raw project hash. Success fields must be omitted, not set to null.
-`validator_revision` hashes compiled-in source inputs, including the pinned compatibility source.
+`validator_revision` hashes compiled-in source inputs: the scene, mesh, triangulation and transform
+code, this module, the CLI and MCP entry points, `Cargo.toml` and `Cargo.lock`.
+Its value changes when one of these files changes. Do not compare it with a fixed value.
 It is not a Git commit, executable hash, or reproducible-build attestation.
 Record the delivered source archive and executable identity separately.
 
-## Source provenance and verification
+## Fixtures and verification
 
-The [compatibility provenance](../compat/bb025/PROVENANCE.json) binds all 54 upstream
-source files and the original Cargo manifest to exact SHA-256 values.
-The Rust source files are copied unchanged from the exact producer revision.
-The wrapper manifest changes only the package name and retains the library name.
-This avoids a local package-name/version collision.
-Default features are off. The dependency is excluded from the root workspace.
-No GPU dependency is active in the CPU dependency graph.
-The full upstream baseline/test datasets are not part of this dependency copy.
-Their historical checks and failures remain separate; this slice does not claim to rerun them.
+[material-expected.json](../tests/fixtures/material-expected.json) records the inspect counts,
+render batches and transform results of the first implementation, run as a black box.
+Tests compare the current results with it. See [provenance](provenance.md) for the source rules.
 
 The Ashfall fixture manifest remains
 `5e61b47734aa27c01dd61bf93a8897746c4e9fc964d0b2ce42ed12b985d71f6a`.

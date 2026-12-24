@@ -8,19 +8,19 @@ This library does not change an app or a saved model.
 
 Use `material_project::load` to read a project with its expected raw SHA-256.
 Use `material_project::validate_bytes` when the caller already has the bytes in memory.
-Both paths use the same native scene and image checks.
+Both paths use the same scene and image checks.
 See [the material project contract](material-project.md) for paths and file limits.
 
 `RenderScene::from_project(&project)` borrows that checked project.
-It derives triangles from all native faces with the pinned bb025 tessellator.
-It rejects tessellation diagnostics.
+It derives triangles from all faces with the [polygon triangulation](polygon-assets.md#triangulation).
+A tessellation diagnostic fails with `tessellation_diagnostic`.
 It keeps each source face, corner index, vertex ID, and authored UV value.
 Shared vertices can have different UV values at different face corners.
 The derived vertex buffer uses `f32` values. The editable source retains its original values.
-The native world transform is applied once. `Frame::model_to_world` adds a caller instance transform.
+The world transform is applied once. `Frame::model_to_world` adds a caller instance transform.
 
 Entity material overrides take priority over mesh material slots.
-A native material without an image uses identity white and its native base color.
+A material without an image uses identity white and its base color.
 Missing bound images are errors. They do not use a fallback image.
 Used materials must have alpha 1 in this profile.
 
@@ -56,7 +56,7 @@ The CPU pixel reference supports only affine, orthographic frames and interior p
 
 The shader uses per-corner UV values and flips V once at image sampling.
 Images use `Rgba8UnormSrgb`, one mip, nearest sampling, and clamp-to-edge.
-The native base color is a linear factor.
+The base color is a linear factor.
 The shader multiplies it by the decoded image color.
 The sRGB target encodes the result.
 This is an opaque, unlit profile. It does not add lighting, PBR, or tone mapping.

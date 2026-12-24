@@ -40,6 +40,10 @@ pub fn request_json(action: &str, bytes: &[u8]) -> Receipt {
 
 include!("../../compat/bb025/source_inputs.rs");
 
+/// Repository paths and bytes of the files that decide a result.
+/// Not filled yet: `validator_revision` still has its own list.
+pub const VALIDATOR_INPUTS: &[(&str, &[u8])] = &[];
+
 pub fn validator_revision() -> String {
     let mut digest = Sha256::new();
     for (name, bytes) in NATIVE_INPUTS.iter().copied().chain([
@@ -101,5 +105,7 @@ fn resource_path(s: &str) -> Result<(), Failure> {
     }
 }
 
+#[cfg(test)]
+mod own_types_tests;
 #[cfg(test)]
 mod tests;
