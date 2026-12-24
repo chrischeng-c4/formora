@@ -1,0 +1,173 @@
+"""The crates of docs/architecture.md: who depends on whom, and what each crate may contain."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import tomllib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+# The Formora crates that each crate may use, for a build, a test or a build script.
+ALLOWED = {
+    'formora-core': set(),
+    'formora-mesh': {'formora-core'},
+    'formora-render': {'formora-core', 'formora-mesh'},
+    'formora': {'formora-core', 'formora-mesh', 'formora-render'},
+}
+WINDOW_AND_GPU = {'wgpu', 'winit', 'pollster', 'arboard'}
+
+
+def metadata(*options):
+    command = ['cargo', 'metadata', '--format-version', '1', '--locked', *options]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, encoding='utf-8', timeout=120)
+    if result.returncode != 0:
+        raise AssertionError(result.stderr)
+    return json.loads(result.stdout)
+
+
+def members(data):
+    return {p['name']: p for p in data['packages'] if p['id'] in data['workspace_members']}
+
+
+def reached(data, name):
+    """The packages that a build of `name` compiles, without its tests."""
+    nodes = {node['id']: node for node in data['resolve']['nodes']}
+    names = {p['id']: p['name'] for p in data['packages']}
+    found, open_ids = set(), [members(data)[name]['id']]
+    while open_ids:
+        for dependency in nodes[open_ids.pop()]['deps']:
+            used = any(kind['kind'] != 'dev' for kind in dependency['dep_kinds'])
+            if used and dependency['pkg'] not in found:
+                found.add(dependency['pkg'])
+                open_ids.append(dependency['pkg'])
+    return {names[i] for i in found}
+
+
+def toml(path):
+    return tomllib.loads(path.read_text(encoding='utf-8'))
+
+
+class Crates(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = metadata('--all-features')
+        cls.members = members(cls.data)
+
+    def crate(self, name):
+        self.assertIn(name, set(self.members), 'the workspace has no such crate')
+        return self.members[name]
+
+    def manifest(self, name):
+        return toml(Path(self.crate(name)['manifest_path']))
+
+    def sources(self, name):
+        files = sorted(Path(self.crate(name)['manifest_path']).parent.joinpath('src').rglob('*.rs'))
+        self.assertTrue(files, f'{name} has no code')
+        return {file.relative_to(ROOT).as_posix(): file.read_text(encoding='utf-8') for file in files}
+
+    def test_each_crate_is_in_its_folder(self):
+        for name in ALLOWED:
+            with self.subTest(name):
+                manifest = Path(self.crate(name)['manifest_path'])
+                self.assertEqual(manifest, ROOT / 'crates' / name / 'Cargo.toml')
+
+    def test_the_root_has_no_package_and_no_sources(self):
+        self.assertNotIn('package', toml(ROOT / 'Cargo.toml'))
+        self.assertFalse((ROOT / 'src').exists())
+
+    def test_formora_dependencies_point_down(self):
+        for name, allowed in ALLOWED.items():
+            with self.subTest(name):
+                used = {d['name'] for d in self.crate(name)['dependencies']}
+                self.assertLessEqual({n for n in used if n.startswith('formora')}, allowed)
+
+    def test_core_reaches_no_formora_crate_window_or_gpu(self):
+        self.crate('formora-core')
+        found = reached(self.data, 'formora-core')
+        self.assertIn('serde', found)
+        self.assertEqual(found & WINDOW_AND_GPU, set())
+        self.assertEqual({name for name in found if name.startswith('formora')}, set())
+
+    def test_mesh_reaches_no_window_or_gpu(self):
+        self.crate('formora-mesh')
+        self.assertEqual(reached(self.data, 'formora-mesh') & WINDOW_AND_GPU, set())
+
+    def test_all_features_reach_the_window_and_the_gpu(self):
+        # Without this, a wrong walk over the graph would pass the tests above.
+        self.assertLessEqual(WINDOW_AND_GPU, reached(self.data, 'formora'))
+
+    def test_a_build_without_features_has_no_window_or_gpu(self):
+        data = metadata()
+        self.assertEqual(reached(data, 'formora') & WINDOW_AND_GPU, set())
+
+    def test_the_binary_keeps_its_features(self):
+        features = self.crate('formora')['features']
+        self.assertEqual(features['default'], [])
+        self.assertIn('render', features['preview'])
+        self.assertIn('render', features)
+
+    def test_package_rules_hold_for_each_crate(self):
+        for name in ALLOWED:
+            with self.subTest(name):
+                crate = self.crate(name)
+                self.assertEqual(crate['rust_version'], '1.85')
+                self.assertEqual(crate['edition'], '2024')
+                self.assertEqual(crate['license'], 'MIT')
+                self.assertEqual(crate['publish'], [])
+                self.assertEqual(self.manifest(name).get('lints'), {'workspace': True})
+
+    def test_the_shared_lints_forbid_unsafe_code(self):
+        lints = toml(ROOT / 'Cargo.toml')['workspace'].get('lints', {})
+        self.assertEqual(lints.get('rust', {}).get('unsafe_code'), 'forbid')
+
+    def test_versions_are_stated_once(self):
+        for name in ALLOWED:
+            manifest = self.manifest(name)
+            for table in ['dependencies', 'dev-dependencies', 'build-dependencies']:
+                for dependency, value in manifest.get(table, {}).items():
+                    with self.subTest(crate=name, dependency=dependency):
+                        self.assertIsInstance(value, dict)
+                        self.assertIs(value.get('workspace'), True)
+
+    def test_only_the_binary_reads_arguments_or_opens_a_window(self):
+        for name in ALLOWED.keys() - {'formora'}:
+            for path, text in self.sources(name).items():
+                for word in ['env::args', 'EventLoop', 'create_window']:
+                    with self.subTest(path=path, word=word):
+                        self.assertNotIn(word, text)
+
+    def test_no_crate_includes_files_of_a_crate_above_it(self):
+        # Such a file rebuilds the lower crate, and all crates above it, at each edit.
+        for name, allowed in ALLOWED.items():
+            for path, text in self.sources(name).items():
+                for other in re.findall(r'(?:\.\./|crates/)(formora[a-z-]*)/', text):
+                    with self.subTest(path=path, other=other):
+                        self.assertIn(other, allowed | {name})
+
+
+class Paths(unittest.TestCase):
+    def test_source_files_named_in_the_docs_exist(self):
+        # Evidence and verification reports name the files of their own time.
+        documents = [*(ROOT / 'docs').glob('*.md'), *(ROOT / 'docs/parity').iterdir()]
+        named = {}
+        for document in documents:
+            text = document.read_text(encoding='utf-8')
+            for path in re.findall(r'(?<![\w/.-])(?:crates/[\w-]+/)?src/[\w./-]*\w', text):
+                named.setdefault(path, document.name)
+        self.assertTrue(named)
+        for path, document in sorted(named.items()):
+            with self.subTest(path=path, document=document):
+                self.assertTrue((ROOT / path).exists())
+
+    def test_verification_checks_each_feature_set_and_each_crate_alone(self):
+        script = (ROOT / 'scripts/verify.sh').read_text(encoding='utf-8')
+        self.assertRegex(script, r'all_lanes=\([^)]*\bfeatures\b')
+        lane = script[script.index('lane_features()'):].split('\n}')[0]
+        for option in ['--no-default-features', '--features render', '--features preview',
+                       'formora-core', 'formora-mesh', 'formora-render']:
+            with self.subTest(option):
+                self.assertIn(option, lane)
+
+
+if __name__ == '__main__':
+    unittest.main()

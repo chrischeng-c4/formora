@@ -498,23 +498,25 @@ fn validator_revision_hashes_the_own_files_that_decide_a_result() {
     for name in [
         "Cargo.lock",
         "Cargo.toml",
-        "src/agent.rs",
-        "src/json.rs",
-        "src/lib.rs",
-        "src/main.rs",
-        "src/material_project/image.rs",
-        "src/material_project/mod.rs",
-        "src/material_project/schema.rs",
-        "src/material_project/storage.rs",
-        "src/material_project/types.rs",
-        "src/material_project/validate.rs",
-        "src/mesh.rs",
-        "src/mesh/editing.rs",
-        "src/mesh/tessellation.rs",
-        "src/mesh/validate.rs",
-        "src/model_package/types.rs",
-        "src/scene.rs",
-        "src/transforms.rs",
+        "crates/formora-core/Cargo.toml",
+        "crates/formora-core/src/json.rs",
+        "crates/formora-core/src/lib.rs",
+        "crates/formora-core/src/mesh.rs",
+        "crates/formora-core/src/mesh/editing.rs",
+        "crates/formora-core/src/mesh/validate.rs",
+        "crates/formora-core/src/scene.rs",
+        "crates/formora-core/src/transforms.rs",
+        "crates/formora-mesh/Cargo.toml",
+        "crates/formora-mesh/src/lib.rs",
+        "crates/formora-mesh/src/tessellation.rs",
+        "crates/formora-render/Cargo.toml",
+        "crates/formora-render/src/lib.rs",
+        "crates/formora-render/src/material_project/image.rs",
+        "crates/formora-render/src/material_project/mod.rs",
+        "crates/formora-render/src/material_project/schema.rs",
+        "crates/formora-render/src/material_project/storage.rs",
+        "crates/formora-render/src/material_project/types.rs",
+        "crates/formora-render/src/material_project/validate.rs",
     ] {
         assert!(names.contains(name), "{name} is not hashed");
     }
@@ -525,7 +527,9 @@ fn validator_revision_hashes_the_own_files_that_decide_a_result() {
     );
     let mut digest = Sha256::new();
     for (name, bytes) in VALIDATOR_INPUTS {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(name);
         assert_eq!(&std::fs::read(file).unwrap(), bytes, "{name}");
         digest.update(name.as_bytes());
         digest.update([0]);
