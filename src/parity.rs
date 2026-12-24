@@ -213,6 +213,8 @@ pub fn operations() -> BTreeSet<String> {
         "mcp",
         "preview",
         "render",
+        "render-glb",
+        "preview-glb",
         "model schema",
         "model import",
         "material schema",

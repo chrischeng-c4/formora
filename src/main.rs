@@ -360,38 +360,38 @@ fn parity_cli(action: &str, args: impl Iterator<Item = String>) -> std::process:
 }
 
 fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::process::ExitCode {
+    let mut allowed = vec![
+        "--glb",
+        "--width",
+        "--height",
+        "--azimuth",
+        "--elevation",
+        "--dist-scale",
+        "--lens",
+        "--sun-azim",
+        "--sun-elev",
+        "--sun-intensity",
+        "--sky-strength",
+        "--exposure",
+        "--ocean-horizon",
+        "--focus-core",
+        "--no-ssao",
+        "--backdrop",
+    ];
+    if render_mode {
+        allowed.push("--output");
+    }
+    let parsed = match options_with_flags(
+        args,
+        &allowed,
+        &["--ocean-horizon", "--focus-core", "--no-ssao"],
+    ) {
+        Ok(v) => v,
+        Err(e) => return usage(&e),
+    };
     #[cfg(feature = "preview")]
     {
         use formora::pbr_renderer::{BackdropMode, RenderGlbOptions, preview_glb, render_glb_png};
-        let mut allowed = vec![
-            "--glb",
-            "--width",
-            "--height",
-            "--azimuth",
-            "--elevation",
-            "--dist-scale",
-            "--lens",
-            "--sun-azim",
-            "--sun-elev",
-            "--sun-intensity",
-            "--sky-strength",
-            "--exposure",
-            "--ocean-horizon",
-            "--focus-core",
-            "--no-ssao",
-            "--backdrop",
-        ];
-        if render_mode {
-            allowed.push("--output");
-        }
-        let parsed = match options_with_flags(
-            args,
-            &allowed,
-            &["--ocean-horizon", "--focus-core", "--no-ssao"],
-        ) {
-            Ok(v) => v,
-            Err(e) => return usage(&e),
-        };
         let Some(glb_path) = parsed.get("--glb") else {
             return usage("--glb is required");
         };
@@ -473,7 +473,7 @@ fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::proces
     }
     #[cfg(not(feature = "preview"))]
     {
-        let _ = (render_mode, args);
+        let _ = parsed;
         println!(
             "{}",
             serde_json::json!({"error": "preview support is not enabled; build with --features preview"})
