@@ -267,6 +267,15 @@ impl Scene {
     }
 
     pub fn validate(&self) -> Result<()> {
+        self.validate_with(|_, asset| asset.validate())
+    }
+
+    /// [`Scene::validate`] with its costliest part replaceable: `check_asset` can accept
+    /// a mesh asset that is known to be valid without reading all of it again.
+    pub(crate) fn validate_with(
+        &self,
+        mut check_asset: impl FnMut(&str, &MeshAsset) -> Result<()>,
+    ) -> Result<()> {
         if self.schema_version != 1 {
             return fail("unsupported scene schema version");
         }
@@ -277,9 +286,7 @@ impl Scene {
             if !valid_id(id) {
                 return fail(format!("invalid mesh asset ID: {id}"));
             }
-            asset
-                .validate()
-                .map_err(|e| SceneError(format!("mesh asset {id}: {e}")))?;
+            check_asset(id, asset).map_err(|e| SceneError(format!("mesh asset {id}: {e}")))?;
             for (slot, material) in asset.material_slots.iter().enumerate() {
                 if let Some(material) = material {
                     if !self.materials.contains_key(material) {
@@ -551,14 +558,7 @@ impl Command {
                 if scene.entities.remove(id).is_none() {
                     return fail(format!("unknown entity: {id}"));
                 }
-                // Otherwise a new entity with this ID would take over the old placement.
-                if let Some(Value::Object(states)) = scene
-                    .object_context
-                    .as_mut()
-                    .and_then(|context| context.get_mut("states"))
-                {
-                    states.remove(id);
-                }
+                forget_placement(&mut scene.object_context, id);
             }
             Self::SetMaterial { id, material } => {
                 scene.materials.insert(id.clone(), material.clone());
@@ -642,6 +642,14 @@ impl Command {
             Self::Annotate { annotation } => scene.annotations.push(annotation.clone()),
         }
         Ok(())
+    }
+}
+
+/// Removes the saved placement of a deleted entity. Otherwise a new entity with the
+/// same ID would take it over.
+pub(crate) fn forget_placement(context: &mut Option<Value>, id: &str) {
+    if let Some(Value::Object(states)) = context.as_mut().and_then(|c| c.get_mut("states")) {
+        states.remove(id);
     }
 }
 

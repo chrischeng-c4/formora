@@ -7,6 +7,12 @@ on:
 permissions:
   contents: read
 
+# Work branches get many small pushes. Only their newest commit needs a run.
+# On main a run always finishes, and the newest commit waits for it.
+concurrency:
+  group: contracts-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   contracts:
     strategy:

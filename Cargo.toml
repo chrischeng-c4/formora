@@ -9,7 +9,7 @@ description = "Agent-operated 3D creation and runtime"
 
 [features]
 default = []
-render = ["dep:bytemuck", "dep:wgpu"]
+render = ["dep:wgpu"]
 preview = ["render", "dep:arboard", "dep:pollster", "dep:winit"]
 
 [dependencies]
@@ -18,7 +18,7 @@ schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
-bytemuck = { version = "1", features = ["derive"], optional = true }
+bytemuck = { version = "1", features = ["derive"] }
 arboard = { version = "3.6", default-features = false, optional = true }
 glam = "0.34"
 png = "0.18"

@@ -1,0 +1,155 @@
+# How far Formora is from Blender plus Unreal Engine
+
+State of `main` on 2026-12-24, compared with Blender 5.2.3 and Unreal Engine 5.8.4.
+
+**The short answer: very far.** Formora has a small scene core, a CPU mesh format with polygons, a PBR renderer
+for GLB files, two simple GPU pipelines for its own data and some runtime functions that only Rust code can call.
+No row is done yet.
+
+The data is in [capabilities.json](capabilities.json); [parity-check.md](parity-check.md) explains it.
+A row is a capability that a user would name, not one manual page, so the counts show direction, not effort.
+The rows are a chosen list: they do not prove that nothing else is missing.
+
+## Summary
+
+`done` needs an operation and a test that the check can find. `partial` means that some of it exists.
+`Not planned` rows are part of the other counts; the version named does not plan them.
+A test keeps this table equal to the data.
+
+| Area | Done | Partial | Missing | Total | Not planned |
+|---|---|---|---|---|---|
+| 0.1 Operation core | 0 | 13 | 10 | 23 | 3 |
+| 0.2 Modeling | 0 | 8 | 22 | 30 | 1 |
+| 0.3 Materials and rendering | 0 | 7 | 21 | 28 | 5 |
+| 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
+| 0.5 Physics and effects | 0 | 6 | 21 | 27 | 5 |
+| 0.6 Games and multiplayer | 0 | 5 | 23 | 28 | 5 |
+| 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
+| 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
+| 0.9 Production pipeline and delivery | 0 | 2 | 21 | 23 | 5 |
+| All | 0 | 53 | 182 | 235 | 42 |
+
+## What works today
+
+Everything here is partial. Much of the runtime code has no command, so an agent cannot use it yet.
+
+- **Operation core.** An agent can edit a scene through CLI commands and MCP tools that are written by hand
+  (`core.cli-automation`, `core.scripting-api`, `core.mcp`). Commands apply in one all-or-nothing batch (`core.batch`)
+  to one JSON file that is written atomically (`project.storage`, `project.recovery`), with undo in memory
+  (`project.undo`) and a revision check against stale edits (`project.concurrency`). Entities form a hierarchy in
+  metres with Z up (`scene.hierarchy`, `scene.units`), can be inspected with their world placement (`scene.query`)
+  and are validated on save (`validate.data`). A GPU can render one view to PNG (`render.views`).
+- **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
+  (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
+  that the caller supplies (`mesh.normals`, `uv.unwrap`), vertex groups and weights as stored data
+  (`paint.vertex-weight`), cubes and planes (`mesh.primitives`), quaternion, Euler, axis-angle and delta transforms
+  and vertex moves (`mesh.transform`), and import of one static model package profile (`io.d25-package`).
+- **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
+  (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
+  (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). Projects cannot
+  use it yet: they have simple point-light shading and a material renderer. These are three separate GPU pipelines
+  (`render.unified-core`). A four-pixel reference check covers the material renderer (`quality.image-regression`).
+- **Animation, from Rust only.** Joint hierarchy and matrices (`rig.skeleton`, `rig.skinning`), poses and their
+  blending (`rig.pose_fk`, `anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
+- **Physics and effects, from Rust only.** Static triangle colliders and ray casts (`physics.colliders`,
+  `physics.queries`), a door hinge and disc sliding on a plane (`physics.joints`, `character.controller`).
+  Skin matrices exist but there is no ragdoll physics (`character.ragdoll`). Emitter profiles exist but there is
+  no particle simulation (`particle.emitter`).
+- **Games, from Rust only.** Camera clipping (`camera.follow`), sliding and ray hits (`game.collision-trigger`),
+  a melee arc (`game.melee`), path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line of sight
+  (`ai.perception`).
+- **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
+  and weathering functions (`sky.weather`).
+- **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), checks on three
+  platforms without a GPU (`ci.headless`) and preview windows for projects and GLB files (`view.viewport`).
+
+## Biggest gaps
+
+In the order of the roadmap. Each version builds on the ones before it.
+
+### 0.1 Operation core
+
+The base for every later version. Operations are not registered in one place, the project is one JSON file in one
+crate (`core.modular`) and old files cannot migrate (`project.migration`). An agent cannot rename, duplicate or group
+(`scene.rename`, `scene.duplicate`, `scene.collections`), measure (`measure.geometry`), compare revisions
+(`diff.revisions`) or see depth, normals and object IDs (`render.aux-passes`).
+
+### 0.2 Modeling
+
+This is the largest distance from Blender. Missing: selection, proportional editing and snapping (`mesh.selection`,
+`mesh.proportional`, `mesh.snap`); extrude, bevel, cuts and booleans (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`,
+`mesh.boolean`); cleanup and symmetry (`mesh.cleanup`, `mesh.symmetrize`); modifiers and procedural graphs
+(`modifier.stack`, `modifier.subdivision`, `modifier.reduce`, `procedural.graph`); curves, text and volumes
+(`curve.mesh`, `text.mesh`, `volume.mesh`); sculpting and painting (`sculpt.stroke`, `sculpt.multires`,
+`paint.texture`); UV packing (`uv.pack-check`); and glTF, OBJ, STL and PLY exchange
+(`io.interchange`).
+
+### 0.3 Materials and rendering
+
+No material graph or instances (`material.node-graph`, `material.reuse`, `texture.procedural`), no HDRI environment
+light (`light.environment`), none of these real-time effects (`realtime.gi-reflections`,
+`realtime.volumetric-fog`, `realtime.anti-aliasing`, `realtime.lens-effects`), no path tracer or baking
+(`offline.path-tracer`, `offline.denoise`, `bake.maps`, `bake.lightmap`), no passes or EXR (`output.passes`,
+`output.exr`) and no virtualized geometry (`geometry.cluster-lod`, `geometry.gpu-cluster-culling`).
+
+### 0.4 Animation and characters
+
+Nothing can be keyed or saved as an animation (`anim.keyframes`, `anim.curves`, `anim.drivers`). No weighting tools,
+IK or constraints (`rig.auto_weights`, `rig.weight_edit`, `rig.ik`, `rig.constraints`), no shape keys, action tracks,
+state machines or blend spaces (`anim.shape_keys`, `anim.nla`, `anim.state_machine`, `anim.blend_space`), no
+retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`, `io.gltf_animation`).
+
+### 0.5 Physics and effects
+
+There is no simulation: no rigid bodies, forces or time step (`physics.rigid_body`, `physics.force_fields`,
+`physics.substep`, `physics.debug_record`), cloth or soft bodies (`cloth.simulation`, `cloth.pressure_wind`,
+`softbody.simulation`), particles (`particle.graph`, `particle.collision_events`, `particle.gpu`), smoke, liquid or
+fracture (`gas.smoke_fire`, `liquid.flip`, `fracture.voronoi`, `fracture.damage`), or caches (`sim.cache`, `sim.export`).
+
+### 0.6 Games and multiplayer
+
+There is no game loop. No fixed tick, rules, replay, events or saves (`game.fixed-tick`, `game.rules`, `game.replay`,
+`game.events`, `game.state-machine`, `save.game`), scripts or input (`script.sandbox`, `input.mapping`), AI
+(`ai.behavior-tree`, `nav.avoidance`), audio (`audio.spatial`, `audio.mixing`, `audio.events`, `audio.mixdown`),
+game UI (`ui.declarative`) or networking (`net.authority-replication`, `net.prediction`, `net.diagnostics`).
+
+### 0.7 Worlds and scene generation
+
+No terrain (`terrain.heightfield`, `terrain.layers`, `terrain.erosion`), scattering (`pcg.graph`, `pcg.scatter`,
+`pcg.instancing`), streaming (`stream.partition`, `stream.hlod`), sky (`sky.atmosphere`, `sky.time-of-day`,
+`sky.clouds`, `sky.fog`) or water, roads and buildings (`water.body`, `world.road`, `world.building`).
+
+### 0.8 Image and video production
+
+No timeline or shots (`sequence.timeline`, `sequence.shots`, `camera.motion`), render queue or video output
+(`render.queue`, `render.motion-blur`, `render.image-output`, `video.encode`), compositing (`composite.graph`,
+`composite.color`, `composite.keying`), editing or mixing (`edit.strips`, `edit.transitions`, `audio.mix`),
+2D animation (`stroke.drawing`, `stroke.animation`), tracking or masks (`tracking.points`, `tracking.solve`,
+`mask.spline`).
+
+### 0.9 Production pipeline and delivery
+
+No asset library (`asset.library`, `asset.link-append`, `asset.dependencies`, `asset.validation`), USD, FBX or Alembic
+(`io.usd`, `io.fbx`, `io.alembic`), plugins or merging (`plugin.extend`, `collab.diff-merge`), cooking and packaging
+(`build.cook`, `build.package`), profiling (`profile.stats`, `profile.budget`, `profile.trace`), display overlays
+(`view.overlays`) or agent guide (`agent.guide`).
+
+## Out of scope
+
+Deliberately left out of the whole project: a GUI editor, reading native Blender or Unreal project files, running
+their scripts and plugins, mobile, XR and consoles.
+
+These rows are in the table but the version named does not plan them. Some can come later.
+
+- 0.1: `scene.units`, `scene.custom-properties`, `project.linked-libraries`
+- 0.2: `io.usd-fbx`
+- 0.3: `material.subsurface-hair`, `texture.virtual`, `light.linking`, `offline.gpu-tracing`, `render.npr-lines`
+- 0.4: `anim.pose_library`, `rig.bendy_bones`, `rig.full_body_ik`, `anim.sequencer`, `anim.motion_paths`,
+  `rig.deformer_graph`
+- 0.5: `hair.dynamics` (waits for a decision of the owner), `vehicle.physics`, `particle.boids`, `paint.dynamic`,
+  `water.ocean`
+- 0.6: `audio.procedural`, `ai.environment-query`, `game.ability-system`, `ai.mass-crowd`, `ui.localization`
+- 0.7: `stream.data-layers`, `stream.navmesh`, `stream.textures`, `pcg.gpu`
+- 0.8: `video.delivery-codecs`, `composite.color-management`, `audio.effects`, `edit.titles`, `edit.edl`,
+  `stroke.modifiers`, `media.live-production`, `sequence.take-record`
+- 0.9: `io.usd-composition`, `plugin.repository`, `collab.multi-user`, `build.mobile-console`, `view.gizmo-editing`

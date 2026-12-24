@@ -1,5 +1,17 @@
 # 功能對齊基準
 
+## Status since 2026-12-24
+
+The user decided on 2026-12-24 that the inventory of 9,047 manual pages is a source list, not an acceptance gate.
+No version waits for a decision or a contract for each page. `formora baseline check` still protects the pinned
+sources, and `baseline_ready: false` blocks nothing.
+
+What Formora has and lacks is recorded in [the capability table](parity/capabilities.json).
+[The gap analysis](parity/gap-analysis.md) summarizes it, and [`formora parity`](parity/parity-check.md) checks it.
+A source URL in the table must be in the inventory.
+
+The rest of this page describes the source list and its checker.
+
 GitHub milestones 是路線圖的主要來源。
 目前的實作入口是 [0.0 追蹤 issue](https://github.com/faberline/formora/issues/1)。
 
@@ -81,7 +93,6 @@ CI 的通過只表示契約檢查通過。
 `complete_products` 只能在完整盤點該產品後填入。
 自動採集完成不代表盤點完成。
 所有契約都須經內容審核，才能標記 `accepted`。
-0.0 還須經 Codex 獨立內容審核，才可關閉。
 
 ## 來源採集
 
@@ -113,8 +124,6 @@ metadata 記錄文件版本、摘要與子連結。
 每秒最多開始一個請求。伺服器回報 429 時，工具會遵守 `Retry-After` 的等待時間。
 沒有提供有效等待時間時，工具使用 60 秒。
 [來源採集紀錄](verification/unreal-source-collection.md)保留原始資料、去重稽核及續跑結果。
-
-目前 0.0 未完成。其餘 milestones 也未通過產品驗收。
 
 ## 首批網格案例
 

@@ -26,12 +26,14 @@ Its external headless consumer defaults to CPU checks. GPU execution and Swift a
 integration require separate evidence.
 
 The [GitHub milestones](https://github.com/chrischeng-c4/formora/milestones) define the roadmap.
-The current work is the [source-backed acceptance baseline](docs/baseline.md).
+[The gap analysis](docs/parity/gap-analysis.md) shows what exists and what is missing.
 No product milestone has passed acceptance yet.
 
 The [scene core](docs/scene.md) and [agent interfaces](docs/agent-interface.md) provide
 agent authoring and a room-and-door example. The optional [native preview](docs/preview.md)
 shows the scene, plays door interactions, and saves review notes.
+A Rust program can use the [renderer and scene store](docs/renderer-api.md), and
+[`scene diagnose`](docs/scene-diagnose.md) inspects prepared geometry without a GPU.
 [Shared triangle assets](docs/mesh-assets.md) support agent edits, saved instances, and preview picking.
 
 ```sh
