@@ -2,6 +2,7 @@
 # Run every required check. In CI all lanes run at the same time. Elsewhere they run one
 # after the other, because other work needs the machine too, and share a target directory.
 # Lanes that run at the same time each have their own, so that they do not wait for one Cargo lock.
+# Do not run the script twice at once in one checkout: the runs would replace each other's binaries.
 #
 # Usage: scripts/verify.sh [lane...]     (default: every lane)
 # Lanes: format clippy test features binary consumer_test consumer_clippy consumer_gpu python provenance
