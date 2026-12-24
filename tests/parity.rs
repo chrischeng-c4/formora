@@ -807,3 +807,159 @@ fn a_reader_that_stops_early_is_not_a_panic() {
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("cannot write the result"));
 }
+
+#[test]
+fn a_file_is_read_once_however_its_path_is_spelled_and_the_total_is_bounded() {
+    let big = format!("{SAMPLE}//{}\n", " ".repeat(3_500_000));
+    let spellings: Vec<_> = (1..=20)
+        .map(|n| json!(format!("tests{}big.rs::proves_it", "/".repeat(n))))
+        .chain([json!("tests/./big.rs::proves_it")])
+        .collect();
+    let fixture = Fixture::new(&[with(done("mesh.bevel"), "tests", json!(spellings))]);
+    fixture.write("tests/big.rs", &big);
+    document(&fixture.run(&["parity", "check"]), 0);
+
+    let files: Vec<_> = (0..5)
+        .map(|n| {
+            fixture.write(&format!("tests/big{n}.rs"), &big);
+            json!(format!("tests/big{n}.rs::proves_it"))
+        })
+        .collect();
+    fixture.table(&[with(done("mesh.bevel"), "tests", json!(files))]);
+    assert_error(
+        &fixture.run(&["parity", "check"]),
+        "parity.check",
+        "parity.file_too_large",
+        "docs/parity/capabilities.json",
+    );
+}
+
+#[test]
+fn an_invalid_row_is_named_with_its_field() {
+    let mut without_gap = row("mesh.cut");
+    without_gap.as_object_mut().unwrap().remove("gap");
+    for (bad, field) in [
+        (without_gap, "gap"),
+        (with(row("mesh.cut"), "required", json!("yes")), "required"),
+        (with(row("mesh.cut"), "surprise", json!(1)), "surprise"),
+        (
+            with(
+                row("mesh.cut"),
+                "unreal",
+                json!({"feature":"Bevel","url":7}),
+            ),
+            "unreal.url",
+        ),
+    ] {
+        let fixture = Fixture::new(&[row("mesh.bevel"), bad]);
+        let value = document(&fixture.run(&["parity", "check"]), 1);
+        let message = value["error"]["message"].as_str().unwrap();
+        for part in ["capabilities[1]", "mesh.cut", field] {
+            assert!(message.contains(part), "{part}: {message}");
+        }
+    }
+}
+
+#[test]
+fn an_array_is_not_taken_for_an_object_and_an_id_has_a_bounded_length() {
+    let table = "docs/parity/capabilities.json";
+    let fixture = Fixture::new(&[]);
+    let as_array = json!([
+        "mesh.bevel",
+        "0.2",
+        "Bevel",
+        false,
+        "missing",
+        null,
+        null,
+        "",
+        "",
+        null,
+        [],
+        []
+    ]);
+    let whole = json!([1, ["x", "y"], []]).to_string();
+    let reference = json!({"schema_version":1,"reference":["1","1"],"capabilities":[]}).to_string();
+    let check = |fixture: &Fixture| {
+        for action in ["check", "list"] {
+            assert_error(
+                &fixture.run(&["parity", action]),
+                &format!("parity.{action}"),
+                "parity.invalid_file",
+                table,
+            );
+        }
+    };
+    for text in [whole, reference] {
+        fixture.write(table, &text);
+        check(&fixture);
+    }
+    for bad in [
+        as_array,
+        with(row("mesh.bevel"), "blender", json!(["Bevel", BLENDER])),
+        // Each problem of a row repeats its id.
+        row(&format!("mesh.{}", "x".repeat(124))),
+    ] {
+        fixture.table(&[bad]);
+        check(&fixture);
+    }
+    fixture.table(&[row(&format!("mesh.{}", "x".repeat(123)))]);
+    document(&fixture.run(&["parity", "check"]), 0);
+}
+
+#[test]
+fn ids_versions_issues_and_an_empty_table_are_checked() {
+    let fixture = Fixture::new(&[]);
+    assert_eq!(problems(&fixture), [problem("parity.empty_table", "")]);
+    for id in [
+        "",
+        "mesh",
+        "mesh.",
+        ".bevel",
+        "mesh..bevel",
+        "Mesh.bevel",
+        "mesh.be vel",
+    ] {
+        fixture.table(&[row(id)]);
+        assert_eq!(problems(&fixture), [problem("parity.bad_id", id)], "{id:?}");
+    }
+    for version in ["", "banana", "0.0", "0.10", "1.0", "0.2 "] {
+        fixture.table(&[with(row("mesh.bevel"), "version", json!(version))]);
+        assert_eq!(
+            problems(&fixture),
+            [problem("parity.bad_version", "mesh.bevel")],
+            "{version:?}"
+        );
+    }
+    fixture.table(&[with(row("mesh.bevel"), "issue", json!(0))]);
+    assert_eq!(
+        problems(&fixture),
+        [problem("parity.bad_issue", "mesh.bevel")]
+    );
+    fixture.table(&[
+        with(row("mesh.a-b_2.c"), "version", json!("0.1")),
+        with(row("mesh.d"), "version", json!("0.9")),
+    ]);
+    document(&fixture.run(&["parity", "check"]), 0);
+}
+
+#[test]
+fn an_ignored_test_does_not_count_and_a_raw_name_is_read_whole() {
+    let fixture = Fixture::new(&[]);
+    fixture.write(
+        "tests/more.rs",
+        "#[test]\n#[ignore]\nfn after() {}\n#[ignore = \"slow\"]\n#[test]\nfn before() {}\n\
+         #[test]\nfn r#try() {}\n",
+    );
+    let reference = |name: &str| json!([format!("tests/more.rs::{name}")]);
+    fixture.table(&[with(done("mesh.bevel"), "tests", reference("try"))]);
+    document(&fixture.run(&["parity", "check"]), 0);
+    for name in ["after", "before", "r"] {
+        fixture.table(&[with(done("mesh.bevel"), "tests", reference(name))]);
+        assert_eq!(
+            problems(&fixture),
+            [problem("parity.missing_test", "mesh.bevel")],
+            "{name}"
+        );
+    }
+}
