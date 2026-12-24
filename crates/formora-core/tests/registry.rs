@@ -392,6 +392,21 @@ struct Reserved {
     project: Option<String>,
 }
 
+/// The command line reads the flags of these names itself.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct Flags {
+    /// Text.
+    glb: Option<String>,
+    /// Text.
+    help: Option<String>,
+    /// Text.
+    request: Option<String>,
+    /// Text.
+    scene: Option<String>,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[allow(dead_code)]
@@ -457,6 +472,17 @@ fn audit_names_each_mistake() {
             "{name} needs a line with {word:?}: {found:?}"
         );
     }
+}
+
+#[test]
+fn audit_refuses_the_flags_of_the_command_line() {
+    let mut registry = registry();
+    registry
+        .add(Operation::query("x.flags", "X", nothing::<Flags>).example(json!({})))
+        .unwrap();
+    let expected = ["glb", "help", "request", "scene"]
+        .map(|field| format!("x.flags: the field name {field} is reserved"));
+    assert_eq!(registry.audit(), expected);
 }
 
 #[test]

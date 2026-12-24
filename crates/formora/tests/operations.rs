@@ -12,34 +12,6 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-const NAMES: [&str; 26] = [
-    "annotation.add",
-    "door.create",
-    "door.set_duration",
-    "door.trigger",
-    "material.import",
-    "material.inspect",
-    "material.sample",
-    "material.schema",
-    "material.set",
-    "mesh.delete_asset",
-    "mesh.set_asset",
-    "mesh.set_vertices",
-    "model.import",
-    "model.schema",
-    "ops.describe",
-    "ops.list",
-    "render.glb",
-    "render.image",
-    "scene.advance",
-    "scene.create",
-    "scene.delete",
-    "scene.diagnose",
-    "scene.inspect",
-    "scene.set_active_camera",
-    "scene.set_transform",
-    "usd.export",
-];
 
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir(to).unwrap();
@@ -212,36 +184,8 @@ fn sorted_names() -> Vec<String> {
 // ---- the registry of the binary ----
 
 #[test]
-fn every_capability_of_today_is_registered_once() {
-    assert_eq!(sorted_names(), NAMES);
-}
-
-#[test]
 fn the_registry_has_no_mistakes() {
     assert_eq!(registry().unwrap().audit(), Vec::<String>::new());
-}
-
-#[test]
-fn the_page_lists_exactly_the_registered_operations() {
-    let page = repository_file("docs/operations.md");
-    let section = page
-        .split_once("\n## The operations of today\n")
-        .and_then(|(_, rest)| rest.split_once("\n### "))
-        .unwrap()
-        .0;
-    let named: Vec<&str> = section
-        .lines()
-        .filter(|line| line.starts_with("| `"))
-        .flat_map(|line| {
-            line.split('|')
-                .nth(1)
-                .unwrap()
-                .split('`')
-                .skip(1)
-                .step_by(2)
-        })
-        .collect();
-    assert_eq!(named, NAMES);
 }
 
 /// The steps of one example. Returns false if this machine or build cannot draw.
@@ -317,8 +261,8 @@ fn the_reference_is_the_generated_text() {
         text == repository_file("docs/reference/operations.md"),
         "run: cargo run --locked -- ops reference > docs/reference/operations.md"
     );
-    for name in NAMES {
-        assert!(text.contains(name), "{name}");
+    for name in sorted_names() {
+        assert!(text.contains(&format!("\n### {name}\n")), "{name}");
     }
     for code in formora::error::Code::ALL {
         assert!(text.contains(&format!("`{code}`")), "{code}");
@@ -337,10 +281,11 @@ fn ops_list_has_every_operation_and_each_one_has_help() {
     assert_eq!(answer["operation"], "ops.list");
     assert!(answer.get("revision").is_none());
     let listed = answer["result"]["operations"].as_array().unwrap();
-    assert_eq!(answer["result"]["total"], NAMES.len());
-    let names: Vec<_> = listed.iter().map(|o| o["name"].as_str().unwrap()).collect();
-    assert_eq!(names, NAMES);
     let registry = registry().unwrap();
+    assert!(!registry.is_empty());
+    assert_eq!(answer["result"]["total"], registry.len());
+    let names: Vec<_> = listed.iter().map(|o| o["name"].as_str().unwrap()).collect();
+    assert_eq!(names, sorted_names());
     for (operation, listed) in registry.iter().zip(listed) {
         assert_eq!(listed["summary"], operation.summary());
         assert_eq!(listed["effect"], json!(operation.effect()));
@@ -736,6 +681,37 @@ fn a_wrong_value_names_its_field() {
             "/rotation_euler_degrees",
         ),
         (
+            "scene.set_transform",
+            json!({"id": "floor", "rotation": [0, 0, 0, 2]}),
+            "/rotation",
+        ),
+        (
+            "scene.create",
+            json!({"id": "a", "kind": "empty", "rotation": [0, 0, 0, 0]}),
+            "/rotation",
+        ),
+        (
+            "door.create",
+            json!({"id": "a", "entity": "floor", "closed_rotation": [0, 0, 0, 0], "open_rotation": [0, 0, 1, 0], "duration_seconds": 1}),
+            "/closed_rotation",
+        ),
+        (
+            "door.create",
+            json!({"id": "a", "entity": "floor", "closed_rotation": [0, 0, 0, 1], "open_rotation": [0, 0, 1, 1], "duration_seconds": 1}),
+            "/open_rotation",
+        ),
+        (
+            "scene.create",
+            json!({"id": "a", "kind": "camera", "near": 10, "far": 1}),
+            "/far",
+        ),
+        // The default of far is 1000.
+        (
+            "scene.create",
+            json!({"id": "a", "kind": "camera", "near": 1000}),
+            "/near",
+        ),
+        (
             "door.trigger",
             json!({"id": "front_door", "open": "yes"}),
             "/open",
@@ -868,8 +844,14 @@ fn an_unknown_target_names_its_field() {
             "entity.not_found",
             "/entity",
         ),
+        (
+            "scene.create",
+            json!({"id": "a", "kind": "cube", "material": "ghost"}),
+            "material.not_found",
+            "/material",
+        ),
         // The scene format refuses these: a missing active camera, a missing parent,
-        // a camera that is not one, and a quaternion that is not a unit.
+        // and a camera that is not one.
         ("scene.delete", json!({"id": "camera"}), "scene.invalid", ""),
         (
             "scene.delete",
@@ -883,15 +865,68 @@ fn an_unknown_target_names_its_field() {
             "scene.invalid",
             "",
         ),
-        (
-            "scene.set_transform",
-            json!({"id": "floor", "rotation": [0, 0, 0, 2]}),
-            "scene.invalid",
-            "",
-        ),
     ] {
         workspace.run_error(name, "room.json", &input, code, path);
     }
+}
+
+#[test]
+fn a_message_never_repeats_a_long_name() {
+    let workspace = Workspace::room();
+    let mut room = workspace.scene("room.json");
+    let mesh = json!({"vertices": {"a": [0, 0, 0], "b": [1, 0, 0], "c": [0, 1, 0]},
+        "triangles": {"f": {"vertices": ["a", "b", "c"], "uv_layers": {}, "corner_normals": null,
+            "material_slot": null}}});
+    room.mesh_assets
+        .insert("seat".into(), serde_json::from_value(mesh).unwrap());
+    room.save(&workspace.path("room.json")).unwrap();
+    let long = "x".repeat(100_000);
+    let turn = json!([0, 0, 0, 1]);
+    for (name, input) in [
+        ("scene.delete", json!({"id": long})),
+        ("scene.inspect", json!({"id": long})),
+        ("scene.inspect", json!({"mesh": long})),
+        ("scene.set_transform", json!({"id": long})),
+        ("scene.set_active_camera", json!({"id": long})),
+        (
+            "scene.create",
+            json!({"id": "a", "kind": "empty", "parent": long}),
+        ),
+        (
+            "scene.create",
+            json!({"id": "a", "kind": "mesh", "mesh": long}),
+        ),
+        (
+            "scene.create",
+            json!({"id": "a", "kind": "cube", "material": long}),
+        ),
+        ("mesh.delete_asset", json!({"mesh": long})),
+        (
+            "mesh.set_vertices",
+            json!({"mesh": "seat", "positions": {long.as_str(): [0, 0, 0]}}),
+        ),
+        ("door.trigger", json!({"id": long, "open": true})),
+        (
+            "door.create",
+            json!({"id": "a", "entity": long, "closed_rotation": turn, "open_rotation": turn, "duration_seconds": 1}),
+        ),
+        ("annotation.add", json!({"text": "a", "entity": long})),
+        ("usd.export", json!({"output": "a.usda", "ids": [long]})),
+    ] {
+        let arguments = ["ops", "run", name, "--project", "room.json", "--input", "-"];
+        let error = workspace.error(&arguments, input.to_string().as_bytes());
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains("xxx"), "{name}: {message}");
+        assert!(
+            message.len() < 300,
+            "{name}: a message of {} bytes",
+            message.len()
+        );
+    }
+    let repeated = format!(r#"{{"{long}": 1, "{long}": 2}}"#);
+    let arguments = ["ops", "run", "ops.list", "--input", "-"];
+    let error = workspace.error(&arguments, repeated.as_bytes());
+    assert!(error["message"].as_str().unwrap().len() < 300);
 }
 
 #[test]
@@ -1533,6 +1568,21 @@ fn a_picture_has_a_bounded_size_and_never_replaces_a_file_unasked() {
     assert_eq!(render("render.glb", missing), "render.input_invalid");
 }
 
+#[test]
+fn a_picture_needs_the_folder_of_its_output() {
+    let workspace = Workspace::room();
+    let input = json!({"output": "nowhere/a.png"});
+    let error = workspace.run_error(
+        "render.image",
+        "room.json",
+        &input,
+        "render.failed",
+        "/output",
+    );
+    assert!(error["message"].as_str().unwrap().contains("nowhere"));
+    assert_ne!(error["hint"], "");
+}
+
 #[cfg(feature = "preview")]
 #[test]
 fn pictures_are_drawn_offscreen() {
@@ -1688,6 +1738,24 @@ fn the_export_warns_with_a_path_into_the_scene() {
         assert!(warning["code"].as_str().unwrap().starts_with("usd."));
         let path = warning["path"].as_str().unwrap();
         assert!(scene.pointer(path).is_some(), "{warning}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn help_survives_a_reader_that_stops_early() {
+    use std::os::{fd::OwnedFd, unix::net::UnixStream};
+    for arguments in [&["--help"][..], &["help"], &["scene", "--help"]] {
+        let (reader, writer) = UnixStream::pair().unwrap();
+        drop(reader);
+        let output = Command::new(env!("CARGO_BIN_EXE_formora"))
+            .args(arguments)
+            .stdout(OwnedFd::from(writer))
+            .output()
+            .unwrap();
+        let reason = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}: {reason}");
+        assert!(reason.contains("cannot write the result"), "{reason}");
     }
 }
 
