@@ -93,6 +93,40 @@ fn camera_8corner_auto_fit_never_clips_across_aspect_ratios() {
 }
 
 #[test]
+fn camera_auto_fit_frames_small_scenes_like_large_ones() {
+    for side in [0.001f32, 0.01, 0.1, 2.0, 1000.0] {
+        let half = side * 0.5;
+        let opts = RenderGlbOptions {
+            width: 640,
+            height: 400,
+            ..Default::default()
+        };
+        let cam = CameraState::fit_from_options([-half; 3], [half; 3], &opts);
+        let mats = cam.build_matrices(640, 400, 135.0, 24.0, 4096);
+        assert!(
+            (0.8..=0.89).contains(&mats.max_ndc_fill),
+            "side {side}: fill {}",
+            mats.max_ndc_fill
+        );
+
+        // The whole box is between the camera planes and inside the shadow map,
+        // and the shadow map is not much larger than the box.
+        let lvp = DMat4::from_cols_array(&mats.light_view_proj.to_cols_array().map(f64::from));
+        let vp = DMat4::from_cols_array(&mats.view_proj.to_cols_array().map(f64::from));
+        let mut widest = 0.0f64;
+        for c in eight_corners(cam.bbox_min, cam.bbox_max) {
+            let clip = vp * DVec4::new(c.x, c.y, c.z, 1.0);
+            assert!((0.0..=1.0).contains(&(clip.z / clip.w)), "side {side}");
+            let lc = lvp * DVec4::new(c.x, c.y, c.z, 1.0);
+            assert!(lc.x.abs() <= 1.0 && lc.y.abs() <= 1.0, "side {side}");
+            assert!((0.0..=1.0).contains(&lc.z), "side {side}");
+            widest = widest.max(lc.x.abs()).max(lc.y.abs());
+        }
+        assert!(widest > 0.6, "side {side}: shadow map uses only {widest}");
+    }
+}
+
+#[test]
 fn normal_mipmap_generator_renormalizes_levels() {
     let level0 = vec![
         128, 128, 255, 255, 200, 128, 230, 255, // row 0
