@@ -72,6 +72,7 @@ The order of the lists does not matter: the world orders everything by ID.
 | `colliders` | none | The shapes of the body |
 
 A dynamic body needs a `mass` or a collider that is not a sensor.
+A body with a `mass` and no solid collider moves but never turns.
 
 ### Colliders
 
@@ -81,7 +82,7 @@ A dynamic body needs a `mass` or a collider that is not a sensor.
 | `position`, `rotation` | origin, no rotation | Pose in the body |
 | `friction` | 0.5 | 0 or more |
 | `restitution` | 0 | 0 to 1 |
-| `density` | 1000 | kg/m^3, more than 0 |
+| `density` | 1000 | kg/m^3, at least 1e-6 |
 | `layers` | `1` | Bit set: the layers that the collider is on |
 | `mask` | all bits | Bit set: the layers that it collides with |
 | `sensor` | false | A trigger volume: it reports who is inside and pushes nothing |
@@ -99,19 +100,20 @@ Two colliders collide when `a.layers & b.mask != 0` and `b.layers & a.mask != 0`
 | `ConvexHull` | `points` | At least 4 points that are not in one plane |
 | `Trimesh` | `vertices`, `triangles` | Static and kinematic bodies only (`physics.dynamic_trimesh`). Both sides are solid. It has no inside. |
 
-All sizes are more than 0.
+All sizes, a `mass`, a `density`, the `size` and `period` of turbulence, a `radius` and a `max_distance` are at
+least 1e-6: far smaller values overflow the solver.
 
 ### Joints
 
 A joint connects body `a` and body `b`, and at least one of them is dynamic. The two bodies of a joint do not collide with each other.
 `anchor` is a point in world coordinates at the time when the joint is added. Without it, the position of `b` is used.
-An axis is a world direction at that time; its length does not matter.
+An axis is a world direction at that time; its length does not matter, but it is not zero.
 
 | Kind | Fields | Keeps |
 |---|---|---|
 | `Fixed` | `anchor` | The whole relative pose |
 | `Point` | `anchor` | The anchor; all rotations are free |
-| `Hinge` | `anchor`, `axis`, `limits` | The anchor and the axis. The angle of `b` against `a` is right-handed about the axis and 0 at the start. `limits` is `[min, max]` in radians. |
+| `Hinge` | `anchor`, `axis`, `limits` | The anchor and the axis. The angle of `b` against `a` is right-handed about the axis and 0 at the start. `limits` is `[min, max]` in radians, within -π and π. |
 | `Slider` | `anchor`, `axis`, `limits` | The relative rotation and the line of the axis. The distance is that of `b` against `a` along the axis, 0 at the start. `limits` is `[min, max]` in metres. |
 | `Spring` | `anchor_a`, `anchor`, `rest_length`, `stiffness`, `damping` | Pulls the two anchors to `rest_length` apart. N/m and N·s/m. `anchor_a` defaults to the position of `a`, `anchor` to that of `b`. |
 
@@ -128,7 +130,10 @@ A field acts on every enabled dynamic body, at its centre of mass. Forces are ne
 | `Drag { coefficient }` | `-coefficient * velocity`, with `coefficient` in N·s/m, 0 or more |
 
 `radius` is optional: the field does nothing farther away. There is no falloff with the distance.
-Adding or removing a field wakes all dynamic bodies.
+The force of `Drag` is computed for the velocity at the end of the substep, so a large coefficient stops a body
+and never turns it back.
+`set_field` and `remove_field` wake all dynamic bodies. The fields and joints of the description wake nothing. A field does
+not act on a sleeping body, so a body that comes to rest in turbulence stays at rest.
 
 ## Steps and changes
 
@@ -137,27 +142,33 @@ The integrator is semi-implicit Euler: the velocity changes first, then the posi
 In free fall after time `t` a body is therefore lower than `g t² / 2` by at most `g t h / 2`, with `h` the length of one integration step.
 With the defaults this is at most 0.082 m after 1 s. More substeps make it smaller.
 
-Changes apply at once, and their cost does not depend on the size of the world, except for fields.
+Changes apply at once, and their cost does not grow with the size of the world, except for fields.
+It grows with what the changed body touches.
 
 | Change | Effect |
 |---|---|
 | `add_body`, `add_joint`, `set_field` | As in the description. `set_field` replaces a field with the same ID. |
 | `remove_body` | Removes its joints too and wakes the bodies that touched it |
 | `remove_joint`, `remove_field` | Removes it |
-| `teleport` | Sets the pose and keeps the velocity. Wakes the body and those that touched it. |
+| `teleport` | Sets the pose and keeps the velocity. Wakes the body, those that touched it and those near its new place. |
 | `set_velocity`, `apply_impulse` | Dynamic bodies only (`physics.wrong_kind`). An impulse is in N·s, at a world point or else at the centre of mass. |
-| `set_kinematic_target` | Kinematic bodies only. The body moves there during the next step and pushes dynamic bodies. Without a new target it then stands still. |
+| `set_kinematic_target` | Kinematic bodies only. The body moves there in equal parts during the substeps of the next step and pushes dynamic bodies. Without a new target it then stands still. |
 | `set_enabled` | Turns a body on or off |
 
+`add_body` of a body that is enabled and not asleep also wakes the sleeping bodies near it.
 A change that fails leaves the world as it was.
 
 `state(id)` returns position, rotation, linear and angular velocity, and `asleep` of one body.
 `states()` does the same for all bodies in the order of their IDs, without a copy of the world.
 `contacts()` lists the touching points of the last step: the two IDs (`a` before `b`), a point and a normal from `a` to `b`.
+The points include those within 2 mm, where the solver already acts. A body that was removed or disabled since
+has none.
 
 ### Events
 
 An event has two body IDs `a` and `b` and a kind. The events of a step are sorted by `a`, `b` and kind.
+They compare the state before the step with the state after it. Two bodies that met and parted within one step
+have both events. Two bodies that touched before and after it have none, also if they parted in between.
 
 | Kind | `a`, `b` |
 |---|---|
@@ -196,13 +207,20 @@ Saved games, simulation caches and tests use this.
 | 4–7 | Version, u32 little-endian. This is 1. |
 | 8–15 | Length of the payload, u64 little-endian |
 | 16–47 | SHA-256 of the payload |
-| 48– | Payload |
+| 48– | Payload, MessagePack |
 
 `restore` checks the size, the magic, the version, the length and the hash before it decodes the payload.
-It refuses another version with `physics.snapshot_unsupported` and damage with `physics.snapshot_invalid`, and it never panics.
+It refuses another version with `physics.snapshot_unsupported` and damage with `physics.snapshot_invalid`.
+A size in the payload cannot make the decoder reserve much more memory than there is data, and it follows at most
+64 nested values.
 The payload holds the state of the physics library, so the version changes when that library changes.
 A snapshot is for the same build of Formora on the same platform; it is not a long-term format.
-The hash detects damage. It does not prove who wrote the file.
+It takes about 2.3 KB for each resting box.
+
+The hash detects damage. It does not prove who wrote the file. **Restore only snapshots that Formora wrote.**
+A payload that someone made by hand, with a right hash, is not checked in every part. `restore` and `step` do not
+panic on it: a fault is reported as `physics.snapshot_invalid`, and the world then refuses further steps and
+snapshots. Such a world can still compute nonsense, and a step of it can fail to end.
 
 ## Determinism
 
@@ -249,8 +267,24 @@ An error has a code, a message and a path: a JSON Pointer to the field, for exam
 | `physics.joint_not_found` | No joint has this ID |
 | `physics.field_not_found` | No field has this ID |
 | `physics.wrong_kind` | The change does not apply to a body of this kind |
-| `physics.snapshot_invalid` | A snapshot is damaged or too large |
+| `physics.snapshot_invalid` | A snapshot is damaged or too large, or the state of the world is damaged |
 | `physics.snapshot_unsupported` | A snapshot has another version |
+
+## Speed
+
+Measured with `cargo test --release -p formora-physics --test measure -- --ignored --nocapture` on an Apple silicon
+Mac, one thread. They are not promises.
+
+| Case | Time |
+|---|---|
+| One step, 250 / 500 / 1,000 / 2,000 / 4,000 awake boxes in piles of ten | 1.5 / 3.1 / 6.2 / 13 / 29 ms |
+| One step, 9,999 sleeping bodies | under 0.01 ms |
+| 100 additions and removals, among 100 or among 9,999 bodies | 0.3 to 0.4 ms |
+| 10,000 raycasts against a trimesh of 100,352 triangles | 8 ms |
+
+A budget of 4 ms for each step ends at about 600 awake boxes in piles.
+One fast body with `ccd` costs time in proportion to all colliders of the world, because the library builds a
+structure of them in each step: about 1.6 ms with 10,000 bodies.
 
 ## Not there
 
