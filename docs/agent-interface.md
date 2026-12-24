@@ -1,5 +1,7 @@
 # Agent 操作介面
 
+新的入口是 [operations](operations.md)：`formora ops list` 列出全部功能。本頁說明仍可使用的舊指令。
+
 CLI 和 MCP 共用 Rust 指令核心。
 兩種介面的成功修改都會先儲存，再回傳結果。
 一次只允許一個程序寫入場景。

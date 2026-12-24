@@ -1,0 +1,159 @@
+//! The error of every operation, and the list of its codes.
+use serde::{Serialize, Serializer};
+use std::fmt;
+
+// One line for each code gives the variant, its name and its meaning. The three would
+// otherwise stand in three places, and the reference lists all of them.
+macro_rules! codes {
+    ($($variant:ident $name:literal $meaning:literal,)*) => {
+        /// A stable name of the form `area.reason`. The message can change, the code cannot.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum Code {
+            $(#[doc = $meaning] $variant,)*
+        }
+
+        impl Code {
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
+
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name,)*
+                }
+            }
+
+            /// One sentence for the reference.
+            pub const fn meaning(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $meaning,)*
+                }
+            }
+        }
+    };
+}
+
+codes! {
+    DoorExists "door.exists" "A door already has this ID.",
+    DoorNotFound "door.not_found" "No door has this ID.",
+    EntityExists "entity.exists" "An entity already has this ID.",
+    EntityNotFound "entity.not_found" "No entity has this ID.",
+    InputInvalid "input.invalid" "The input is not JSON, or a value has the wrong type or range.",
+    InputUnknownField "input.unknown_field" "The input has a field that the operation does not know.",
+    LimitExceeded "limit.exceeded" "The input is larger than a stated limit.",
+    MaterialClosureMismatch "material.closure_mismatch" "The material project does not name exactly the files that it uses.",
+    MaterialHashMismatch "material.hash_mismatch" "A file of the material project has another SHA-256.",
+    MaterialImageMissing "material.image_missing" "An image of the material project cannot be read.",
+    MaterialInvalidBinding "material.invalid_binding" "A binding of the material project is not valid.",
+    MaterialInvalidImage "material.invalid_image" "An image of the material project is damaged.",
+    MaterialInvalidPath "material.invalid_path" "A path in the material project is not portable or leaves its folder.",
+    MaterialInvalidProject "material.invalid_project" "The material project file is not valid.",
+    MaterialInvalidRequest "material.invalid_request" "The request is not valid.",
+    MaterialInvalidRoots "material.invalid_roots" "The roots do not match the scene of the material project.",
+    MaterialInvalidSample "material.invalid_sample" "A sample point does not exist or is out of range.",
+    MaterialInvalidScene "material.invalid_scene" "The scene of the material project is not valid.",
+    MaterialIoError "material.io_error" "The file system refused a read or a write.",
+    MaterialMissingUv "material.missing_uv" "A textured face has no UV layer of the bound name.",
+    MaterialOutputExists "material.output_exists" "The output folder already exists.",
+    MaterialProjectMissing "material.project_missing" "The material project file cannot be read.",
+    MaterialSceneMissing "material.scene_missing" "The scene of the material project cannot be read.",
+    MaterialUnsupportedImage "material.unsupported_image" "The image format is not supported.",
+    MaterialUnsupportedProducer "material.unsupported_producer" "The producer of the material project is not supported.",
+    MaterialUnsupportedProfile "material.unsupported_profile" "The profile of the material project is not supported.",
+    MaterialUnsupportedSceneState "material.unsupported_scene_state" "The scene has content that the profile excludes.",
+    MeshCollapsedPolygonCorners "mesh.collapsed_polygon_corners" "Some corners of a polygon are in no triangle.",
+    MeshDegeneratePolygon "mesh.degenerate_polygon" "A polygon has no area.",
+    MeshNotFound "mesh.not_found" "No mesh asset has this ID.",
+    MeshSelfIntersectingPolygon "mesh.self_intersecting_polygon" "A polygon crosses itself and has no triangles.",
+    ModelClosureMismatch "model.closure_mismatch" "The model package does not name exactly the data that it uses.",
+    ModelHashMismatch "model.hash_mismatch" "A file of the model package has another SHA-256.",
+    ModelInvalidManifest "model.invalid_manifest" "The manifest is not valid.",
+    ModelInvalidRequest "model.invalid_request" "The request is not valid.",
+    ModelInvalidRoots "model.invalid_roots" "The roots do not match the scene of the package.",
+    ModelInvalidScene "model.invalid_scene" "The scene of the package is not valid.",
+    ModelIoError "model.io_error" "The file system refused a read or a write.",
+    ModelManifestMissing "model.manifest_missing" "The manifest cannot be read.",
+    ModelOutputExists "model.output_exists" "The output folder already exists.",
+    ModelSceneMissing "model.scene_missing" "The scene of the package cannot be read.",
+    ModelUnsupportedFeature "model.unsupported_feature" "The package has data that the profile excludes.",
+    ModelUnsupportedProducer "model.unsupported_producer" "The producer of the package is not supported.",
+    ModelUnsupportedProfile "model.unsupported_profile" "The profile of the package is not supported.",
+    ModelUnsupportedSceneState "model.unsupported_scene_state" "The scene has content that the profile excludes.",
+    ModelUnsupportedSchema "model.unsupported_schema" "The schema version is not supported.",
+    ModelUnsupportedUnits "model.unsupported_units" "The units or axes are not supported.",
+    OpNotFound "op.not_found" "No operation has this name.",
+    ProjectCorrupt "project.corrupt" "The project file is not a scene document.",
+    ProjectIo "project.io" "The file system refused to read or save the project.",
+    ProjectLocked "project.locked" "Another process is writing the project.",
+    ProjectNotFound "project.not_found" "There is no project at this path.",
+    ProjectRequired "project.required" "The operation needs a project and got none.",
+    RenderFailed "render.failed" "The renderer could not draw or save the image.",
+    RenderInputInvalid "render.input_invalid" "The file to draw is absent, damaged or not supported.",
+    RenderNoAdapter "render.no_adapter" "There is no graphics adapter.",
+    RenderOutputExists "render.output_exists" "The output exists and overwrite is not true.",
+    RenderSizeLimit "render.size_limit" "The image size is outside the permitted range.",
+    RenderUnavailable "render.unavailable" "This build has no renderer.",
+    SceneInvalid "scene.invalid" "The document would break a rule of the scene format.",
+    UsdCornerColorsNotShaded "usd.corner_colors_not_shaded" "The corner colors are in the file, but its material does not use them.",
+    UsdIgnored "usd.ignored" "The file does not hold this part of the scene.",
+    UsdInvalidRequest "usd.invalid_request" "The list of entities is empty.",
+    UsdOutputExists "usd.output_exists" "The output exists and overwrite is not true.",
+    UsdOutputIsSource "usd.output_is_source" "The output is the project itself.",
+    UsdUnsupportedFormat "usd.unsupported_format" "The output does not end in .usda.",
+    UsdValueOutOfRange "usd.value_out_of_range" "A number is too large for a USD float.",
+    UsdWriteFailed "usd.write_failed" "The file system refused the write.",
+}
+
+impl Code {
+    /// The code with this name. A module that already has its own list of codes uses it.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|code| code.as_str() == name)
+    }
+}
+
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Serialize for Code {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+/// Why an operation failed. The project is then unchanged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Error {
+    pub code: Code,
+    /// What is wrong, with the name of the element.
+    pub message: String,
+    /// JSON Pointer to the field of the input. Empty for the whole input or for something else.
+    pub path: String,
+    /// What the caller can do. Empty when the message says it.
+    pub hint: String,
+}
+
+impl Error {
+    pub fn new(code: Code, path: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            path: path.into(),
+            hint: String::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = hint.into();
+        self
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for Error {}

@@ -6,8 +6,11 @@ the editable source. The USD file is a static copy for other programs. Formora c
 ## Operation
 
 ```sh
-formora usd export --scene PATH --output FILE.usda [--ids a,b] [--overwrite true]
+formora usd export --project PATH --output FILE.usda [--ids a,b] [--overwrite true]
 ```
+
+`--scene PATH` in place of `--project PATH` is the old form. This page describes its output. The warnings of the new form have
+`code`, `message` and `path`, and the [errors of the project file](operations.md#errors) replace `scene.unreadable`.
 
 The MCP tool is `usd_export`. It exports the scene of the `formora mcp --scene PATH` session.
 

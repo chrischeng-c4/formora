@@ -30,15 +30,9 @@ A `partial` or `missing` row with `required: true` needs an issue.
 
 ### Operation names
 
-There is no operation registry yet (#125). Until then an operation is one of these:
-
-- a command as written after `formora`: `scene init`, `scene inspect`, `scene apply`, `scene serve`, `scene schema`,
-  `usd export`, `mcp`, `preview`, `render`, `render-glb`, `preview-glb`, `model schema`, `model import`, `material schema`, `material inspect`,
-  `material sample`, `material import`, `baseline check`, `parity check`, `parity list`
-- the name of an MCP tool, for example `scene_apply`
-
-`preview`, `render`, `render-glb` and `preview-glb` are listed in every build, although they run only with the `preview` feature.
-`formora::parity::operations()` returns the names. It is the one place that #125 replaces.
+An operation is a name in the [registry](../operations.md), for example `scene.create`. `formora ops list` shows them all.
+The names of old commands and MCP tools, for example `scene apply` or `scene_apply`, do not count.
+`render.image` and `render.glb` are registered in every build, although they draw only with the `preview` feature.
 
 ### Test names
 

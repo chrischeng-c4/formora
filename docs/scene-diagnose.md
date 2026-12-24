@@ -4,7 +4,8 @@
 It needs no GPU and no window. It does not write any file and takes no writer lock.
 
 ```sh
-formora scene diagnose --scene PATH [--geometry] [--world] [--width N] [--height N]
+formora scene diagnose --project PATH [--geometry] [--world] [--width N] [--height N]    # the operation
+formora scene diagnose --scene PATH [--geometry] [--world] [--width N] [--height N]      # the report alone
 ```
 
 The MCP tool is `scene_diagnose`. It reads the open scene. The Rust function is

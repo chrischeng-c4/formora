@@ -192,7 +192,9 @@ target/debug/formora material import --request import.json
 ```
 
 Use `--request -` to read JSON from standard input.
-Every CLI operation returns a JSON receipt. Success exits `0`; failure exits `1`.
+With `--request`, the output is a JSON receipt. Success exits `0`; failure exits `1`.
+The [operations](operations.md) `material.inspect`, `material.sample` and `material.import` take the same fields as flags,
+with `file` in place of `project`, and put the receipt in `result`. So does `material schema`.
 Bad CLI options or a missing request flag exit `64`.
 An unreadable or malformed request file returns an `invalid_request` failure receipt.
 

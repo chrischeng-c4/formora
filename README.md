@@ -11,7 +11,7 @@ sets the next delivery boundary. Swift host integration remains planned.
 
 This branch adds a CPU-only static model package importer through the CLI and MCP.
 It supports the first main triangle profile, not the older polygon/color profiles.
-Run `formora model schema` for the manifest, request, and receipt contracts.
+Run `formora model schema` for the manifest, request, and receipt contracts. They are in `result`.
 Import uses `formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY`.
 Use the SHA-256 of the exact manifest file bytes for `HASH`.
 The output must be a new model directory. The command does not change a game save.
@@ -19,7 +19,7 @@ Swift app integration and original model-set acceptance remain separate work.
 
 The [CPU material project slice](docs/material-project.md) adds a separate complete
 bb025 static polygon profile, project-relative RGB8 PNG resources, and UV image sampling.
-Use `formora material schema` for its frozen contracts.
+Use `formora material schema` for its frozen contracts. They are in `result`.
 The [Rust material renderer](docs/material-renderer.md) derives per-corner UV geometry
 and exposes an optional renderer for a caller's existing GPU pass.
 Its external headless consumer defaults to CPU checks. GPU execution and Swift app
@@ -29,6 +29,7 @@ The [GitHub milestones](https://github.com/chrischeng-c4/formora/milestones) def
 [The gap analysis](docs/parity/gap-analysis.md) shows what exists and what is missing.
 No product milestone has passed acceptance yet.
 
+[Operations](docs/operations.md) are the way to use Formora: `formora ops list` shows them.
 The [scene core](docs/scene.md) and [agent interfaces](docs/agent-interface.md) provide
 agent authoring and a room-and-door example. The optional [native preview](docs/preview.md)
 shows the scene, plays door interactions, and saves review notes.
