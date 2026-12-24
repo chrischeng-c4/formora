@@ -1,0 +1,28 @@
+//! The library behind the `formora` binary: commands, MCP server, preview windows and importers.
+//!
+//! The modules of the lower crates keep their public paths here.
+pub mod agent;
+pub mod baseline;
+pub mod model_package;
+pub mod parity;
+#[cfg(feature = "preview")]
+pub mod pbr_renderer;
+#[cfg(feature = "preview")]
+pub mod preview;
+pub mod runtime;
+pub mod session;
+pub mod usd;
+
+use formora_core::json;
+pub use formora_core::{scene, scene_store, transforms};
+#[cfg(feature = "render")]
+pub use formora_render::material_renderer;
+pub use formora_render::{geometry, headless, material_project};
+
+/// Mesh data, and the triangulation that `formora-mesh` adds to it.
+pub mod mesh {
+    pub use formora_core::mesh::*;
+    pub use formora_mesh::{
+        DiagnosticCode, PolygonTriangle, Tessellate, Tessellation, TessellationDiagnostic,
+    };
+}

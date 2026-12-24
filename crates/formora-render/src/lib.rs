@@ -1,0 +1,14 @@
+//! Draws scenes, material projects and GLB files, on the CPU or offscreen on a GPU.
+//!
+//! Only `formora` opens windows. A renderer here can draw to a window that its caller owns.
+use formora_core::{json, mesh, scene, scene_store, transforms};
+
+pub mod geometry;
+pub mod headless;
+pub mod material_project;
+#[cfg(feature = "render")]
+pub mod material_renderer;
+#[cfg(feature = "preview")]
+pub mod pbr_renderer;
+#[cfg(feature = "preview")]
+pub mod preview;

@@ -1,0 +1,80 @@
+# a new room
+$ formora scene init --scene room.json --demo-room
+exit 0
+stdout: {"revision":1}
+
+# init never overwrites
+$ formora scene init --scene room.json
+exit 1
+stdout: {"error":"scene already exists; initialization never overwrites a scene"}
+
+# an empty scene
+$ formora scene init --scene empty.json
+exit 0
+stdout: {"revision":0}
+
+# inspect everything
+$ formora scene inspect --scene room.json
+exit 0
+stdout: {"revision":1,"scene":{"active_camera":"camera","annotations":[],"doors":{"front_door":{"closed_rotation":[0.0,0.0,0.0,1.0],"duration_seconds":1.0,"entity":"door_hinge","open_rotation":[0.0,0.0,0.7071067811865475,0.7071067811865476],"progress":0.0,"target_open":false,"trigger_revision":0}},"entities":{"camera":{"content":{"far":1000.0,"kind":"camera","near":0.1,"vertical_fov_degrees":60.0},"name":"Preview camera","parent":null,"transform":{"rotation":[0.5923364782216495,0.0,0.0,0.805690695346529],"scale":[1.0,1.0,1.0],"translation":[0.0,-8.0,4.0]}},"door_header":{"content":{"geometry":{"kind":"cube","size":[1.2,0.2,0.6]},"kind":"mesh","material":"wall_material"},"name":"door_header","parent":null,"transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0],"translation":[0.0,-3.0,2.7]}},"door_hinge":{"content":{"kind":"empty"},"name":"Door hinge","parent":null,"transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0],"translation":[-0.6,-3.0,0.0]}},"door_panel":{"content":{"geometry":{"kind":"cube","size":[1.2,0.12,2.4]},"kind":"mesh","material":"door_material"},"name":"Door","parent":"door_hinge","transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0],"translation":[0.6,0.0,1.2]}},"east_wall":{"content":{"geometry":{"kind":"cube","size":[0.2,6.0,3.0]},"kind":"mesh","material":"wall_material"},"name":"east_wall","parent":null,"transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0],"translation":[4.0,0.0,1.5]}},"floor":{"content":{"geometry":{"kind":"cube","size":[8.0,6.0,0.2]},"kind":"mesh","material":"floor_material"},"name":"floor","parent":null,"transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0],"translation":[0.0,0.0,-0.1]}},"light":{"content":{"color":[1.0,0.95,0.85],"intensity":100.0,"kind":"light"},"name":"Room light","parent":null,"transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0],"translation":[0.0,0.0,5.0]}},"north_wall":{"content":{"geometry":{"kind":"cube","size":[8.0,0.2,3.0]},"kind":"mesh","material":"wall_material"},"name":"north_wall","parent":null,"transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0],"translation":[0.0,3.0,1.5]}},"south_left":{"content":{"geometry":{"kind":"cube","size":[3.4,0.2,3.0]},"kind":"mesh","material":"wall_material"},"name":"south_left","parent":null,"transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0],"translation":[-2.3,-3.0,1.5]}},"south_right":{"content":{"geometry":{"kind":"cube","size":[3.4,0.2,3.0]},"kind":"mesh","material":"wall_material"},"name":"south_right","parent":null,"transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0],"translation":[2.3,-3.0,1.5]}},"west_wall":{"content":{"geometry":{"kind":"cube","size":[0.2,6.0,3.0]},"kind":"mesh","material":"wall_material"},"name":"west_wall","parent":null,"transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0],"translation":[-4.0,0.0,1.5]}}},"materials":{"door_material":{"base_color":[0.8,0.35,0.12,1.0],"metallic":0.0,"roughness":0.7},"floor_material":{"base_color":[0.35,0.38,0.42,1.0],"metallic":0.0,"roughness":0.7},"wall_material":{"base_color":[0.75,0.75,0.7,1.0],"metallic":0.0,"roughness":0.7}},"revision":1,"schema_version":1,"time_seconds":0.0}}
+
+# inspect the empty scene
+$ formora scene inspect --scene empty.json
+exit 0
+stdout: {"revision":0,"scene":{"active_camera":null,"annotations":[],"doors":{},"entities":{},"materials":{},"revision":0,"schema_version":1,"time_seconds":0.0}}
+
+# inspect one entity
+$ formora scene inspect --scene room.json --entity door_panel --world
+exit 0
+stdout: {"entity":{"content":{"geometry":{"kind":"cube","size":[1.2,0.12,2.4]},"kind":"mesh","material":"door_material"},"name":"Door","parent":"door_hinge","transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0],"translation":[0.6,0.0,1.2]}},"id":"door_panel","revision":1,"world_matrix":[[1.0,0.0,0.0,0.0],[0.0,1.0,0.0,-3.0],[0.0,0.0,1.0,1.2],[0.0,0.0,0.0,1.0]],"world_vertices":{"builtin_v0":[-0.6,-3.06,0.0],"builtin_v1":[0.6,-3.06,0.0],"builtin_v2":[-0.6,-2.94,0.0],"builtin_v3":[0.6,-2.94,0.0],"builtin_v4":[-0.6,-3.06,2.4],"builtin_v5":[0.6,-3.06,2.4],"builtin_v6":[-0.6,-2.94,2.4],"builtin_v7":[0.6,-2.94,2.4]}}
+
+# inspect an unknown entity
+$ formora scene inspect --scene room.json --entity ghost
+exit 1
+stdout: {"error":"unknown entity: ghost"}
+
+# inspect with world and no entity
+$ formora scene inspect --scene room.json --world
+exit 1
+stdout: {"error":"world needs an entity"}
+
+# apply reports a crossing polygon
+$ formora scene apply --scene room.json --request -
+exit 0
+stdout: {"diagnostics":[{"code":"self_intersecting_polygon","corners":[0,1,2,3],"mesh_asset":"bowtie","polygon":"face"}],"revision":2}
+
+# apply the same request again
+$ formora scene apply --scene room.json --request -
+exit 1
+stdout: {"error":"stale scene revision"}
+
+# apply an unknown operation
+$ formora scene apply --scene room.json --request -
+exit 1
+stdout: {"error":"unknown variant `explode`, expected one of `set_mesh_asset`, `set_mesh_vertices`, `delete_mesh_asset`, `create_entity`, `set_transform`, `delete_entity`, `set_material`, `set_active_camera`, `create_door`, `set_door_duration`, `trigger_door`, `advance`, `annotate` at line 1 column 57"}
+
+# apply text that is not JSON
+$ formora scene apply --scene room.json --request -
+exit 1
+stdout: {"error":"EOF while parsing an object at line 1 column 1"}
+
+# a failed command changes nothing
+$ formora scene apply --scene room.json --request -
+exit 1
+stdout: {"error":"unknown entity: ghost"}
+
+# inspect the new entity
+$ formora scene inspect --scene room.json --entity plates_left --world
+exit 0
+stdout: {"entity":{"content":{"geometry":{"id":"plates","kind":"asset"},"kind":"mesh","material":null},"name":"Plates","parent":"door_hinge","transform":{"rotation":[0.0,0.0,0.0,1.0],"scale":[0.5,0.5,2.0],"translation":[-2.0,0.5,1.0]}},"id":"plates_left","revision":2,"world_matrix":[[0.5,0.0,0.0,-2.6],[0.0,0.5,0.0,-2.5],[0.0,0.0,2.0,1.0],[0.0,0.0,0.0,1.0]],"world_vertices":{"coincident":[-2.6,-2.5,1.0],"loose_a":[-0.6000000000000001,-2.5,1.0],"loose_b":[-0.6000000000000001,-2.0,1.0],"v0":[-2.6,-2.5,1.0],"v1":[-1.1,-2.5,1.0],"v2":[-1.1,-1.0,1.0],"v3":[-1.6,-1.0,1.0],"v4":[-1.6,-2.0,1.0],"v5":[-2.1,-2.0,1.0],"v6":[-2.1,-1.0,1.0],"v7":[-2.6,-1.0,1.0]}}
+
+# triangulate a mesh
+$ formora scene inspect --scene room.json --mesh-asset plates --tessellate
+exit 0
+stdout: {"id":"plates","mesh_asset":{"edges":{"e0":["v0","v1"],"e1":["v1","v2"],"e2":["v2","v3"],"e3":["v3","v4"],"e4":["v4","v5"],"e5":["v5","v6"],"e6":["v6","v7"],"e7":["v7","v0"],"loose":["loose_a","loose_b"]},"material_slots":[null],"polygons":{"u":{"corner_normals":[[0.0,0.0,1.0],[0.0,0.0,1.0],[0.0,0.0,1.0],[0.0,0.0,1.0],[0.0,0.0,1.0],[0.0,0.0,1.0],[0.0,0.0,1.0],[0.0,0.0,1.0]],"material_slot":0,"normal":[0.0,0.0,1.0],"smooth":false,"uv_layers":{"OtherUV":[[0.125,0.875],[0.125,0.875],[0.125,0.875],[0.125,0.875],[0.125,0.875],[0.125,0.875],[0.125,0.875],[0.125,0.875]],"SeedUV":[[0.0,0.0],[1.0,0.0],[1.0,1.0],[0.6666666666666666,1.0],[0.6666666666666666,0.3333333333333333],[0.3333333333333333,0.3333333333333333],[0.3333333333333333,1.0],[0.0,1.0]]},"vertices":["v0","v1","v2","v3","v4","v5","v6","v7"]}},"triangles":{},"uv_layout":{"active":"OtherUV","layers":["SeedUV","OtherUV"]},"vertices":{"coincident":[0.0,0.0,0.0],"loose_a":[4.0,0.0,0.0],"loose_b":[4.0,1.0,0.0],"v0":[0.0,0.0,0.0],"v1":[3.0,0.0,0.0],"v2":[3.0,3.0,0.0],"v3":[2.0,3.0,0.0],"v4":[2.0,1.0,0.0],"v5":[1.0,1.0,0.0],"v6":[1.0,3.0,0.0],"v7":[0.0,3.0,0.0]}},"revision":2,"tessellation":{"diagnostics":[],"triangles":[{"corners":[1,2,3],"polygon":"u"},{"corners":[1,3,4],"polygon":"u"},{"corners":[1,4,5],"polygon":"u"},{"corners":[5,6,7],"polygon":"u"},{"corners":[5,7,0],"polygon":"u"},{"corners":[5,0,1],"polygon":"u"}]}}
+
+# triangulate the crossing polygon
+$ formora scene inspect --scene room.json --mesh-asset bowtie --tessellate
+exit 0
+stdout: {"id":"bowtie","mesh_asset":{"edges":{"ab":["a","b"],"bc":["b","c"],"cd":["c","d"],"da":["d","a"]},"material_slots":[],"polygons":{"face":{"corner_normals":null,"material_slot":null,"normal":null,"smooth":false,"uv_layers":{},"vertices":["a","b","c","d"]}},"triangles":{},"vertices":{"a":[0.0,0.0,0.0],"b":[1.0,1.0,0.0],"c":[1.0,0.0,0.0],"d":[0.0,1.0,0.0]}},"revision":2,"tessellation":{"diagnostics":[{"code":"self_intersecting_polygon","corners":[0,1,2,3],"polygon":"face"}],"triangles":[]}}
+

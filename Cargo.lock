@@ -556,7 +556,47 @@ version = "0.0.0"
 dependencies = [
  "arboard",
  "bytemuck",
+ "formora-core",
+ "formora-mesh",
+ "formora-render",
  "fs2",
+ "glam",
+ "naga",
+ "png",
+ "pollster",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+ "winit",
+]
+
+[[package]]
+name = "formora-core"
+version = "0.0.0"
+dependencies = [
+ "glam",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "formora-mesh"
+version = "0.0.0"
+dependencies = [
+ "formora-core",
+ "glam",
+ "serde",
+]
+
+[[package]]
+name = "formora-render"
+version = "0.0.0"
+dependencies = [
+ "bytemuck",
+ "formora-core",
+ "formora-mesh",
  "glam",
  "naga",
  "png",

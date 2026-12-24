@@ -106,7 +106,9 @@ class CompatRemoved(unittest.TestCase):
             'Cargo.toml', 'Cargo.lock', 'consumers/material-headless/Cargo.toml',
             'consumers/material-headless/Cargo.lock', 'docs/material-project.md',
             'docs/material-renderer.md', 'NOTICE', 'README.md', 'protocols/material-render-v1.json']]
-        paths += sorted((ROOT / 'src').rglob('*.rs'))
+        sources = sorted((ROOT / 'crates').rglob('*.rs'))
+        self.assertTrue(sources)
+        paths += sources
         for path in paths:
             text = path.read_text(encoding='utf-8')
             for needle in ['compat/bb025', 'formora-native-bb025', 'formora_native_bb025', 'pinned bb025']:

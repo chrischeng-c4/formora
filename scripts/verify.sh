@@ -3,7 +3,7 @@
 # own target directory, so that they do not wait for one Cargo lock.
 #
 # Usage: scripts/verify.sh [lane...]     (default: every lane)
-# Lanes: format clippy test binary consumer_test consumer_clippy consumer_gpu python provenance
+# Lanes: format clippy test features binary consumer_test consumer_clippy consumer_gpu python provenance
 #
 # VERIFY_TARGET_ROOT  build output root (default: /tmp/cargo-target/<repo>-<checkout>)
 # VERIFY_JOBS         compiler jobs for each lane (default: a third of the CPUs)
@@ -14,7 +14,7 @@ set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root" || exit 1
 
-all_lanes=(format clippy test binary consumer_test consumer_clippy consumer_gpu python provenance)
+all_lanes=(format clippy test features binary consumer_test consumer_clippy consumer_gpu python provenance)
 lanes=("$@")
 [ ${#lanes[@]} -eq 0 ] && lanes=("${all_lanes[@]}")
 
@@ -53,6 +53,18 @@ lane_clippy() {
 }
 lane_test() {
   cargo test --locked --workspace --all-features
+}
+# The other lanes build everything together, and Cargo then turns on the features that any
+# crate needs. This lane finds a crate or a feature set that does not build alone.
+lane_features() {
+  cargo check --locked --no-default-features &&
+    cargo check --locked --features render &&
+    cargo check --locked --features preview &&
+    cargo check --locked -p formora-core &&
+    cargo check --locked -p formora-mesh &&
+    cargo check --locked -p formora-render &&
+    cargo check --locked -p formora-render --features render &&
+    cargo check --locked -p formora-render --features preview
 }
 # The default-feature binary, as an agent gets it.
 lane_binary() {

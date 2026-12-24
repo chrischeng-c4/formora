@@ -46,7 +46,7 @@ There is no operation registry yet (#125). Until then an operation is one of the
 in that file that has the `#[test]` attribute. Other attributes and comments can stand between the two.
 Text in a comment or a string does not count. A function with an `ignore` attribute does not count.
 A raw identifier is named without `r#`.
-A module path is not part of the name, for example `tests/mesh.rs::shared_assets_round_trip`.
+A module path is not part of the name, for example `crates/formora/tests/mesh.rs::shared_assets_round_trip`.
 The check reads the source. It does not run the test, and it does not expand it: a `#[test]` function inside
 `macro_rules!`, under a `cfg` that is never true, or ignored through `cfg_attr` still counts.
 A reviewer has to reject such a proof.
@@ -115,7 +115,7 @@ A table with one row that claims too much:
 {"schema_version": 1, "reference": {"blender": "5.2.3", "unreal": "5.8.4"}, "capabilities": [
   {"id": "mesh.bevel", "version": "0.2", "title": "Bevel", "required": true, "status": "done",
    "blender": null, "unreal": null, "today": "", "gap": "", "issue": 137,
-   "operations": [], "tests": ["tests/mesh.rs::no_such_test"]}
+   "operations": [], "tests": ["crates/formora/tests/mesh.rs::no_such_test"]}
 ]}
 ```
 
@@ -124,7 +124,7 @@ A table with one row that claims too much:
 ```json
 {"ok": true, "operation": "parity.check", "result": {"passed": false, "capabilities": 1, "done": 1, "partial": 0, "missing": 0, "problems": [
   {"code": "parity.missing_operation", "id": "mesh.bevel", "detail": "a done row needs an operation"},
-  {"code": "parity.missing_test", "id": "mesh.bevel", "detail": "tests/mesh.rs::no_such_test does not exist"}
+  {"code": "parity.missing_test", "id": "mesh.bevel", "detail": "crates/formora/tests/mesh.rs::no_such_test does not exist"}
 ]}, "warnings": []}
 ```
 
