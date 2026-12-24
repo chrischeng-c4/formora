@@ -28,12 +28,22 @@ class Lanes(unittest.TestCase):
             """)
         )
         self.cargo.chmod(0o755)
+        # The script puts the toolchain that rustup names first in PATH. With this one, a call
+        # that does not use VERIFY_CARGO fails at once and never starts a real build.
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        for name, text in {"rustup": f'echo "{tools}/cargo"', "cargo": "echo not VERIFY_CARGO >&2; exit 99"}.items():
+            (tools / name).write_text(f"#!/bin/sh\n{text}\n")
+            (tools / name).chmod(0o755)
+        self.path = f"{tools}{os.pathsep}{os.environ['PATH']}"
 
     def verify(self, *lanes, **environment):
         kept = {k: v for k, v in os.environ.items() if k != "CI" and not k.startswith("VERIFY_")}
         run = subprocess.run(
             ["bash", str(ROOT / "scripts/verify.sh"), *lanes],
-            env=kept | {"VERIFY_CARGO": str(self.cargo), "VERIFY_TARGET_ROOT": str(self.tmp / "out")} | environment,
+            env=kept
+            | {"PATH": self.path, "VERIFY_CARGO": str(self.cargo), "VERIFY_TARGET_ROOT": str(self.tmp / "out")}
+            | environment,
             capture_output=True,
             encoding="utf-8",
             timeout=60,
@@ -64,7 +74,11 @@ class Lanes(unittest.TestCase):
         self.assertRegex(run.stdout, r"test +passed")
 
     def test_a_wrong_number_or_name_runs_nothing(self):
-        for lanes, environment in [(["clippy"], {"VERIFY_LANES": "0"}), (["clippy"], {"VERIFY_LANES": "two"}), (["clippy", "clipy"], {})]:
+        for lanes, environment in [
+            (["clippy"], {"VERIFY_LANES": "0"}),
+            (["clippy"], {"VERIFY_LANES": "two"}),
+            (["clippy", "clipy"], {}),
+        ]:
             run, calls = self.verify(*lanes, **environment)
             self.assertEqual((run.returncode, calls), (64, []), run.stderr)
 
