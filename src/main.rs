@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 fn usage(message: &str) -> std::process::ExitCode {
     eprintln!(
-        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID [--world] | --mesh-asset ID [--tessellate]]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
+        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora parity check [--root PATH]\n  formora parity list [--root PATH] [--version V] [--domain D] [--status done|partial|missing]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID [--world] | --mesh-asset ID [--tessellate]]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
     );
     std::process::ExitCode::from(64)
 }
@@ -305,39 +305,93 @@ fn material_cli(action: &str, args: impl Iterator<Item = String>) -> std::proces
     }
 }
 
+fn parity_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::ExitCode {
+    let allowed: &[&str] = match action {
+        "check" => &["--root"],
+        "list" => &["--root", "--version", "--domain", "--status"],
+        _ => return usage("expected parity check or parity list"),
+    };
+    let mut options = match options(args, allowed) {
+        Ok(options) => options,
+        Err(error) => return usage(&error),
+    };
+    let status = options.remove("--status");
+    if let Some(status) = &status {
+        if !formora::parity::STATUSES.contains(&status.as_str()) {
+            return usage(&format!("unknown parity status: {status}"));
+        }
+    }
+    let root = PathBuf::from(options.remove("--root").unwrap_or_else(|| ".".into()));
+    let operation = format!("parity.{action}");
+    let outcome = if action == "check" {
+        formora::parity::check(&root).map(|report| {
+            let exit = if report.passed { 0 } else { 2 };
+            (serde_json::json!(report), exit)
+        })
+    } else {
+        let filter = formora::parity::Filter {
+            version: options.remove("--version"),
+            domain: options.remove("--domain"),
+            status,
+        };
+        formora::parity::list(&root, &filter).map(|rows| {
+            (
+                serde_json::json!({"total":rows.len(),"capabilities":rows}),
+                0,
+            )
+        })
+    };
+    let (document, exit) = match outcome {
+        Ok((result, exit)) => (
+            serde_json::json!({"ok":true,"operation":operation,"result":result,"warnings":[]}),
+            exit,
+        ),
+        Err(error) => (
+            serde_json::json!({"ok":false,"operation":operation,"error":error}),
+            1,
+        ),
+    };
+    // A list can be longer than a pipe holds, and its reader can stop early.
+    if let Err(error) = writeln!(std::io::stdout(), "{document}") {
+        eprintln!("cannot write the result: {error}");
+        return std::process::ExitCode::from(1);
+    }
+    std::process::ExitCode::from(exit)
+}
+
 fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::process::ExitCode {
+    let mut allowed = vec![
+        "--glb",
+        "--width",
+        "--height",
+        "--azimuth",
+        "--elevation",
+        "--dist-scale",
+        "--lens",
+        "--sun-azim",
+        "--sun-elev",
+        "--sun-intensity",
+        "--sky-strength",
+        "--exposure",
+        "--ocean-horizon",
+        "--focus-core",
+        "--no-ssao",
+        "--backdrop",
+    ];
+    if render_mode {
+        allowed.push("--output");
+    }
+    let parsed = match options_with_flags(
+        args,
+        &allowed,
+        &["--ocean-horizon", "--focus-core", "--no-ssao"],
+    ) {
+        Ok(v) => v,
+        Err(e) => return usage(&e),
+    };
     #[cfg(feature = "preview")]
     {
         use formora::pbr_renderer::{BackdropMode, RenderGlbOptions, preview_glb, render_glb_png};
-        let mut allowed = vec![
-            "--glb",
-            "--width",
-            "--height",
-            "--azimuth",
-            "--elevation",
-            "--dist-scale",
-            "--lens",
-            "--sun-azim",
-            "--sun-elev",
-            "--sun-intensity",
-            "--sky-strength",
-            "--exposure",
-            "--ocean-horizon",
-            "--focus-core",
-            "--no-ssao",
-            "--backdrop",
-        ];
-        if render_mode {
-            allowed.push("--output");
-        }
-        let parsed = match options_with_flags(
-            args,
-            &allowed,
-            &["--ocean-horizon", "--focus-core", "--no-ssao"],
-        ) {
-            Ok(v) => v,
-            Err(e) => return usage(&e),
-        };
         let Some(glb_path) = parsed.get("--glb") else {
             return usage("--glb is required");
         };
@@ -419,7 +473,7 @@ fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::proces
     }
     #[cfg(not(feature = "preview"))]
     {
-        let _ = (render_mode, args);
+        let _ = parsed;
         println!(
             "{}",
             serde_json::json!({"error": "preview support is not enabled; build with --features preview"})
@@ -447,6 +501,12 @@ fn main() -> std::process::ExitCode {
             return match args.next() {
                 Some(action) => scene_cli(&action, args),
                 None => usage("scene action is required"),
+            };
+        }
+        Some("parity") => {
+            return match args.next() {
+                Some(action) => parity_cli(&action, args),
+                None => usage("parity action is required"),
             };
         }
         Some("mcp") => return scene_cli("mcp", args),

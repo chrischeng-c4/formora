@@ -9,6 +9,7 @@ pub mod material_project;
 pub mod material_renderer;
 pub mod mesh;
 pub mod model_package;
+pub mod parity;
 #[cfg(feature = "preview")]
 pub mod pbr_renderer;
 #[cfg(feature = "preview")]

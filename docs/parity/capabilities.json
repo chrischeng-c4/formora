@@ -1,0 +1,4430 @@
+{
+ "schema_version": 1,
+ "reference": {
+  "blender": "5.2.3",
+  "unreal": "5.8.4"
+ },
+ "capabilities": [
+  {
+   "id": "core.cli-automation",
+   "version": "0.1",
+   "title": "Operate every function from the command line",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Command Line Arguments",
+    "url": "https://docs.blender.org/manual/en/5.2/advanced/command_line/arguments.html"
+   },
+   "unreal": {
+    "feature": "Command-Line Arguments",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/command-line-arguments-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/main.rs has hand-written subcommands such as scene, material, model and render.",
+   "gap": "Commands are generated from the operation registry. Output and exit codes are consistent.",
+   "issue": 125,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "core.scripting-api",
+   "version": "0.1",
+   "title": "An operation API that programs can discover and call",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Scripting & Extending Blender",
+    "url": "https://docs.blender.org/manual/en/5.2/advanced/scripting/index.html"
+   },
+   "unreal": {
+    "feature": "Scripting the Unreal Editor Using Python",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/scripting-the-unreal-editor-using-python?application_version=5.8"
+   },
+   "today": "The Command enum in src/scene.rs. A hand-written tool list in src/agent.rs.",
+   "gap": "Operation search, description, JSON Schema, examples and reference documents.",
+   "issue": 125,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "core.mcp",
+   "version": "0.1",
+   "title": "MCP interface",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Unreal MCP",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor?application_version=5.8"
+   },
+   "today": "src/agent.rs has a stdio MCP server with nine tools. The list is written twice.",
+   "gap": "Six fixed tools that cover every operation and return images.",
+   "issue": 130,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "core.batch",
+   "version": "0.1",
+   "title": "Batch execution and dry run",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Command Line Arguments",
+    "url": "https://docs.blender.org/manual/en/5.2/advanced/command_line/arguments.html#command-line-args"
+   },
+   "unreal": {
+    "feature": "Unreal Automation Tool",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-automation-tool-for-unreal-engine?application_version=5.8"
+   },
+   "today": "scene apply applies several commands at once. It saves only if all succeed.",
+   "gap": "Batches across domains, dry run, references between steps and fixed error codes.",
+   "issue": 126,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "core.modular",
+   "version": "0.1",
+   "title": "Modules and dependency boundaries",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": null,
+   "today": "One crate, formora.",
+   "gap": "Split the workspace as in docs/architecture.md. Third-party plugins are not in this version.",
+   "issue": 124,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "project.storage",
+   "version": "0.1",
+   "title": "Project storage in a form that suits version control",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Packed Data",
+    "url": "https://docs.blender.org/manual/en/5.2/files/blend/packed_data.html"
+   },
+   "unreal": {
+    "feature": "Source Control Inside Unreal Editor",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/using-source-control-in-the-unreal-editor?application_version=5.8"
+   },
+   "today": "src/scene.rs writes one JSON file atomically. src/session.rs has a lock file.",
+   "gap": "A project folder, content-addressed assets and a project.json with stable order.",
+   "issue": 127,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "project.migration",
+   "version": "0.1",
+   "title": "Compatibility and migration of old files",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Compatibility",
+    "url": "https://docs.blender.org/manual/en/5.2/files/blend/compatibility.html"
+   },
+   "unreal": {
+    "feature": "Core Redirects",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/core-redirects-in-unreal-engine?application_version=5.8"
+   },
+   "today": "schema_version accepts only 1.",
+   "gap": "Migrate v1 to v2 automatically. Reject newer versions clearly.",
+   "issue": 127,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "project.undo",
+   "version": "0.1",
+   "title": "Undo and redo",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Undo & Redo",
+    "url": "https://docs.blender.org/manual/en/5.2/interface/undo_redo.html"
+   },
+   "unreal": null,
+   "today": "The Editor in src/scene.rs has undo in memory only. Each step stores the whole Scene.",
+   "gap": "Saved to disk, redo, a history list and a size limit.",
+   "issue": 127,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "project.recovery",
+   "version": "0.1",
+   "title": "Recovery after a crash",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Recovering Data",
+    "url": "https://docs.blender.org/manual/en/5.2/troubleshooting/recover.html"
+   },
+   "unreal": {
+    "feature": "Recovery Hub",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/recovery-hub-in-unreal-engine?application_version=5.8"
+   },
+   "today": "A temporary file is written first and then renamed.",
+   "gap": "Crash safety and tests for writes of several files.",
+   "issue": 127,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "project.concurrency",
+   "version": "0.1",
+   "title": "Concurrent users and conflict detection",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Multi-User Editing in Unreal Engine",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/multi-user-editing-in-unreal-engine?application_version=5.8"
+   },
+   "today": "An expected_revision check. The writer lock is held until the process ends.",
+   "gap": "A long-running serve, parallel reads and revision conflict reports. Live collaborative merging is not planned.",
+   "issue": 131,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "scene.hierarchy",
+   "version": "0.1",
+   "title": "Create entities, parent them and transform them",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Outliner",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/outliner/index.html"
+   },
+   "unreal": {
+    "feature": "Actors",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/actors-in-unreal-engine?application_version=5.8"
+   },
+   "today": "CreateEntity, SetTransform and DeleteEntity. Rotations accept a quaternion, Euler angles or axis-angle. scene inspect --world returns the world matrix.",
+   "gap": "Reparent with the world position kept, recursive delete and relative moves.",
+   "issue": 128,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "scene.rename",
+   "version": "0.1",
+   "title": "Rename and batch rename",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Batch Rename",
+    "url": "https://docs.blender.org/manual/en/5.2/files/blend/rename.html#bpy-ops-wm-batch-rename"
+   },
+   "unreal": {
+    "feature": "Redirectors",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-redirectors-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Rename, update every reference when an ID changes, and batch rename.",
+   "issue": 128,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "scene.duplicate",
+   "version": "0.1",
+   "title": "Duplicate and instance",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Instance Collection",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/outliner/editing.html#bpy-ops-outliner-collection-instance"
+   },
+   "unreal": {
+    "feature": "Mesh Auto-Instancing",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/using-mesh-auto-instancing-on-mobile-devices-in-unreal-engine?application_version=5.8"
+   },
+   "today": "Geometry::Asset lets several entities share one mesh.",
+   "gap": "Independent copies, linked copies and collection instances. GPU instancing is not in this version.",
+   "issue": 128,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "scene.collections",
+   "version": "0.1",
+   "title": "Collections and groups",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Collections",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/outliner/editing.html#editors-outliner-editing-collections"
+   },
+   "unreal": {
+    "feature": "Grouping Actors",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/grouping-actors-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Create and delete collections, membership and visibility.",
+   "issue": 128,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "scene.query",
+   "version": "0.1",
+   "title": "Search, filter and dependency queries",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Outliner Search",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/outliner/interface.html#bpy-types-spaceoutliner-filter-text"
+   },
+   "unreal": {
+    "feature": "Asset Registry",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-registry-in-unreal-engine?application_version=5.8"
+   },
+   "today": "scene inspect shows the whole scene, one entity or one mesh. It can add world positions or triangles.",
+   "gap": "Filtering, field selection, pagination and reverse references.",
+   "issue": 128,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "measure.geometry",
+   "version": "0.1",
+   "title": "Measure distance, angle, area and volume",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Measure",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/toolbar/measure.html"
+   },
+   "unreal": {
+    "feature": "Units of Measurement",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/units-of-measurement-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "bounds, distance, angle, area, volume and count.",
+   "issue": 129,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "validate.data",
+   "version": "0.1",
+   "title": "Scene and mesh data validation",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Mesh Analysis",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/mesh_analysis.html"
+   },
+   "unreal": {
+    "feature": "Data Validation",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/data-validation-in-unreal-engine?application_version=5.8"
+   },
+   "today": "Scene::validate and MeshAsset::validate block bad data on save and name the element. scene apply reports tessellation diagnostics.",
+   "gap": "A separate run that lists every problem: non-manifold, normals, UVs and budgets.",
+   "issue": 129,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "render.views",
+   "version": "0.1",
+   "title": "Headless rendering with several views",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Viewport Render",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/viewport_render.html"
+   },
+   "unreal": {
+    "feature": "Taking Screenshots",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/taking-screenshots-in-unreal-engine?application_version=5.8"
+   },
+   "today": "render draws one fixed view of a project and needs a GPU. render-glb draws a GLB file from a chosen direction and distance.",
+   "gap": "A chosen view of a project, contact sheets and a CPU path without a GPU.",
+   "issue": 132,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "render.aux-passes",
+   "version": "0.1",
+   "title": "Depth, normal and object ID output",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Passes",
+    "url": "https://docs.blender.org/manual/en/5.2/render/layers/passes.html"
+   },
+   "unreal": {
+    "feature": "Movie Render Pipeline",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "depth, normal, object_id and wireframe images, and an ID lookup table.",
+   "issue": 132,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "diff.revisions",
+   "version": "0.1",
+   "title": "Compare two revisions or two images",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Automation Test Framework",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-test-framework-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "A list of differences between revisions, and image differences with a tolerance.",
+   "issue": 129,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "scene.units",
+   "version": "0.1",
+   "title": "Unit and coordinate system settings",
+   "required": false,
+   "status": "partial",
+   "blender": {
+    "feature": "Units",
+    "url": "https://docs.blender.org/manual/en/5.2/scene_layout/scene/properties.html#bpy-types-unitsettings"
+   },
+   "unreal": {
+    "feature": "Coordinate System and Spaces",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/coordinate-system-and-spaces-in-unreal-engine?application_version=5.8"
+   },
+   "today": "Fixed: metres, right-handed, Z up.",
+   "gap": "This version does not need a display unit switch. Agents always use metres. Conversion on export and import belongs to formora-io.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "scene.custom-properties",
+   "version": "0.1",
+   "title": "Custom properties",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Custom Properties",
+    "url": "https://docs.blender.org/manual/en/5.2/files/custom_properties.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "Useful, but no feature in this version uses them. They wait for the scripting and game versions.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "project.linked-libraries",
+   "version": "0.1",
+   "title": "Links and appended data across projects",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Link & Append",
+    "url": "https://docs.blender.org/manual/en/5.2/files/linked_libraries/link_append.html"
+   },
+   "unreal": {
+    "feature": "Reference Viewer",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/reference-viewer-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This needs a stable project format and asset versions first. This version only queries dependencies inside one project.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.topology",
+   "version": "0.2",
+   "title": "Polygon mesh topology",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Mesh Structure",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/structure.html"
+   },
+   "unreal": {
+    "feature": "Static Meshes",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/static-meshes?application_version=5.8"
+   },
+   "today": "Mesh assets store polygons with 3 to 1024 corners, triangles and loose edges. Polygons are triangulated with diagnostics. scene inspect --tessellate shows the result.",
+   "gap": "No topology queries such as neighbors or edge loops. No operations that edit single elements.",
+   "issue": 133,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.attributes",
+   "version": "0.2",
+   "title": "Attribute layers (vertex, edge, face, corner)",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Attributes",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/attributes_reference.html"
+   },
+   "unreal": {
+    "feature": "Geometry Scripting",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
+   },
+   "today": "Mesh assets store named UV layers, corner normals, corner colors and named integer attributes on vertices, edges, polygons and triangles.",
+   "gap": "No attribute types other than these, such as named float or vector layers. No interpolation.",
+   "issue": 133,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.primitives",
+   "version": "0.2",
+   "title": "Primitive shapes",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Mesh Primitives",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/primitives.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "Geometry in src/scene.rs has only Cube and Plane.",
+   "gap": "No sphere, cylinder, cone, torus, grid or circle.",
+   "issue": 134,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.selection",
+   "version": "0.2",
+   "title": "Selection by condition",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Selecting",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/selecting/introduction.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "A mesh asset can store a selection that another program made. No operation makes one.",
+   "gap": "No selection by normal, position, connectivity, edge loop or attribute.",
+   "issue": 135,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.transform",
+   "version": "0.2",
+   "title": "Element and object transforms, coordinate spaces and pivots",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Transform Pivot Point",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/pivot_point/index.html"
+   },
+   "unreal": {
+    "feature": "Transforming Actors",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/transforming-actors-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/transforms.rs places entities with quaternion, Euler and axis-angle rotations and delta channels. set_mesh_vertices moves vertices by ID.",
+   "gap": "No choice of coordinate space or pivot. No transform of a set of elements.",
+   "issue": 136,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.proportional",
+   "version": "0.2",
+   "title": "Proportional editing",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Proportional Editing",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/proportional_editing.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No falloff radius or falloff curve.",
+   "issue": 136,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.snap",
+   "version": "0.2",
+   "title": "Snapping and alignment",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Snapping",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/snapping.html"
+   },
+   "unreal": {
+    "feature": "Actor Snapping",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/actor-snapping-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No snapping to grid, vertex, edge or face.",
+   "issue": 136,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.extrude-inset",
+   "version": "0.2",
+   "title": "Extrude and inset faces",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Extrude Region",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/tools/extrude_region.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No extrude or inset.",
+   "issue": 137,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.bevel",
+   "version": "0.2",
+   "title": "Bevel",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Bevel",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/edge/bevel.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No edge or vertex bevel.",
+   "issue": 137,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.cut",
+   "version": "0.2",
+   "title": "Loop cut, subdivide, knife, bridge and fill",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Loop Cut and Slide",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/edge/loopcut_slide.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No cut or fill operations.",
+   "issue": 137,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.cleanup",
+   "version": "0.2",
+   "title": "Merge, dissolve, delete and split",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Deleting & Dissolving",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/delete.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "A mesh can only be replaced as a whole.",
+   "issue": 138,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.symmetrize",
+   "version": "0.2",
+   "title": "Symmetrize",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Symmetrize",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/symmetrize.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No symmetrize.",
+   "issue": 138,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.normals",
+   "version": "0.2",
+   "title": "Normals, smooth shading and sharp edges",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Editing Normals",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/normals.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "Mesh assets store the corner normals, polygon normals and smooth flags that the caller gives. Runtime and preview do not use the smooth flags.",
+   "gap": "No recalculation or flipping. No sharp edges. Smooth flags have no effect.",
+   "issue": 138,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mesh.boolean",
+   "version": "0.2",
+   "title": "Boolean operations",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Boolean Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/booleans.html"
+   },
+   "unreal": {
+    "feature": "Geometry Scripting",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No union, difference or intersect.",
+   "issue": 139,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "modifier.stack",
+   "version": "0.2",
+   "title": "Non-destructive modifier stack",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "The Modifier Stack",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/introduction.html#modifier-stack"
+   },
+   "unreal": {
+    "feature": "Geometry Scripting",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No stack, evaluation or apply.",
+   "issue": 140,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "modifier.subdivision",
+   "version": "0.2",
+   "title": "Subdivision surfaces and creases",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Subdivision Surface Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/subdivision_surface.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No Catmull-Clark.",
+   "issue": 140,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "modifier.reduce",
+   "version": "0.2",
+   "title": "Decimate, remesh and LOD",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Decimate Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
+   },
+   "unreal": {
+    "feature": "Static Mesh Automatic LOD Generation",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/static-mesh-automatic-lod-generation-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version does decimate and remesh. Management of LOD chains is not in this version.",
+   "issue": 140,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "procedural.graph",
+   "version": "0.2",
+   "title": "Procedural node graph",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Geometry Nodes",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/introduction.html"
+   },
+   "unreal": {
+    "feature": "PCG Editor Mode",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/pcg-editor-mode-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No JSON node graph, fields or instances.",
+   "issue": 141,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "curve.mesh",
+   "version": "0.2",
+   "title": "Curves to mesh",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Curves",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/curves/introduction.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No Bezier curves, tube extrusion or lathe.",
+   "issue": 142,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "text.mesh",
+   "version": "0.2",
+   "title": "Text to mesh",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Text",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/texts/introduction.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No font loading or extrusion.",
+   "issue": 142,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "volume.mesh",
+   "version": "0.2",
+   "title": "Implicit volumes to mesh",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Volume to Mesh Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/volume_to_mesh.html"
+   },
+   "unreal": {
+    "feature": "Geometry Scripting",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No SDF, metaballs or isosurface extraction.",
+   "issue": 142,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sculpt.stroke",
+   "version": "0.2",
+   "title": "Stroke sculpting and dynamic topology",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Dyntopo",
+    "url": "https://docs.blender.org/manual/en/5.2/sculpt_paint/sculpting/tool_settings/dyntopo.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No strokes described as data.",
+   "issue": 143,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sculpt.multires",
+   "version": "0.2",
+   "title": "Multiresolution",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Multiresolution Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/multiresolution.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "No layered displacement.",
+   "issue": 143,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "uv.unwrap",
+   "version": "0.2",
+   "title": "Seams, unwrapping and projection",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Unwrapping",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/uv/unwrapping/introduction.html"
+   },
+   "unreal": {
+    "feature": "UV Editor",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/uv-editor-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/mesh.rs only stores the UVs that the caller gives.",
+   "gap": "UVs cannot be generated.",
+   "issue": 144,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "uv.pack-check",
+   "version": "0.2",
+   "title": "UV packing and checks",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Pack Islands",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/uv/editing.html#bpy-ops-uv-pack-islands"
+   },
+   "unreal": {
+    "feature": "Generating Lightmap UVs",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/generating-lightmap-uvs-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No packing, overlap check or stretch check.",
+   "issue": 144,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "paint.vertex-weight",
+   "version": "0.2",
+   "title": "Vertex colors and weights",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Weight Paint",
+    "url": "https://docs.blender.org/manual/en/5.2/sculpt_paint/weight_paint/introduction.html"
+   },
+   "unreal": {
+    "feature": "Modeling Tools",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "Mesh assets store corner colors, vertex groups and vertex weights. set_mesh_asset replaces them as a whole.",
+   "gap": "No operations that paint, set or normalize single colors or weights. No named color layers.",
+   "issue": 145,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "paint.texture",
+   "version": "0.2",
+   "title": "Texture painting",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Texture Paint",
+    "url": "https://docs.blender.org/manual/en/5.2/sculpt_paint/texture_paint/introduction.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "Strokes cannot be written to an image.",
+   "issue": 145,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "io.interchange",
+   "version": "0.2",
+   "title": "glTF, OBJ, STL and PLY import and export",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Importing & Exporting Files",
+    "url": "https://docs.blender.org/manual/en/5.2/files/import_export/index.html"
+   },
+   "unreal": {
+    "feature": "Interchange Framework",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/interchange-framework-in-unreal-engine?application_version=5.8"
+   },
+   "today": "render-glb reads GLB files only to draw them.",
+   "gap": "No import to an editable mesh and no export.",
+   "issue": 146,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "io.d25-package",
+   "version": "0.2",
+   "title": "D25 static model package import",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": null,
+   "today": "src/model_package/ accepts only formora-static-triangles-main-v1.",
+   "gap": "The importer refuses polygons, edges and corner colors, although mesh assets can now store them.",
+   "issue": 119,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "io.usd-fbx",
+   "version": "0.2",
+   "title": "USD, FBX and Alembic exchange",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Universal Scene Description",
+    "url": "https://docs.blender.org/manual/en/5.2/files/import_export/usd.html"
+   },
+   "unreal": {
+    "feature": "FBX Content Pipeline",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/fbx-content-pipeline?application_version=5.8"
+   },
+   "today": "",
+   "gap": "glTF is enough to deliver the chair and the organic model of this version. This comes with the animation version.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "render.unified-core",
+   "version": "0.3",
+   "title": "One rendering core with offscreen output",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "EEVEE",
+    "url": "https://docs.blender.org/manual/en/5.2/render/eevee/index.html"
+   },
+   "unreal": null,
+   "today": "Three separate wgpu pipelines: src/preview, src/material_renderer and src/pbr_renderer.",
+   "gap": "Merge them into one scene extraction, device, pipeline set and readback in formora-render.",
+   "issue": 147,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "material.node-graph",
+   "version": "0.3",
+   "title": "Material node graph",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Shader Nodes",
+    "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/index.html"
+   },
+   "unreal": {
+    "feature": "Materials",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-materials?application_version=5.8"
+   },
+   "today": "Material in src/scene.rs has only base_color, roughness and metallic.",
+   "gap": "A JSON node graph, type checks, WGSL generation and CPU evaluation.",
+   "issue": 148,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "material.layered-pbr",
+   "version": "0.3",
+   "title": "Layered PBR shading",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Principled BSDF",
+    "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/shader/principled.html"
+   },
+   "unreal": {
+    "feature": "Substrate Materials",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/substrate-materials-in-unreal-engine?application_version=5.8"
+   },
+   "today": "The project preview uses simple point-light shading. render-glb shades GLB files with metallic-roughness PBR, normal maps, emissive factors and alpha modes.",
+   "gap": "No coat, sheen or transmission. No full energy conservation. Projects cannot use the GLB shading.",
+   "issue": 148,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "material.reuse",
+   "version": "0.3",
+   "title": "Material functions and instances",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Node Groups",
+    "url": "https://docs.blender.org/manual/en/5.2/interface/controls/nodes/groups.html"
+   },
+   "unreal": {
+    "feature": "Material Instances",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/instanced-materials-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Instances with parameter overrides and reusable subgraphs.",
+   "issue": 148,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "material.subsurface-hair",
+   "version": "0.3",
+   "title": "Subsurface scattering and hair shading",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Principled Hair BSDF",
+    "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/shader/hair_principled.html"
+   },
+   "unreal": {
+    "feature": "Using Subsurface Scattering",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/using-subsurface-scattering-in-unreal-engine-materials?application_version=5.8"
+   },
+   "today": "",
+   "gap": "The character and hair workflow does not exist yet. Not in this version.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "texture.assets",
+   "version": "0.3",
+   "title": "Texture import, sampling and color spaces",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Image Texture Node",
+    "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/textures/image.html"
+   },
+   "unreal": {
+    "feature": "Textures",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/textures-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/material_project/image.rs reads PNG with nearest sampling and one mip level. render-glb reads PNG images embedded in a GLB file and builds mipmaps.",
+   "gap": "Content-addressed texture assets, HDR formats and UDIM. Mipmaps, wrap and filter settings for project textures.",
+   "issue": 149,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "texture.procedural",
+   "version": "0.3",
+   "title": "Procedural textures",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Noise Texture Node",
+    "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/textures/noise.html"
+   },
+   "unreal": {
+    "feature": "Texture Graph",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/getting-started-with-texture-graph-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Seeded noise, voronoi, checker and gradient.",
+   "issue": 149,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "texture.virtual",
+   "version": "0.3",
+   "title": "Virtual texture streaming",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Virtual Texturing",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/virtual-texturing-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Streaming of very large textures belongs to world streaming. The scene size of this version does not need it.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "light.types",
+   "version": "0.3",
+   "title": "Sun, point, spot and area lights",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Light Objects",
+    "url": "https://docs.blender.org/manual/en/5.2/render/lights/light_object.html"
+   },
+   "unreal": {
+    "feature": "Light Types and Their Mobility",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/light-types-and-their-mobility-in-unreal-engine?application_version=5.8"
+   },
+   "today": "Light in src/scene.rs has only color and intensity and is drawn as a point light. render-glb has one sun that is set by command options.",
+   "gap": "Sun, spot and area lights in the scene, physical units, falloff and migration of old data.",
+   "issue": 150,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "light.environment",
+   "version": "0.3",
+   "title": "HDRI environment light",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "World Settings",
+    "url": "https://docs.blender.org/manual/en/5.2/render/cycles/world_settings.html"
+   },
+   "unreal": {
+    "feature": "Sky Lights",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-lights-in-unreal-engine?application_version=5.8"
+   },
+   "today": "The project preview has ambient light of fixed strength. render-glb has a procedural sky light. Neither reads an environment map.",
+   "gap": "HDR and EXR import, prefiltered IBL and importance sampling tables.",
+   "issue": 150,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "light.shadows",
+   "version": "0.3",
+   "title": "Real-time shadows",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Lights",
+    "url": "https://docs.blender.org/manual/en/5.2/render/lights/index.html"
+   },
+   "unreal": {
+    "feature": "Virtual Shadow Maps",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/virtual-shadow-maps-in-unreal-engine?application_version=5.8"
+   },
+   "today": "render-glb and preview-glb draw one shadow map for one sun, with 16-tap filtering. Projects have no shadows.",
+   "gap": "Shadows for project scenes, cascades and point and spot shadows. No virtual shadow map.",
+   "issue": 150,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "light.linking",
+   "version": "0.3",
+   "title": "Light linking",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Light Linking",
+    "url": "https://docs.blender.org/manual/en/5.2/render/lights/light_linking.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "A production convenience. This version can be accepted without it.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "realtime.gi-reflections",
+   "version": "0.3",
+   "title": "Real-time GI and reflections",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Raytracing",
+    "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/raytracing.html"
+   },
+   "unreal": {
+    "feature": "Lumen Global Illumination and Reflections",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine?application_version=5.8"
+   },
+   "today": "render-glb has screen-space ambient occlusion and sky light. It has no indirect light between surfaces and no scene reflections.",
+   "gap": "Probe-based diffuse GI, SSR and an environment reflection fallback. No hardware ray tracing.",
+   "issue": 151,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "realtime.volumetric-fog",
+   "version": "0.3",
+   "title": "Volumetric fog",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Principled Volume",
+    "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/shader/volume_principled.html"
+   },
+   "unreal": {
+    "feature": "Volumetric Fog",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/volumetric-fog-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Height fog and lit froxel volumetric fog.",
+   "issue": 151,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "realtime.anti-aliasing",
+   "version": "0.3",
+   "title": "Temporal anti-aliasing",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Sampling",
+    "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/sampling.html"
+   },
+   "unreal": {
+    "feature": "Anti-Aliasing and Upscaling",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/anti-aliasing-and-upscaling-in-unreal-engine?application_version=5.8"
+   },
+   "today": "render-glb uses 4x MSAA. It has no temporal anti-aliasing.",
+   "gap": "TAA. No super resolution.",
+   "issue": 157,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "realtime.lens-effects",
+   "version": "0.3",
+   "title": "Bloom, depth of field and motion blur",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Motion Blur",
+    "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/motion_blur.html"
+   },
+   "unreal": {
+    "feature": "Post Process Effects",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/post-process-effects-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Camera lens parameters and the three post effects.",
+   "issue": 157,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "offline.path-tracer",
+   "version": "0.3",
+   "title": "Offline path tracer",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Cycles",
+    "url": "https://docs.blender.org/manual/en/5.2/render/cycles/index.html"
+   },
+   "unreal": {
+    "feature": "Path Tracer",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/path-tracer-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "A deterministic CPU path tracer with BVH and MIS.",
+   "issue": 152,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "offline.denoise",
+   "version": "0.3",
+   "title": "Denoising",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Denoise Node",
+    "url": "https://docs.blender.org/manual/en/5.2/compositing/types/filter/denoise.html"
+   },
+   "unreal": {
+    "feature": "NNE Denoiser",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/nne-denoiser-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "A denoiser without neural networks, guided by albedo and normals.",
+   "issue": 152,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "offline.gpu-tracing",
+   "version": "0.3",
+   "title": "GPU and hardware ray tracing",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Cycles",
+    "url": "https://docs.blender.org/manual/en/5.2/render/cycles/index.html"
+   },
+   "unreal": {
+    "feature": "Hardware Ray Tracing",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/hardware-ray-tracing-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "The CPU version comes first as the baseline. Ray tracing support in Rust 1.85 with wgpu 26 is unstable.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "bake.maps",
+   "version": "0.3",
+   "title": "Normal, AO and curvature baking",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Render Baking",
+    "url": "https://docs.blender.org/manual/en/5.2/render/cycles/baking.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "High-to-low projection, a cage and edge padding.",
+   "issue": 153,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "bake.lightmap",
+   "version": "0.3",
+   "title": "Lightmap baking",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Render Baking",
+    "url": "https://docs.blender.org/manual/en/5.2/render/cycles/baking.html"
+   },
+   "unreal": {
+    "feature": "GPU Lightmass Global Illumination",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/gpu-lightmass-global-illumination-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Write static indirect light to a lightmap. The real-time renderer reads it back.",
+   "issue": 153,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "output.passes",
+   "version": "0.3",
+   "title": "Render passes and AOVs",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Passes",
+    "url": "https://docs.blender.org/manual/en/5.2/render/layers/passes.html"
+   },
+   "unreal": {
+    "feature": "Render Passes",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-render-passes-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "color, depth, normal, albedo, object ID, direct light and indirect light.",
+   "issue": 154,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "output.exr",
+   "version": "0.3",
+   "title": "EXR output",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "OpenEXR",
+    "url": "https://docs.blender.org/manual/en/5.2/files/media/image_formats.html#files-images-openexr"
+   },
+   "unreal": {
+    "feature": "Movie Render Pipeline",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
+   },
+   "today": "render and render-glb write only PNG.",
+   "gap": "Multilayer floating-point EXR. Video sequences are left to 0.8.",
+   "issue": 154,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "color.management",
+   "version": "0.3",
+   "title": "Color management and view transforms",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Displays and Views",
+    "url": "https://docs.blender.org/manual/en/5.2/render/color_management/displays_views.html"
+   },
+   "unreal": {
+    "feature": "Color Management with OpenColorIO",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/color-management-with-opencolorio-in-unreal-engine?application_version=5.8"
+   },
+   "today": "The project preview and material renderer encode only through sRGB target formats. render-glb has exposure and AgX tone mapping.",
+   "gap": "Exposure and view transforms for projects, a choice of views and white balance. OCIO config files are not read.",
+   "issue": 154,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "geometry.cluster-lod",
+   "version": "0.3",
+   "title": "Cluster LOD (virtualized geometry)",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Decimate Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
+   },
+   "unreal": {
+    "feature": "Nanite Virtualized Geometry",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-virtualized-geometry-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Cluster hierarchy, error-driven selection and no cracks. No software rasterizer or disk streaming.",
+   "issue": 155,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "quality.image-regression",
+   "version": "0.3",
+   "title": "Image comparison and regression set",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Automation Test Framework",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-test-framework-in-unreal-engine?application_version=5.8"
+   },
+   "today": "protocols/material-render-v1.json compares four pixels only.",
+   "gap": "An image.compare metric, fixed scenes, reference images and a report.",
+   "issue": 156,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "render.npr-lines",
+   "version": "0.3",
+   "title": "Line art rendering (Freestyle)",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Freestyle",
+    "url": "https://docs.blender.org/manual/en/5.2/render/freestyle/index.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "Non-photorealistic lines do not affect the acceptance of this version.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "geometry.gpu-cluster-culling",
+   "version": "0.3",
+   "title": "GPU culling and drawing of clusters",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Decimate Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
+   },
+   "unreal": {
+    "feature": "Nanite Virtualized Geometry",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-virtualized-geometry-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Compute culling, occlusion culling and indirect draw.",
+   "issue": 158,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.keyframes",
+   "version": "0.4",
+   "title": "Keyframes and animation data",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Keyframes",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/keyframes/introduction.html"
+   },
+   "unreal": {
+    "feature": "Keyframing",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/creating-animation-keyframes-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No data or operations for actions, channels or keyframes.",
+   "issue": 159,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.curves",
+   "version": "0.4",
+   "title": "Curve interpolation, tangents and extrapolation",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Graph Editor Channels",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/graph_editor/channels/introduction.html"
+   },
+   "unreal": {
+    "feature": "Curve Editor",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/animation-curve-editor-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Needs constant, linear and Bezier interpolation and cyclic extrapolation.",
+   "issue": 159,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.drivers",
+   "version": "0.4",
+   "title": "Drivers (link properties with expressions)",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Drivers",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/drivers/introduction.html"
+   },
+   "unreal": {
+    "feature": "Pose Driver",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/pose-driver-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Needs an own safe expression language and cycle detection. Pose driver interpolation is not in this version.",
+   "issue": 159,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "rig.skeleton",
+   "version": "0.4",
+   "title": "Skeleton hierarchy and rest pose",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Armature Structure",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/armatures/structure.html"
+   },
+   "unreal": {
+    "feature": "Skeletal Meshes",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-assets-in-unreal-engine?application_version=5.8"
+   },
+   "today": "Rig in src/runtime/motion.rs has a parent hierarchy and inverse bind matrices. Only Rust code can call it.",
+   "gap": "No bone names, rest pose, project storage or CLI.",
+   "issue": 160,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "rig.skinning",
+   "version": "0.4",
+   "title": "Skin deformation (linear and dual quaternion)",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Armature Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/deform/armature.html"
+   },
+   "unreal": {
+    "feature": "Skeletal Mesh Animation System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
+   },
+   "today": "Rig::skin in src/runtime/motion.rs computes joint matrices only. src/runtime/visibility.rs has SkinnedBounds. Mesh assets can store vertex weights, but skinning does not read them.",
+   "gap": "No link from vertex weights to a rig and no deformed mesh.",
+   "issue": 160,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "rig.auto_weights",
+   "version": "0.4",
+   "title": "Automatic weights",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Armature Deform Parent",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/armatures/skinning/parenting.html"
+   },
+   "unreal": {
+    "feature": "Skeletal Meshes",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-assets-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No automatic weight computation.",
+   "issue": 160,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "rig.weight_edit",
+   "version": "0.4",
+   "title": "Weight editing and normalization",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Editing Weight Paint",
+    "url": "https://docs.blender.org/manual/en/5.2/sculpt_paint/weight_paint/editing.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "0.2-13 provides direct values and normalization. This row adds smoothing and mirroring. No brushes.",
+   "issue": 160,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "rig.pose_fk",
+   "version": "0.4",
+   "title": "FK posing",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Posing",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/armatures/posing/introduction.html"
+   },
+   "unreal": {
+    "feature": "FK Control Rig",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/fk-control-rig-in-unreal-engine?application_version=5.8"
+   },
+   "today": "LocalPose in src/runtime/motion.rs.",
+   "gap": "No pose operations that can be saved or queried.",
+   "issue": 160,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "rig.ik",
+   "version": "0.4",
+   "title": "IK (two bones and chains)",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Inverse Kinematics",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/armatures/posing/bone_constraints/inverse_kinematics/introduction.html"
+   },
+   "unreal": {
+    "feature": "CCDIK",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/animation-blueprint-ccdik-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Needs a pole, an influence value and a warning when the target is out of reach.",
+   "issue": 161,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "rig.constraints",
+   "version": "0.4",
+   "title": "Bone and object constraints",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Constraints",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/constraints/introduction.html"
+   },
+   "unreal": {
+    "feature": "Constraints",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/animation-constraint-tools-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Needs copy, limit, aim and child_of, and a fixed evaluation order.",
+   "issue": 161,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.shape_keys",
+   "version": "0.4",
+   "title": "Shape keys (morph targets)",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Shape Keys",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/shape_keys/introduction.html"
+   },
+   "unreal": {
+    "feature": "Morph Target Previewer",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/morph-target-previewer?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No data, blending or operations.",
+   "issue": 162,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.blend",
+   "version": "0.4",
+   "title": "Pose and action blending, layering and bone masks",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "NLA Blending",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/nla/sidebar.html#bpy-types-animdata-action-blend-type"
+   },
+   "unreal": {
+    "feature": "Skeletal Mesh Animation System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
+   },
+   "today": "LocalPose::try_interpolate in src/runtime/motion.rs blends two poses.",
+   "gap": "No weighted blend of several inputs, additive layers or bone masks.",
+   "issue": 163,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.nla",
+   "version": "0.4",
+   "title": "Non-linear animation tracks (NLA)",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Nonlinear Animation",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/nla/introduction.html"
+   },
+   "unreal": {
+    "feature": "Sequencer Animation Track",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-animation-track-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Needs tracks, strips, fades and baking.",
+   "issue": 163,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.state_machine",
+   "version": "0.4",
+   "title": "Animation state machine",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "StateTree (general state machine, not an animation state machine page)",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/overview-of-state-tree-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "The inventory has no Unreal page for animation state machines.",
+   "issue": 163,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.blend_space",
+   "version": "0.4",
+   "title": "Blend spaces (1D, 2D) and gait synchronization",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Skeletal Mesh Animation System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "The inventory has no page for blend spaces.",
+   "issue": 163,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.events",
+   "version": "0.4",
+   "title": "Animation events and foot contact markers",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Skeletal Mesh Animation System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
+   },
+   "today": "FootSample.planted in src/runtime/motion.rs. Swing markers in src/runtime/strike.rs.",
+   "gap": "No named events or ranges stored on an action.",
+   "issue": 163,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.retarget",
+   "version": "0.4",
+   "title": "Animation retargeting",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Skeletal Mesh Animation System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "The inventory has no page for retargeting. The Blender manual has no page for a built-in feature.",
+   "issue": 164,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.root_motion",
+   "version": "0.4",
+   "title": "Root motion extraction and application",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Skeletal Mesh Animation System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "The inventory has no page for root motion.",
+   "issue": 164,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "io.gltf_animation",
+   "version": "0.4",
+   "title": "glTF import and export of skeletons, skins, morphs and animation",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "glTF 2.0",
+    "url": "https://docs.blender.org/manual/en/5.2/addons/scene_gltf2.html"
+   },
+   "unreal": {
+    "feature": "glTF",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/the-gl-transmission-format-gltf-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/model_package imports static model packages only.",
+   "gap": "Needs a round trip of skins, animations and morph targets.",
+   "issue": 165,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.gait",
+   "version": "0.4",
+   "title": "Procedural gait",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": null,
+   "today": "Gait::sample in src/runtime/motion.rs. Only Rust code can call it.",
+   "gap": "The CLI must be able to generate walk and run actions that can be saved.",
+   "issue": 165,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.pose_library",
+   "version": "0.4",
+   "title": "Pose library",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Pose Library",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/armatures/posing/editing/pose_library.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "In this version an action with one frame represents a pose. There is no separate library.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "rig.bendy_bones",
+   "version": "0.4",
+   "title": "Bendy bones and Spline IK",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Bendy Bones",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/armatures/bones/properties/bendy_bones.html"
+   },
+   "unreal": {
+    "feature": "Spline Rigging",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/control-rig-spline-rigging-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Advanced control of spines and tails. Walking and running characters do not need it.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "rig.full_body_ik",
+   "version": "0.4",
+   "title": "Full-body IK and programmable control rig",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Full-Body IK",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/control-rig-full-body-ik-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Two-bone and chain IK of this version are enough for the acceptance case.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.sequencer",
+   "version": "0.4",
+   "title": "Shot timeline for several objects and cameras",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Sequencer Overview",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-sequencer-movie-tool-overview?application_version=5.8"
+   },
+   "today": "",
+   "gap": "0.4-01 can key object and camera properties. Shot editing is left to the media timeline of 0.8.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "anim.motion_paths",
+   "version": "0.4",
+   "title": "Motion path display",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Motion Paths",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/motion_paths.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "An agent can read positions with anim.sample. It does not need drawn paths.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "rig.deformer_graph",
+   "version": "0.4",
+   "title": "Custom and machine-learning deformers",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Deformer Graph",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/deformer-graph-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Needs a node-based GPU deformation system. Not in this version.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "physics.rigid_body",
+   "version": "0.5",
+   "title": "Rigid body dynamics",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Rigid Body",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/rigid_body/introduction.html"
+   },
+   "unreal": {
+    "feature": "Physics",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No rigid bodies, gravity or fixed-step simulation.",
+   "issue": 166,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "physics.colliders",
+   "version": "0.5",
+   "title": "Colliders, collision layers and physics materials",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Rigid Body Collisions",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/rigid_body/properties/collisions.html"
+   },
+   "unreal": {
+    "feature": "Collision",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/collision-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/runtime.rs builds static triangle colliders from scene meshes.",
+   "gap": "Static triangles only. No primitive shapes, convex hulls, collision layers, friction or restitution.",
+   "issue": 166,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "physics.joints",
+   "version": "0.5",
+   "title": "Rigid body joints and motors",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Rigid Body Constraints",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/rigid_body/constraints/introduction.html"
+   },
+   "unreal": {
+    "feature": "Physics Constraints",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-constraints-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/runtime/planar.rs has a planar door Hinge that takes no forces.",
+   "gap": "No physics joints. A door is only a rotation at fixed speed.",
+   "issue": 166,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "physics.queries",
+   "version": "0.5",
+   "title": "Ray, sweep and overlap queries",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Traces with Raycasts",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/traces-with-raycasts-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/runtime.rs has raycast and segment_hit. src/runtime/occluders.rs has an occlusion tree.",
+   "gap": "No shape sweeps, overlaps, closest points, hit normals or collision layer filter.",
+   "issue": 166,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "physics.force_fields",
+   "version": "0.5",
+   "title": "Gravity and force fields",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Force Fields",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/forces/force_fields/introduction.html"
+   },
+   "unreal": {
+    "feature": "Physics Fields",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-fields-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No uniform force, point force, vortex, turbulence or drag.",
+   "issue": 166,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "physics.substep",
+   "version": "0.5",
+   "title": "Fixed step and substeps",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Rigid Body World",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/rigid_body/world.html"
+   },
+   "unreal": {
+    "feature": "Physics Sub-Stepping",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-sub-stepping-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No simulation clock.",
+   "issue": 166,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "physics.debug_record",
+   "version": "0.5",
+   "title": "Query of simulation debug data (contacts, energy, sleep)",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Chaos Visual Debugger",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-visual-debugger-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "An agent needs queries for contacts and states.",
+   "issue": 166,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "character.controller",
+   "version": "0.5",
+   "title": "Character controller: walk, slopes, steps, jump",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Mover",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/mover-in-unreal-engine?application_version=5.8"
+   },
+   "today": "slide and path in src/runtime/planar.rs.",
+   "gap": "Only a disc that slides on a plane. No gravity, steps or jump.",
+   "issue": 167,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "character.ragdoll",
+   "version": "0.5",
+   "title": "Physics asset and ragdoll from a skeleton",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Physics Asset Editor",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-asset-editor-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/runtime/motion.rs has Rig skin matrices and no physics.",
+   "gap": "No bone rigid bodies, angle limits or pose write-back.",
+   "issue": 167,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "cloth.simulation",
+   "version": "0.5",
+   "title": "Cloth simulation: pins, bending, collision, self-collision",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Cloth",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/cloth/introduction.html"
+   },
+   "unreal": {
+    "feature": "Cloth Simulation",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cloth-simulation-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Nothing exists.",
+   "issue": 168,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "cloth.pressure_wind",
+   "version": "0.5",
+   "title": "Cloth wind and internal pressure",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Cloth Physical Properties",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/cloth/settings/physical_properties.html"
+   },
+   "unreal": {
+    "feature": "Clothing Tool Properties",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/clothing-tool-in-unreal-engine---properties-reference?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Nothing exists.",
+   "issue": 168,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "softbody.simulation",
+   "version": "0.5",
+   "title": "Soft body deformation with volume preservation",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Soft Body",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/soft_body/introduction.html"
+   },
+   "unreal": {
+    "feature": "Chaos Flesh",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-flesh?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Nothing exists. This version uses XPBD, not FEM muscles.",
+   "issue": 173,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "particle.emitter",
+   "version": "0.5",
+   "title": "Particle emitters and lifetime",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Particle Emission",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/particles/emitter/emission.html"
+   },
+   "unreal": {
+    "feature": "Niagara Overview",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/overview-of-niagara-effects-for-unreal-engine?application_version=5.8"
+   },
+   "today": "src/runtime/weather.rs has local emitter profiles and a procedural patina.",
+   "gap": "Only the outline of emitter parameters. No particle simulation.",
+   "issue": 169,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "particle.graph",
+   "version": "0.5",
+   "title": "JSON particle graph and module composition",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Simulation Nodes",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/simulation_nodes.html"
+   },
+   "unreal": {
+    "feature": "Niagara Key Concepts",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/key-concepts-in-niagara-effects-for-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No node graph.",
+   "issue": 169,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "particle.collision_events",
+   "version": "0.5",
+   "title": "Particle collision and event spawning",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Newtonian Particle Physics",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/particles/emitter/physics/newtonian.html"
+   },
+   "unreal": {
+    "feature": "Niagara Events",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/events-and-event-handlers-in-niagara-effects-for-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Nothing exists.",
+   "issue": 169,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "particle.gpu",
+   "version": "0.5",
+   "title": "GPU particle backend",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "GPU Sprite Effect",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/how-to-create-a-gpu-sprite-effect-in-niagara-for-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Optional acceleration. The CPU result is the reference.",
+   "issue": 169,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "gas.smoke_fire",
+   "version": "0.5",
+   "title": "Grid simulation of smoke and fire",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Gas Domain",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/fluid/type/domain/gas/index.html"
+   },
+   "unreal": {
+    "feature": "Niagara Fluids",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/niagara-fluids-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Nothing exists.",
+   "issue": 170,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "liquid.flip",
+   "version": "0.5",
+   "title": "Liquid simulation and surface mesh",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Liquid Domain",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/fluid/type/domain/liquid/index.html"
+   },
+   "unreal": {
+    "feature": "Fluid Simulation",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/fluid-simulation-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Nothing exists.",
+   "issue": 174,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "fracture.voronoi",
+   "version": "0.5",
+   "title": "Mesh fracture",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Explode Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/physics/explode.html"
+   },
+   "unreal": {
+    "feature": "Chaos Destruction",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-destruction-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Nothing exists.",
+   "issue": 171,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "fracture.damage",
+   "version": "0.5",
+   "title": "Connection strength, breaking under force and events",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Rigid Body Constraints",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/rigid_body/constraints/introduction.html"
+   },
+   "unreal": {
+    "feature": "Chaos Destruction",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-destruction-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Nothing exists.",
+   "issue": 171,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sim.cache",
+   "version": "0.5",
+   "title": "Simulation cache, baking, resume and invalidation",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Baking Physics Simulations",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/baking.html"
+   },
+   "unreal": {
+    "feature": "Geometry Cache",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-geometry-cache-track-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Nothing exists.",
+   "issue": 172,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sim.export",
+   "version": "0.5",
+   "title": "Export of cached frames (OBJ, PLY, raw voxels)",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Fluid Cache",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/fluid/type/domain/cache.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "Nothing exists. Alembic and USD belong to 0.9.",
+   "issue": 172,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "hair.dynamics",
+   "version": "0.5",
+   "title": "Hair simulation",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Hair Dynamics",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/particles/hair/dynamics.html"
+   },
+   "unreal": {
+    "feature": "Hair Physics",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/hair-physics-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "The seven issues of this version do not include hair. The milestone description lists hair. The owner must decide: a new issue or a later version.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "vehicle.physics",
+   "version": "0.5",
+   "title": "Vehicle physics",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Vehicles",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/vehicles-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Rigid bodies and motors can make a simple vehicle. A tyre model is not in this version.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "particle.boids",
+   "version": "0.5",
+   "title": "Flocking particles",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Boids",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/particles/emitter/physics/boids.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "Flocking fits 0.6 or 0.7 better. This version does not need it.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "paint.dynamic",
+   "version": "0.5",
+   "title": "Collision-driven dynamic paint",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Dynamic Paint",
+    "url": "https://docs.blender.org/manual/en/5.2/physics/dynamic_paint/introduction.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "It does not affect the acceptance case of this version.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "water.ocean",
+   "version": "0.5",
+   "title": "Ocean waves",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Ocean Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/physics/ocean.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "Part of the water work of 0.7.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "game.fixed-tick",
+   "version": "0.6",
+   "title": "Fixed-tick simulation and headless play",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Gameplay Framework",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-framework-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "src/runtime.rs only reads scene snapshots. Time does not advance.",
+   "issue": 175,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "game.rules",
+   "version": "0.6",
+   "title": "Game rules and game state (win, lose, restart)",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Game Mode and Game State",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/game-mode-and-game-state-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No game state or end conditions.",
+   "issue": 175,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "game.replay",
+   "version": "0.6",
+   "title": "Input recording, replay and state hashes",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Automation Test Framework",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-test-framework-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No input log. Two runs cannot be compared.",
+   "issue": 175,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "game.events",
+   "version": "0.6",
+   "title": "Events and timers",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Gameplay Timers",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-timers-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No event queue or timers.",
+   "issue": 176,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "game.state-machine",
+   "version": "0.6",
+   "title": "Declarative state machines",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "StateTree",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/state-tree-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No state machine.",
+   "issue": 176,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "script.sandbox",
+   "version": "0.6",
+   "title": "Sandboxed scripts",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Python Scripting",
+    "url": "https://docs.blender.org/manual/en/5.2/advanced/scripting/introduction.html"
+   },
+   "unreal": {
+    "feature": "Blueprints Visual Scripting",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/blueprints-visual-scripting-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No script runtime.",
+   "issue": 176,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "input.mapping",
+   "version": "0.6",
+   "title": "Input action mapping",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Enhanced Input",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/enhanced-input-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "src/preview/window.rs only handles the controls of the preview window.",
+   "issue": 177,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "camera.follow",
+   "version": "0.6",
+   "title": "Game camera and obstacle avoidance",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Gameplay Camera System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-camera-system?application_version=5.8"
+   },
+   "today": "clip in src/runtime/planar.rs cuts a camera segment.",
+   "gap": "No camera component, following or smoothing.",
+   "issue": 177,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "game.collision-trigger",
+   "version": "0.6",
+   "title": "Character collision, rays and trigger volumes",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Collision",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/collision-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/runtime/planar.rs has slide and Hinge. src/runtime.rs has raycast.",
+   "gap": "No trigger volumes or enter and exit events. Not connected to a game loop.",
+   "issue": 177,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "game.melee",
+   "version": "0.6",
+   "title": "Melee hit detection",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Gameplay Targeting System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-targeting-system-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/runtime/strike.rs has ArcStrike and swing timing.",
+   "gap": "Not connected to events or a game loop.",
+   "issue": 177,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "nav.navmesh",
+   "version": "0.6",
+   "title": "Navigation mesh building and pathfinding",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Navigation System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/navigation-system-in-unreal-engine?application_version=5.8"
+   },
+   "today": "path in src/runtime/planar.rs finds routes between planar obstacles.",
+   "gap": "No navigation mesh from triangles, slopes or step height.",
+   "issue": 178,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "nav.avoidance",
+   "version": "0.6",
+   "title": "Avoidance between characters",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Using Avoidance With the Navigation System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/using-avoidance-with-the-navigation-system-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No local avoidance.",
+   "issue": 178,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "ai.behavior-tree",
+   "version": "0.6",
+   "title": "Behavior trees and blackboard",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Behavior Trees",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/behavior-trees-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No AI decisions.",
+   "issue": 178,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "ai.perception",
+   "version": "0.6",
+   "title": "Sight and hearing perception",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "AI Perception",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/ai-perception-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/runtime/occluders.rs tells whether a line of sight is blocked.",
+   "gap": "No view cone, hearing or memory.",
+   "issue": 178,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "audio.spatial",
+   "version": "0.6",
+   "title": "Spatial sound and distance attenuation",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Speaker Objects",
+    "url": "https://docs.blender.org/manual/en/5.2/render/output/audio/speaker.html"
+   },
+   "unreal": {
+    "feature": "Spatialization and Sound Attenuation",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/spatialization-and-sound-attenuation-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No audio features.",
+   "issue": 179,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "audio.mixing",
+   "version": "0.6",
+   "title": "Bus mixing",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Submixes",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/submixes-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No mixing.",
+   "issue": 179,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "audio.events",
+   "version": "0.6",
+   "title": "Sound events and concurrency limits",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Sound Cues",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/sound-cues-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No sound events.",
+   "issue": 179,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "audio.mixdown",
+   "version": "0.6",
+   "title": "Offline audio file output",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Audio Rendering",
+    "url": "https://docs.blender.org/manual/en/5.2/render/output/audio/index.html"
+   },
+   "unreal": {
+    "feature": "Audio Mixer Overview",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/audio-mixer-overview-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No audio file output.",
+   "issue": 179,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "ui.declarative",
+   "version": "0.6",
+   "title": "Declarative game UI and data binding",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Creating User Interfaces",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/creating-user-interfaces-with-umg-and-slate-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No game UI.",
+   "issue": 180,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "save.game",
+   "version": "0.6",
+   "title": "Game save and load",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": null,
+   "today": "",
+   "gap": "src/scene.rs stores only the scene document. It does not save running state.",
+   "issue": 181,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "net.authority-replication",
+   "version": "0.6",
+   "title": "Authoritative server and state replication",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Networking and Multiplayer",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/networking-and-multiplayer-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No networking.",
+   "issue": 182,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "net.prediction",
+   "version": "0.6",
+   "title": "Client prediction, correction and interpolation",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Networked Physics",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/networked-physics?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No prediction or correction.",
+   "issue": 182,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "net.diagnostics",
+   "version": "0.6",
+   "title": "Network traffic and latency simulation",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Networking Insights",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/networking-insights-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No network statistics or simulation.",
+   "issue": 182,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "audio.procedural",
+   "version": "0.6",
+   "title": "Procedural sound graph",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "MetaSounds",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/metasounds-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version only plays sampled audio files. Procedural synthesis is another large area.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "ai.environment-query",
+   "version": "0.6",
+   "title": "Environment query system",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Environment Query System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/environment-query-system-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Behavior trees can finish the case with perception and navigation nodes first.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "game.ability-system",
+   "version": "0.6",
+   "title": "Ability, attribute and effect system",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Gameplay Ability System",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-ability-system-for-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Scripts and variables can do it first. The case of this version does not need a general system.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "ai.mass-crowd",
+   "version": "0.6",
+   "title": "Mass crowd simulation",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "MassEntity",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/mass-entity-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Needs a different data layout and performance targets.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "ui.localization",
+   "version": "0.6",
+   "title": "UI localization",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Localization",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/localizing-content-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "In this version the text is written directly in the UI document.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "terrain.heightfield",
+   "version": "0.7",
+   "title": "Tiled heightfield terrain",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Displace Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/deform/displace.html"
+   },
+   "unreal": {
+    "feature": "Building Virtual Worlds",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Terrain data, generation from a seed, import and export, sampling and meshing.",
+   "issue": 183,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "terrain.layers",
+   "version": "0.7",
+   "title": "Terrain layers and weights",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Displacement",
+    "url": "https://docs.blender.org/manual/en/5.2/render/materials/components/displacement.html"
+   },
+   "unreal": {
+    "feature": "Landscape Materials",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/landscape-materials-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Height edit layers, material weight layers and masks by slope and height.",
+   "issue": 183,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "terrain.erosion",
+   "version": "0.7",
+   "title": "Hydraulic and thermal erosion",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": null,
+   "today": "",
+   "gap": "Erosion with a fixed seed and a conservation check. The document lists of both products have no matching page.",
+   "issue": 183,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "pcg.graph",
+   "version": "0.7",
+   "title": "Procedural content graph",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Geometry Nodes",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/index.html"
+   },
+   "unreal": {
+    "feature": "PCG Biome Core Overview",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/procedural-content-generation-pcg-biome-core-and-sample-plugins-overview-guide-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "A JSON node graph, type checks, deterministic evaluation and local regeneration.",
+   "issue": 184,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "pcg.scatter",
+   "version": "0.7",
+   "title": "Vegetation and object scattering",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Scatter on Surface Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/scatter_on_surface.html"
+   },
+   "unreal": {
+    "feature": "PCG Biome",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/procedural-content-generation-pcg-biome-core-and-sample-plugins-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Density, minimum distance, filters by slope and layer, and exclusion zones.",
+   "issue": 184,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "pcg.instancing",
+   "version": "0.7",
+   "title": "Storage and query of many instances",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Instance on Points Node",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/instances/instance_on_points.html"
+   },
+   "unreal": {
+    "feature": "Nanite Foliage",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-foliage?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Instances are stored as a binary asset, not expanded into project.json.",
+   "issue": 184,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "stream.partition",
+   "version": "0.7",
+   "title": "World partition and streaming",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Building Virtual Worlds",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Grid partition, load radius, hysteresis, memory budget and a traversal report.",
+   "issue": 185,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "stream.hlod",
+   "version": "0.7",
+   "title": "Hierarchical LOD proxies",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Decimate Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
+   },
+   "unreal": {
+    "feature": "Static Mesh Automatic LOD Generation",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/static-mesh-automatic-lod-generation-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "A merged, simplified proxy for each cell, and switch distances.",
+   "issue": 185,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "stream.culling",
+   "version": "0.7",
+   "title": "Frustum and distance culling",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Culling",
+    "url": "https://docs.blender.org/manual/en/5.2/render/cycles/render_settings/simplify.html#render-cycles-settings-scene-simplify-culling"
+   },
+   "unreal": {
+    "feature": "Visibility and Occlusion Culling",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/visibility-and-occlusion-culling-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/runtime/visibility.rs has frustum culling of triangle batches. src/runtime/occluders.rs has segment occlusion.",
+   "gap": "No distance culling or statistics for each cell.",
+   "issue": 185,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sky.atmosphere",
+   "version": "0.7",
+   "title": "Physical atmosphere sky",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Sky Texture Node",
+    "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/textures/sky.html"
+   },
+   "unreal": {
+    "feature": "Sky Atmosphere Component",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-atmosphere-component-in-unreal-engine?application_version=5.8"
+   },
+   "today": "render-glb draws an analytic gradient sky with a sun disc. It does not simulate scattering.",
+   "gap": "Single-scattering atmosphere, transmittance queries and environment map output.",
+   "issue": 186,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sky.time-of-day",
+   "version": "0.7",
+   "title": "Date, time and sun position",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "World Environment",
+    "url": "https://docs.blender.org/manual/en/5.2/render/lights/world.html"
+   },
+   "unreal": {
+    "feature": "Geographically Accurate Sun Positioning Tool",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/geographically-accurate-sun-positioning-tool-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Compute the sun direction from latitude, longitude and UTC time.",
+   "issue": 186,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sky.clouds",
+   "version": "0.7",
+   "title": "Volumetric clouds",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Volume Scatter",
+    "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/shader/volume_scatter.html"
+   },
+   "unreal": {
+    "feature": "Volumetric Cloud Component",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/volumetric-cloud-component-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Cloud coverage, density and movement with the wind.",
+   "issue": 186,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sky.weather",
+   "version": "0.7",
+   "title": "Weather states and transitions",
+   "required": true,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "Environmental Light with Fog, Clouds, Sky and Atmosphere",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/environmental-light-with-fog-clouds-sky-and-atmosphere-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/runtime/surface.rs has wetness material parameters. src/runtime/weather.rs has weathering texture and light functions, not a weather system.",
+   "gap": "Presets for clear, cloudy, rain and fog, and interpolation over time.",
+   "issue": 186,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sky.fog",
+   "version": "0.7",
+   "title": "Height fog",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "World Environment",
+    "url": "https://docs.blender.org/manual/en/5.2/render/lights/world.html"
+   },
+   "unreal": {
+    "feature": "Exponential Height Fog",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/exponential-height-fog-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Exponential height fog and analytic transmittance.",
+   "issue": 186,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "water.body",
+   "version": "0.7",
+   "title": "Ocean, lake and river water bodies",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Ocean Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/physics/ocean.html"
+   },
+   "unreal": {
+    "feature": "Building Virtual Worlds",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
+   },
+   "today": "render-glb can draw a flat water plane, and it shades materials by name as water. A project has no water bodies.",
+   "gap": "Wave height queries, water surface meshes and rivers along splines.",
+   "issue": 187,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "world.road",
+   "version": "0.7",
+   "title": "Roads along splines",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Spline Types",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/curves_new/structure.html#curves-spline-types"
+   },
+   "unreal": {
+    "feature": "City Sample city and freeway generation",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/city-sample-quick-start-for-generating-a-city-and-freeway-in-unreal-engine-5?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Road meshes, terrain flattening and vegetation exclusion.",
+   "issue": 187,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "world.building",
+   "version": "0.7",
+   "title": "Procedural buildings",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Geometry Nodes",
+    "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/index.html"
+   },
+   "unreal": {
+    "feature": "City Sample",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/city-sample-project-unreal-engine-demonstration?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Generate closed buildings from a footprint and floor parameters.",
+   "issue": 187,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "world.large-coordinates",
+   "version": "0.7",
+   "title": "Large world coordinates",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Object Origin",
+    "url": "https://docs.blender.org/manual/en/5.2/scene_layout/object/origin.html"
+   },
+   "unreal": {
+    "feature": "Large World Coordinates",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/large-world-coordinates-in-unreal-engine-5?application_version=5.8"
+   },
+   "today": "Transform in src/scene.rs uses f64. render-glb stores vertices relative to the scene centre.",
+   "gap": "No grid cell coordinates, origin-relative rendering of projects or precision checks.",
+   "issue": 188,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "stream.data-layers",
+   "version": "0.7",
+   "title": "Data layer switching",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Building Virtual Worlds",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version does not need it. Cells load by position only at first.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "stream.navmesh",
+   "version": "0.7",
+   "title": "Partitioned navigation mesh",
+   "required": false,
+   "status": "partial",
+   "blender": null,
+   "unreal": {
+    "feature": "World Partitioned Navigation Mesh",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/world-partitioned-navigation-mesh?application_version=5.8"
+   },
+   "today": "src/runtime/planar.rs has planar pathfinding.",
+   "gap": "This version does not need it. It is game AI and belongs to 0.6 or later.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "stream.textures",
+   "version": "0.7",
+   "title": "Texture and virtual texture streaming",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Texture Streaming",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/texture-streaming-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version does not need it. The budget counts only whole assets. No mip streaming.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "pcg.gpu",
+   "version": "0.7",
+   "title": "GPU scatter evaluation",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Using PCG with GPU Processing",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/using-pcg-with-gpu-processing-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version does not need it. CPU evaluation keeps determinism more easily.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sequence.timeline",
+   "version": "0.8",
+   "title": "Timeline, frame rate and frame range",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Timeline",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/timeline.html"
+   },
+   "unreal": {
+    "feature": "Sequencer Overview",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-sequencer-movie-tool-overview?application_version=5.8"
+   },
+   "today": "src/scene.rs has only one time_seconds field.",
+   "gap": "No sequence, frame rate or reproducible evaluation over time.",
+   "issue": 189,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sequence.shots",
+   "version": "0.8",
+   "title": "Shot clips and subsequences",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Scene Strip",
+    "url": "https://docs.blender.org/manual/en/5.2/video_editing/edit/montage/strips/scene.html"
+   },
+   "unreal": {
+    "feature": "Sequences, Shots, and Takes",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/sequences-shots-and-takes-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No shot clips, lengths or source times. Subsequences go one level deep only.",
+   "issue": 189,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sequence.camera-cut",
+   "version": "0.8",
+   "title": "Camera cuts and markers",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Markers",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/markers.html"
+   },
+   "unreal": {
+    "feature": "Camera Cut Track",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-camera-cut-track-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/scene.rs has active_camera and SetActiveCamera.",
+   "gap": "Only one active camera can be set. It cannot change over time.",
+   "issue": 189,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "camera.lens",
+   "version": "0.8",
+   "title": "Focal length, sensor and focus distance",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Cameras",
+    "url": "https://docs.blender.org/manual/en/5.2/render/cameras.html"
+   },
+   "unreal": {
+    "feature": "Cine Camera Actor",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-cameras-in-unreal-engine?application_version=5.8"
+   },
+   "today": "Camera in src/scene.rs has only vertical_fov_degrees, near and far. render-glb takes a focal length with --lens for its own camera.",
+   "gap": "No focal length, sensor size, aperture or focus distance. The depth of field image belongs to the rendering version.",
+   "issue": 189,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "camera.motion",
+   "version": "0.8",
+   "title": "Camera paths, look-at targets and shake",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Tracking Constraints",
+    "url": "https://docs.blender.org/manual/en/5.2/animation/constraints/tracking/index.html"
+   },
+   "unreal": {
+    "feature": "Camera Rigs",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/camera-jibs-and-dollies-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No motion along a path, look-at target or seeded shake.",
+   "issue": 189,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "render.queue",
+   "version": "0.8",
+   "title": "Frame queue, batch output and resume",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Rendering Animations",
+    "url": "https://docs.blender.org/manual/en/5.2/render/output/animation.html"
+   },
+   "unreal": {
+    "feature": "Movie Render Pipeline",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/preview/render.rs only draws the window preview.",
+   "gap": "No frame queue, progress, cancel or resume.",
+   "issue": 190,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "render.motion-blur",
+   "version": "0.8",
+   "title": "Temporal sampling motion blur",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Motion Blur",
+    "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/motion_blur.html"
+   },
+   "unreal": {
+    "feature": "Rendering High Quality Frames",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/rendering-high-quality-frames-with-movie-render-queue-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No subframe samples or shutter angle.",
+   "issue": 190,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "render.image-output",
+   "version": "0.8",
+   "title": "Frame formats and multichannel output",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Passes",
+    "url": "https://docs.blender.org/manual/en/5.2/render/layers/passes.html"
+   },
+   "unreal": {
+    "feature": "Export Formats",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-rendering-export-formats-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No PNG or EXR frame sequences and no depth or object_id channels.",
+   "issue": 190,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "video.encode",
+   "version": "0.8",
+   "title": "Video muxing with audio",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Supported Video & Audio Formats",
+    "url": "https://docs.blender.org/manual/en/5.2/files/media/video_formats.html"
+   },
+   "unreal": {
+    "feature": "Command line rendering with MRQ",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/using-command-line-rendering-with-move-render-queue-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Frames and audio cannot be written to a video file.",
+   "issue": 190,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "video.delivery-codecs",
+   "version": "0.8",
+   "title": "Delivery codecs: H.264, H.265, AV1 and ProRes",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Output",
+    "url": "https://docs.blender.org/manual/en/5.2/render/output/properties/output.html"
+   },
+   "unreal": {
+    "feature": "Export Formats",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-rendering-export-formats-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version does not need them. H.264, H.265 and AAC have patent licensing problems. AV1 encoders are large. MJPEG or PNG with PCM comes first.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "composite.graph",
+   "version": "0.8",
+   "title": "Compositing node graph",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Using The Compositor",
+    "url": "https://docs.blender.org/manual/en/5.2/compositing/usage.html"
+   },
+   "unreal": {
+    "feature": "Real-Time Compositing with Composure",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No node graph, type checks or execution for each frame.",
+   "issue": 191,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "composite.color",
+   "version": "0.8",
+   "title": "Blend, grade and filter nodes",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Color Balance Node",
+    "url": "https://docs.blender.org/manual/en/5.2/compositing/types/color/adjust/color_balance.html"
+   },
+   "unreal": {
+    "feature": "Real-Time Compositing with Composure",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No alpha over, exposure, color balance, blur or warp.",
+   "issue": 191,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "composite.keying",
+   "version": "0.8",
+   "title": "Chroma keying",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Chroma Key Node",
+    "url": "https://docs.blender.org/manual/en/5.2/compositing/types/keying/chroma_key.html"
+   },
+   "unreal": {
+    "feature": "Real-Time Compositing with Composure",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No chroma key or despill.",
+   "issue": 191,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "composite.color-management",
+   "version": "0.8",
+   "title": "OpenColorIO color management",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "OpenColorIO",
+    "url": "https://docs.blender.org/manual/en/5.2/render/color_management/opencolorio.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "This version does not need it. It has only a linear working space and sRGB and Rec.709 conversion.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "edit.strips",
+   "version": "0.8",
+   "title": "Edit tracks, cutting and trimming",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Editing Strips",
+    "url": "https://docs.blender.org/manual/en/5.2/video_editing/edit/montage/editing.html"
+   },
+   "unreal": {
+    "feature": "Sequencer Editor",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/sequencer-cinematic-editor-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No tracks, clips, cut, trim or move.",
+   "issue": 192,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "edit.transitions",
+   "version": "0.8",
+   "title": "Transitions and speed changes",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Cross Strip",
+    "url": "https://docs.blender.org/manual/en/5.2/video_editing/edit/montage/strips/transitions/cross.html"
+   },
+   "unreal": {
+    "feature": "Subsequences Track",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-subscequences-track-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No cross dissolve, wipe or constant speed change.",
+   "issue": 192,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "audio.mix",
+   "version": "0.8",
+   "title": "Audio tracks, volume curves and mixing",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Sound Strip",
+    "url": "https://docs.blender.org/manual/en/5.2/video_editing/edit/montage/strips/sound.html"
+   },
+   "unreal": {
+    "feature": "Audio Track",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-audio-track-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No audio import, volume, pan, fades or mix output.",
+   "issue": 192,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "audio.effects",
+   "version": "0.8",
+   "title": "Audio effects and loudness normalization",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Sound Equalizer Modifier",
+    "url": "https://docs.blender.org/manual/en/5.2/video_editing/edit/montage/modifiers/sound_equalizer.html"
+   },
+   "unreal": {
+    "feature": "Submixes",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/submixes-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version does not need them. It only measures peak and RMS. Equalizer, compressor and LUFS come later.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "edit.titles",
+   "version": "0.8",
+   "title": "Title cards and subtitles",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Text Strip",
+    "url": "https://docs.blender.org/manual/en/5.2/video_editing/edit/montage/strips/text.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "This version does not need them. They need text layout and redistributable fonts. Image media can serve as title cards first.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "edit.edl",
+   "version": "0.8",
+   "title": "Edit decision list exchange (EDL)",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Edit Decision Lists",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/import-and-export-edl-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version does not need it. Format exchange comes later.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "stroke.drawing",
+   "version": "0.8",
+   "title": "2D strokes, layers, materials and fills",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Grease Pencil Structure",
+    "url": "https://docs.blender.org/manual/en/5.2/grease_pencil/structure.html"
+   },
+   "unreal": {
+    "feature": "Paper 2D",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/paper-2d-overview-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No stroke data, layers, line width or fill.",
+   "issue": 193,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "stroke.animation",
+   "version": "0.8",
+   "title": "Frame-by-frame animation, onion skin and interpolation",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Onion Skinning",
+    "url": "https://docs.blender.org/manual/en/5.2/grease_pencil/properties/onion_skinning.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "No frame-by-frame keyframes, onion skin or stroke interpolation.",
+   "issue": 193,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "stroke.modifiers",
+   "version": "0.8",
+   "title": "Stroke modifiers and hand-drawn brush texture",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Grease Pencil Modifiers",
+    "url": "https://docs.blender.org/manual/en/5.2/grease_pencil/modifiers/index.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "This version does not need them. Simplify and smooth come first.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "tracking.points",
+   "version": "0.8",
+   "title": "Feature point tracking in video",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Motion Tracking",
+    "url": "https://docs.blender.org/manual/en/5.2/movie_clip/tracking/index.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "No clip import or 2D tracking.",
+   "issue": 194,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "tracking.solve",
+   "version": "0.8",
+   "title": "Camera motion solve",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Solve",
+    "url": "https://docs.blender.org/manual/en/5.2/movie_clip/tracking/clip/toolbar/solve.html"
+   },
+   "unreal": {
+    "feature": "Camera Lens Calibration",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/camera-lens-calibration-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "No camera solve or reprojection error report. Only a fixed focal length and one set of radial distortion.",
+   "issue": 194,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "mask.spline",
+   "version": "0.8",
+   "title": "Spline masks and their animation",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Masking",
+    "url": "https://docs.blender.org/manual/en/5.2/movie_clip/masking/index.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "No keyable spline masks or feathering.",
+   "issue": 194,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "media.live-production",
+   "version": "0.8",
+   "title": "Virtual production and professional video I/O",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "In-Camera VFX",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/incamera-vfx-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version does not need it. It needs LED walls, trackers and capture cards, and cannot be tested automatically.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "sequence.take-record",
+   "version": "0.8",
+   "title": "Runtime recording (Take Recorder)",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Take Recorder",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/take-recorder-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version does not need it. A fixed-tick runtime must exist before recording to sequences.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "asset.library",
+   "version": "0.9",
+   "title": "Asset library, categories and search",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Asset Libraries",
+    "url": "https://docs.blender.org/manual/en/5.2/files/asset_libraries/index.html"
+   },
+   "unreal": {
+    "feature": "Asset Management",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-management-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Register folders as asset libraries. Search by name, type and tag.",
+   "issue": 195,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "asset.link-append",
+   "version": "0.9",
+   "title": "Link, copy and override",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Link & Append",
+    "url": "https://docs.blender.org/manual/en/5.2/files/linked_libraries/link_append.html"
+   },
+   "unreal": {
+    "feature": "Asset Redirectors",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-redirectors-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Link and append across projects, override of limited fields and relink after a rename.",
+   "issue": 195,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "asset.dependencies",
+   "version": "0.9",
+   "title": "Dependency queries",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Library Overrides",
+    "url": "https://docs.blender.org/manual/en/5.2/files/linked_libraries/library_overrides.html"
+   },
+   "unreal": {
+    "feature": "Reference Viewer",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/reference-viewer-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Forward and reverse dependencies, size statistics and unused assets.",
+   "issue": 195,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "asset.validation",
+   "version": "0.9",
+   "title": "Asset checks",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Data Validation",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/data-validation-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Missing files, hash mismatches, circular references, and naming and size rules.",
+   "issue": 195,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "io.usd",
+   "version": "0.9",
+   "title": "USD import and export",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Universal Scene Description",
+    "url": "https://docs.blender.org/manual/en/5.2/files/import_export/usd.html"
+   },
+   "unreal": {
+    "feature": "Universal Scene Description (USD)",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/universal-scene-description-usd-in-unreal-engine?application_version=5.8"
+   },
+   "today": "src/model_package/validate.rs returns UnsupportedFeature for USDA display export.",
+   "gap": "Meshes, hierarchy, materials, cameras and lights in USDA and USDZ. Issue #86 is also open.",
+   "issue": 196,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "io.usd-composition",
+   "version": "0.9",
+   "title": "USD composition and the binary crate format",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Universal Scene Description",
+    "url": "https://docs.blender.org/manual/en/5.2/files/import_export/usd.html"
+   },
+   "unreal": {
+    "feature": "Universal Scene Description (USD)",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/universal-scene-description-usd-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "usdc, variants, payloads and live composition are not in this version. The specification is large and needs separate work.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "io.fbx",
+   "version": "0.9",
+   "title": "FBX import and export",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "FBX",
+    "url": "https://docs.blender.org/manual/en/5.2/files/import_export/fbx.html"
+   },
+   "unreal": {
+    "feature": "FBX Content Pipeline",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/fbx-content-pipeline?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Meshes, skeletons, skins and animation in binary FBX 7.4.",
+   "issue": 197,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "io.alembic",
+   "version": "0.9",
+   "title": "Alembic cache exchange",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Alembic",
+    "url": "https://docs.blender.org/manual/en/5.2/files/import_export/alembic.html"
+   },
+   "unreal": {
+    "feature": "Alembic File Importer",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/alembic-file-importer-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Ogawa xforms and a polygon mesh for each frame.",
+   "issue": 197,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "plugin.extend",
+   "version": "0.9",
+   "title": "Install third-party operations",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Creating Extensions",
+    "url": "https://docs.blender.org/manual/en/5.2/advanced/extensions/index.html"
+   },
+   "unreal": {
+    "feature": "Plugins",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/plugins-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Sandboxed WASM plugins that appear in the ops list and in MCP.",
+   "issue": 198,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "plugin.repository",
+   "version": "0.9",
+   "title": "Online extension repository",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Creating an Extensions Repository",
+    "url": "https://docs.blender.org/manual/en/5.2/advanced/extensions/creating_repository/index.html"
+   },
+   "unreal": {
+    "feature": "Working with Plugins",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/working-with-plugins-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version installs only from local files. An online repository needs hosting and a signing policy.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "collab.diff-merge",
+   "version": "0.9",
+   "title": "Scene comparison and three-way merge",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Collaboration and Version Control in Unreal Engine",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/collaboration-and-version-control-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Semantic diff, three-way merge, conflict resolution and a git merge driver.",
+   "issue": 199,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "collab.multi-user",
+   "version": "0.9",
+   "title": "Live multi-user editing",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Multi-User Editing in Unreal Engine",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/multi-user-editing-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "This version collaborates through revisions and merge. No live synchronization.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "build.cook",
+   "version": "0.9",
+   "title": "Content cooking",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Content Cooking",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cooking-content-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Collect only the assets in use and produce a verifiable content package.",
+   "issue": 200,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "build.package",
+   "version": "0.9",
+   "title": "Packaging and running",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Command Line Arguments",
+    "url": "https://docs.blender.org/manual/en/5.2/advanced/command_line/arguments.html"
+   },
+   "unreal": {
+    "feature": "Packaging Unreal Engine Projects",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/packaging-your-project?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Produce one folder with the runtime executable and content that can run headless.",
+   "issue": 200,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "build.mobile-console",
+   "version": "0.9",
+   "title": "Mobile and console packaging",
+   "required": false,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Packaging iOS Projects",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/packaging-ios-projects-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "The targets are Windows, Linux and macOS only.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "profile.stats",
+   "version": "0.9",
+   "title": "Frame time and draw statistics",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Stat Commands",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/stat-commands-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Headless measurement of tick time, render time, draw calls, triangles and memory.",
+   "issue": 201,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "profile.budget",
+   "version": "0.9",
+   "title": "Budget checks",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Performance Budgeting Using Effect Types",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/performance-budgeting-using-effect-types-in-niagara-for-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Limits for each target platform. Exit 2 when one is exceeded.",
+   "issue": 201,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "profile.trace",
+   "version": "0.9",
+   "title": "Timeline traces",
+   "required": true,
+   "status": "missing",
+   "blender": null,
+   "unreal": {
+    "feature": "Unreal Insights",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-insights-in-unreal-engine?application_version=5.8"
+   },
+   "today": "",
+   "gap": "Chrome trace JSON output. No interactive analysis interface.",
+   "issue": 201,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "ci.headless",
+   "version": "0.9",
+   "title": "Headless build and render from the command line",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "Rendering From The Command Line",
+    "url": "https://docs.blender.org/manual/en/5.2/advanced/command_line/render.html"
+   },
+   "unreal": {
+    "feature": "Automation System User Guide",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-system-user-guide-in-unreal-engine?application_version=5.8"
+   },
+   "today": ".github/workflows/contracts.yml runs scripts/verify.sh on three platforms. It runs no GPU or end-to-end cases.",
+   "gap": "Render, package and run on three platforms with a software GPU or the runner GPU.",
+   "issue": 202,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "view.viewport",
+   "version": "0.9",
+   "title": "A window to look at results",
+   "required": true,
+   "status": "partial",
+   "blender": {
+    "feature": "3D Viewport",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/index.html"
+   },
+   "unreal": {
+    "feature": "Cinematic Viewport",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-viewport-controls-in-unreal-engine?application_version=5.8"
+   },
+   "today": "preview shows a project with cubes, planes, materials and point lights. It can open doors and leave notes. preview-glb shows a GLB file with orbit, pan and zoom.",
+   "gap": "View a project with the new renderer, switch display modes and reload automatically.",
+   "issue": 203,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "view.overlays",
+   "version": "0.9",
+   "title": "Display modes and overlays",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Viewport Overlays",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/display/overlays.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "Wireframe, normals, object IDs, grid and selection outlines.",
+   "issue": 203,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "view.gizmo-editing",
+   "version": "0.9",
+   "title": "Drag editing in the window",
+   "required": false,
+   "status": "missing",
+   "blender": {
+    "feature": "Viewport Gizmos",
+    "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/display/gizmo.html"
+   },
+   "unreal": null,
+   "today": "",
+   "gap": "By the architecture there is no GUI editor.",
+   "issue": null,
+   "operations": [],
+   "tests": []
+  },
+  {
+   "id": "agent.guide",
+   "version": "0.9",
+   "title": "Guide and skills for agents",
+   "required": true,
+   "status": "missing",
+   "blender": {
+    "feature": "Scripting & Extending Blender",
+    "url": "https://docs.blender.org/manual/en/5.2/advanced/scripting/index.html"
+   },
+   "unreal": {
+    "feature": "Unreal MCP",
+    "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor?application_version=5.8"
+   },
+   "today": "docs/agent-interface.md describes the current MCP tools.",
+   "gap": "A workflow guide, skills, runnable examples and automatic checks.",
+   "issue": 204,
+   "operations": [],
+   "tests": []
+  }
+ ]
+}
