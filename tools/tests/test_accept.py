@@ -454,9 +454,13 @@ class Timeouts(Harness):
                 return find() if time.monotonic() - first > 0.05 else lambda pid: []
 
             acceptlib._child_finder = late_finder
+            if name == "harness is held up":  # for longer than it waits for a new process
+                sleep = time.sleep
+                time.sleep = lambda seconds: sleep(max(seconds, 0.4))
             step(4)
             """,
             0,
+            ("harness runs", "harness is held up"),
         )
 
     @POSIX
