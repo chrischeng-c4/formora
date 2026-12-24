@@ -59,6 +59,27 @@ class Provenance(unittest.TestCase):
             with self.subTest(licence):
                 self.assert_rejected('src/copied.rs', SPDX + licence)
 
+    def test_copyleft_anywhere_in_an_spdx_expression_fails(self):
+        for expression in ['MIT AND GPL-3.0-only', '(GPL-2.0-only OR MIT)', 'MIT OR LGPL-2.1-only',
+                           'Apache-2.0 AND (MIT OR AGPL-3.0-only)', 'MIT/MPL-2.0']:
+            with self.subTest(expression):
+                self.assert_rejected('src/copied.rs', SPDX + expression)
+
+    def test_standard_header_texts_without_an_identifier_fail(self):
+        # Joined like SPDX above. Long headers wrap, so each line is tried alone.
+        gnu, public = 'GNU ', ' Public'
+        for line in [
+            f'under the terms of the {gnu}General{public} License as published by',
+            f'under the terms of the {gnu}Lesser General{public}',
+            f'{gnu}Affero General{public} License for more details.',
+            f'the {gnu}Library General{public} License',
+            f'it under the terms of the {gnu.strip()}',
+            f'subject to the terms of the Mozilla{public} License, v. 2.0.',
+            f'subject to the terms of the Mozilla{public}',
+        ]:
+            with self.subTest(line):
+                self.assert_rejected('src/copied.rs', line)
+
     def test_blender_notice_in_a_shader_fails(self):
         self.assert_rejected('src/copied.wgsl', f'SPDX-FileCopyrightText: 2020 {BLENDER}')
 
@@ -84,11 +105,11 @@ class CompatRemoved(unittest.TestCase):
         paths = [ROOT / name for name in [
             'Cargo.toml', 'Cargo.lock', 'consumers/material-headless/Cargo.toml',
             'consumers/material-headless/Cargo.lock', 'docs/material-project.md',
-            'docs/material-renderer.md', 'NOTICE', 'README.md']]
+            'docs/material-renderer.md', 'NOTICE', 'README.md', 'protocols/material-render-v1.json']]
         paths += sorted((ROOT / 'src').rglob('*.rs'))
         for path in paths:
             text = path.read_text(encoding='utf-8')
-            for needle in ['compat/bb025', 'formora-native-bb025', 'formora_native_bb025']:
+            for needle in ['compat/bb025', 'formora-native-bb025', 'formora_native_bb025', 'pinned bb025']:
                 with self.subTest(path=path.relative_to(ROOT).as_posix(), needle=needle):
                     self.assertNotIn(needle, text)
 

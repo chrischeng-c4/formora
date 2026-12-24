@@ -240,7 +240,7 @@ fn one_polygon(outline: &[[f64; 2]]) -> PreparedProject {
 }
 
 #[test]
-fn other_diagonals_cover_the_same_surface_with_the_same_corner_attributes() {
+fn other_diagonals_cover_the_same_planar_surface_with_the_same_corner_attributes() {
     // Shoelace areas: an L of three 1 m squares, and a 2 m square with a corner on one side.
     for (outline, square_metres) in [
         (
@@ -265,6 +265,50 @@ fn other_diagonals_cover_the_same_surface_with_the_same_corner_attributes() {
         }
         assert_eq!(used.len(), outline.len());
     }
+}
+
+#[test]
+fn a_non_planar_polygon_can_be_split_differently_than_before() {
+    // A concave outline with two corners raised by half a metre.
+    let outline: [[f64; 3]; 6] = [
+        [0., 0., 0.],
+        [2., 0., 0.],
+        [2., 1., 0.5],
+        [1., 1., 0.],
+        [1., 2., 0.5],
+        [0., 2., 0.],
+    ];
+    let project = accepted(|s| {
+        let mesh = &mut s["mesh_assets"]["mesh_mesh"];
+        let ids: Vec<_> = (0..outline.len()).map(|i| format!("n{i}")).collect();
+        let mut points = json!({});
+        let mut edges = json!({});
+        for (i, point) in outline.iter().enumerate() {
+            points[&ids[i]] = json!(point);
+            edges[format!("e{i}")] = json!([ids[i], ids[(i + 1) % ids.len()]]);
+        }
+        mesh["vertices"] = points;
+        mesh["edges"] = edges;
+        mesh["polygons"] = json!({"face":{"vertices":ids,
+            "uv_layers":{"uv0":outline.map(|[x, y, _]| [x, y])},
+            "corner_normals":null,"normal":null,"smooth":false,"material_slot":null}});
+    });
+    let all = vertices(&project);
+    let scene = RenderScene::from_project(&project).unwrap();
+    for (triangle, source) in all.chunks_exact(3).zip(scene.batches()[0].sources()) {
+        for (vertex, corner) in triangle.iter().zip(source.corners) {
+            let [x, y, z] = outline[corner].map(|n| n as f32);
+            assert_eq!(vertex.position, [x, y, z]);
+            assert_eq!(vertex.uv, [x, y]);
+        }
+    }
+    // The first implementation, run as a black box, covered 3.3427788601 square metres
+    // here. The difference is documented; a change of this number changes rendered images.
+    assert!(
+        (area(&all) - 3.460_812_848_9).abs() <= 1e-9,
+        "{}",
+        area(&all)
+    );
 }
 
 #[test]
@@ -304,9 +348,18 @@ fn corner_colors_are_not_part_of_the_profiles() {
 }
 
 #[test]
+fn null_corner_colors_are_the_same_as_none() {
+    let unchanged = bits(&vertices(&accepted(|_| {})));
+    let project = accepted(|s| {
+        s["mesh_assets"]["mesh_mesh"]["polygons"]["p0001"]["corner_colors"] = json!(null);
+    });
+    assert_eq!(bits(&vertices(&project)), unchanged);
+}
+
+#[test]
 fn context_that_is_not_an_object_or_has_a_malformed_state_fails_and_names_the_field() {
     for field in ["authoring_context", "object_context"] {
-        for value in [json!([1]), json!("x"), json!(3), json!(true)] {
+        for value in [json!([]), json!([1]), json!("x"), json!(3), json!(true)] {
             invalid_scene(|s| s[field] = value, field);
         }
         for value in [json!(null), json!({})] {
