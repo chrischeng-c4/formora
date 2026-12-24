@@ -249,7 +249,9 @@ impl ApplicationHandler<Event> for App {
             }
             WindowEvent::Resized(size) => {
                 if let Some(renderer) = &mut self.renderer {
-                    renderer.resize(size.width, size.height);
+                    if let Err(error) = renderer.resize(size.width, size.height) {
+                        eprintln!("{error}");
+                    }
                 }
                 Ok(())
             }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 fn usage(message: &str) -> std::process::ExitCode {
     eprintln!(
-        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora parity check [--root PATH]\n  formora parity list [--root PATH] [--version V] [--domain D] [--status done|partial|missing]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID [--world] | --mesh-asset ID [--tessellate]]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
+        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora parity check [--root PATH]\n  formora parity list [--root PATH] [--version V] [--domain D] [--status done|partial|missing]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID [--world] | --mesh-asset ID [--tessellate]]\n  formora scene diagnose --scene PATH [--geometry] [--world] [--width N] [--height N]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
     );
     std::process::ExitCode::from(64)
 }
@@ -16,7 +16,13 @@ fn options(
     options_with_flags(
         args,
         allowed,
-        &["--demo-room", "--preview", "--world", "--tessellate"],
+        &[
+            "--demo-room",
+            "--preview",
+            "--world",
+            "--tessellate",
+            "--geometry",
+        ],
     )
 }
 
@@ -55,6 +61,7 @@ fn scene_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::
             "--world",
             "--tessellate",
         ],
+        "diagnose" => &["--scene", "--geometry", "--world", "--width", "--height"],
         "apply" => &["--scene", "--request"],
         "serve" => &["--scene"],
         "mcp" => &["--scene", "--preview", "--capture"],
@@ -85,6 +92,9 @@ fn scene_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::
     }
     if action == "mcp" && options.contains_key("--capture") && !options.contains_key("--preview") {
         return usage("--capture requires --preview");
+    }
+    if action == "diagnose" {
+        return diagnose_cli(Path::new(path), &options);
     }
     let result = (|| -> Result<Option<serde_json::Value>, String> {
         let map_err = |e: formora::scene::SceneError| e.to_string();
@@ -228,6 +238,45 @@ fn scene_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::
             std::process::ExitCode::from(1)
         }
     }
+}
+
+/// Reads without validation and without a lock, so that a broken scene can be examined.
+fn diagnose_cli(path: &Path, options: &BTreeMap<String, String>) -> std::process::ExitCode {
+    let mut request = formora::headless::DiagnoseRequest {
+        geometry: options.contains_key("--geometry"),
+        world: options.contains_key("--world"),
+        ..Default::default()
+    };
+    for (key, field) in [
+        ("--width", &mut request.width),
+        ("--height", &mut request.height),
+    ] {
+        if let Some(value) = options.get(key) {
+            match value.parse() {
+                Ok(value) => *field = value,
+                Err(_) => return usage(&format!("{key} must be a whole number of pixels")),
+            }
+        }
+    }
+    let scene = std::fs::read(path)
+        .map_err(|e| e.to_string())
+        .and_then(|bytes| {
+            serde_json::from_slice::<formora::scene::Scene>(&bytes).map_err(|e| e.to_string())
+        });
+    let (document, exit) = match scene {
+        Ok(scene) => {
+            let report = formora::headless::diagnose(&scene, &request);
+            let exit = if report["passed"] == true { 0 } else { 2 };
+            (report, exit)
+        }
+        Err(error) => (serde_json::json!({"error":error}), 1),
+    };
+    // A report with world matrices can be longer than a pipe holds.
+    if let Err(error) = writeln!(std::io::stdout(), "{document}") {
+        eprintln!("cannot write the result: {error}");
+        return std::process::ExitCode::from(1);
+    }
+    std::process::ExitCode::from(exit)
 }
 
 fn model_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::ExitCode {

@@ -11,12 +11,13 @@ const BLENDER: &str = "https://docs.blender.org/manual/en/5.2/modeling/bevel.htm
 const UNREAL: &str =
     "https://dev.epicgames.com/documentation/unreal-engine/bevel?application_version=5.8";
 
-const COMMANDS: [&str; 19] = [
+const COMMANDS: [&str; 20] = [
     "scene init",
     "scene inspect",
     "scene apply",
     "scene serve",
     "scene schema",
+    "scene diagnose",
     "mcp",
     "preview",
     "render",

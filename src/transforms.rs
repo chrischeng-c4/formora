@@ -397,6 +397,11 @@ pub(crate) fn validate(scene: &Scene) -> Result<()> {
 /// The world matrix of every entity, including all parents.
 pub fn world_matrices(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
     scene.validate()?;
+    world_matrices_validated(scene)
+}
+
+/// [`world_matrices`] for a scene that is known to be valid.
+pub(crate) fn world_matrices_validated(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
     let mut result = BTreeMap::new();
     for id in parents_first(&scene.entities)? {
         let entity = &scene.entities[id];

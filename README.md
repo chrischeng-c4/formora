@@ -32,6 +32,8 @@ No product milestone has passed acceptance yet.
 The [scene core](docs/scene.md) and [agent interfaces](docs/agent-interface.md) provide
 agent authoring and a room-and-door example. The optional [native preview](docs/preview.md)
 shows the scene, plays door interactions, and saves review notes.
+A Rust program can use the [renderer and scene store](docs/renderer-api.md), and
+[`scene diagnose`](docs/scene-diagnose.md) inspects prepared geometry without a GPU.
 [Shared triangle assets](docs/mesh-assets.md) support agent edits, saved instances, and preview picking.
 
 ```sh
