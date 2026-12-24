@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run every required check. In CI all lanes run at the same time. Elsewhere they run one
-# after the other, because other work needs the machine too. Each lane has its own target
-# directory, so that lanes do not wait for one Cargo lock.
+# after the other, because other work needs the machine too, and share a target directory.
+# Lanes that run at the same time each have their own, so that they do not wait for one Cargo lock.
+# Do not run the script twice at once in one checkout: the runs would replace each other's binaries.
 #
 # Usage: scripts/verify.sh [lane...]     (default: every lane)
 # Lanes: format clippy test features binary consumer_test consumer_clippy consumer_gpu python provenance
@@ -114,7 +115,7 @@ for lane in "${lanes[@]}"; do
   # Bash 3.2 has no wait -n.
   while [ "$(jobs -rp | wc -l)" -ge "$at_once" ]; do sleep 0.1; done
   (
-    export CARGO_TARGET_DIR="$target_root/$lane"
+    export CARGO_TARGET_DIR="$target_root/$([ "$at_once" -eq 1 ] && echo shared || echo "$lane")"
     started=$SECONDS
     "lane_$lane" >"$target_root/logs/$lane.log" 2>&1
     status=$?
