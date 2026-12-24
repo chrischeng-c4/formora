@@ -157,3 +157,51 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// The longest name that a message repeats or that is compared with others. Input is untrusted.
+const MAX_SHOWN: usize = 128;
+
+/// A name from the input as a message shows it: in quotes and never very long.
+pub fn quoted(name: &str) -> String {
+    match name.char_indices().nth(MAX_SHOWN) {
+        Some((end, _)) => format!("{:?}...", &name[..end]),
+        None => format!("{name:?}"),
+    }
+}
+
+/// A hint with up to three names that are close to a wrong one. Empty if none is close.
+pub fn did_you_mean<'a>(wrong: &str, names: impl IntoIterator<Item = &'a str>) -> String {
+    let length = wrong.chars().count();
+    if length > MAX_SHOWN {
+        return String::new();
+    }
+    let limit = (length / 3).max(2);
+    let mut close: Vec<_> = names
+        .into_iter()
+        .map(|name| (distance(wrong, name), name))
+        .filter(|(distance, name)| *distance <= limit && *distance < name.chars().count())
+        .collect();
+    close.sort_unstable();
+    let names: Vec<_> = close.iter().take(3).map(|(_, name)| *name).collect();
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!("did you mean {}?", names.join(" or "))
+    }
+}
+
+/// How many characters have to be added, removed or replaced to turn `a` into `b`.
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let replaced = diagonal + usize::from(x != *y);
+            diagonal = row[j + 1];
+            row[j + 1] = replaced.min(diagonal + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}

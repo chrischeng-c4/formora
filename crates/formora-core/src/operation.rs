@@ -1,11 +1,11 @@
 //! Operations: what an agent can do, registered once. See `docs/operations.md`.
-// Signatures only. The implementation of #125 makes this attribute a warning.
-#![expect(unused_variables, reason = "not implemented")]
-use crate::error::{Code, Error};
-use crate::scene::Scene;
-use schemars::JsonSchema;
+use crate::error::{Code, Error, did_you_mean, quoted};
+use crate::scene::{Scene, SceneError};
+use crate::schema;
+use schemars::{JsonSchema, generate::SchemaSettings};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use std::collections::{BTreeMap, btree_map::Entry};
 use std::fmt;
 use std::path::Path;
 
@@ -19,7 +19,7 @@ pub const MAX_SUMMARY: usize = 120;
 pub const RESERVED_FIELDS: [&str; 2] = ["input", "project"];
 
 /// What a call can change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Effect {
     /// Nothing
@@ -31,7 +31,7 @@ pub enum Effect {
 }
 
 /// Whether a call gets a project.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectUse {
     Required,
@@ -66,42 +66,45 @@ pub struct Warning {
 /// }
 /// ```
 pub struct QueryContext<'a> {
-    _unwritten: &'a (),
+    scene: Option<&'a Scene>,
+    registry: &'a Registry,
+    warnings: &'a mut Vec<Warning>,
 }
 
 impl<'a> QueryContext<'a> {
     /// `project.required` if the operation was registered with [`Operation::without_project`].
     pub fn scene(&self) -> Result<&'a Scene> {
-        todo!("#125: query context")
+        self.scene.ok_or_else(project_required)
     }
 
     /// The registry that runs this call, for operations about operations.
     pub fn registry(&self) -> &'a Registry {
-        todo!("#125: query context")
+        self.registry
     }
 
     pub fn warn(&mut self, warning: Warning) {
-        todo!("#125: query context")
+        self.warnings.push(warning);
     }
 }
 
 /// What an edit receives: a copy of the scene that replaces the project if the call succeeds.
 pub struct EditContext<'a> {
-    _unwritten: &'a (),
+    scene: &'a mut Scene,
+    warnings: &'a mut Vec<Warning>,
 }
 
 impl EditContext<'_> {
     pub fn scene(&self) -> &Scene {
-        todo!("#125: edit context")
+        self.scene
     }
 
     /// The registry sets `revision` after the handler, so a change to it has no effect.
     pub fn scene_mut(&mut self) -> &mut Scene {
-        todo!("#125: edit context")
+        self.scene
     }
 
     pub fn warn(&mut self, warning: Warning) {
-        todo!("#125: edit context")
+        self.warnings.push(warning);
     }
 }
 
@@ -115,44 +118,103 @@ impl EditContext<'_> {
 /// }
 /// ```
 pub struct ExternalContext<'a> {
-    _unwritten: &'a (),
+    project: Option<Project<'a>>,
+    warnings: &'a mut Vec<Warning>,
 }
 
 impl<'a> ExternalContext<'a> {
     /// `project.required` if the operation was registered with [`Operation::without_project`].
     pub fn scene(&self) -> Result<&'a Scene> {
-        todo!("#125: external context")
+        self.project
+            .map(|project| project.scene)
+            .ok_or_else(project_required)
     }
 
     /// Where the project is saved, so that the operation can refuse to write over it.
     pub fn project_path(&self) -> Option<&'a Path> {
-        todo!("#125: external context")
+        self.project?.path
     }
 
     pub fn warn(&mut self, warning: Warning) {
-        todo!("#125: external context")
+        self.warnings.push(warning);
     }
+}
+
+fn project_required() -> Error {
+    Error::new(Code::ProjectRequired, "", "the operation needs a project")
+}
+
+/// The input and output types of an operation end here. Behind these pointers every
+/// operation has the same type, so the dispatch code exists once.
+enum Run {
+    Query(Box<dyn Fn(&mut QueryContext, Value) -> Result<Value> + Send + Sync>),
+    Edit(Box<dyn Fn(&mut EditContext, Value) -> Result<Value> + Send + Sync>),
+    External(Box<dyn Fn(&mut ExternalContext, Value) -> Result<Value> + Send + Sync>),
+}
+
+fn decode<I: DeserializeOwned>(input: Value) -> Result<I> {
+    serde_json::from_value(input)
+        .map_err(|error| Error::new(Code::InputInvalid, "", error.to_string()))
+}
+
+fn encode<O: Serialize>(output: O) -> Value {
+    // Only a map with keys that are not text fails, and such a type has no JSON Schema.
+    serde_json::to_value(output).expect("an output type is JSON")
+}
+
+fn input_schema<I: JsonSchema>() -> Value {
+    let settings = SchemaSettings::draft2020_12();
+    settings.into_generator().into_root_schema_for::<I>().into()
+}
+
+fn output_schema<O: JsonSchema>() -> Value {
+    let settings = SchemaSettings::draft2020_12().for_serialize();
+    settings.into_generator().into_root_schema_for::<O>().into()
 }
 
 /// One capability: a name, a summary, two types, examples and a function.
 pub struct Operation {
-    _unwritten: (),
+    name: String,
+    summary: String,
+    project: ProjectUse,
+    examples: Vec<Example>,
+    input: fn() -> Value,
+    output: fn() -> Value,
+    run: Run,
 }
 
 /// A complete input, and the edits that a new project needs before it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Example {
     pub after: Vec<Step>,
     pub input: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Step {
     pub operation: String,
     pub input: Value,
 }
 
 impl Operation {
+    fn new(
+        name: &str,
+        summary: &str,
+        input: fn() -> Value,
+        output: fn() -> Value,
+        run: Run,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            summary: summary.into(),
+            project: ProjectUse::Required,
+            examples: Vec::new(),
+            input,
+            output,
+            run,
+        }
+    }
+
     /// Reads the project, or a file that the input names.
     pub fn query<I, O>(
         name: &str,
@@ -163,7 +225,10 @@ impl Operation {
         I: DeserializeOwned + JsonSchema + 'static,
         O: Serialize + JsonSchema + 'static,
     {
-        todo!("#125: registration of {name}")
+        let run = Run::Query(Box::new(move |cx, input| {
+            run(cx, decode(input)?).map(encode)
+        }));
+        Self::new(name, summary, input_schema::<I>, output_schema::<O>, run)
     }
 
     /// Changes the project.
@@ -172,7 +237,10 @@ impl Operation {
         I: DeserializeOwned + JsonSchema + 'static,
         O: Serialize + JsonSchema + 'static,
     {
-        todo!("#125: registration of {name}")
+        let run = Run::Edit(Box::new(move |cx, input| {
+            run(cx, decode(input)?).map(encode)
+        }));
+        Self::new(name, summary, input_schema::<I>, output_schema::<O>, run)
     }
 
     /// Writes files outside the project, or uses the GPU.
@@ -185,70 +253,91 @@ impl Operation {
         I: DeserializeOwned + JsonSchema + 'static,
         O: Serialize + JsonSchema + 'static,
     {
-        todo!("#125: registration of {name}")
+        let run = Run::External(Box::new(move |cx, input| {
+            run(cx, decode(input)?).map(encode)
+        }));
+        Self::new(name, summary, input_schema::<I>, output_schema::<O>, run)
     }
 
     /// The query or external operation works without a project and refuses one.
     #[must_use]
-    pub fn without_project(self) -> Self {
-        todo!("#125: registration")
+    pub fn without_project(mut self) -> Self {
+        self.project = ProjectUse::None;
+        self
     }
 
     /// The query also gets a scene that breaks a rule, because it reports broken rules.
     #[must_use]
-    pub fn unchecked(self) -> Self {
-        todo!("#125: registration")
+    pub fn unchecked(mut self) -> Self {
+        self.project = ProjectUse::Unchecked;
+        self
     }
 
     /// An input that succeeds in a new, empty project. Paths are relative to `tests/fixtures`.
     #[must_use]
     pub fn example(self, input: Value) -> Self {
-        todo!("#125: registration")
+        self.example_after([], input)
     }
 
     /// An input that succeeds after some edits of a new, empty project.
     #[must_use]
-    pub fn example_after<const N: usize>(self, after: [(&str, Value); N], input: Value) -> Self {
-        todo!("#125: registration")
+    pub fn example_after<const N: usize>(
+        mut self,
+        after: [(&str, Value); N],
+        input: Value,
+    ) -> Self {
+        let after = after.map(|(operation, input)| Step {
+            operation: operation.into(),
+            input,
+        });
+        self.examples.push(Example {
+            after: after.into(),
+            input,
+        });
+        self
     }
 
     pub fn name(&self) -> &str {
-        todo!("#125: operation")
+        &self.name
     }
 
     /// The part of the name before the dot.
     pub fn domain(&self) -> &str {
-        todo!("#125: operation")
+        self.name.split_once('.').map_or("", |(domain, _)| domain)
     }
 
     /// The part of the name after the dot.
     pub fn verb(&self) -> &str {
-        todo!("#125: operation")
+        self.name.split_once('.').map_or("", |(_, verb)| verb)
     }
 
     pub fn summary(&self) -> &str {
-        todo!("#125: operation")
+        &self.summary
     }
 
     pub fn effect(&self) -> Effect {
-        todo!("#125: operation")
+        match self.run {
+            Run::Query(_) => Effect::Query,
+            Run::Edit(_) => Effect::Edit,
+            Run::External(_) => Effect::External,
+        }
     }
 
     pub fn project(&self) -> ProjectUse {
-        todo!("#125: operation")
+        self.project
     }
 
     pub fn examples(&self) -> &[Example] {
-        todo!("#125: operation")
+        &self.examples
     }
 
     /// Generated on each call: a process uses few of the schemas.
     pub fn input_schema(&self) -> Value {
-        todo!("#125: operation")
+        (self.input)()
     }
 
     pub fn output_schema(&self) -> Value {
-        todo!("#125: operation")
+        (self.output)()
     }
 }
 
@@ -267,7 +356,25 @@ pub enum RegistrationError {
 
 impl fmt::Display for RegistrationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!("#125: registration error")
+        match self {
+            Self::InvalidName(name) => {
+                write!(
+                    f,
+                    "{name:?} is not domain.verb in snake case, without digits"
+                )
+            }
+            Self::DuplicateName(name) => write!(f, "{name} is registered twice"),
+            Self::InvalidSummary(name) => {
+                write!(
+                    f,
+                    "the summary of {name} is not one line of 1 to {MAX_SUMMARY} characters"
+                )
+            }
+            Self::MissingExample(name) => write!(f, "{name} has no example"),
+            Self::InvalidProjectUse(name) => {
+                write!(f, "{name} is an edit, which needs a project that is valid")
+            }
+        }
     }
 }
 
@@ -291,7 +398,21 @@ pub struct Outcome {
 /// Every operation of a program, in the order of their names.
 #[derive(Default)]
 pub struct Registry {
-    _unwritten: (),
+    operations: BTreeMap<String, Operation>,
+}
+
+fn is_name(name: &str) -> bool {
+    let words = |part: &str| {
+        part.split('_')
+            .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase()))
+    };
+    name.split_once('.')
+        .is_some_and(|(domain, verb)| words(domain) && words(verb))
+}
+
+/// Text as the search compares it.
+fn searchable(text: &str) -> String {
+    text.to_lowercase().replace(['-', '_', '.'], " ")
 }
 
 impl Registry {
@@ -302,46 +423,214 @@ impl Registry {
     /// Cheap, so that a start with hundreds of operations stays fast. [`Registry::audit`]
     /// checks what needs a schema.
     pub fn add(&mut self, operation: Operation) -> std::result::Result<(), RegistrationError> {
-        todo!("#125: registry")
+        let name = operation.name.clone();
+        let summary = &operation.summary;
+        if !is_name(&name) {
+            return Err(RegistrationError::InvalidName(name));
+        }
+        if summary.trim().is_empty()
+            || summary.chars().count() > MAX_SUMMARY
+            || summary.contains(char::is_control)
+        {
+            return Err(RegistrationError::InvalidSummary(name));
+        }
+        if operation.examples.is_empty() {
+            return Err(RegistrationError::MissingExample(name));
+        }
+        if operation.effect() == Effect::Edit && operation.project != ProjectUse::Required {
+            return Err(RegistrationError::InvalidProjectUse(name));
+        }
+        match self.operations.entry(name) {
+            Entry::Vacant(entry) => {
+                entry.insert(operation);
+                Ok(())
+            }
+            Entry::Occupied(entry) => Err(RegistrationError::DuplicateName(entry.key().clone())),
+        }
     }
 
     pub fn len(&self) -> usize {
-        todo!("#125: registry")
+        self.operations.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.operations.is_empty()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Operation> {
-        todo!("#125: registry");
-        #[expect(unreachable_code, reason = "gives the type")]
-        std::iter::empty()
+        self.operations.values()
     }
 
     /// `op.not_found` has the closest names in its hint.
     pub fn find(&self, name: &str) -> Result<&Operation> {
-        todo!("#125: registry")
+        self.operations.get(name).ok_or_else(|| {
+            let mut hint = did_you_mean(name, self.operations.keys().map(String::as_str));
+            if hint.is_empty() {
+                hint = "find one with ops list --search".into();
+            }
+            let message = format!("there is no operation {}", quoted(name));
+            Error::new(Code::OpNotFound, "/operation", message).hint(hint)
+        })
     }
 
     /// The operations that have every word of `text`, best match first.
     pub fn search(&self, domain: Option<&str>, text: &str) -> Vec<&Operation> {
-        todo!("#125: registry")
+        let text = searchable(text);
+        let words: Vec<_> = text.split_whitespace().collect();
+        let mut found: Vec<_> = self
+            .iter()
+            .filter(|operation| domain.is_none_or(|domain| domain == operation.domain()))
+            .filter_map(|operation| Some((score(operation, &words)?, operation)))
+            .collect();
+        // Stable, so that equal scores keep the order of the names.
+        found.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+        found.into_iter().map(|(_, operation)| operation).collect()
     }
 
     /// Checks the input and runs the operation. Nothing is saved.
+    /// An operation without a project does not get the one that the caller has.
     pub fn run(&self, name: &str, input: Value, project: Option<Project>) -> Result<Outcome> {
-        todo!("#125: registry")
+        let operation = self.find(name)?;
+        let project = match operation.project {
+            ProjectUse::None => None,
+            _ => Some(project.ok_or_else(project_required)?),
+        };
+        schema::check(&operation.input_schema(), &input)?;
+        if let (ProjectUse::Required, Some(project)) = (operation.project, project) {
+            project.scene.validate().map_err(scene_invalid)?;
+        }
+        let mut warnings = Vec::new();
+        let mut scene = None;
+        let result = match &operation.run {
+            Run::Query(run) => run(
+                &mut QueryContext {
+                    scene: project.map(|project| project.scene),
+                    registry: self,
+                    warnings: &mut warnings,
+                },
+                input,
+            )?,
+            Run::External(run) => run(
+                &mut ExternalContext {
+                    project,
+                    warnings: &mut warnings,
+                },
+                input,
+            )?,
+            Run::Edit(run) => {
+                let before = project.ok_or_else(project_required)?.scene;
+                let mut after = before.clone();
+                let context = &mut EditContext {
+                    scene: &mut after,
+                    warnings: &mut warnings,
+                };
+                let result = run(context, input)?;
+                after.revision = before.revision.checked_add(1).ok_or_else(|| {
+                    Error::new(Code::SceneInvalid, "", "the scene revision is exhausted")
+                })?;
+                after.validate().map_err(scene_invalid)?;
+                scene = Some(after);
+                result
+            }
+        };
+        Ok(Outcome {
+            scene,
+            result,
+            warnings,
+        })
     }
 
     /// Mistakes in the schemas and examples of all operations, one sentence each.
     /// It generates every schema, so a test calls it and the binary does not.
     pub fn audit(&self) -> Vec<String> {
-        todo!("#125: registry")
+        let mut found = Vec::new();
+        for operation in self.iter() {
+            let input = operation.input_schema();
+            let mut add = |mistake: String| found.push(format!("{}: {mistake}", operation.name));
+            if input["type"] != "object" {
+                add("the input is not an object".into());
+            }
+            if input["additionalProperties"] != false {
+                add("the input accepts unknown fields; add serde(deny_unknown_fields)".into());
+            }
+            for (field, schema) in input["properties"].as_object().into_iter().flatten() {
+                let words = |word: &str| {
+                    !word.is_empty()
+                        && word
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                };
+                if !field.split('_').all(words) {
+                    add(format!("the field {field} is not in snake case"));
+                }
+                if RESERVED_FIELDS.contains(&field.as_str()) {
+                    add(format!("the field name {field} is reserved"));
+                }
+                if schema["description"].as_str().is_none_or(str::is_empty) {
+                    add(format!("the field {field} has no description"));
+                }
+            }
+            for (side, schema) in [("input", &input), ("output", &operation.output_schema())] {
+                for keyword in schema::unknown_keywords(schema) {
+                    add(format!(
+                        "the {side} schema has the unknown keyword {keyword}"
+                    ));
+                }
+            }
+            for (i, example) in operation.examples.iter().enumerate() {
+                if let Err(error) = schema::check(&input, &example.input) {
+                    add(format!("example {i}: {}: {error}", error.path));
+                }
+                for step in &example.after {
+                    let problem = match self.find(&step.operation) {
+                        Err(error) => Some(error.to_string()),
+                        Ok(edit) if edit.effect() != Effect::Edit => {
+                            Some(format!("{} is not an edit", edit.name))
+                        }
+                        Ok(edit) => schema::check(&edit.input_schema(), &step.input)
+                            .err()
+                            .map(|error| format!("{} at {}: {error}", edit.name, error.path)),
+                    };
+                    if let Some(problem) = problem {
+                        add(format!("the steps before example {i}: {problem}"));
+                    }
+                }
+            }
+        }
+        found
     }
 }
 
-/// Adds the operations that need only the scene, and `ops.list` and `ops.describe`.
-pub fn register(registry: &mut Registry) -> std::result::Result<(), RegistrationError> {
-    todo!("#125: operations of formora-core")
+fn scene_invalid(error: SceneError) -> Error {
+    Error::new(Code::SceneInvalid, "", error.0).hint("scene.diagnose checks a saved project")
+}
+
+/// The sum over all words, or `None` if one occurs nowhere.
+fn score(operation: &Operation, words: &[&str]) -> Option<u32> {
+    let name = searchable(&operation.name);
+    let summary = searchable(&operation.summary);
+    // Generated only for a word that is in neither text.
+    let mut fields = None;
+    words
+        .iter()
+        .map(|word| {
+            if name.contains(word) {
+                return Some(4);
+            }
+            if summary.contains(word) {
+                return Some(2);
+            }
+            let fields: &String = fields.get_or_insert_with(|| {
+                let schema = operation.input_schema();
+                let properties = schema["properties"].as_object();
+                let names: Vec<_> = properties.into_iter().flat_map(|p| p.keys()).collect();
+                searchable(
+                    &names
+                        .into_iter()
+                        .fold(String::new(), |all, name| all + name + "\n"),
+                )
+            });
+            fields.contains(word).then_some(1)
+        })
+        .sum()
 }

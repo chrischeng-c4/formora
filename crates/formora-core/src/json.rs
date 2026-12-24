@@ -63,6 +63,11 @@ pub fn value_from_slice(bytes: &[u8]) -> Result<Value, serde_json::Error> {
     serde_json::from_slice::<UniqueValue>(bytes).map(|value| value.0)
 }
 
+/// The JSON Pointer to the member `name` of the value at `path`.
+pub fn pointer(path: &str, name: &str) -> String {
+    format!("{path}/{}", name.replace('~', "~0").replace('/', "~1"))
+}
+
 /// For fields that keep JSON as it is. A plain `Value` would drop repeated keys silently.
 pub(crate) fn unique_value<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Value, D::Error> {
     UniqueValue::deserialize(deserializer).map(|value| value.0)
