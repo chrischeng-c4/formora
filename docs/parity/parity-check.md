@@ -12,17 +12,18 @@ The table holds no lengths, angles or axes, so units and axes do not apply.
 
 | Field of a row | Meaning |
 |---|---|
-| `id` | `domain.name`, stable and unique. The domain is the text before the first dot. |
+| `id` | `domain.name`, stable and unique, at most 128 bytes. Lowercase ASCII letters, digits, `-` and `_`, in two or more parts joined by dots. The domain is the text before the first dot. |
 | `version` | The roadmap version that delivers it, `0.1` to `0.9` |
 | `title`, `today`, `gap` | Text: the capability, what exists, what is missing |
 | `required` | `false` means that the version does not plan it |
 | `status` | `done`, `partial` or `missing` |
 | `blender`, `unreal` | `{"feature", "url"}` or `null`. The URL is one in `baseline/inventory.json`, compared exactly. |
-| `issue` | GitHub issue number, or `null` |
+| `issue` | GitHub issue number (1 or more), or `null` |
 | `operations` | Names of the operations that deliver it |
 | `tests` | Tests that prove it, each `path::test_name` |
 
-`blender`, `unreal` and `issue` can be left out, which means `null`. An unknown field makes the file invalid.
+`blender`, `unreal` and `issue` can be left out, which means `null`. The table, `reference`, each row and each counterpart are JSON objects.
+An unknown field makes the file invalid.
 
 A row is `done` only when it names at least one operation and at least one test.
 A `partial` or `missing` row with `required: true` needs an issue.
@@ -43,9 +44,12 @@ There is no operation registry yet (#125). Until then an operation is one of the
 
 `path` is a `.rs` file inside the repository, relative to its root. `test_name` is the name of a function
 in that file that has the `#[test]` attribute. Other attributes and comments can stand between the two.
-Text in a comment or a string does not count.
+Text in a comment or a string does not count. A function with an `ignore` attribute does not count.
+A raw identifier is named without `r#`.
 A module path is not part of the name, for example `tests/mesh.rs::shared_assets_round_trip`.
-The check reads the source. It does not run the test.
+The check reads the source. It does not run the test, and it does not expand it: a `#[test]` function inside
+`macro_rules!`, under a `cfg` that is never true, or ignored through `cfg_attr` still counts.
+A reviewer has to reject such a proof.
 
 ## Commands
 
@@ -70,6 +74,10 @@ A problem means that the file could be read but its content is wrong. `check` ex
 
 | Code | Cause |
 |---|---|
+| `parity.empty_table` | The table has no row. `id` is empty. |
+| `parity.bad_id` | `id` does not have the form above |
+| `parity.bad_version` | `version` is not `0.1` to `0.9` |
+| `parity.bad_issue` | `issue` is 0 |
 | `parity.duplicate_id` | Two rows have the same `id` |
 | `parity.unknown_status` | `status` is not `done`, `partial` or `missing` |
 | `parity.missing_issue` | A required `partial` or `missing` row has no issue |
@@ -85,14 +93,15 @@ An error means that there is nothing to report on. The command exits with 1:
 {"ok": false, "operation": "parity.check", "error": {"code": "parity.invalid_file", "message": "...", "path": "docs/parity/capabilities.json", "hint": "..."}}
 ```
 
-`path` is the file that failed, relative to the root. From the inventory, `check` reads only `schema_version`
+`path` is the file that failed, relative to the root. For a row of the table, `message` names the index, the `id`
+and the field, for example ``capabilities[3] (mesh.bevel): missing field `gap` ``. From the inventory, `check` reads only `schema_version`
 and the URL of each source; `formora baseline check` checks the rest.
 
 | Code | Cause |
 |---|---|
 | `parity.unreadable_file` | A file is absent, is not a regular file, cannot be read or leaves the repository |
-| `parity.invalid_file` | Not JSON, a duplicate key, a missing, unknown or mistyped field, or a `schema_version` other than 1 |
-| `parity.file_too_large` | `capabilities.json` is over 4 MiB, or `inventory.json` is over 16 MiB |
+| `parity.invalid_file` | Not JSON, a duplicate key, a value that is not an object where one is needed, a missing, unknown or mistyped field, an `id` over 128 bytes, or a `schema_version` other than 1 |
+| `parity.file_too_large` | `capabilities.json` is over 4 MiB, `inventory.json` is over 16 MiB, or the test files that rows name are over 16 MiB together |
 
 A test source file over 4 MiB is not read; its tests count as missing.
 A wrong command line (unknown action or option, an option twice or without a value, an unknown `--status`)

@@ -2,7 +2,8 @@
 //!
 //! See `docs/parity/parity-check.md` for the format, the commands and the codes.
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::{Map, Value};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -14,28 +15,17 @@ const INVENTORY: &str = "baseline/inventory.json";
 const TABLE_LIMIT: u64 = 4 * 1024 * 1024;
 const INVENTORY_LIMIT: u64 = 16 * 1024 * 1024;
 const SOURCE_LIMIT: u64 = 4 * 1024 * 1024;
+// The table names the files, so their sum needs its own bound.
+const SOURCES_LIMIT: u64 = 16 * 1024 * 1024;
+// Every problem of a row repeats its id.
+const ID_LIMIT: usize = 128;
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Table {
     schema_version: u32,
-    // Read so that a table without its product versions is rejected.
-    #[serde(rename = "reference")]
-    _reference: Reference,
     capabilities: Vec<Capability>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Reference {
-    #[serde(rename = "blender")]
-    _blender: String,
-    #[serde(rename = "unreal")]
-    _unreal: String,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Serialize)]
 pub struct Capability {
     pub id: String,
     pub version: String,
@@ -51,11 +41,119 @@ pub struct Capability {
     pub tests: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Serialize)]
 pub struct Counterpart {
     pub feature: String,
     pub url: String,
+}
+
+/// A JSON object that is decoded one field at a time, so that an error can name the field.
+/// A derived decoder would not, and it also takes an array for a struct.
+struct Fields {
+    at: String,
+    // Stands before the name of each field of a nested object.
+    prefix: String,
+    map: Map<String, Value>,
+}
+
+impl Fields {
+    fn new(at: String, value: Value) -> Result<Self, String> {
+        match value {
+            Value::Object(map) => Ok(Self {
+                at,
+                prefix: String::new(),
+                map,
+            }),
+            _ => Err(format!("{at}: not a JSON object")),
+        }
+    }
+
+    fn take<T: DeserializeOwned>(&mut self, name: &str) -> Result<T, String> {
+        let value = self.map.remove(name);
+        let absent = value.is_none();
+        // An absent field decodes as null, which only an optional field accepts.
+        serde_json::from_value(value.unwrap_or_default()).map_err(|error| {
+            let (at, prefix) = (&self.at, &self.prefix);
+            if absent {
+                format!("{at}: missing field `{prefix}{name}`")
+            } else {
+                format!("{at}: {prefix}{name}: {error}")
+            }
+        })
+    }
+
+    fn end(self) -> Result<(), String> {
+        match self.map.keys().next() {
+            Some(name) => Err(format!(
+                "{}: unknown field `{}{name}`",
+                self.at, self.prefix
+            )),
+            None => Ok(()),
+        }
+    }
+}
+
+fn decode_table(value: Value) -> Result<Table, String> {
+    let mut fields = Fields::new("the table".into(), value)?;
+    let schema_version = fields.take("schema_version")?;
+    // Read so that a table without its product versions is rejected.
+    let mut reference = Fields::new("reference".into(), fields.take("reference")?)?;
+    reference.take::<String>("blender")?;
+    reference.take::<String>("unreal")?;
+    reference.end()?;
+    let rows: Vec<Value> = fields.take("capabilities")?;
+    fields.end()?;
+    let capabilities = rows
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| decode_row(index, row))
+        .collect::<Result<_, _>>()?;
+    Ok(Table {
+        schema_version,
+        capabilities,
+    })
+}
+
+fn decode_row(index: usize, value: Value) -> Result<Capability, String> {
+    let mut at = format!("capabilities[{index}]");
+    if let Some(id) = value.get("id").and_then(Value::as_str) {
+        let shown: String = id.chars().take(ID_LIMIT).collect();
+        at = format!("{at} ({shown})");
+    }
+    let mut fields = Fields::new(at.clone(), value)?;
+    let counterpart = |fields: &mut Fields, name: &str| {
+        let Some(value) = fields.take::<Option<Value>>(name)? else {
+            return Ok::<_, String>(None);
+        };
+        let mut inner = Fields::new(format!("{at}: {name}"), value)?;
+        inner.at.clone_from(&at);
+        inner.prefix = format!("{name}.");
+        let counterpart = Counterpart {
+            feature: inner.take("feature")?,
+            url: inner.take("url")?,
+        };
+        inner.end()?;
+        Ok(Some(counterpart))
+    };
+    let row = Capability {
+        id: fields.take("id")?,
+        version: fields.take("version")?,
+        title: fields.take("title")?,
+        required: fields.take("required")?,
+        status: fields.take("status")?,
+        blender: counterpart(&mut fields, "blender")?,
+        unreal: counterpart(&mut fields, "unreal")?,
+        today: fields.take("today")?,
+        gap: fields.take("gap")?,
+        issue: fields.take("issue")?,
+        operations: fields.take("operations")?,
+        tests: fields.take("tests")?,
+    };
+    fields.end()?;
+    if row.id.len() > ID_LIMIT {
+        return Err(format!("{at}: id: over {ID_LIMIT} bytes"));
+    }
+    Ok(row)
 }
 
 // The rest of the inventory belongs to `baseline check`.
@@ -153,11 +251,17 @@ pub fn check(root: &Path) -> Result<Report, Error> {
     schema_version(INVENTORY, inventory.schema_version)?;
     let urls: BTreeSet<&str> = inventory.sources.iter().map(|s| s.url.as_str()).collect();
     let operations = operations();
-    // Many rows name the same file, so each one is read once.
-    let mut sources = BTreeMap::new();
+    let mut sources = Sources::default();
     let mut ids = BTreeSet::new();
     let mut problems = Vec::new();
     let mut counts = [0; 3];
+    if rows.is_empty() {
+        problems.push(Problem {
+            code: "parity.empty_table",
+            id: String::new(),
+            detail: "the table has no capability".into(),
+        });
+    }
     for row in &rows {
         let mut problem = |code, detail: String| {
             problems.push(Problem {
@@ -168,6 +272,18 @@ pub fn check(root: &Path) -> Result<Report, Error> {
         };
         if !ids.insert(row.id.as_str()) {
             problem("parity.duplicate_id", "an earlier row has this id".into());
+        }
+        if !is_id(&row.id) {
+            problem("parity.bad_id", "the id is not domain.name".into());
+        }
+        if !matches!(row.version.as_bytes(), [b'0', b'.', b'1'..=b'9']) {
+            problem(
+                "parity.bad_version",
+                format!("version {:?} is not 0.1 to 0.9", row.version),
+            );
+        }
+        if row.issue == Some(0) {
+            problem("parity.bad_issue", "there is no issue 0".into());
         }
         let status = STATUSES.iter().position(|s| *s == row.status);
         match status {
@@ -210,12 +326,10 @@ pub fn check(root: &Path) -> Result<Report, Error> {
             problem("parity.missing_test", "a done row needs a test".into());
         }
         for reference in &row.tests {
-            let found = reference.split_once("::").is_some_and(|(path, name)| {
-                sources
-                    .entry(path.to_owned())
-                    .or_insert_with(|| tests_in(root, path))
-                    .contains(name)
-            });
+            let found = match reference.split_once("::") {
+                Some((path, name)) => sources.has_test(root, path, name)?,
+                None => false,
+            };
             if !found {
                 problem("parity.missing_test", format!("{reference} does not exist"));
             }
@@ -232,8 +346,20 @@ pub fn check(root: &Path) -> Result<Report, Error> {
     })
 }
 
+/// A domain and a name, each of lowercase ASCII letters, digits, `-` and `_`, joined by dots.
+fn is_id(id: &str) -> bool {
+    let part = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b))
+    };
+    id.contains('.') && id.split('.').all(part)
+}
+
 fn table(root: &Path) -> Result<Table, Error> {
-    let table: Table = read(root, TABLE, TABLE_LIMIT)?;
+    let value = read(root, TABLE, TABLE_LIMIT)?;
+    let table = decode_table(value).map_err(|message| invalid(TABLE, message))?;
     schema_version(TABLE, table.schema_version)?;
     Ok(table)
 }
@@ -274,12 +400,17 @@ fn read<T: DeserializeOwned>(root: &Path, path: &'static str, limit: u64) -> Res
 
 /// The bytes of a regular file inside `root`, or `None` if it is over `limit`.
 fn read_bounded(root: &Path, relative: &str, limit: u64) -> std::io::Result<Option<Vec<u8>>> {
-    let file = local_file(root, relative)?;
+    let bytes = read_up_to(&local_file(root, relative)?, limit)?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
+}
+
+/// At most one byte more than `limit`, so that the caller can see that a file is over it.
+fn read_up_to(file: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     fs::File::open(file)?
         .take(limit + 1)
         .read_to_end(&mut bytes)?;
-    Ok((bytes.len() as u64 <= limit).then_some(bytes))
+    Ok(bytes)
 }
 
 fn local_file(root: &Path, relative: &str) -> std::io::Result<PathBuf> {
@@ -302,24 +433,54 @@ fn local_file(root: &Path, relative: &str) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-/// The names of the `#[test]` functions of a Rust file; none if it cannot be used.
-fn tests_in(root: &Path, path: &str) -> BTreeSet<String> {
-    let text = Path::new(path)
-        .extension()
-        .is_some_and(|e| e == "rs")
-        .then(|| read_bounded(root, path, SOURCE_LIMIT).ok().flatten())
-        .flatten()
-        .and_then(|bytes| String::from_utf8(bytes).ok());
-    let Some(text) = text else {
-        return BTreeSet::new();
-    };
-    test_names(&tokens(&text))
+/// The test files that rows name. Many rows name the same file, so each one is read once.
+#[derive(Default)]
+struct Sources {
+    // By the resolved path: one file has many spellings.
+    tests: BTreeMap<PathBuf, BTreeSet<String>>,
+    bytes: u64,
+}
+
+impl Sources {
+    /// Whether `path` is a usable Rust file with a test of this name.
+    fn has_test(&mut self, root: &Path, path: &str, name: &str) -> Result<bool, Error> {
+        if Path::new(path).extension().is_none_or(|e| e != "rs") {
+            return Ok(false);
+        }
+        let Ok(file) = local_file(root, path) else {
+            return Ok(false);
+        };
+        let tests = match self.tests.entry(file) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let bytes = read_up_to(entry.key(), SOURCE_LIMIT).unwrap_or_default();
+                self.bytes += bytes.len() as u64;
+                if self.bytes > SOURCES_LIMIT {
+                    return Err(Error {
+                        code: "parity.file_too_large",
+                        message: format!(
+                            "the test files that rows name are over {SOURCES_LIMIT} bytes together"
+                        ),
+                        path: TABLE,
+                        hint: "name tests in fewer or smaller files",
+                    });
+                }
+                let text = String::from_utf8(bytes)
+                    .ok()
+                    .filter(|text| text.len() as u64 <= SOURCE_LIMIT);
+                entry.insert(text.map_or_else(BTreeSet::new, |text| test_names(&tokens(&text))))
+            }
+        };
+        Ok(tests.contains(name))
+    }
 }
 
 // One pass without recursion: the source can be anything.
 fn test_names(tokens: &[&str]) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut test = false;
+    // Cargo does not run an ignored test, so it proves nothing.
+    let mut ignored = false;
     let mut brackets = 0_usize;
     for (at, token) in tokens.iter().enumerate() {
         match *token {
@@ -328,19 +489,24 @@ fn test_names(tokens: &[&str]) -> BTreeSet<String> {
             _ if brackets > 0 => {}
             "#" if tokens.get(at + 1) == Some(&"[") => {
                 test |= tokens[at + 2..].starts_with(&["test", "]"]);
+                ignored |= tokens.get(at + 2) == Some(&"ignore");
             }
             // The bracket that opens an attribute.
             "[" if at > 0 && tokens[at - 1] == "#" => brackets = 1,
             "fn" => {
-                if test {
-                    names.extend(tokens.get(at + 1).map(|name| (*name).to_owned()));
+                if test && !ignored {
+                    names.extend(
+                        tokens
+                            .get(at + 1)
+                            .map(|name| name.trim_start_matches("r#").to_owned()),
+                    );
                 }
-                test = false;
+                (test, ignored) = (false, false);
             }
             // What can stand between the attribute and `fn`.
             "pub" | "async" | "unsafe" | "const" | "extern" | "crate" | "super" | "self" | "in"
             | "(" | ")" | ":" => {}
-            _ => test = false,
+            _ => (test, ignored) = (false, false),
         }
     }
     names
@@ -372,6 +538,12 @@ fn tokens(source: &str) -> Vec<&str> {
                     at = body
                         .find(&end)
                         .map_or(source.len(), |i| at + hashes + 1 + i + end.len());
+                } else if name == "r" && hashes == 1 && bytes.get(at + 1).is_some_and(|b| word(*b))
+                {
+                    // A raw identifier stays one token, so that `r#fn` is not the keyword.
+                    let end = at + 1 + source[at + 1..].bytes().take_while(|b| word(*b)).count();
+                    tokens.push(&source[at - length..end]);
+                    at = end;
                 } else {
                     tokens.push(name);
                 }

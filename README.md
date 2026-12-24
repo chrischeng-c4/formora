@@ -26,7 +26,7 @@ Its external headless consumer defaults to CPU checks. GPU execution and Swift a
 integration require separate evidence.
 
 The [GitHub milestones](https://github.com/faberline/formora/milestones) define the roadmap.
-The current work is the [source-backed acceptance baseline](docs/baseline.md).
+[The gap analysis](docs/parity/gap-analysis.md) shows what exists and what is missing.
 No product milestone has passed acceptance yet.
 
 The [scene core](docs/scene.md) and [agent interfaces](docs/agent-interface.md) provide
