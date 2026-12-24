@@ -18,7 +18,7 @@ An operation is the only way to change or query a project. It is registered once
 
 | Part | Meaning |
 |---|---|
-| `name` | `domain.verb`, for example `mesh.bevel`. Stable after a release. |
+| `name` | `domain.verb` in snake case, for example `mesh.loop_cut`. Stable after a release. The CLI alias uses hyphens: `formora mesh loop-cut`. |
 | `summary` | One sentence for search results |
 | `effect` | `query`, `edit` or `external` (writes files outside the project, or uses the GPU) |
 | input and output | Rust types. Their JSON Schema is generated, with units and defaults in field descriptions. |
@@ -50,8 +50,11 @@ Standard output has exactly one JSON document. Logs go to standard error.
 |---|---|
 | 0 | The operation succeeded |
 | 1 | The operation failed. The project did not change. |
-| 2 | A check ran and found problems (`validate`, `diff`, `parity check`) |
+| 2 | A check ran and found problems (`validate`, `diff`, `parity check`). `ok` is `true` and `result.passed` is `false`. |
 | 64 | The command line is wrong |
+
+An operation that can run long takes a bound (`max_frames`, `max_ticks` or `time_budget_seconds`), saves its progress, and continues when it is called again.
+An MCP client never waits without a limit.
 
 Common options: `--dry-run` (report the changes, save nothing), `--expect-revision N` (fail if someone else changed the project), and `seed` in each random operation.
 
@@ -64,27 +67,44 @@ A project is a folder, for example `chair.formora/`:
 - `history/`: the journal for undo and redo. It survives a restart. It has a size limit and can be deleted.
 
 A save writes new files, syncs them, and then replaces `project.json`. A crash leaves the old or the new state, never a mixture.
-One process writes at a time. Reading takes no lock. Old schema versions migrate on load, and each migration has a test with a real old file.
+One process writes at a time, and it holds the lock only during a write. Reading takes no lock.
+`formora serve` keeps a project in memory and accepts requests on standard input or a local socket that only the user can open. It opens no network port. Old schema versions migrate on load, and each migration has a test with a real old file.
 
 Conventions: metres, right-handed, Z up, radians in files with explicit `_degrees` fields where a person writes them, f64 for authoring data and f32 on the GPU.
+
+Reproducibility: a saved result is the same on every platform. It uses `libm` for sine, power and similar functions, because the system versions differ.
+GPU images are compared with a tolerance. The CPU rasterizer and the path tracer repeat exactly on one platform.
 
 ## Crates
 
 | Crate | Owns | Depends on |
 |---|---|---|
-| `formora-core` | Operations, project, scene, transforms, validation, history, queries | – |
+| `formora-core` | Operations, project, scene, shared data types, transforms, history, queries | – |
 | `formora-mesh` | Topology, editing, modifiers, curves, sculpting, UV, procedural geometry | core |
-| `formora-render` | Materials, textures, real-time renderer, path tracer, baking, image comparison | core, mesh |
+| `formora-render` | Real-time renderer, CPU rasterizer, path tracer, material compiler, baking, image comparison | core, mesh |
 | `formora-anim` | Curves, skeletons, constraints, blending, retargeting | core, mesh |
 | `formora-physics` | Rigid bodies, cloth, particles, fluids, fracture, caches | core, mesh |
-| `formora-world` | Terrain, scattering, streaming, sky, water | core, mesh, physics |
-| `formora-game` | Fixed-tick runtime, scripting, AI, audio, game UI, networking | core, anim, physics, world |
-| `formora-media` | Timeline, frame queue, compositing, video and sound editing | core, render, anim |
+| `formora-world` | Terrain, scattering, streaming, sky, water | core, mesh |
+| `formora-audio` | Sound buffers, WAV files, mixing, spatial sound | core |
+| `formora-game` | Fixed-tick runtime, scripting, AI, game UI, networking, ragdolls | core, anim, physics, world, audio |
+| `formora-media` | Timeline, frame queue, compositing, video editing, strokes, tracking | core, render, anim, audio |
 | `formora-io` | glTF, USD, FBX, OBJ, STL, PLY, Alembic | core, mesh, anim |
-| `formora` (CLI) | Binary, MCP server, preview window | all |
+| `formora-plugin` | Sandboxed WASM operations that a project loads | core |
+| `formora` (CLI) | Binary, MCP server, preview window, composition of all crates | all |
 
 A crate registers its own operations. No crate below the CLI parses command lines or opens a window.
 Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib) for GPU access, physics, codecs and file formats.
+
+### How the crates work together
+
+`formora-core` owns the data that several crates share: mesh buffers, materials, textures, lights, sky and water parameters, and cache channels.
+The other crates own the behavior. `validate` and `measure` in core call checks that the other crates register.
+
+A renderer must not know about skeletons or simulations. For a point in time, each crate can register an evaluator, for example skinning, a cloth cache or terrain streaming.
+Core runs them in a fixed order and produces an `EvaluatedScene`: final meshes, instances, volumes, particles and strokes, with the previous positions for motion vectors.
+The renderer, the exporters and `measure` read only the evaluated scene.
+
+Large collections, for example a million plant instances or a streaming index, are stored in `assets/`, not in `project.json`.
 
 ## Checking a result
 
@@ -94,6 +114,7 @@ An agent, a test and `scripts/accept.sh` use the same tools:
 - `measure` returns bounds, distances, areas, volumes, angles and counts.
 - `validate` reports broken references, non-manifold geometry, inverted normals, overlapping UVs and exceeded budgets.
 - `render` writes offscreen images: color, depth, normals, object IDs, wireframe, and a contact sheet of several views.
+  Without a GPU it uses the CPU rasterizer, so that every machine and CI can check a picture.
 - `diff` compares two revisions or two images with a stated tolerance.
 
 Acceptance compares measurable results with fixed tolerances. It does not require output that is bit-identical to another product.
