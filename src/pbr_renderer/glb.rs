@@ -1,11 +1,11 @@
 //! Pure-Rust spec-compliant glTF 2.0 binary (`.glb`) loader with mipmap synthesis.
 //!
-//! Converts glTF's right-handed Y-up coordinate space to Formora/Blender right-handed Z-up
+//! Converts glTF's right-handed Y-up coordinate space to Formora right-handed Z-up
 //! via `(x, y, z) -> (x, -z, y)` (determinant `+1`), expands non-RGBA PNGs cleanly, computes
 //! tangent vectors for normal mapping, and generates gamma-aware / renormalized mipmap pyramids.
 
 use std::collections::HashMap;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::Path;
 
 use bytemuck::{Pod, Zeroable};
@@ -16,6 +16,29 @@ const GLB_MAGIC: u32 = 0x4654_6C67;
 const GLB_VERSION: u32 = 2;
 const CHUNK_JSON: u32 = 0x4E4F_534A;
 const CHUNK_BIN: u32 = 0x004E_4942;
+
+// A GLB is untrusted input. These limits are far above real assets; they only
+// stop a small or hostile file from asking for unbounded memory or time.
+// `docs/pbr-renderer.md` lists them.
+pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Parsed JSON takes several times its size in memory.
+pub const MAX_JSON_BYTES: usize = 256 * 1024 * 1024;
+pub const MAX_TEXTURE_DIMENSION: u32 = 16_384;
+/// Decoded RGBA8 bytes of all textures, without mipmaps.
+pub const MAX_TEXTURE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+pub const MAX_NODE_DEPTH: usize = 1024;
+/// The next three count every instance, because each node that draws a mesh
+/// copies its geometry.
+pub const MAX_PRIMITIVE_INSTANCES: usize = 1_000_000;
+pub const MAX_VERTICES: usize = 40_000_000;
+pub const MAX_INDICES: usize = 200_000_000;
+/// Largest absolute world coordinate, in metres.
+pub const MAX_COORDINATE: f32 = 1e12;
+/// Names are copied for every instance, so long ones are cut.
+const MAX_NAME_CHARS: usize = 256;
+/// Deflate cannot expand data by more than this factor.
+const MAX_DEFLATE_RATIO: u64 = 1032;
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// Packed PBR vertex uploaded to the GPU (`64 bytes`, 16-byte aligned).
 #[repr(C)]
@@ -141,7 +164,7 @@ pub struct LoadedGlbScene {
     pub triangle_count: usize,
 }
 
-/// Convert glTF Y-up `(x, y, z)` to Formora/Blender Z-up `(x, -z, y)` (determinant `+1`).
+/// Convert glTF Y-up `(x, y, z)` to Formora Z-up `(x, -z, y)` (determinant `+1`).
 #[inline]
 pub fn y_up_to_z_up_matrix() -> DMat4 {
     DMat4::from_cols_array(&[
@@ -153,12 +176,34 @@ pub fn y_up_to_z_up_matrix() -> DMat4 {
 }
 
 pub fn load_glb_file(path: &Path) -> Result<LoadedGlbScene, String> {
-    let bytes =
-        std::fs::read(path).map_err(|e| format!("Failed reading GLB {}: {e}", path.display()))?;
+    let fail = |e: std::io::Error| format!("Failed reading GLB {}: {e}", path.display());
+    // Checked before opening: opening a FIFO would block.
+    let metadata = std::fs::metadata(path).map_err(fail)?;
+    if !metadata.is_file() {
+        return Err(format!("GLB {} is not a regular file", path.display()));
+    }
+    check_file_size(metadata.len())?;
+    let mut bytes = Vec::new();
+    // `take` holds the limit if the file grows after the check.
+    std::fs::File::open(path)
+        .map_err(fail)?
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(fail)?;
     load_glb_bytes(&bytes)
 }
 
+fn check_file_size(len: u64) -> Result<(), String> {
+    if len > MAX_FILE_BYTES {
+        return Err(format!(
+            "GLB is {len} bytes; the limit is 2 GiB ({MAX_FILE_BYTES} bytes)"
+        ));
+    }
+    Ok(())
+}
+
 pub fn load_glb_bytes(bytes: &[u8]) -> Result<LoadedGlbScene, String> {
+    check_file_size(bytes.len() as u64)?;
     if bytes.len() < 12 {
         return Err("GLB truncated: shorter than 12-byte header".to_string());
     }
@@ -171,27 +216,33 @@ pub fn load_glb_bytes(bytes: &[u8]) -> Result<LoadedGlbScene, String> {
     if version != GLB_VERSION {
         return Err(format!("Unsupported GLB version: {version}"));
     }
-    if total_len > bytes.len() || total_len < 12 {
+    if total_len > bytes.len() {
         return Err(format!(
-            "Invalid GLB length header {total_len} for {} bytes",
+            "GLB truncated: header declares {total_len} bytes, file has {}",
             bytes.len()
         ));
+    }
+    if total_len < 12 {
+        return Err(format!("Invalid GLB length header {total_len}"));
     }
 
     let mut offset = 12usize;
     let mut json_slice: Option<&[u8]> = None;
     let mut bin_slice: &[u8] = &[];
 
-    while offset + 8 <= total_len {
+    while offset < total_len {
+        if total_len - offset < 8 {
+            return Err("GLB truncated: incomplete chunk header".to_string());
+        }
         let chunk_len = read_u32_le(bytes, offset)? as usize;
         let chunk_type = read_u32_le(bytes, offset + 4)?;
         let data_start = offset + 8;
-        let data_end = data_start
-            .checked_add(chunk_len)
-            .ok_or_else(|| "GLB chunk length overflow".to_string())?;
-        if data_end > total_len {
-            return Err("GLB chunk extends past declared file length".to_string());
+        if chunk_len > total_len - data_start {
+            return Err(format!(
+                "GLB chunk length {chunk_len} extends past the end of the file"
+            ));
         }
+        let data_end = data_start + chunk_len;
         match chunk_type {
             CHUNK_JSON if json_slice.is_none() => json_slice = Some(&bytes[data_start..data_end]),
             CHUNK_BIN if bin_slice.is_empty() => bin_slice = &bytes[data_start..data_end],
@@ -201,6 +252,12 @@ pub fn load_glb_bytes(bytes: &[u8]) -> Result<LoadedGlbScene, String> {
     }
 
     let json_bytes = json_slice.ok_or_else(|| "GLB missing JSON chunk".to_string())?;
+    if json_bytes.len() > MAX_JSON_BYTES {
+        return Err(format!(
+            "GLB JSON chunk is {} bytes; the limit is {MAX_JSON_BYTES}",
+            json_bytes.len()
+        ));
+    }
     let root: Value =
         serde_json::from_slice(json_bytes).map_err(|e| format!("Invalid GLB JSON: {e}"))?;
 
@@ -249,10 +306,21 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
         .map(Vec::as_slice)
         .unwrap_or(&[]);
 
+    if let Some(buffers) = root.get("buffers").and_then(Value::as_array) {
+        if buffers.iter().any(|b| b.get("uri").is_some()) {
+            return Err("external buffers (buffer uri) are not supported".to_string());
+        }
+    }
+
+    // Everything that can be refused without allocating is refused first.
+    let placements = node_placements(root, nodes_json, meshes_json)?;
+    check_geometry_budget(&placements, meshes_json, accessors, buffer_views, bin)?;
+
     // Decode each raw image bytes once, then build semantic mipmaps cleanly (normal vs sRGB vs linear).
     let mut raw_rgba_cache: HashMap<usize, (u32, u32, Vec<u8>)> = HashMap::new();
     let mut semantic_tex_cache: HashMap<(usize, u8), usize> = HashMap::new();
     let mut decoded_textures: Vec<DecodedTexture> = Vec::new();
+    let mut texture_bytes = 0u64;
 
     let mut resolve_texture =
         |tex_idx_val: Option<usize>, semantic: TextureSemantic| -> Result<Option<usize>, String> {
@@ -297,6 +365,9 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
                 .get(&img_idx)
                 .expect("inserted above")
                 .clone();
+            // One image used in two ways is decoded into two textures.
+            texture_bytes += u64::from(w) * u64::from(h) * 4;
+            check_texture_budget(texture_bytes)?;
             let mips = generate_mipmap_pyramid(w, h, rgba, semantic);
             let out_idx = decoded_textures.len();
             decoded_textures.push(DecodedTexture {
@@ -315,7 +386,7 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
         let name = m
             .get("name")
             .and_then(Value::as_str)
-            .map(str::to_string)
+            .map(short_name)
             .unwrap_or_else(|| format!("material_{idx}"));
         let pbr = m.get("pbrMetallicRoughness").unwrap_or(&Value::Null);
         let base_color_factor =
@@ -366,6 +437,21 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
             .and_then(Value::as_u64)
             .map(|v| v as usize);
 
+        let factors = [
+            metallic_factor,
+            roughness_factor,
+            normal_scale,
+            alpha_cutoff,
+        ];
+        if !factors
+            .iter()
+            .chain(&base_color_factor)
+            .chain(&emissive_factor)
+            .all(|v| v.is_finite())
+        {
+            return Err(format!("Material {idx} has a factor that is not finite"));
+        }
+
         materials.push(PbrMaterial {
             name,
             base_color_factor,
@@ -386,28 +472,16 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
         materials.push(PbrMaterial::default());
     }
 
-    // Collect `(mesh_idx, world_transform_z_up, node_name)` by traversing scene root nodes.
-    let mut placements: Vec<(usize, DMat4, String)> = Vec::new();
-    let root_nodes = scene_root_nodes(root, nodes_json);
     let y_to_z = y_up_to_z_up_matrix();
-    for node_idx in root_nodes {
-        collect_node_placements(node_idx, DMat4::IDENTITY, nodes_json, &mut placements)?;
-    }
-    if placements.is_empty() && !meshes_json.is_empty() {
-        for (idx, mesh) in meshes_json.iter().enumerate() {
-            let name = mesh
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("mesh")
-                .to_string();
-            placements.push((idx, DMat4::IDENTITY, name));
-        }
-    }
-
     let mut primitives = Vec::new();
     let mut triangle_count = 0usize;
 
-    for (mesh_idx, world_y_up, node_name) in &placements {
+    for Placement {
+        mesh: mesh_idx,
+        world: world_y_up,
+        name: node_name,
+    } in &placements
+    {
         let mesh_obj = meshes_json
             .get(*mesh_idx)
             .ok_or_else(|| format!("Mesh index {mesh_idx} out of bounds"))?;
@@ -427,47 +501,53 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
                 .get("attributes")
                 .and_then(Value::as_object)
                 .ok_or_else(|| "glTF primitive missing attributes".to_string())?;
-            let pos_acc = attrs
-                .get("POSITION")
-                .and_then(Value::as_u64)
-                .ok_or_else(|| "glTF primitive missing POSITION attribute".to_string())?
-                as usize;
-            let positions = read_vec3_accessor(accessors, buffer_views, bin, pos_acc)?;
+            let pos_acc = attribute(attrs, "POSITION")?
+                .ok_or_else(|| "glTF primitive missing POSITION attribute".to_string())?;
+            let positions =
+                accessor(accessors, buffer_views, bin, pos_acc)?.floats::<3>("POSITION")?;
             if positions.is_empty() {
                 continue;
             }
+            let count = positions.len();
 
-            let normals = match attrs.get("NORMAL").and_then(Value::as_u64) {
-                Some(acc) => Some(read_vec3_accessor(
-                    accessors,
-                    buffer_views,
-                    bin,
-                    acc as usize,
-                )?),
-                None => None,
+            // Every other attribute holds one value per position.
+            let find = |name: &str| -> Result<Option<Accessor>, String> {
+                let Some(index) = attribute(attrs, name)? else {
+                    return Ok(None);
+                };
+                let found = accessor(accessors, buffer_views, bin, index)?;
+                if found.count != count {
+                    return Err(format!(
+                        "{name} has {} values for {count} positions",
+                        found.count
+                    ));
+                }
+                Ok(Some(found))
             };
-            let uvs = match attrs.get("TEXCOORD_0").and_then(Value::as_u64) {
-                Some(acc) => read_vec2_accessor(accessors, buffer_views, bin, acc as usize)?,
-                None => vec![[0.0, 0.0]; positions.len()],
+            let normals = find("NORMAL")?
+                .map(|a| a.floats::<3>("NORMAL"))
+                .transpose()?;
+            let uvs = match find("TEXCOORD_0")? {
+                Some(a) => a.floats::<2>("TEXCOORD_0")?,
+                None => vec![[0.0, 0.0]; count],
             };
-            let colors = match attrs.get("COLOR_0").and_then(Value::as_u64) {
-                Some(acc) => read_color_accessor(accessors, buffer_views, bin, acc as usize)?,
-                None => vec![[1.0, 1.0, 1.0, 1.0]; positions.len()],
+            let colors = match find("COLOR_0")? {
+                Some(a) => a.colors()?,
+                None => vec![[1.0, 1.0, 1.0, 1.0]; count],
             };
-            let tangents_attr = match attrs.get("TANGENT").and_then(Value::as_u64) {
-                Some(acc) => Some(read_vec4_accessor(
-                    accessors,
-                    buffer_views,
-                    bin,
-                    acc as usize,
-                )?),
-                None => None,
-            };
+            let tangents_attr = find("TANGENT")?
+                .map(|a| a.floats::<4>("TANGENT"))
+                .transpose()?;
 
-            let mut indices = match prim.get("indices").and_then(Value::as_u64) {
-                Some(acc) => read_index_accessor(accessors, buffer_views, bin, acc as usize)?,
-                None => (0..positions.len() as u32).collect(),
+            let mut indices = match optional_uint(prim, "indices")? {
+                Some(i) => accessor(accessors, buffer_views, bin, i)?.indices()?,
+                None => (0..count as u32).collect(),
             };
+            if let Some(bad) = indices.iter().find(|&&i| i as usize >= count) {
+                return Err(format!(
+                    "index {bad} is outside the {count} vertex positions"
+                ));
+            }
             if indices.len() < 3 {
                 continue;
             }
@@ -489,6 +569,12 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
                 let wp = world_z_up
                     .transform_point3(DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64))
                     .as_vec3();
+                if !wp.to_array().iter().all(|v| v.abs() <= MAX_COORDINATE) {
+                    return Err(format!(
+                        "mesh {mesh_idx} has a world position that is not finite \
+                         or is beyond {MAX_COORDINATE} m"
+                    ));
+                }
                 for k in 0..3 {
                     bmin[k] = bmin[k].min(wp[k]);
                     bmax[k] = bmax[k].max(wp[k]);
@@ -496,7 +582,7 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
                 world_pos.push(wp.to_array());
             }
 
-            let mut world_normals = if let Some(ns) = &normals {
+            let world_normals = if let Some(ns) = &normals {
                 ns.iter()
                     .map(|n| {
                         let wn = norm_mat
@@ -513,10 +599,6 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
             } else {
                 compute_vertex_normals(&world_pos, &indices)
             };
-            if world_normals.len() != world_pos.len() {
-                world_normals = compute_vertex_normals(&world_pos, &indices);
-            }
-
             let world_tangents = if let Some(ts) = &tangents_attr {
                 ts.iter()
                     .enumerate()
@@ -555,14 +637,13 @@ fn parse_gltf_scene(root: &Value, bin: &[u8]) -> Result<LoadedGlbScene, String> 
                 });
             }
 
-            let material_index = prim
-                .get("material")
-                .and_then(Value::as_u64)
-                .map(|m| (m as usize).min(materials.len() - 1))
-                .unwrap_or(0);
+            let material_index = optional_uint(prim, "material")?.unwrap_or(0);
+            if material_index >= materials.len() {
+                return Err(format!("Material index {material_index} out of bounds"));
+            }
             let mat_name_l = materials[material_index].name.to_ascii_lowercase();
             let node_l = node_name.to_ascii_lowercase();
-            let is_backdrop_like = ["ocean", "sea_plane", "seaextension", "backdrop"]
+            let is_backdrop_like = ["ocean", "sea_plane", "backdrop"]
                 .iter()
                 .any(|kw| node_l.contains(kw) || mat_name_l.contains(kw));
 
@@ -625,61 +706,186 @@ fn combine_bboxes(iter: impl Iterator<Item = ([f32; 3], [f32; 3])>) -> ([f32; 3]
     (bmin, bmax)
 }
 
-fn scene_root_nodes(root: &Value, nodes: &[Value]) -> Vec<usize> {
-    if let Some(scenes) = root.get("scenes").and_then(Value::as_array) {
-        let scene_idx = root.get("scene").and_then(Value::as_u64).unwrap_or(0) as usize;
-        if let Some(list) = scenes
-            .get(scene_idx)
-            .and_then(|s| s.get("nodes"))
-            .and_then(Value::as_array)
-        {
-            return list
-                .iter()
-                .filter_map(Value::as_u64)
-                .map(|v| v as usize)
-                .collect();
-        }
-    }
-    let mut has_parent = vec![false; nodes.len()];
-    for node in nodes {
-        if let Some(children) = node.get("children").and_then(Value::as_array) {
-            for c in children.iter().filter_map(Value::as_u64) {
-                if (c as usize) < has_parent.len() {
-                    has_parent[c as usize] = true;
-                }
-            }
-        }
-    }
-    has_parent
-        .into_iter()
-        .enumerate()
-        .filter_map(|(i, p)| if !p { Some(i) } else { None })
+struct Placement {
+    mesh: usize,
+    world: DMat4,
+    name: String,
+}
+
+fn short_name(name: &str) -> String {
+    name.chars().take(MAX_NAME_CHARS).collect()
+}
+
+fn index_list(object: &Value, key: &str) -> Result<Vec<usize>, String> {
+    let Some(list) = object.get(key).and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    list.iter()
+        .map(|v| {
+            v.as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or_else(|| format!("{key} must hold non-negative integers"))
+        })
         .collect()
 }
 
-fn collect_node_placements(
-    node_idx: usize,
-    parent: DMat4,
-    nodes: &[Value],
-    out: &mut Vec<(usize, DMat4, String)>,
-) -> Result<(), String> {
-    let node = nodes
-        .get(node_idx)
-        .ok_or_else(|| format!("Node index {node_idx} out of bounds"))?;
-    let local = parse_node_transform(node);
-    let world = parent * local;
-    let name = node
-        .get("name")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .unwrap_or_else(|| format!("node_{node_idx}"));
-
-    if let Some(mesh_idx) = node.get("mesh").and_then(Value::as_u64) {
-        out.push((mesh_idx as usize, world, name));
+/// glTF requires the nodes to form a forest. Checking that once keeps the
+/// traversal linear and finite. Returns the children of every node and the
+/// nodes without a parent.
+fn node_forest(nodes: &[Value]) -> Result<(Vec<Vec<usize>>, Vec<usize>), String> {
+    let mut children = Vec::with_capacity(nodes.len());
+    let mut has_parent = vec![false; nodes.len()];
+    for node in nodes {
+        let list = index_list(node, "children")?;
+        for &child in &list {
+            let seen = has_parent
+                .get_mut(child)
+                .ok_or_else(|| format!("Node index {child} out of bounds"))?;
+            if std::mem::replace(seen, true) {
+                return Err(format!("Node {child} has more than one parent"));
+            }
+        }
+        children.push(list);
     }
-    if let Some(children) = node.get("children").and_then(Value::as_array) {
-        for c in children.iter().filter_map(Value::as_u64) {
-            collect_node_placements(c as usize, world, nodes, out)?;
+    let roots: Vec<usize> = (0..nodes.len()).filter(|&i| !has_parent[i]).collect();
+
+    let mut reached = 0usize;
+    let mut stack: Vec<(usize, usize)> = roots.iter().map(|&r| (r, 1)).collect();
+    while let Some((node, depth)) = stack.pop() {
+        if depth > MAX_NODE_DEPTH {
+            return Err(format!(
+                "node graph depth exceeds the limit of {MAX_NODE_DEPTH}"
+            ));
+        }
+        reached += 1;
+        stack.extend(children[node].iter().map(|&c| (c, depth + 1)));
+    }
+    // With one parent per node, only a cycle is unreachable from every root.
+    if reached != nodes.len() {
+        return Err("node graph contains a cycle".to_string());
+    }
+    Ok((children, roots))
+}
+
+/// The meshes to draw, in depth-first order, with their Y-up world transforms.
+fn node_placements(
+    root: &Value,
+    nodes: &[Value],
+    meshes: &[Value],
+) -> Result<Vec<Placement>, String> {
+    let (children, mut roots) = node_forest(nodes)?;
+    if let Some(scenes) = root.get("scenes").and_then(Value::as_array) {
+        let index = optional_uint(root, "scene")?.unwrap_or(0);
+        match scenes.get(index) {
+            Some(scene) if scene.get("nodes").is_some() => roots = index_list(scene, "nodes")?,
+            None if root.get("scene").is_some() => {
+                return Err(format!("Scene index {index} out of bounds"));
+            }
+            _ => {}
+        }
+    }
+
+    let mut placements = Vec::new();
+    let mut visited = vec![false; nodes.len()];
+    let mut stack: Vec<(usize, DMat4)> =
+        roots.iter().rev().map(|&r| (r, DMat4::IDENTITY)).collect();
+    while let Some((index, parent)) = stack.pop() {
+        let node = nodes
+            .get(index)
+            .ok_or_else(|| format!("Node index {index} out of bounds"))?;
+        if std::mem::replace(&mut visited[index], true) {
+            return Err(format!("Node {index} is in the scene more than once"));
+        }
+        let world = parent * parse_node_transform(node);
+        if !world.is_finite() {
+            return Err(format!("Node {index} has a transform that is not finite"));
+        }
+        if let Some(mesh) = optional_uint(node, "mesh")? {
+            let name = node
+                .get("name")
+                .and_then(Value::as_str)
+                .map(short_name)
+                .unwrap_or_else(|| format!("node_{index}"));
+            placements.push(Placement { mesh, world, name });
+        }
+        stack.extend(children[index].iter().rev().map(|&c| (c, world)));
+    }
+
+    // A file without a node that draws still shows its meshes.
+    if placements.is_empty() {
+        placements = meshes
+            .iter()
+            .enumerate()
+            .map(|(mesh, m)| Placement {
+                mesh,
+                world: DMat4::IDENTITY,
+                name: short_name(m.get("name").and_then(Value::as_str).unwrap_or("mesh")),
+            })
+            .collect();
+    }
+    Ok(placements)
+}
+
+fn attribute(
+    attributes: &serde_json::Map<String, Value>,
+    name: &str,
+) -> Result<Option<usize>, String> {
+    attributes
+        .get(name)
+        .map(|v| {
+            v.as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or_else(|| format!("{name} must be an accessor index"))
+        })
+        .transpose()
+}
+
+/// Sum what all instances would allocate, before any of it is allocated.
+fn check_geometry_budget(
+    placements: &[Placement],
+    meshes: &[Value],
+    accessors: &[Value],
+    buffer_views: &[Value],
+    bin: &[u8],
+) -> Result<(), String> {
+    let (mut primitives, mut vertices, mut indices) = (0usize, 0usize, 0usize);
+    for placement in placements {
+        let mesh = meshes
+            .get(placement.mesh)
+            .ok_or_else(|| format!("Mesh index {} out of bounds", placement.mesh))?;
+        let list = mesh
+            .get("primitives")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        primitives = primitives.saturating_add(list.len());
+        if primitives > MAX_PRIMITIVE_INSTANCES {
+            return Err(format!(
+                "scene exceeds the primitive limit of {MAX_PRIMITIVE_INSTANCES}"
+            ));
+        }
+        for primitive in list {
+            if primitive.get("mode").and_then(Value::as_u64).unwrap_or(4) != 4 {
+                continue;
+            }
+            let Some(attributes) = primitive.get("attributes").and_then(Value::as_object) else {
+                continue;
+            };
+            let Some(position) = attribute(attributes, "POSITION")? else {
+                continue;
+            };
+            let count = accessor(accessors, buffer_views, bin, position)?.count;
+            vertices = vertices.saturating_add(count);
+            if vertices > MAX_VERTICES {
+                return Err(format!("scene exceeds the vertex limit of {MAX_VERTICES}"));
+            }
+            indices = indices.saturating_add(match optional_uint(primitive, "indices")? {
+                Some(i) => accessor(accessors, buffer_views, bin, i)?.count,
+                None => count,
+            });
+            if indices > MAX_INDICES {
+                return Err(format!("scene exceeds the index limit of {MAX_INDICES}"));
+            }
         }
     }
     Ok(())
@@ -745,12 +951,31 @@ fn decode_gltf_image(
             "External/URI glTF images are not supported; expected bufferView".to_string()
         })? as usize;
     let slice = buffer_view_slice(buffer_views, bin, bv_idx)?;
+    if !slice.starts_with(PNG_SIGNATURE) {
+        return Err("only PNG images are supported; the image is not a PNG".to_string());
+    }
 
     let mut decoder = png::Decoder::new(Cursor::new(slice));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let header = decoder
+        .read_header_info()
+        .map_err(|e| format!("PNG decode error: {e}"))?;
+    let (width, height) = (header.width, header.height);
+    if width > MAX_TEXTURE_DIMENSION || height > MAX_TEXTURE_DIMENSION {
+        return Err(format!(
+            "PNG is {width}x{height}; the limit is {MAX_TEXTURE_DIMENSION} px per side"
+        ));
+    }
     let mut reader = decoder
         .read_info()
         .map_err(|e| format!("PNG decode error: {e}"))?;
+    let raw_len = reader.info().raw_row_length() as u64 * u64::from(height);
+    if raw_len > (slice.len() as u64).saturating_mul(MAX_DEFLATE_RATIO) {
+        return Err(format!(
+            "PNG data is too short to hold {width}x{height} pixels"
+        ));
+    }
+    check_texture_budget(u64::from(width) * u64::from(height) * 4)?;
     let buf_size = reader
         .output_buffer_size()
         .ok_or_else(|| "PNG buffer size overflow".to_string())?;
@@ -776,6 +1001,15 @@ fn decode_gltf_image(
         }
     };
     Ok((info.width.max(1), info.height.max(1), rgba))
+}
+
+fn check_texture_budget(bytes: u64) -> Result<(), String> {
+    if bytes > MAX_TEXTURE_BYTES {
+        return Err(format!(
+            "textures exceed the texture limit of {MAX_TEXTURE_BYTES} decoded bytes"
+        ));
+    }
+    Ok(())
 }
 
 /// Generate a full `[level_0 .. 1x1]` RGBA8 mipmap chain respecting sRGB/normal/linear semantics.
@@ -983,92 +1217,165 @@ fn fallback_tangent(n: Vec3) -> Vec3 {
     ref_axis.cross(n).normalize_or_zero()
 }
 
-struct AccessorLayout<'a> {
+/// An accessor whose every element is known to lie inside its buffer view.
+struct Accessor<'a> {
+    index: usize,
     data: &'a [u8],
     count: usize,
     stride: usize,
     component_type: u64,
+    components: usize,
     normalized: bool,
 }
 
-fn accessor_layout<'a>(
+fn optional_uint(object: &Value, key: &str) -> Result<Option<usize>, String> {
+    object
+        .get(key)
+        .map(|v| {
+            v.as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or_else(|| format!("{key} must be a non-negative integer"))
+        })
+        .transpose()
+}
+
+fn accessor<'a>(
     accessors: &[Value],
     buffer_views: &[Value],
     bin: &'a [u8],
-    acc_idx: usize,
-) -> Result<AccessorLayout<'a>, String> {
+    index: usize,
+) -> Result<Accessor<'a>, String> {
     let acc = accessors
-        .get(acc_idx)
-        .ok_or_else(|| format!("Accessor {acc_idx} out of bounds"))?;
-    let bv_idx = acc
-        .get("bufferView")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| format!("Accessor {acc_idx} missing bufferView"))? as usize;
-    let bv = buffer_views
-        .get(bv_idx)
-        .ok_or_else(|| format!("BufferView {bv_idx} out of bounds"))?;
-    let bv_offset = bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let bv_len =
-        bv.get("byteLength")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| format!("BufferView {bv_idx} missing byteLength"))? as usize;
-    let bv_end = bv_offset
-        .checked_add(bv_len)
-        .ok_or_else(|| "BufferView range overflow".to_string())?;
-    if bv_end > bin.len() {
-        return Err(format!("BufferView {bv_idx} out of BIN bounds"));
+        .get(index)
+        .ok_or_else(|| format!("Accessor {index} out of bounds"))?;
+    if acc.get("sparse").is_some() {
+        return Err(format!(
+            "Accessor {index} is sparse; sparse accessors are not supported"
+        ));
     }
+    let view_index = optional_uint(acc, "bufferView")?
+        .ok_or_else(|| format!("Accessor {index} missing bufferView"))?;
+    let view = buffer_view_slice(buffer_views, bin, view_index)?;
 
-    let acc_offset = acc.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let count = acc.get("count").and_then(Value::as_u64).unwrap_or(0) as usize;
     let component_type = acc
         .get("componentType")
         .and_then(Value::as_u64)
-        .ok_or_else(|| format!("Accessor {acc_idx} missing componentType"))?;
-    let type_str = acc.get("type").and_then(Value::as_str).unwrap_or("SCALAR");
-    let elem_size = component_byte_size(component_type)? * type_component_count(type_str)?;
-    let stride = bv
-        .get("byteStride")
-        .and_then(Value::as_u64)
-        .map(|s| s as usize)
-        .unwrap_or(elem_size);
-    if acc_offset > bv_len {
-        return Err(format!("Accessor {acc_idx} byteOffset exceeds bufferView"));
+        .ok_or_else(|| format!("Accessor {index} missing componentType"))?;
+    let components =
+        type_component_count(acc.get("type").and_then(Value::as_str).unwrap_or("SCALAR"))?;
+    let element = component_byte_size(component_type)? * components;
+    let stride = optional_uint(&buffer_views[view_index], "byteStride")?.unwrap_or(element);
+    if stride < element {
+        return Err(format!(
+            "BufferView {view_index} byteStride {stride} is smaller than its {element}-byte element"
+        ));
     }
-    let normalized = acc
-        .get("normalized")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let offset = optional_uint(acc, "byteOffset")?.unwrap_or(0);
+    let count = optional_uint(acc, "count")?.unwrap_or(0);
+    let exceeds = || format!("Accessor {index} exceeds its bufferView");
+    let data = view.get(offset..).ok_or_else(exceeds)?;
+    if count > 0 {
+        let needed = (count - 1)
+            .checked_mul(stride)
+            .and_then(|n| n.checked_add(element))
+            .ok_or_else(exceeds)?;
+        if needed > data.len() {
+            return Err(exceeds());
+        }
+    }
 
-    Ok(AccessorLayout {
-        data: &bin[bv_offset + acc_offset..bv_end],
+    Ok(Accessor {
+        index,
+        data,
         count,
         stride,
         component_type,
-        normalized,
+        components,
+        normalized: acc
+            .get("normalized")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
+}
+
+impl Accessor<'_> {
+    fn floats<const N: usize>(&self, name: &str) -> Result<Vec<[f32; N]>, String> {
+        if self.components != N {
+            return Err(format!("{name} must be VEC{N}"));
+        }
+        let size = component_byte_size(self.component_type)?;
+        let mut out = Vec::with_capacity(self.count);
+        for i in 0..self.count {
+            let mut value = [0.0f32; N];
+            for (k, slot) in value.iter_mut().enumerate() {
+                *slot = read_component_f32(
+                    self.data,
+                    i * self.stride + k * size,
+                    self.component_type,
+                    self.normalized,
+                )?;
+                if !slot.is_finite() {
+                    return Err(format!(
+                        "Accessor {} ({name}) has a value that is not finite",
+                        self.index
+                    ));
+                }
+            }
+            out.push(value);
+        }
+        Ok(out)
+    }
+
+    fn colors(&self) -> Result<Vec<[f32; 4]>, String> {
+        if self.components == 3 {
+            Ok(self
+                .floats::<3>("COLOR_0")?
+                .into_iter()
+                .map(|c| [c[0], c[1], c[2], 1.0])
+                .collect())
+        } else {
+            self.floats::<4>("COLOR_0")
+        }
+    }
+
+    fn indices(&self) -> Result<Vec<u32>, String> {
+        if self.components != 1 {
+            return Err("index accessor must be SCALAR".to_string());
+        }
+        let mut out = Vec::with_capacity(self.count);
+        for i in 0..self.count {
+            let off = i * self.stride;
+            out.push(match self.component_type {
+                5121 => u32::from(self.data[off]),
+                5123 => u32::from(read_u16_le(self.data, off)?),
+                5125 => read_u32_le(self.data, off)?,
+                other => return Err(format!("Unsupported index componentType: {other}")),
+            });
+        }
+        Ok(out)
+    }
 }
 
 fn buffer_view_slice<'a>(
     buffer_views: &[Value],
     bin: &'a [u8],
-    bv_idx: usize,
+    index: usize,
 ) -> Result<&'a [u8], String> {
-    let bv = buffer_views
-        .get(bv_idx)
-        .ok_or_else(|| format!("BufferView {bv_idx} out of bounds"))?;
-    let offset = bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let len = bv
-        .get("byteLength")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| format!("BufferView {bv_idx} missing byteLength"))? as usize;
-    let end = offset
-        .checked_add(len)
-        .ok_or_else(|| "BufferView slice overflow".to_string())?;
-    if end > bin.len() {
-        return Err(format!("BufferView {bv_idx} out of BIN bounds"));
+    let view = buffer_views
+        .get(index)
+        .ok_or_else(|| format!("BufferView {index} out of bounds"))?;
+    if optional_uint(view, "buffer")?.unwrap_or(0) != 0 {
+        return Err(format!(
+            "BufferView {index} uses an external buffer; only the BIN chunk is supported"
+        ));
     }
-    Ok(&bin[offset..end])
+    let offset = optional_uint(view, "byteOffset")?.unwrap_or(0);
+    let len = optional_uint(view, "byteLength")?
+        .ok_or_else(|| format!("BufferView {index} missing byteLength"))?;
+    offset
+        .checked_add(len)
+        .and_then(|end| bin.get(offset..end))
+        .ok_or_else(|| format!("BufferView {index} exceeds the BIN chunk"))
 }
 
 fn component_byte_size(comp: u64) -> Result<usize, String> {
@@ -1121,141 +1428,6 @@ fn read_component_f32(
         5125 => Ok(read_u32_le(slice, offset)? as f32),
         other => Err(format!("Unsupported componentType {other}")),
     }
-}
-
-fn read_vec2_accessor(
-    accessors: &[Value],
-    buffer_views: &[Value],
-    bin: &[u8],
-    acc_idx: usize,
-) -> Result<Vec<[f32; 2]>, String> {
-    let layout = accessor_layout(accessors, buffer_views, bin, acc_idx)?;
-    let csize = component_byte_size(layout.component_type)?;
-    let mut out = Vec::with_capacity(layout.count);
-    for i in 0..layout.count {
-        let base = i * layout.stride;
-        out.push([
-            read_component_f32(layout.data, base, layout.component_type, layout.normalized)?,
-            read_component_f32(
-                layout.data,
-                base + csize,
-                layout.component_type,
-                layout.normalized,
-            )?,
-        ]);
-    }
-    Ok(out)
-}
-
-fn read_vec3_accessor(
-    accessors: &[Value],
-    buffer_views: &[Value],
-    bin: &[u8],
-    acc_idx: usize,
-) -> Result<Vec<[f32; 3]>, String> {
-    let layout = accessor_layout(accessors, buffer_views, bin, acc_idx)?;
-    let csize = component_byte_size(layout.component_type)?;
-    let mut out = Vec::with_capacity(layout.count);
-    for i in 0..layout.count {
-        let base = i * layout.stride;
-        out.push([
-            read_component_f32(layout.data, base, layout.component_type, layout.normalized)?,
-            read_component_f32(
-                layout.data,
-                base + csize,
-                layout.component_type,
-                layout.normalized,
-            )?,
-            read_component_f32(
-                layout.data,
-                base + 2 * csize,
-                layout.component_type,
-                layout.normalized,
-            )?,
-        ]);
-    }
-    Ok(out)
-}
-
-fn read_vec4_accessor(
-    accessors: &[Value],
-    buffer_views: &[Value],
-    bin: &[u8],
-    acc_idx: usize,
-) -> Result<Vec<[f32; 4]>, String> {
-    let layout = accessor_layout(accessors, buffer_views, bin, acc_idx)?;
-    let csize = component_byte_size(layout.component_type)?;
-    let mut out = Vec::with_capacity(layout.count);
-    for i in 0..layout.count {
-        let base = i * layout.stride;
-        out.push([
-            read_component_f32(layout.data, base, layout.component_type, layout.normalized)?,
-            read_component_f32(
-                layout.data,
-                base + csize,
-                layout.component_type,
-                layout.normalized,
-            )?,
-            read_component_f32(
-                layout.data,
-                base + 2 * csize,
-                layout.component_type,
-                layout.normalized,
-            )?,
-            read_component_f32(
-                layout.data,
-                base + 3 * csize,
-                layout.component_type,
-                layout.normalized,
-            )?,
-        ]);
-    }
-    Ok(out)
-}
-
-fn read_color_accessor(
-    accessors: &[Value],
-    buffer_views: &[Value],
-    bin: &[u8],
-    acc_idx: usize,
-) -> Result<Vec<[f32; 4]>, String> {
-    let type_str = accessors
-        .get(acc_idx)
-        .and_then(|v| v.get("type"))
-        .and_then(Value::as_str)
-        .unwrap_or("VEC4");
-    if type_str == "VEC3" {
-        Ok(read_vec3_accessor(accessors, buffer_views, bin, acc_idx)?
-            .into_iter()
-            .map(|c| [c[0], c[1], c[2], 1.0])
-            .collect())
-    } else {
-        read_vec4_accessor(accessors, buffer_views, bin, acc_idx)
-    }
-}
-
-fn read_index_accessor(
-    accessors: &[Value],
-    buffer_views: &[Value],
-    bin: &[u8],
-    acc_idx: usize,
-) -> Result<Vec<u32>, String> {
-    let layout = accessor_layout(accessors, buffer_views, bin, acc_idx)?;
-    let mut out = Vec::with_capacity(layout.count);
-    for i in 0..layout.count {
-        let off = i * layout.stride;
-        let idx = match layout.component_type {
-            5121 => *layout
-                .data
-                .get(off)
-                .ok_or_else(|| "u8 idx OOB".to_string())? as u32,
-            5123 => read_u16_le(layout.data, off)? as u32,
-            5125 => read_u32_le(layout.data, off)?,
-            other => return Err(format!("Unsupported index componentType: {other}")),
-        };
-        out.push(idx);
-    }
-    Ok(out)
 }
 
 fn read_u16_le(slice: &[u8], offset: usize) -> Result<u16, String> {

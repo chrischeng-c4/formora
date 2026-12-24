@@ -161,7 +161,7 @@ fn sample_shadow_pcf(world_pos: vec3<f32>, geom_n: vec3<f32>, sun_dir: vec3<f32>
     var metallic = clamp(mr_sample.b * mat_u.factors.x, 0.0, 1.0);
     var roughness = clamp(mr_sample.g * mat_u.factors.y, 0.045, 1.0);
 
-    // Subtle material polish parity with Blender render_photoreal_blender.py
+    // Name-based surface hints: water and glass are smoother, terrain is rougher.
     let use_ocean_horizon = (u32(round(frame.center_and_flags.w)) & 1u) != 0u;
     let span = max(frame.eye_and_span.w, 1.0);
     if is_water {
@@ -185,8 +185,8 @@ fn sample_shadow_pcf(world_pos: vec3<f32>, geom_n: vec3<f32>, sun_dir: vec3<f32>
     let b_vec = cross(n_geom, t_vec) * in.tangent.w;
 
     let n_map = textureSample(normal_tex, base_sampler, in.uv).xyz * 2.0 - 1.0;
-    let island_water_smooth = select(1.0, 0.22, use_ocean_horizon && is_water);
-    let n_scale = mat_u.factors.z * island_water_smooth;
+    let horizon_water_smooth = select(1.0, 0.22, use_ocean_horizon && is_water);
+    let n_scale = mat_u.factors.z * horizon_water_smooth;
     let n_scaled = normalize(vec3<f32>(
         n_map.x * n_scale,
         n_map.y * n_scale,
@@ -251,7 +251,7 @@ fn sample_shadow_pcf(world_pos: vec3<f32>, geom_n: vec3<f32>, sun_dir: vec3<f32>
 
     var color = direct + ambient_diffuse + ambient_spec + mat_u.emissive.rgb;
 
-    // Island-scale atmospheric aerial perspective + seamless edge fade when --ocean-horizon is active
+    // Large-scale atmospheric aerial perspective + seamless edge fade when --ocean-horizon is active
     if use_ocean_horizon {
         let cam_dist = length(frame.eye_and_span.xyz - in.world_pos);
         let haze = clamp((cam_dist / span) * 0.032, 0.0, 0.12);

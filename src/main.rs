@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 fn usage(message: &str) -> std::process::ExitCode {
     eprintln!(
-        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID | --mesh-asset ID]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
+        "{message}\nUsage:\n  formora material schema\n  formora material inspect|sample|import --request FILE|-\n  formora model schema\n  formora model import --manifest PATH --expected-manifest-sha256 HASH --output NEW_DIRECTORY\n  formora baseline check [--root PATH] [--strict]\n  formora scene init --scene PATH [--demo-room]\n  formora scene inspect --scene PATH [--entity ID | --mesh-asset ID]\n  formora scene apply --scene PATH --request FILE|-\n  formora scene serve --scene PATH\n  formora scene schema\n  formora mcp --scene PATH [--preview] [--capture PNG]\n  formora preview --scene PATH [--capture PNG]\n  formora render --scene PATH --output PNG [--width N] [--height N]\n  formora render-glb --glb PATH --output PNG [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]\n  formora preview-glb --glb PATH [--width N] [--height N] [--azimuth DEG] [--elevation DEG] [--dist-scale F] [--lens MM] [--sun-azim DEG] [--sun-elev DEG] [--sun-intensity F] [--sky-strength F] [--exposure EV] [--ocean-horizon] [--focus-core] [--no-ssao] [--backdrop sky|studio]"
     );
     std::process::ExitCode::from(64)
 }
@@ -350,7 +350,7 @@ fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::proces
                 })
                 .unwrap_or(Ok(def))
         };
-        let run = (|| -> Result<Option<serde_json::Value>, String> {
+        let opts = (|| -> Result<RenderGlbOptions, String> {
             let backdrop = parsed
                 .get("--backdrop")
                 .map(|v| BackdropMode::parse(v))
@@ -374,6 +374,14 @@ fn glb_cli(render_mode: bool, args: impl Iterator<Item = String>) -> std::proces
                 backdrop,
                 ..Default::default()
             };
+            opts.validate()?;
+            Ok(opts)
+        })();
+        let opts = match opts {
+            Ok(v) => v,
+            Err(e) => return usage(&e),
+        };
+        let run = (|| -> Result<Option<serde_json::Value>, String> {
             if render_mode {
                 let report =
                     render_glb_png(Path::new(glb_path), Path::new(&parsed["--output"]), &opts)?;

@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use bytemuck::{Pod, Zeroable};
@@ -13,8 +13,8 @@ use winit::window::Window;
 
 use super::camera::{CameraState, FrameMatrices};
 use super::glb::{
-    AlphaMode, DecodedTexture, LoadedGlbScene, PbrVertex, TextureSamplerSpec, WrapMode,
-    load_glb_file,
+    AlphaMode, DecodedTexture, LoadedGlbScene, MAX_TEXTURE_DIMENSION, PbrVertex,
+    TextureSamplerSpec, WrapMode, load_glb_file,
 };
 use super::{BackdropMode, RenderGlbOptions, RenderGlbReport, validate_render_paths};
 
@@ -133,6 +133,8 @@ pub struct PbrGpuRenderer {
     pub width: u32,
     pub height: u32,
     pub adapter: String,
+    /// First error the device reported; wgpu would otherwise panic.
+    device_error: Arc<Mutex<Option<String>>>,
 
     // Pipelines
     shadow_pipe: wgpu::RenderPipeline,
@@ -218,7 +220,9 @@ impl PbrGpuRenderer {
 
         let adapter_limits = adapter.limits();
         let limits = wgpu::Limits {
-            max_texture_dimension_2d: adapter_limits.max_texture_dimension_2d.min(8192),
+            max_texture_dimension_2d: adapter_limits
+                .max_texture_dimension_2d
+                .min(MAX_TEXTURE_DIMENSION),
             max_buffer_size: adapter_limits.max_buffer_size.max(256 * 1024 * 1024),
             ..wgpu::Limits::default()
         };
@@ -232,6 +236,20 @@ impl PbrGpuRenderer {
             })
             .await
             .map_err(|e| format!("Failed requesting GPU device: {e}"))?;
+
+        let device_error = Arc::new(Mutex::new(None));
+        let sink = device_error.clone();
+        device.on_uncaptured_error(Box::new(move |error: wgpu::Error| {
+            if let Ok(mut first) = sink.lock() {
+                first.get_or_insert(error.to_string());
+            }
+        }));
+        let max_side = device.limits().max_texture_dimension_2d;
+        if width > max_side || height > max_side {
+            return Err(format!(
+                "render size {width}x{height} exceeds GPU limit {max_side}"
+            ));
+        }
 
         let config = surface.as_ref().map(|surf| {
             let caps = surf.get_capabilities(&adapter);
@@ -764,6 +782,7 @@ impl PbrGpuRenderer {
             width,
             height,
             adapter: adapter_name,
+            device_error,
             shadow_pipe,
             shadow_cull_pipe,
             gbuffer_pipe,
@@ -805,6 +824,16 @@ impl PbrGpuRenderer {
             _gpu_textures: Vec::new(),
             _gpu_samplers: Vec::new(),
         })
+    }
+
+    fn check_device(&self) -> Result<(), String> {
+        match self.device_error.lock() {
+            Ok(first) => match first.as_ref() {
+                Some(error) => Err(format!("GPU error: {error}")),
+                None => Ok(()),
+            },
+            Err(_) => Err("GPU error state is poisoned".to_string()),
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -917,7 +946,7 @@ impl PbrGpuRenderer {
             let is_water = ["water", "ocean", "sea", "river", "lake", "harbor", "canal"]
                 .iter()
                 .any(|k| name_l.contains(k));
-            let is_glass = ["glass", "tower", "landmark", "101"]
+            let is_glass = ["glass", "tower", "landmark"]
                 .iter()
                 .any(|k| name_l.contains(k));
             let is_terrain = ["terrain", "ground", "ortho", "dem", "park", "forest"]
@@ -1054,6 +1083,15 @@ impl PbrGpuRenderer {
         }
 
         for prim in &scene.primitives {
+            // A failed mapped-at-creation buffer panics, so check first.
+            let largest = (std::mem::size_of_val(prim.vertices.as_slice()))
+                .max(std::mem::size_of_val(prim.indices.as_slice()));
+            if largest as u64 > limits.max_buffer_size {
+                return Err(format!(
+                    "mesh '{}' needs a {largest}-byte buffer; the GPU limit is {}",
+                    prim.name, limits.max_buffer_size
+                ));
+            }
             let v_buf = self
                 .device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1407,7 +1445,7 @@ impl PbrGpuRenderer {
         let view = frame.texture.create_view(&Default::default());
         self.encode_frame(cam, opts, &view);
         frame.present();
-        Ok(())
+        self.check_device()
     }
 
     pub fn capture_png(
@@ -1494,6 +1532,15 @@ impl PbrGpuRenderer {
         drop(mapped);
         buffer.unmap();
 
+        self.check_device()?;
+        if let Some(parent) = out_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    format!("Failed creating output directory {}: {e}", parent.display())
+                })?;
+            }
+        }
+
         let file = std::fs::File::create(out_path)
             .map_err(|e| format!("Failed creating PNG {}: {e}", out_path.display()))?;
         let mut enc = png::Encoder::new(std::io::BufWriter::new(file), self.width, self.height);
@@ -1520,6 +1567,7 @@ pub fn render_glb_png(
     opts: &RenderGlbOptions,
 ) -> Result<RenderGlbReport, String> {
     let t0 = Instant::now();
+    opts.validate()?;
     validate_render_paths(glb_path, out_path)?;
     let scene = load_glb_file(glb_path)?;
     let (bmin, bmax) = if opts.focus_core {

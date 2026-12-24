@@ -109,7 +109,7 @@ fn value_noise(p: vec2<f32>) -> f32 {
         let f0 = 0.022;
         let fresnel = f0 + (1.0 - f0) * pow(1.0 - n_dot_v, 5.0);
 
-        // Linear sRGB for deep strait #0E3046 matching Blender add_ocean_horizon_plane
+        // Deep water colour #0E3046 in linear sRGB.
         let deep_albedo = vec3<f32>(0.0044, 0.0296, 0.0612);
         let sun_ndotl = max(dot(n_ocean, sun_dir), 0.0);
         let diffuse = deep_albedo * (vec3<f32>(0.22, 0.30, 0.42) + vec3<f32>(1.45, 1.38, 1.25) * sun_ndotl);

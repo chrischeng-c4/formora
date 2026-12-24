@@ -7,7 +7,7 @@
 //! - `4096x4096` directional sun shadow map with 16-tap rotated Poisson PCF
 //! - Screen-space ambient occlusion (SSAO) with edge-preserving bilateral blur
 //! - 4x MSAA `Rgba16Float` HDR pipeline + physical Rayleigh/Mie sky + analytic GGX reflections
-//! - Blender-grade AgX filmic tone mapping -> sRGB output
+//! - AgX filmic tone mapping -> sRGB output
 
 pub mod camera;
 pub mod glb;
@@ -64,7 +64,7 @@ pub struct RenderGlbOptions {
     pub dist_scale: f32,
     /// 35mm-equivalent focal length in millimetres (36mm sensor width, default `42.0`).
     pub lens_mm: f32,
-    /// Sun azimuth in degrees matching Blender's `ShaderNodeTexSky` (`135.0` = SE key light).
+    /// Sun compass bearing in degrees: `0` = +Y North, `90` = +X East (`135.0` = SE key light).
     pub sun_azim_deg: f32,
     /// Sun elevation above horizon in degrees (`24.0` = crisp architectural relief).
     pub sun_elev_deg: f32,
@@ -74,7 +74,7 @@ pub struct RenderGlbOptions {
     pub sky_strength: f32,
     /// Exposure adjustment in EV stops before AgX tone mapping (`-0.25` default).
     pub exposure: f32,
-    /// Render an expansive deep-strait water horizon plane at `z = -0.08`.
+    /// Render an wide deep-water horizon plane at `z = -0.08`.
     pub ocean_horizon: bool,
     /// Ignore giant ocean/backdrop meshes when fitting camera bounds.
     pub focus_core: bool,
@@ -109,6 +109,38 @@ impl Default for RenderGlbOptions {
     }
 }
 
+/// Largest output side. 4x MSAA HDR targets of this size already take 2 GiB.
+pub const MAX_RENDER_DIMENSION: u32 = 8192;
+
+impl RenderGlbOptions {
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, value) in [("width", self.width), ("height", self.height)] {
+            if value == 0 || value > MAX_RENDER_DIMENSION {
+                return Err(format!(
+                    "{name} must be from 1 to {MAX_RENDER_DIMENSION} pixels"
+                ));
+            }
+        }
+        for (name, value) in [
+            ("azimuth", self.azimuth_deg),
+            ("elevation", self.elevation_deg),
+            ("dist-scale", self.dist_scale),
+            ("lens", self.lens_mm),
+            ("sun-azim", self.sun_azim_deg),
+            ("sun-elev", self.sun_elev_deg),
+            ("sun-intensity", self.sun_intensity),
+            ("sky-strength", self.sky_strength),
+            ("exposure", self.exposure),
+        ] {
+            // The bound keeps camera and light matrices finite.
+            if !value.is_finite() || value.abs() > 1e6 {
+                return Err(format!("{name} must be a number from -1e6 to 1e6"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Metrics returned by [`render_glb_png`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RenderGlbReport {
@@ -126,16 +158,14 @@ pub struct RenderGlbReport {
     pub max_ndc_fill: f32,
 }
 
-/// Render a `.glb` file to PNG using the provided options, verifying paths first.
+/// Refuse a missing input, and an output that would destroy the input.
 pub fn validate_render_paths(glb_path: &Path, out_path: &Path) -> Result<(), String> {
     if !glb_path.is_file() {
         return Err(format!("Input GLB not found: {}", glb_path.display()));
     }
-    if let Some(parent) = out_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                format!("Failed creating output directory {}: {e}", parent.display())
-            })?;
+    if let (Ok(input), Ok(output)) = (glb_path.canonicalize(), out_path.canonicalize()) {
+        if input == output {
+            return Err("--output and --glb are the same file".to_string());
         }
     }
     Ok(())

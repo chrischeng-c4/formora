@@ -139,7 +139,7 @@ impl CameraState {
         let view_d = glam::dcamera::rh::view::look_at_mat4(eye_d, self.target, up_ref);
 
         let aspect = (width.max(1) as f64) / (height.max(1) as f64);
-        // Horizontal 36mm sensor fit matching Blender's `setup_camera_exact_framing`.
+        // `lens_mm` is relative to a 36 mm wide sensor, fitted horizontally.
         let tan_half_h = 18.0 / self.lens_mm.max(12.0);
         let tan_half_v = tan_half_h / aspect;
         let fov_y = 2.0 * tan_half_v.atan();
@@ -162,7 +162,7 @@ impl CameraState {
             }
         }
 
-        // Direction FROM origin TOWARD the sun matching Blender ShaderNodeTexSky convention.
+        // Direction toward the sun; the azimuth is a compass bearing from +Y.
         let s_az = (sun_azim_deg as f64).to_radians();
         let s_el = (sun_elev_deg as f64).clamp(2.0, 89.0).to_radians();
         let sun_dir_d =

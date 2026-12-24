@@ -215,6 +215,7 @@ impl ApplicationHandler<()> for ViewerApp {
 }
 
 pub fn preview_glb(glb_path: &Path, opts: &RenderGlbOptions) -> Result<(), String> {
+    opts.validate()?;
     if !glb_path.is_file() {
         return Err(format!("Input GLB not found: {}", glb_path.display()));
     }
