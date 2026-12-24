@@ -7,8 +7,12 @@ The `provenance` lane of `scripts/verify.sh` runs both checks below, and CI runs
 
 `scripts/check-provenance.sh` reads tracked files, and untracked files that Git does not ignore,
 with the extensions `.rs`, `.wgsl`, `.c`, `.cc`, `.cpp`, `.h`, `.hh`, `.hpp` and `.py`.
-A file fails when it has a GPL, LGPL, AGPL or MPL SPDX identifier, or a notice of the authors of
-Blender or of Epic Games. No path is excepted.
+A file fails when it has one of these. No path is excepted.
+
+- GPL, LGPL, AGPL or MPL anywhere on an SPDX identifier line, also as one side of an `OR`.
+- The name of a GNU General Public License or of the Mozilla Public License, as in their standard
+  header texts, also when the header wraps after `GNU ... General` or `Mozilla Public`.
+- A notice of the authors of Blender or of Epic Games.
 
 Exit code 0: no file has a notice. Exit code 1: standard error lists the files.
 

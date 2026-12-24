@@ -14,7 +14,7 @@
     "memory": "validate_bytes(raw descriptor, expected SHA, all encoded resources) before prepare. Render packet borrows immutable validated project; GPU copies checked decoded RGBA8. No filesystem access in prepare/upload/draw."
   },
   "geometry": {
-    "source": "Complete pinned bb025 source, native polygon tessellation corner-index mapping and source triangles. All authored faces; no LOD/face filtering or editing selection overlays. Any tessellation diagnostics fail. Source fields and raw bytes retained; packet is derived only.",
+    "source": "Complete validated source in Formora's own scene and mesh types, native polygon tessellation corner-index mapping and source triangles. All authored faces; no LOD/face filtering or editing selection overlays. Any tessellation diagnostics fail. Source fields and raw bytes retained; packet is derived only.",
     "per_corner_UV": "Index the original polygon/triangle corner UVs; never index by shared vertex. GPU storesf32; native f64 source remains unchanged. Native physical world transforms including parent inverse applied once.",
     "materials": "Entity override before slot. Bound image uses declared layer; unbound native material is solid base color with an internal white texel. Missing declared image/UV fails. Opaque unlit first profile: used alpha must equal1; no PBR/normal/light evaluation."
   },

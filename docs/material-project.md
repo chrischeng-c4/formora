@@ -32,7 +32,7 @@ The adapter keeps the exact source bytes. It does not save a serialized replacem
 Optional fields have the defaults that those pages state.
 Missing normals remain missing. Unused vertices and all material slots remain present.
 
-A polygon or triangle with `corner_colors` fails with `invalid_scene`.
+A polygon or triangle with `corner_colors` other than `null` fails with `invalid_scene`.
 The profiles have no vertex colors, and the render output does not read them.
 
 Units are metres in a right-handed Z-up space. Rotations are radians,
@@ -49,15 +49,18 @@ A violation fails with `invalid_scene`. The message names the field.
 
 ## Differences from the first implementation of the profiles
 
-A source gives the same results as before, with these exceptions.
+A source loads, inspects, samples, imports and renders as before, with these exceptions.
 
 | Subject | Now |
 | --- | --- |
 | `precision: "f32"` | Kept, but the calculation is always f64. A derived f32 position can differ by rounding. |
-| Triangulation | A polygon can be split along other diagonals. The covered surface and the corner attributes are the same. |
+| Triangulation | A polygon can be split along other diagonals. Each rendered corner keeps its position and UV. A planar polygon covers the same surface. |
+| Non-planar polygons | Other diagonals give another surface, with other UV values between the corners, so the rendered image can differ. This was seen with concave outlines. |
 | Corners on a straight side | They render. Before, the render step failed. |
 | Degenerate, crossing or partly collapsed polygons | The render error code is always `tessellation_diagnostic`. `tessellation_failed` no longer exists. |
 | A quaternion rotation or delta channel of four zeros | No rotation. Before, the entity had another orientation. |
+| An empty array as `authoring_context`, `object_context` or a value of `states` | Fails with `invalid_scene`. Before, it loaded. |
+| `corner_colors: null` on a polygon or triangle | Loads, as if the member were left out. Before, it failed with `invalid_scene`. |
 | Size limits | As for every [scene](scene.md), a polygon has at most 1024 corners and an entity at most 1024 ancestors. A larger source fails with `invalid_scene`. Before, it loaded. |
 | A placement outside the f64 range | The render step fails with `invalid_transform`, also when only an empty entity is placed there. |
 | Error messages | The error codes are the same. The message text for an invalid source is different. |
