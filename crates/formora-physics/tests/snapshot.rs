@@ -189,8 +189,7 @@ const MARK: &str = "state-hash:";
 fn pile_hash() -> String {
     let mut world = pile(7);
     run(&mut world, 300);
-    let hash = Sha256::digest(format!("{:?}", bits(&world)));
-    hash.iter().map(|byte| format!("{byte:02x}")).collect()
+    format!("{:x}", Sha256::digest(format!("{:?}", bits(&world))))
 }
 
 #[test]
