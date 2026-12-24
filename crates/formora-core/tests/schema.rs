@@ -183,3 +183,24 @@ fn unknown_keywords_are_found_where_they_are() {
         ]
     );
 }
+
+#[test]
+fn an_integer_fits_its_rust_type() {
+    let schema = json!({"type": "integer", "format": "uint32", "minimum": 0});
+    check(&schema, &json!(u32::MAX)).unwrap();
+    refuses(
+        &schema,
+        &json!(u64::from(u32::MAX) + 1),
+        Code::InputInvalid,
+        "",
+    );
+    let schema = json!({"type": "integer", "format": "int8"});
+    check(&schema, &json!(-128)).unwrap();
+    refuses(&schema, &json!(-129), Code::InputInvalid, "");
+    // A format that says nothing about a range.
+    check(
+        &json!({"type": "number", "format": "double"}),
+        &json!(1e300),
+    )
+    .unwrap();
+}

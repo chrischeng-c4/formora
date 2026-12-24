@@ -1,5 +1,6 @@
 //! Operations: what an agent can do, registered once. See `docs/operations.md`.
 use crate::error::{Code, Error, did_you_mean, quoted};
+use crate::files::same_file;
 use crate::scene::{Scene, SceneError};
 use crate::schema;
 use schemars::{JsonSchema, generate::SchemaSettings};
@@ -135,6 +136,12 @@ impl<'a> ExternalContext<'a> {
         self.project?.path
     }
 
+    /// Whether `path` leads to the file of the project, by any name.
+    pub fn is_project_file(&self, path: &Path) -> bool {
+        self.project_path()
+            .is_some_and(|project| same_file(project, path))
+    }
+
     pub fn warn(&mut self, warning: Warning) {
         self.warnings.push(warning);
     }
@@ -146,6 +153,10 @@ fn project_required() -> Error {
 
 /// The input and output types of an operation end here. Behind these pointers every
 /// operation has the same type, so the dispatch code exists once.
+#[expect(
+    clippy::type_complexity,
+    reason = "three aliases would only repeat these lines"
+)]
 enum Run {
     Query(Box<dyn Fn(&mut QueryContext, Value) -> Result<Value> + Send + Sync>),
     Edit(Box<dyn Fn(&mut EditContext, Value) -> Result<Value> + Send + Sync>),

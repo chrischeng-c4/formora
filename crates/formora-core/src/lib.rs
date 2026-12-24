@@ -3,9 +3,11 @@
 //!
 //! Every Formora crate can use this one, so it depends on none of them.
 pub mod error;
+pub mod files;
 pub mod json;
 pub mod mesh;
 pub mod operation;
+pub mod operations;
 pub mod scene;
 pub mod scene_store;
 pub mod schema;

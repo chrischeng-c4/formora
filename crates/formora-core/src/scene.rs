@@ -1,5 +1,8 @@
 //! Versioned scene data and transactional authoring commands.
+use crate::error::{Code, Error, quoted};
+use crate::json::pointer;
 use crate::mesh::MeshAsset;
+use crate::operation;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
@@ -24,6 +27,13 @@ impl fmt::Display for SceneError {
     }
 }
 impl std::error::Error for SceneError {}
+
+// Commands and queries have codes. Their old callers know only the message.
+impl From<Error> for SceneError {
+    fn from(error: Error) -> Self {
+        Self(error.message)
+    }
+}
 
 #[doc(hidden)]
 pub fn fail<T>(message: impl Into<String>) -> Result<T> {
@@ -232,6 +242,16 @@ pub(crate) fn valid_id(id: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
+
+/// Accepts the ID of something new. `path` is the field of the input that has it.
+pub fn check_new_id(path: &str, id: &str) -> operation::Result<()> {
+    if valid_id(id) {
+        return Ok(());
+    }
+    let message = format!("{} is not an ID", quoted(id));
+    Err(Error::new(Code::InputInvalid, path, message).hint("use 1 to 128 of A-Z a-z 0-9 _ -"))
+}
+
 fn finite(values: &[f64]) -> bool {
     values.iter().all(|n| n.is_finite())
 }
@@ -514,25 +534,27 @@ pub enum Command {
 }
 
 impl Command {
-    fn apply(&self, scene: &mut Scene) -> Result<()> {
+    /// An error has the path of the command field, for example `/id`. The scene can be half
+    /// changed after an error, so apply it to a copy.
+    pub fn apply(&self, scene: &mut Scene) -> operation::Result<()> {
         match self {
             Self::SetMeshAsset { id, asset } => {
                 scene.mesh_assets.insert(id.clone(), asset.clone());
             }
             Self::SetMeshVertices { id, positions } => {
                 if positions.is_empty() {
-                    return fail("mesh vertex edit must not be empty");
+                    let message = "mesh vertex edit must not be empty";
+                    return Err(Error::new(Code::InputInvalid, "/positions", message));
                 }
                 let asset = scene
                     .mesh_assets
                     .get_mut(id)
-                    .ok_or_else(|| SceneError(format!("unknown mesh asset: {id}")))?;
+                    .ok_or_else(|| unknown_mesh("/id", id))?;
                 for (vertex, position) in positions {
-                    *asset
-                        .vertices
-                        .get_mut(vertex)
-                        .ok_or_else(|| SceneError(format!("unknown mesh vertex: {vertex}")))? =
-                        *position;
+                    *asset.vertices.get_mut(vertex).ok_or_else(|| {
+                        let message = format!("unknown mesh vertex: {vertex}");
+                        Error::new(Code::InputInvalid, pointer("/positions", vertex), message)
+                    })? = *position;
                 }
                 if let Some(recipe) = &mut asset.recipe {
                     recipe.edited = true;
@@ -540,12 +562,13 @@ impl Command {
             }
             Self::DeleteMeshAsset { id } => {
                 if scene.mesh_assets.remove(id).is_none() {
-                    return fail(format!("unknown mesh asset: {id}"));
+                    return Err(unknown_mesh("/id", id));
                 }
             }
             Self::CreateEntity { id, entity } => {
                 if scene.entities.contains_key(id) {
-                    return fail(format!("entity exists: {id}"));
+                    let message = format!("entity exists: {id}");
+                    return Err(Error::new(Code::EntityExists, "/id", message));
                 }
                 scene.entities.insert(id.clone(), entity.clone());
             }
@@ -553,12 +576,12 @@ impl Command {
                 scene
                     .entities
                     .get_mut(id)
-                    .ok_or_else(|| SceneError(format!("unknown entity: {id}")))?
+                    .ok_or_else(|| unknown_entity("/id", id))?
                     .transform = transform.clone()
             }
             Self::DeleteEntity { id } => {
                 if scene.entities.remove(id).is_none() {
-                    return fail(format!("unknown entity: {id}"));
+                    return Err(unknown_entity("/id", id));
                 }
                 forget_placement(&mut scene.object_context, id);
             }
@@ -574,12 +597,13 @@ impl Command {
                 duration_seconds,
             } => {
                 if scene.doors.contains_key(id) {
-                    return fail(format!("door exists: {id}"));
+                    let message = format!("door exists: {id}");
+                    return Err(Error::new(Code::DoorExists, "/id", message));
                 }
                 scene
                     .entities
                     .get_mut(entity)
-                    .ok_or_else(|| SceneError(format!("unknown entity: {entity}")))?
+                    .ok_or_else(|| unknown_entity("/entity", entity))?
                     .transform
                     .rotation = (*closed_rotation).into();
                 scene.doors.insert(
@@ -602,23 +626,21 @@ impl Command {
                 scene
                     .doors
                     .get_mut(id)
-                    .ok_or_else(|| SceneError(format!("unknown door: {id}")))?
+                    .ok_or_else(|| unknown_door(id))?
                     .duration_seconds = *duration_seconds
             }
             Self::TriggerDoor { id, open } => {
-                let door = scene
-                    .doors
-                    .get_mut(id)
-                    .ok_or_else(|| SceneError(format!("unknown door: {id}")))?;
+                let door = scene.doors.get_mut(id).ok_or_else(|| unknown_door(id))?;
                 door.trigger_revision = door
                     .trigger_revision
                     .checked_add(1)
-                    .ok_or_else(|| SceneError("door trigger revision exhausted".into()))?;
+                    .ok_or_else(|| invalid("door trigger revision exhausted"))?;
                 door.target_open = *open;
             }
             Self::Advance { seconds } => {
                 if !seconds.is_finite() || *seconds < 0.0 {
-                    return fail("time step must be finite and nonnegative");
+                    let message = "time step must be finite and nonnegative";
+                    return Err(Error::new(Code::InputInvalid, "/seconds", message));
                 }
                 scene.time_seconds += seconds;
                 for door in scene.doors.values_mut() {
@@ -631,7 +653,7 @@ impl Command {
                     scene
                         .entities
                         .get_mut(&door.entity)
-                        .ok_or_else(|| SceneError("missing door entity".into()))?
+                        .ok_or_else(|| invalid("missing door entity"))?
                         .transform
                         .rotation = interpolate_rotation(
                         door.closed_rotation,
@@ -645,6 +667,26 @@ impl Command {
         }
         Ok(())
     }
+}
+
+fn invalid(message: &str) -> Error {
+    Error::new(Code::SceneInvalid, "", message)
+}
+
+pub fn unknown_entity(path: &str, id: &str) -> Error {
+    Error::new(Code::EntityNotFound, path, format!("unknown entity: {id}"))
+}
+
+pub fn unknown_mesh(path: &str, id: &str) -> Error {
+    Error::new(
+        Code::MeshNotFound,
+        path,
+        format!("unknown mesh asset: {id}"),
+    )
+}
+
+fn unknown_door(id: &str) -> Error {
+    Error::new(Code::DoorNotFound, "/id", format!("unknown door: {id}"))
 }
 
 /// Removes the saved placement of a deleted entity. Otherwise a new entity with the
