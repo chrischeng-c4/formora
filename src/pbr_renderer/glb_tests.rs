@@ -618,3 +618,16 @@ fn a_hard_link_to_the_input_is_the_same_file() {
     let error = super::validate_render_paths(&input, &link).unwrap_err();
     assert!(error.contains("same file"), "{error}");
 }
+
+#[cfg(unix)]
+#[test]
+fn an_output_that_is_not_a_regular_file_is_refused() {
+    let dir = super::test_dir::TestDir::new("special-output");
+    let input = dir.path("in.glb");
+    std::fs::write(&input, b"glTF").unwrap();
+    // The PNG is renamed over the output, which must not replace a device.
+    for output in [std::path::PathBuf::from("/dev/null"), dir.path(".")] {
+        let error = super::validate_render_paths(&input, &output).unwrap_err();
+        assert!(error.contains("not a regular file"), "{error}");
+    }
+}
