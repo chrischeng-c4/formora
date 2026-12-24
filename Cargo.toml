@@ -15,6 +15,7 @@ arboard = { version = "3.6", default-features = false }
 bytemuck = { version = "1", features = ["derive"] }
 formora-core = { path = "crates/formora-core" }
 formora-mesh = { path = "crates/formora-mesh" }
+formora-physics = { path = "crates/formora-physics" }
 formora-render = { path = "crates/formora-render" }
 fs2 = "0.4"
 glam = "0.34"

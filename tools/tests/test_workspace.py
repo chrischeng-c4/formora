@@ -12,6 +12,7 @@ ALLOWED = {
     'formora-core': set(),
     'formora-mesh': {'formora-core'},
     'formora-render': {'formora-core', 'formora-mesh'},
+    'formora-physics': {'formora-core', 'formora-mesh'},
     'formora': {'formora-core', 'formora-mesh', 'formora-render'},
 }
 WINDOW_AND_GPU = {'wgpu', 'winit', 'pollster', 'arboard'}
@@ -92,6 +93,32 @@ class Crates(unittest.TestCase):
         self.crate('formora-mesh')
         self.assertEqual(reached(self.data, 'formora-mesh') & WINDOW_AND_GPU, set())
 
+    def test_physics_reaches_no_window_or_gpu(self):
+        self.crate('formora-physics')
+        self.assertEqual(reached(self.data, 'formora-physics') & WINDOW_AND_GPU, set())
+
+    def test_physics_uses_the_deterministic_math_of_its_library(self):
+        names = {p['id']: p['name'] for p in self.data['packages']}
+        features = {names[node['id']]: node['features'] for node in self.data['resolve']['nodes']}
+        for name in ['rapier3d-f64', 'parry3d-f64']:
+            with self.subTest(name):
+                self.assertIn(name, reached(self.data, 'formora-physics'))
+                self.assertIn('enhanced-determinism', features[name])
+
+    def test_physics_calls_no_system_trigonometry(self):
+        # The system sine differs between platforms, and saved values must not.
+        for path, text in self.sources('formora-physics').items():
+            with self.subTest(path):
+                self.assertIsNone(re.search(r'(\.|f64::)(sin|cos|sin_cos|tan|asin|acos|atan2?|powf|exp|ln)\(', text))
+
+    def test_public_physics_types_do_not_name_the_library(self):
+        # So that the library can be replaced.
+        for path, text in self.sources('formora-physics').items():
+            for line in text.splitlines():
+                if line.lstrip().startswith('pub '):
+                    with self.subTest(path=path, line=line):
+                        self.assertIsNone(re.search(r'rapier|parry|nalgebra|na::', line))
+
     def test_all_features_reach_the_window_and_the_gpu(self):
         # Without this, a wrong walk over the graph would pass the tests above.
         self.assertLessEqual(WINDOW_AND_GPU, reached(self.data, 'formora'))
@@ -164,7 +191,8 @@ class Paths(unittest.TestCase):
         self.assertRegex(script, r'all_lanes=\([^)]*\bfeatures\b')
         lane = script[script.index('lane_features()'):].split('\n}')[0]
         for option in ['--no-default-features', '--features render', '--features preview',
-                       'formora-core', 'formora-mesh', 'formora-render']:
+                       'formora-core', 'formora-mesh', 'formora-render',
+                       'formora-physics']:
             with self.subTest(option):
                 self.assertIn(option, lane)
 
