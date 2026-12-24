@@ -1290,6 +1290,41 @@ fn a_selection_reports_only_its_own_data_and_the_scene() {
 }
 
 #[test]
+fn a_slot_material_that_is_not_written_is_reported() {
+    let lost = |scene: &Scene, selection: Option<&[&str]>| {
+        let selection = selection.map(ids);
+        let exported = document(scene, selection.as_deref(), MAX_OUTPUT_BYTES).unwrap();
+        let named = |w: &formora::usd::Warning| w.field == "material_slots";
+        exported
+            .warnings
+            .iter()
+            .filter(|w| named(w))
+            .map(|w| (w.code, w.id.clone()))
+            .collect::<Vec<_>>()
+    };
+    let reported = vec![("usd.ignored", Some("shape".to_owned()))];
+    let both = slots(&[Some(0), Some(1)]);
+    assert!(lost(&one_asset(both.clone(), &COLORS, None), None).is_empty());
+    // No face uses the slot of blue.
+    let unused = one_asset(slots(&[Some(0), Some(2)]), &COLORS, None);
+    assert_eq!(lost(&unused, None), reported);
+    // The entity material replaces red and blue.
+    let replaced = one_asset(both.clone(), &COLORS, Some("gold"));
+    assert_eq!(lost(&replaced, None), reported);
+    // Replacing a material by itself loses nothing.
+    let mut same = slots(&[Some(0)]);
+    same["material_slots"] = json!(["red"]);
+    assert!(lost(&one_asset(same, &COLORS, Some("red")), None).is_empty());
+    // Only the entities of the file count.
+    let mut shared = one_asset(both, &COLORS, None);
+    shared
+        .entities
+        .insert("painted".into(), asset_entity("shape", Some("gold")));
+    assert!(lost(&shared, Some(&["object"])).is_empty());
+    assert_eq!(lost(&shared, Some(&["object", "painted"])), reported);
+}
+
+#[test]
 fn the_command_returns_the_warnings() {
     let scene = unexportable();
     let project = Project::with(&scene);
@@ -1315,6 +1350,31 @@ fn the_output_size_is_bounded() {
             ("limit.exceeded", "/output")
         );
     }
+}
+
+/// Entities that share a mesh must not each cost a walk over it before the size limit
+/// is checked.
+#[test]
+fn a_shared_mesh_is_read_once_to_find_the_materials_of_a_selection() {
+    let faces: serde_json::Map<_, _> = (0..20_000)
+        .map(|i| (format!("t{i}"), triangle(["a", "b", "c"])))
+        .collect();
+    let mut scene = one_asset(
+        json!({"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]},"triangles":faces}),
+        &[],
+        None,
+    );
+    let names: Vec<_> = (0..4_000).map(|i| format!("e{i}")).collect();
+    for name in &names {
+        scene
+            .entities
+            .insert(name.clone(), asset_entity("shape", None));
+    }
+    let started = std::time::Instant::now();
+    let error = document(&scene, Some(&names), 0).unwrap_err();
+    assert_eq!(error.code, "limit.exceeded");
+    let elapsed = started.elapsed();
+    assert!(elapsed.as_secs() < 5, "{elapsed:?}");
 }
 
 #[test]
