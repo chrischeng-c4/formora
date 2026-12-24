@@ -30,7 +30,8 @@ fn scene() -> Scene {
             )]),
             material_slots: Vec::new(),
             ..Default::default()
-        },
+        }
+        .into(),
     );
     scene.entities.insert(
         "object".into(),
@@ -48,7 +49,12 @@ fn scene() -> Scene {
 }
 
 fn triangle(scene: &mut Scene) -> &mut Triangle {
-    let asset = scene.mesh_assets.get_mut("mesh").unwrap();
+    let asset = scene
+        .mesh_assets
+        .get_mut("mesh")
+        .unwrap()
+        .make_mut()
+        .unwrap();
     asset.triangles.get_mut("face").unwrap()
 }
 
@@ -79,7 +85,12 @@ fn the_face_whose_edges_round_to_the_same_value_keeps_its_corners() {
 #[test]
 fn a_face_without_three_valid_normals_and_without_area_is_left_out() {
     let mut scene = scene();
-    let asset = scene.mesh_assets.get_mut("mesh").unwrap();
+    let asset = scene
+        .mesh_assets
+        .get_mut("mesh")
+        .unwrap()
+        .make_mut()
+        .unwrap();
     asset.vertices.insert("c".into(), [0., 0., 0.]);
     assert_eq!(geometry::vertices(&scene).unwrap().len(), 3);
     triangle(&mut scene).corner_normals = None;
@@ -106,7 +117,12 @@ fn the_cache_agrees_through_changes_of_the_normals() {
 #[test]
 fn a_face_with_area_still_falls_back_to_the_flat_normal() {
     let mut scene = scene();
-    let asset = scene.mesh_assets.get_mut("mesh").unwrap();
+    let asset = scene
+        .mesh_assets
+        .get_mut("mesh")
+        .unwrap()
+        .make_mut()
+        .unwrap();
     asset.vertices.insert("a".into(), [1., 0., 0.]);
     asset.vertices.insert("b".into(), [0., 1., 0.]);
     asset.vertices.insert("c".into(), [0., 0., 0.]);

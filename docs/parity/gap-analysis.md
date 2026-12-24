@@ -4,8 +4,9 @@ State of `main` on 2026-12-24, compared with Blender 5.2.3 and Unreal Engine 5.8
 
 **The short answer: very far.** Formora has a small scene core, a CPU mesh format with polygons, a PBR renderer
 for GLB files, two simple GPU pipelines for its own data and some runtime functions that only Rust code can call.
-Two rows are done: programs can discover and call the operations (`core.scripting-api`), and run many of them as one change
-or only see what they would change (`core.batch`).
+Six rows are done: programs can discover and call the operations (`core.scripting-api`), and run many of them as one change
+or only see what they would change (`core.batch`). A project is a folder that suits version control (`project.storage`),
+made from an old file if there is one (`project.migration`), with undo on disk (`project.undo`) and safe against a crash (`project.recovery`).
 
 The data is in [capabilities.json](capabilities.json); [parity-check.md](parity-check.md) explains it.
 A row is a capability that a user would name, not one manual page, so the counts show direction, not effort.
@@ -19,7 +20,7 @@ A test keeps this table equal to the data.
 
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
-| 0.1 Operation core | 2 | 12 | 9 | 23 | 3 |
+| 0.1 Operation core | 6 | 9 | 8 | 23 | 3 |
 | 0.2 Modeling | 0 | 8 | 22 | 30 | 1 |
 | 0.3 Materials and rendering | 0 | 7 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
@@ -28,7 +29,7 @@ A test keeps this table equal to the data.
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 2 | 57 | 176 | 235 | 42 |
+| All | 6 | 54 | 175 | 235 | 42 |
 
 ## What works today
 
@@ -36,8 +37,9 @@ Everything here is partial, except the rows that are done. Much of the runtime c
 
 - **Operation core.** An agent can find, read and run every operation on the command line, and each is registered once
   (`core.cli-automation`, `core.scripting-api`). The MCP tools are still written by hand (`core.mcp`). A batch changes many things at once and `--dry-run` previews it
-  (`core.batch`). The project is one JSON file that is written atomically (`project.storage`, `project.recovery`), with undo in memory
-  (`project.undo`) and a revision check against stale edits (`project.concurrency`). Entities form a hierarchy in
+  (`core.batch`). A project is a folder with a sorted document and content-addressed assets (`project.storage`), and an old scene file becomes one
+  (`project.migration`). Each edit is saved safely against a crash (`project.recovery`) and can be undone in a later process (`project.undo`).
+  A lock and a revision check protect against stale edits (`project.concurrency`). Entities form a hierarchy in
   metres with Z up (`scene.hierarchy`, `scene.units`), can be inspected with their world placement (`scene.query`)
   and are validated on save (`validate.data`). A GPU can render one view to PNG (`render.views`).
   The code is in four crates with checked dependencies (`core.modular`); the game runtime and the importers have none yet.
@@ -74,8 +76,7 @@ In the order of the roadmap. Each version builds on the ones before it.
 
 ### 0.1 Operation core
 
-The base for every later version. Operations are not registered in one place, the project is one JSON file
-and old files cannot migrate (`project.migration`). An agent cannot rename, duplicate or group
+The base for every later version. The MCP tools are still written by hand. An agent cannot rename, duplicate or group
 (`scene.rename`, `scene.duplicate`, `scene.collections`), measure (`measure.geometry`), compare revisions
 (`diff.revisions`) or see depth, normals and object IDs (`render.aux-passes`).
 

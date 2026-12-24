@@ -5,6 +5,7 @@ use crate::operation::{
     MAX_INPUT_BYTES, Operation, Project, ProjectUse, Registry, Result, Warning, decode,
     next_revision,
 };
+use crate::project::assets::{NewAssets, is_about_asset};
 use crate::scene::Scene;
 use crate::schema;
 use schemars::JsonSchema;
@@ -58,6 +59,7 @@ pub(crate) fn run(
     registry: &Registry,
     input: Value,
     project: Project,
+    assets: &mut NewAssets,
     warnings: &mut Vec<Warning>,
 ) -> Result<(Value, Option<Scene>)> {
     let steps = decode::<Batch>(input)?.operations;
@@ -78,12 +80,12 @@ pub(crate) fn run(
         replace(&mut input, &results, &mut inputs_left).map_err(|stop| stop.error(&at))?;
         let current = Project {
             scene: scene.as_ref().unwrap_or(project.scene),
-            path: project.path,
+            ..project
         };
         let current = (operation.project() != ProjectUse::None).then_some(current);
         let warned = warnings.len();
         let (result, after) = schema::check(&operation.input_schema(), &input)
-            .and_then(|()| registry.apply(operation, input, current, warnings))
+            .and_then(|()| registry.apply(operation, input, current, assets, warnings))
             .map_err(|error| in_step(&at, error))?;
         if let Some(mut after) = after {
             // The whole batch is one change.
@@ -120,6 +122,10 @@ fn find<'a>(registry: &'a Registry, name: &str) -> Result<&'a Operation> {
 
 /// The error of a single call, with its path inside the batch.
 fn in_step(at: &str, mut error: Error) -> Error {
+    // A damaged file is not in the input.
+    if is_about_asset(&error) {
+        return error;
+    }
     error.path = match error.path.as_str() {
         "" => at.into(),
         path => format!("{at}/input{path}"),

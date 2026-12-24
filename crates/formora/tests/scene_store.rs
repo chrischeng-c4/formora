@@ -57,7 +57,7 @@ fn scene() -> Scene {
             metallic: 0.,
         },
     );
-    scene.mesh_assets.insert("mesh".into(), strip(1));
+    scene.mesh_assets.insert("mesh".into(), strip(1).into());
     scene.entities.insert("object".into(), instance("mesh"));
     scene
 }
@@ -81,7 +81,7 @@ fn text(store: &SceneStore) -> String {
 
 /// Where a mesh value lives. A copy of the mesh would move it.
 fn address(store: &SceneStore) -> *const [f64; 3] {
-    &store.scene().mesh_assets["mesh"].vertices["a0"]
+    &store.scene().mesh_assets["mesh"].get().unwrap().vertices["a0"]
 }
 
 type Stamps = (
@@ -178,7 +178,7 @@ fn settings_entities_meshes_and_materials_can_all_change() {
                 .into_values()
                 .map(|t| ("second".to_owned(), t))
                 .collect(),
-            mesh_assets: BTreeMap::from([("more".into(), Some(strip(2)))]),
+            mesh_assets: BTreeMap::from([("more".into(), Some(strip(2).into()))]),
             materials: BTreeMap::from([(
                 "glass".into(),
                 Some(store.scene().materials["paint"].clone()),
@@ -227,10 +227,12 @@ fn a_rejected_update_restores_values_and_stamps_without_copying_meshes() {
     let mut candidate = store.scene().clone();
     candidate
         .mesh_assets
-        .insert("unused".into(), broken.clone());
+        .insert("unused".into(), broken.clone().into());
     let unused_alone = candidate.validate().unwrap_err();
     let mut update = moved(5.);
-    update.mesh_assets.insert("unused".into(), Some(broken));
+    update
+        .mesh_assets
+        .insert("unused".into(), Some(broken.into()));
     update.materials.insert("paint".into(), None);
     update.revision = Some(9);
     update.annotations = Some(vec![Annotation {
@@ -267,14 +269,15 @@ fn every_scene_rule_still_applies_to_updates() {
                 .insert("object".into(), Some(s.entities["object"].clone()));
         },
         |s, u| {
-            let asset = s.mesh_assets.get_mut("mesh").unwrap();
+            let asset = s.mesh_assets.get_mut("mesh").unwrap().make_mut().unwrap();
             asset.recipe = Some(
                 serde_json::from_value(
                     json!({"primitive": {}, "max_components": 8, "edited": false}),
                 )
                 .unwrap(),
             );
-            u.mesh_assets.insert("mesh".into(), Some(asset.clone()));
+            u.mesh_assets
+                .insert("mesh".into(), Some(asset.clone().into()));
         },
     ];
     for case in cases {
@@ -402,14 +405,14 @@ fn store_vertices_and_transforms_equal_the_raw_results_after_each_change() {
     check(&store, &mut cache);
     store
         .apply(SceneUpdate {
-            mesh_assets: BTreeMap::from([("mesh".into(), Some(strip(3)))]),
+            mesh_assets: BTreeMap::from([("mesh".into(), Some(strip(3).into()))]),
             ..Default::default()
         })
         .unwrap();
     assert_eq!(check(&store, &mut cache).len(), 9);
     // Mixing raw and store calls on one cache must not reuse old data.
     let mut raw = store.scene().clone();
-    raw.mesh_assets.insert("mesh".into(), strip(2));
+    raw.mesh_assets.insert("mesh".into(), strip(2).into());
     assert_eq!(cache.vertices(&raw).unwrap().len(), 6);
     assert_eq!(check(&store, &mut cache).len(), 9);
     let other = SceneStore::new(scene()).unwrap();
@@ -450,11 +453,20 @@ fn median(mut run: impl FnMut()) -> Duration {
 fn world_transforms_of_a_store_do_not_scan_the_meshes() {
     let mut big = scene();
     for i in 0..8 {
-        big.mesh_assets.insert(format!("m{i}"), strip(500));
+        big.mesh_assets.insert(format!("m{i}"), strip(500).into());
     }
     let store = SceneStore::new(big).unwrap();
+    // A scene remembers which meshes it has checked. These are new each time.
+    let mut unchecked: Vec<_> = (0..5).map(|_| store.scene().clone()).collect();
+    for mesh in unchecked
+        .iter_mut()
+        .flat_map(|s| s.mesh_assets.values_mut())
+    {
+        mesh.make_mut().unwrap();
+    }
     let raw = median(|| {
-        std::hint::black_box(geometry::world_transforms(store.scene()).unwrap());
+        let scene = unchecked.pop().unwrap();
+        std::hint::black_box(geometry::world_transforms(&scene).unwrap());
     });
     let owned = median(|| {
         std::hint::black_box(geometry::world_transforms_store(&store).unwrap());

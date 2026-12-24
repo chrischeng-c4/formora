@@ -84,10 +84,13 @@ fn main() {
         let total_ms = start.elapsed().as_secs_f64() * 1000.;
         assert_eq!(session.scene(), &restored);
         assert_eq!(
-            restored.mesh_assets["grid"].vertices["v_50_50"],
+            restored.mesh_assets["grid"].get().unwrap().vertices["v_50_50"],
             [50., 50., 0.5]
         );
-        assert_eq!(restored.mesh_assets["grid"].triangles, asset.triangles);
+        assert_eq!(
+            restored.mesh_assets["grid"].get().unwrap().triangles,
+            asset.triangles
+        );
         let passed = validation_ms <= 250. && total_ms <= 2000.;
         runs.push(json!({"run":run+1,"validation_ms":validation_ms,"create_edit_save_reload_ms":total_ms,"passed":passed}));
     }

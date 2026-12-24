@@ -1,7 +1,7 @@
 //! Images, diagnostics and material projects as operations. See `docs/operations.md`.
 use crate::headless::{DiagnoseRequest, diagnose};
 use crate::material_project::{self as project, Failure, Query, Receipt, Success};
-use crate::scene::Scene;
+use crate::scene::{EntityKind, Geometry, Scene};
 use formora_core::error::{Code, Error};
 use formora_core::operation::{
     ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
@@ -96,7 +96,10 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
 struct Diagnosis(Value);
 
 fn diagnose_scene(cx: &mut QueryContext, input: DiagnoseRequest) -> Result<Diagnosis> {
-    Ok(Diagnosis(diagnose(cx.scene()?, &input)))
+    let scene = cx.scene()?;
+    // A damaged file is not a finding about the scene, so it has its own error.
+    scene.read_meshes()?;
+    Ok(Diagnosis(diagnose(scene, &input)))
 }
 
 // ---- images ----
@@ -157,7 +160,7 @@ struct RenderImage {
     /// The PNG file to write.
     #[schemars(length(min = 1))]
     output: PathBuf,
-    /// Replace an existing output. The project file is never replaced.
+    /// Replace an existing output. Nothing in the project folder is ever replaced.
     #[serde(default)]
     overwrite: bool,
     /// Pixels, from 16 to 4096.
@@ -182,9 +185,10 @@ struct Image {
 
 fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
     check_size([("width", input.width), ("height", input.height)], 16, 4096)?;
-    if cx.is_project_file(&input.output) {
-        let message = "the output is the project file, which is never replaced";
-        return Err(Error::new(Code::InputInvalid, "/output", message));
+    if cx.is_in_project(&input.output) {
+        let message = "the output is in the project folder, where nothing else is written";
+        return Err(Error::new(Code::InputInvalid, "/output", message)
+            .hint("choose a place outside the project"));
     }
     check_output(&input.output, input.overwrite)?;
     // The parent of a plain file name is empty and means the current folder.
@@ -198,7 +202,18 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
             Error::new(Code::RenderFailed, "/output", message).hint("make the folder first")
         );
     }
-    let gpu = draw_scene(cx.scene()?, &input)?;
+    let scene = cx.scene()?;
+    // The renderer has no code for a damaged asset.
+    for entity in scene.entities.values() {
+        if let EntityKind::Mesh {
+            geometry: Geometry::Asset { id },
+            ..
+        } = &entity.content
+        {
+            scene.mesh(id)?;
+        }
+    }
+    let gpu = draw_scene(scene, &input)?;
     Ok(Image {
         output: input.output,
         width: input.width,

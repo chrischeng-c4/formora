@@ -69,7 +69,8 @@ A project is a folder, for example `chair.formora/`:
 
 A save writes new files, syncs them, and then replaces `project.json`. A crash leaves the old or the new state, never a mixture.
 One process writes at a time, and it holds the lock only during a write. Reading takes no lock.
-`formora serve` keeps a project in memory and accepts requests on standard input or a local socket that only the user can open. It opens no network port. Old schema versions migrate on load, and each migration has a test with a real old file.
+[Project](project.md) has the exact layout, the limits and the reasons.
+`formora serve` keeps a project in memory and accepts requests on standard input or a local socket that only the user can open. It opens no network port. `project.migrate` turns the old scene file into a folder, and each migration has a test with a real old file.
 
 Conventions: metres, right-handed, Z up, radians in files with explicit `_degrees` fields where a person writes them, f64 for authoring data and f32 on the GPU.
 
@@ -103,7 +104,8 @@ Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib)
 |---|---|---|
 | `operation`, `error`, `schema` | `formora-core` | The registry, the error codes and the check of an input. Every crate registers through them. |
 | `operations` | each crate | The operations of that crate. The one in `formora` also calls the registration of each crate and generates the reference. |
-| `project`, `command_line` | `formora` | Reading, locking and saving the project of a call, and the commands made from the registry. Only a frontend does either. |
+| `project` | `formora-core` | The project folder: document, assets, history, lock and migration. The command line, MCP and `serve` use the same code. |
+| `command_line` | `formora` | The commands made from the registry. Only a frontend parses arguments. |
 | `files` | `formora-core` | Whether two paths are one file. Every writer of an output needs it. |
 | `json`, `transforms`, `scene_store` | `formora-core` | Every crate reads scenes, places entities and refuses duplicate keys. `json` also holds `Flag`, a JSON boolean with one permitted value. |
 | `scene` | `formora-core` | The document, its validation, commands and undo |

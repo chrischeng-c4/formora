@@ -137,11 +137,13 @@ fn from_axis_angle(axis: [f64; 3], radians: f64) -> DQuat {
 }
 
 pub(crate) fn from_euler(angles: [f64; 3], order: EulerOrder) -> DQuat {
-    let [x, y, z] = [
-        DQuat::from_rotation_x(angles[0]),
-        DQuat::from_rotation_y(angles[1]),
-        DQuat::from_rotation_z(angles[2]),
-    ];
+    // Not the functions of the system: an operation saves the result, and they differ
+    // between platforms in the last digit.
+    let [(sin_x, cos_x), (sin_y, cos_y), (sin_z, cos_z)] =
+        angles.map(|angle| libm::sincos(angle * 0.5));
+    let x = DQuat::from_xyzw(sin_x, 0.0, 0.0, cos_x);
+    let y = DQuat::from_xyzw(0.0, sin_y, 0.0, cos_y);
+    let z = DQuat::from_xyzw(0.0, 0.0, sin_z, cos_z);
     // The rightmost factor acts first.
     match order {
         EulerOrder::Xyz => z * y * x,

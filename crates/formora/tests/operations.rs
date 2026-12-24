@@ -3,7 +3,7 @@ use formora::operation::{Effect, Operation, ProjectUse};
 use formora::operations::{reference, registry};
 use formora::scene::Scene;
 use formora::schema::check;
-use formora::session::Session;
+use formora_core::files::FileLock;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::Write as _;
@@ -16,6 +16,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 mod contract;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+
+/// The project of [`Workspace::room`], and that of [`Workspace::empty`].
+const ROOM: &str = "room.formora";
+const NEW: &str = "new.formora";
 
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir(to).unwrap();
@@ -45,19 +49,47 @@ impl Workspace {
         Self(path)
     }
 
-    /// With the empty project `new.json`.
+    /// With an empty project.
     fn empty() -> Self {
         let workspace = Self::new();
-        Scene::default().save(&workspace.path("new.json")).unwrap();
+        workspace.store(NEW, &json!(Scene::default()));
         workspace
     }
 
-    /// With the demo room as `room.json`.
+    /// With the demo room as a project, and as the scene file `room.json` of the old commands.
     fn room() -> Self {
         let workspace = Self::new();
         let room = formora::scene::room_demo().unwrap();
         room.save(&workspace.path("room.json")).unwrap();
+        workspace.store(ROOM, &json!(room));
         workspace
+    }
+
+    /// Makes or replaces a project. The scene has no mesh asset, and it can break a rule.
+    /// The document is written here and not by `project.init`, so that these tests do not
+    /// depend on it. This is all that a project needs.
+    fn store(&self, project: &str, scene: &Value) {
+        let mut document = scene.clone();
+        assert!(document.get("mesh_assets").is_none());
+        document["schema_version"] = json!(2);
+        std::fs::create_dir_all(self.path(project)).unwrap();
+        std::fs::write(self.document_path(project), document.to_string()).unwrap();
+    }
+
+    fn document_path(&self, project: &str) -> PathBuf {
+        self.path(project).join("project.json")
+    }
+
+    /// The exact bytes of the document of a project.
+    fn stored(&self, project: &str) -> Vec<u8> {
+        std::fs::read(self.document_path(project)).unwrap()
+    }
+
+    /// Holds the lock of a project as another writer does.
+    /// It ends with the value: closing the file is not enough while another test starts a
+    /// process, which has the file open for a moment.
+    fn lock(&self, project: &str) -> FileLock {
+        FileLock::take(&self.path(project).join(".lock")).unwrap()
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -68,8 +100,16 @@ impl Workspace {
         std::fs::read(self.path(name)).unwrap()
     }
 
-    fn scene(&self, name: &str) -> Scene {
-        Scene::load(&self.path(name)).unwrap()
+    /// The scene of a project, with its meshes.
+    #[track_caller]
+    fn scene(&self, project: &str) -> Scene {
+        let answer = self.run("scene.inspect", project, &json!({}));
+        serde_json::from_value(answer["result"]["scene"].clone()).unwrap()
+    }
+
+    /// The scene of the old commands.
+    fn old_scene(&self) -> Scene {
+        Scene::load(&self.path("room.json")).unwrap()
     }
 
     fn formora(&self, arguments: &[&str], input: &[u8]) -> Output {
@@ -164,7 +204,7 @@ impl Workspace {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
                     collect(&path, files);
-                } else if path.extension().is_none_or(|e| e != "lock") {
+                } else if !path.to_str().unwrap().ends_with("lock") {
                     let content = std::fs::read(&path).unwrap();
                     files.insert((path, content));
                 }
@@ -205,14 +245,17 @@ fn run_example(operation: &Operation, index: usize) -> bool {
     let example = &operation.examples()[index];
     let workspace = Workspace::empty();
     for step in &example.after {
-        workspace.run(&step.operation, "new.json", &step.input);
+        workspace.run(&step.operation, NEW, &step.input);
     }
     assert_eq!(check(&operation.input_schema(), &example.input), Ok(()));
     let mut arguments = vec!["ops", "run", name, "--input", "-"];
-    if operation.project() != ProjectUse::None {
-        arguments.extend(["--project", "new.json"]);
+    let makes_project = json!(operation.project()) == "new";
+    if makes_project {
+        arguments.extend(["--project", "made.formora"]);
+    } else if operation.project() != ProjectUse::None {
+        arguments.extend(["--project", NEW]);
     }
-    let before = workspace.read("new.json");
+    let before = workspace.stored(NEW);
     let output = workspace.formora(&arguments, example.input.to_string().as_bytes());
     let answer: Value = serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|error| panic!("{name}: {error}: {output:?}"));
@@ -226,14 +269,17 @@ fn run_example(operation: &Operation, index: usize) -> bool {
     assert_eq!(answer["operation"], name);
     assert!(answer["warnings"].is_array());
     assert_eq!(check(&operation.output_schema(), &answer["result"]), Ok(()));
-    if operation.effect() == Effect::Edit {
+    if makes_project {
+        let made = workspace.scene("made.formora");
+        assert_eq!(answer["revision"], made.revision);
+    } else if operation.effect() == Effect::Edit {
         let revision = serde_json::from_slice::<Value>(&before).unwrap()["revision"].clone();
         let expected = revision.as_u64().unwrap() + 1;
         assert_eq!(answer["revision"], expected);
-        assert_eq!(workspace.scene("new.json").revision, expected);
+        assert_eq!(workspace.scene(NEW).revision, expected);
     } else {
         assert!(
-            workspace.read("new.json") == before,
+            workspace.stored(NEW) == before,
             "{name} changed the project"
         );
     }
@@ -427,11 +473,7 @@ fn an_unknown_operation_gets_the_closest_name() {
             .unwrap()
             .contains("scene.create")
     );
-    let answer = workspace.answer(
-        &["ops", "run", "scene.creat", "--project", "room.json"],
-        b"",
-        1,
-    );
+    let answer = workspace.answer(&["ops", "run", "scene.creat", "--project", ROOM], b"", 1);
     assert_eq!(answer["operation"], "scene.creat");
     assert_eq!(answer["error"]["code"], "op.not_found");
     assert_eq!(answer["error"]["path"], "/operation");
@@ -549,13 +591,13 @@ fn flags_and_json_make_the_same_project() {
     for (name, value, arguments) in &steps {
         let (domain, verb) = name.split_once('.').unwrap();
         let verb = verb.replace('_', "-");
-        let command = [&[domain, &verb, "--project", "new.json"], &arguments[..]].concat();
+        let command = [&[domain, &verb, "--project", NEW], &arguments[..]].concat();
         let answer = flags.ok(&command);
-        assert_eq!(answer, input.run(name, "new.json", value), "{name}");
+        assert_eq!(answer, input.run(name, NEW, value), "{name}");
         assert_eq!(answer["operation"], *name);
-        assert!(flags.read("new.json") == input.read("new.json"), "{name}");
+        assert!(flags.stored(NEW) == input.stored(NEW), "{name}");
     }
-    let scene = flags.scene("new.json");
+    let scene = flags.scene(NEW);
     assert_eq!(scene.revision, steps.len() as u64);
     assert_eq!(scene.annotations[0].text, "12,5 {x}");
     assert!(!scene.doors["door"].target_open);
@@ -572,7 +614,7 @@ fn a_list_of_texts_is_separated_by_commas() {
             "usd",
             "export",
             "--project",
-            "room.json",
+            ROOM,
             "--output",
             file,
             "--ids",
@@ -598,7 +640,7 @@ fn input_comes_from_the_argument_a_file_or_standard_input_and_flags_replace_fiel
             "scene",
             "create",
             "--project",
-            "new.json",
+            NEW,
             "--input",
             source,
             "--id",
@@ -609,7 +651,7 @@ fn input_comes_from_the_argument_a_file_or_standard_input_and_flags_replace_fiel
         let answer = workspace.answer(&arguments, stdin.as_bytes(), 0);
         assert_eq!(answer["result"], json!({"id": id}));
         // A flag replaces the whole field.
-        let entity = json!(workspace.scene("new.json").entities[id]);
+        let entity = json!(workspace.scene(NEW).entities[id]);
         assert_eq!(
             entity["content"]["geometry"]["size"],
             json!([1.0, 2.0, 3.0])
@@ -624,16 +666,16 @@ fn a_field_too_many_changes_nothing() {
     let workspace = Workspace::room();
     let unknown = "input.unknown_field";
     let input = json!({"id": "a", "kind": "empty", "colour": 1});
-    workspace.run_error("scene.create", "room.json", &input, unknown, "/colour");
+    workspace.run_error("scene.create", ROOM, &input, unknown, "/colour");
     let input = json!({"id": "a", "knid": "empty"});
-    let error = workspace.run_error("scene.create", "room.json", &input, unknown, "/knid");
+    let error = workspace.run_error("scene.create", ROOM, &input, unknown, "/knid");
     assert!(error["hint"].as_str().unwrap().contains("kind"), "{error}");
     let transform = json!({"translation": [0, 0, 0], "rotation": [0, 0, 0, 1], "scal": [1, 1, 1]});
     let input = json!({"id": "floor", "transform": transform});
     let path = "/transform/scal";
-    workspace.run_error("scene.set_transform", "room.json", &input, unknown, path);
+    workspace.run_error("scene.set_transform", ROOM, &input, unknown, path);
     let input = json!({"seconds": 1, "a/b": 1});
-    workspace.run_error("scene.advance", "room.json", &input, unknown, "/a~1b");
+    workspace.run_error("scene.advance", ROOM, &input, unknown, "/a~1b");
 }
 
 #[test]
@@ -729,17 +771,11 @@ fn a_wrong_value_names_its_field() {
         ),
         ("scene.advance", json!({"seconds": null}), "/seconds"),
     ] {
-        workspace.run_error(name, "room.json", &input, invalid, path);
+        workspace.run_error(name, ROOM, &input, invalid, path);
     }
     let full = json!({"translation": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]});
     let input = json!({"id": "floor", "scale": [1, 1, 1], "transform": full});
-    workspace.run_error(
-        "scene.set_transform",
-        "room.json",
-        &input,
-        invalid,
-        "/transform",
-    );
+    workspace.run_error("scene.set_transform", ROOM, &input, invalid, "/transform");
     // The same through a flag.
     for (flag, value, path) in [
         ("--size", "1,x,1", "/size/1"),
@@ -750,7 +786,7 @@ fn a_wrong_value_names_its_field() {
             "scene",
             "create",
             "--project",
-            "room.json",
+            ROOM,
             "--id",
             "a",
             "--kind",
@@ -877,20 +913,18 @@ fn an_unknown_target_names_its_field() {
             "",
         ),
     ] {
-        workspace.run_error(name, "room.json", &input, code, path);
+        workspace.run_error(name, ROOM, &input, code, path);
     }
 }
 
 #[test]
 fn a_message_never_repeats_a_long_name() {
     let workspace = Workspace::room();
-    let mut room = workspace.scene("room.json");
     let mesh = json!({"vertices": {"a": [0, 0, 0], "b": [1, 0, 0], "c": [0, 1, 0]},
         "triangles": {"f": {"vertices": ["a", "b", "c"], "uv_layers": {}, "corner_normals": null,
             "material_slot": null}}, "material_slots": []});
-    room.mesh_assets
-        .insert("seat".into(), serde_json::from_value(mesh).unwrap());
-    room.save(&workspace.path("room.json")).unwrap();
+    let seat = json!({"mesh": "seat", "asset": mesh});
+    workspace.run("mesh.set_asset", ROOM, &seat);
     let long = "x".repeat(100_000);
     let turn = json!([0, 0, 0, 1]);
     for (name, input) in [
@@ -924,7 +958,7 @@ fn a_message_never_repeats_a_long_name() {
         ("annotation.add", json!({"text": "a", "entity": long})),
         ("usd.export", json!({"output": "a.usda", "ids": [long]})),
     ] {
-        let arguments = ["ops", "run", name, "--project", "room.json", "--input", "-"];
+        let arguments = ["ops", "run", name, "--project", ROOM, "--input", "-"];
         let error = workspace.error(&arguments, input.to_string().as_bytes());
         let message = error["message"].as_str().unwrap();
         assert!(message.contains("xxx"), "{name}: {message}");
@@ -939,7 +973,7 @@ fn a_message_never_repeats_a_long_name() {
         "vertices": ["a", "b", long], "uv_layers": {}, "corner_normals": null, "material_slot": null
     }}});
     let input = json!({"mesh": "seat", "asset": asset});
-    let error = workspace.run_error("mesh.set_asset", "room.json", &input, "scene.invalid", "");
+    let error = workspace.run_error("mesh.set_asset", ROOM, &input, "scene.invalid", "");
     let message = error["message"].as_str().unwrap();
     assert!(message.contains("xxx") && message.len() < 1100, "{message}");
     let repeated = format!(r#"{{"{long}": 1, "{long}": 2}}"#);
@@ -951,7 +985,7 @@ fn a_message_never_repeats_a_long_name() {
 #[test]
 fn a_wrong_command_line_exits_with_64() {
     let workspace = Workspace::room();
-    let project = ["--project", "room.json"];
+    let project = ["--project", ROOM];
     for (arguments, word) in [
         (vec!["ops"], "ops"),
         (vec!["ops", "explode"], "explode"),
@@ -967,12 +1001,9 @@ fn a_wrong_command_line_exits_with_64() {
             vec!["ops", "run", "scene.create", "--input", "{}"],
             "--project",
         ),
+        (vec!["model", "schema", "--project", ROOM], "--project"),
         (
-            vec!["model", "schema", "--project", "room.json"],
-            "--project",
-        ),
-        (
-            vec!["ops", "run", "model.schema", "--project", "room.json"],
+            vec!["ops", "run", "model.schema", "--project", ROOM],
             "--project",
         ),
         (vec!["ops", "run", "ops.list", "--limit", "1"], "--limit"),
@@ -1022,7 +1053,7 @@ fn a_wrong_command_line_exits_with_64() {
 #[test]
 fn bad_input_documents_have_a_code() {
     let workspace = Workspace::room();
-    let arguments = ["scene", "create", "--project", "room.json", "--input"];
+    let arguments = ["scene", "create", "--project", ROOM, "--input"];
     let with = |source: &str, stdin: &[u8]| {
         let error = workspace.error(&[&arguments[..], &[source]].concat(), stdin);
         (
@@ -1054,7 +1085,7 @@ fn bad_input_documents_have_a_code() {
 fn an_input_has_at_most_16_mib() {
     const LIMIT: usize = 16 * 1024 * 1024;
     let workspace = Workspace::empty();
-    let arguments = ["scene", "create", "--project", "new.json", "--input", "-"];
+    let arguments = ["scene", "create", "--project", NEW, "--input", "-"];
     let mut input = br#"{"id":"a","kind":"empty"}"#.to_vec();
     input.resize(LIMIT + 1, b' ');
     let error = workspace.error(&arguments, &input);
@@ -1082,7 +1113,7 @@ fn random_bytes_never_panic() {
         "run",
         "scene.create",
         "--project",
-        "room.json",
+        ROOM,
         "--input",
         "-",
     ];
@@ -1109,45 +1140,50 @@ fn random_bytes_never_panic() {
     }
 }
 
-// ---- the project file ----
+// ---- the project ----
 
 #[test]
 fn a_project_that_cannot_be_used_has_a_code() {
     let workspace = Workspace::room();
-    let scene = json!(workspace.scene("room.json"));
-    let mut broken = scene.clone();
-    broken["active_camera"] = json!("ghost");
-    let mut future = scene;
-    future["surprise"] = json!(1);
-    for (name, text) in [
-        ("text.json", "not JSON".to_owned()),
-        ("empty.json", String::new()),
-        ("list.json", "[]".to_owned()),
-        ("surprise.json", future.to_string()),
-        ("broken.json", broken.to_string()),
+    let document: Value = serde_json::from_slice(&workspace.stored(ROOM)).unwrap();
+    let changed = |field: &str, value: Value| {
+        let mut document = document.clone();
+        document[field] = value;
+        document.to_string()
+    };
+    for (project, text) in [
+        ("text", "not JSON".to_owned()),
+        ("blank", String::new()),
+        ("list", "[]".to_owned()),
+        ("surprise", changed("surprise", json!(1))),
+        ("later", changed("schema_version", json!(3))),
+        ("broken", changed("active_camera", json!("ghost"))),
     ] {
-        std::fs::write(workspace.path(name), text).unwrap();
+        std::fs::create_dir(workspace.path(project)).unwrap();
+        std::fs::write(workspace.document_path(project), text).unwrap();
     }
-    for (file, code) in [
-        ("absent.json", "project.not_found"),
-        ("absent/room.json", "project.not_found"),
-        ("text.json", "project.corrupt"),
-        ("empty.json", "project.corrupt"),
-        ("list.json", "project.corrupt"),
-        ("surprise.json", "project.corrupt"),
-        ("broken.json", "scene.invalid"),
+    for (project, code) in [
+        ("absent", "project.not_found"),
+        ("absent/room", "project.not_found"),
+        // A folder without a document, a file, and something in a file.
+        ("model", "project.not_found"),
+        ("room.json", "project.not_found"),
+        ("room.json/room", "project.not_found"),
+        ("text", "project.corrupt"),
+        ("blank", "project.corrupt"),
+        ("list", "project.corrupt"),
+        ("surprise", "project.corrupt"),
+        ("later", "schema.unsupported_version"),
+        ("broken", "scene.invalid"),
     ] {
-        workspace.run_error("scene.inspect", file, &json!({}), code, "");
-        workspace.run_error("scene.advance", file, &json!({"seconds": 1}), code, "");
+        workspace.run_error("scene.inspect", project, &json!({}), code, "");
+        workspace.run_error("scene.advance", project, &json!({"seconds": 1}), code, "");
     }
-    assert!(!workspace.path("absent.json").exists());
-    // The lock is a file beside the project, so nothing may make one for a folder.
-    workspace.run_error("scene.inspect", "model", &json!({}), "project.io", "");
-    let input = json!({"seconds": 1});
-    workspace.run_error("scene.advance", "model", &input, "project.io", "");
-    assert!(!workspace.path(".model.formora.lock").exists());
+    // Nothing may make a lock where there is no project.
+    assert!(!workspace.path("absent").exists());
+    assert!(!workspace.path("model/.lock").exists());
     // This operation exists to say what is broken.
-    let arguments = ["scene", "diagnose", "--project", "broken.json"];
+    let arguments = ["scene", "diagnose", "--project", "broken"];
     let answer = workspace.answer(&arguments, b"", 2);
     assert_eq!(answer["ok"], true);
     assert_eq!(answer["result"]["passed"], false);
@@ -1158,12 +1194,12 @@ fn a_project_that_cannot_be_used_has_a_code() {
 #[test]
 fn an_edit_waits_for_no_lock_and_a_query_needs_none() {
     let workspace = Workspace::room();
-    let session = Session::open(&workspace.path("room.json")).unwrap();
+    let lock = workspace.lock(ROOM);
     let input = json!({"seconds": 1});
-    workspace.run_error("scene.advance", "room.json", &input, "project.locked", "");
-    workspace.run("scene.inspect", "room.json", &json!({"id": "floor"}));
-    drop(session);
-    workspace.run("scene.advance", "room.json", &input);
+    workspace.run_error("scene.advance", ROOM, &input, "project.locked", "");
+    workspace.run("scene.inspect", ROOM, &json!({"id": "floor"}));
+    drop(lock);
+    workspace.run("scene.advance", ROOM, &input);
 }
 
 // ---- what exists became operations ----
@@ -1278,14 +1314,14 @@ fn each_scene_command_has_an_operation_with_the_same_effect() {
     ];
     let (old, new) = (Workspace::room(), Workspace::room());
     for (command, name, input) in &steps {
-        let revision = old.scene("room.json").revision;
+        let revision = new.scene(ROOM).revision;
         let request = json!({"expected_revision": revision, "commands": [command]}).to_string();
         let arguments = ["scene", "apply", "--scene", "room.json", "--request", "-"];
         old.answer(&arguments, request.as_bytes(), 0);
-        let answer = new.run(name, "room.json", input);
+        let answer = new.run(name, ROOM, input);
         assert_eq!(answer["revision"], revision + 1);
         assert!(
-            old.read("room.json") == new.read("room.json"),
+            old.old_scene() == new.scene(ROOM),
             "{name} does not do the same as {command}"
         );
     }
@@ -1303,7 +1339,7 @@ fn a_new_entity_has_the_documented_defaults() {
     let asset = json!({"vertices": {}, "triangles": {}, "material_slots": []});
     workspace.run(
         "mesh.set_asset",
-        "new.json",
+        NEW,
         &json!({"mesh": "none", "asset": asset}),
     );
     for (kind, content) in [
@@ -1333,10 +1369,10 @@ fn a_new_entity_has_the_documented_defaults() {
         if kind == "mesh" {
             input["mesh"] = json!("none");
         }
-        let answer = workspace.run("scene.create", "new.json", &input);
+        let answer = workspace.run("scene.create", NEW, &input);
         assert_eq!(answer["result"], json!({"id": input["id"]}));
         assert_eq!(
-            json!(workspace.scene("new.json").entities[input["id"].as_str().unwrap()]),
+            json!(workspace.scene(NEW).entities[input["id"].as_str().unwrap()]),
             json!({
                 "name": input["id"], "parent": null, "content": content,
                 "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0]}
@@ -1349,12 +1385,12 @@ fn a_new_entity_has_the_documented_defaults() {
 fn set_transform_keeps_what_the_input_leaves_out() {
     let workspace = Workspace::empty();
     let create = json!({"id": "a", "kind": "empty", "translation": [1, 2, 3], "scale": [2, 2, 2]});
-    workspace.run("scene.create", "new.json", &create);
+    workspace.run("scene.create", NEW, &create);
     // A quarter turn about X, then one about Y, each with s = c = sqrt(1/2):
     // (0,s,0,c) * (s,0,0,c) = (cs, sc, -ss, cc) = (0.5, 0.5, -0.5, 0.5).
     let input = json!({"id": "a", "rotation_euler_degrees": [90, 90, 0]});
-    workspace.run("scene.set_transform", "new.json", &input);
-    let scene = workspace.scene("new.json");
+    workspace.run("scene.set_transform", NEW, &input);
+    let scene = workspace.scene(NEW);
     let transform = &scene.entities["a"].transform;
     assert_eq!(transform.translation, [1.0, 2.0, 3.0]);
     assert_eq!(transform.scale, [2.0; 3]);
@@ -1367,7 +1403,7 @@ fn set_transform_keeps_what_the_input_leaves_out() {
         );
     }
     // Without a field to change it is still one step.
-    let answer = workspace.run("scene.set_transform", "new.json", &json!({"id": "a"}));
+    let answer = workspace.run("scene.set_transform", NEW, &json!({"id": "a"}));
     assert_eq!(answer["revision"], 3);
 }
 
@@ -1386,13 +1422,13 @@ fn a_mesh_with_a_crossing_polygon_is_saved_with_a_warning() {
         "material_slots": []
     });
     let input = json!({"mesh": "bow", "asset": asset});
-    let answer = workspace.run("mesh.set_asset", "new.json", &input);
+    let answer = workspace.run("mesh.set_asset", NEW, &input);
     assert_eq!(answer["result"], json!({"mesh": "bow"}));
     let warnings = answer["warnings"].as_array().unwrap();
     assert_eq!(warnings.len(), 1);
     assert_eq!(warnings[0]["code"], "mesh.self_intersecting_polygon");
     assert_eq!(warnings[0]["path"], "/mesh_assets/bow/polygons/face");
-    assert!(workspace.scene("new.json").mesh_assets.contains_key("bow"));
+    assert!(workspace.scene(NEW).mesh_assets.contains_key("bow"));
 }
 
 #[test]
@@ -1415,7 +1451,7 @@ fn old_and_new_command_lines_live_side_by_side() {
         "scene",
         "inspect",
         "--project",
-        "room.json",
+        ROOM,
         "--id",
         "door_panel",
         "--world",
@@ -1424,10 +1460,13 @@ fn old_and_new_command_lines_live_side_by_side() {
     assert_eq!(new["result"], old);
     assert_eq!(new["revision"], old["revision"]);
     let old = workspace.answer(&["scene", "diagnose", "--scene", "room.json"], b"", 0);
-    let new = workspace.ok(&["scene", "diagnose", "--project", "room.json"]);
+    let new = workspace.ok(&["scene", "diagnose", "--project", ROOM]);
     assert_eq!(new["result"], old);
-    for (flag, output) in [("--scene", "old.usda"), ("--project", "new.usda")] {
-        workspace.ok(&["usd", "export", flag, "room.json", "--output", output]);
+    for (flag, source, output) in [
+        ("--scene", "room.json", "old.usda"),
+        ("--project", ROOM, "new.usda"),
+    ] {
+        workspace.ok(&["usd", "export", flag, source, "--output", output]);
     }
     assert!(workspace.read("old.usda") == workspace.read("new.usda"));
 }
@@ -1435,7 +1474,7 @@ fn old_and_new_command_lines_live_side_by_side() {
 #[test]
 fn an_export_never_replaces_the_project() {
     let workspace = Workspace::room();
-    std::fs::rename(workspace.path("room.json"), workspace.path("room.usda")).unwrap();
+    std::fs::rename(workspace.path(ROOM), workspace.path("room.usda")).unwrap();
     let input = json!({"output": "room.usda", "overwrite": true});
     workspace.run_error(
         "usd.export",
@@ -1552,7 +1591,7 @@ fn a_picture_has_a_bounded_size_and_never_replaces_a_file_unasked() {
         let input = input.to_string();
         let mut arguments = vec!["ops", "run", name, "--input", &input];
         if name == "render.image" {
-            arguments.extend(["--project", "room.json"]);
+            arguments.extend(["--project", ROOM]);
         }
         workspace.error(&arguments, b"")["code"]
             .as_str()
@@ -1591,13 +1630,7 @@ fn a_picture_has_a_bounded_size_and_never_replaces_a_file_unasked() {
 fn a_picture_needs_the_folder_of_its_output() {
     let workspace = Workspace::room();
     let input = json!({"output": "nowhere/a.png"});
-    let error = workspace.run_error(
-        "render.image",
-        "room.json",
-        &input,
-        "render.failed",
-        "/output",
-    );
+    let error = workspace.run_error("render.image", ROOM, &input, "render.failed", "/output");
     assert!(error["message"].as_str().unwrap().contains("nowhere"));
     assert_ne!(error["hint"], "");
 }
@@ -1608,10 +1641,7 @@ fn pictures_are_drawn_offscreen() {
     let workspace = Workspace::room();
     let size = ["--width", "64", "--height", "48", "--output"];
     for (command, output) in [
-        (
-            vec!["render", "image", "--project", "room.json"],
-            "image.png",
-        ),
+        (vec!["render", "image", "--project", ROOM], "image.png"),
         (vec!["render", "glb", "--file", "triangle.glb"], "glb.png"),
     ] {
         let arguments = [&command[..], &size, &[output]].concat();
@@ -1645,13 +1675,10 @@ fn a_picture_never_replaces_its_source() {
     let workspace = Workspace::room();
     let overwrite = ["--overwrite", "--output"];
     for (command, output) in [
+        (vec!["render", "image", "--project", ROOM], ROOM),
         (
-            vec!["render", "image", "--project", "room.json"],
-            "room.json",
-        ),
-        (
-            vec!["render", "image", "--project", "room.json"],
-            "./model/../room.json",
+            vec!["render", "image", "--project", ROOM],
+            "./model/../room.formora/project.json",
         ),
         (
             vec!["render", "glb", "--file", "triangle.glb"],
@@ -1673,10 +1700,10 @@ fn a_picture_never_replaces_its_source() {
 #[test]
 fn a_flag_accepts_the_forms_of_its_field() {
     let workspace = Workspace::empty();
-    let create = ["scene", "create", "--project", "new.json", "--kind", "cube"];
+    let create = ["scene", "create", "--project", NEW, "--kind", "cube"];
     let with = |id: &str, more: &[&str]| {
         workspace.ok(&[&create[..], &["--id", id], more].concat());
-        json!(workspace.scene("new.json").entities[id])
+        json!(workspace.scene(NEW).entities[id])
     };
     let list = with("a", &["--size", "4,3,0.1", "--translation", "-1,0,2e-1"]);
     assert_eq!(list["content"]["geometry"]["size"], json!([4.0, 3.0, 0.1]));
@@ -1702,14 +1729,7 @@ fn a_flag_accepts_the_forms_of_its_field() {
     }
 
     // A flag alone is true, and it does not take the next flag as its value.
-    let export = [
-        "usd",
-        "export",
-        "--project",
-        "new.json",
-        "--output",
-        "a.usda",
-    ];
+    let export = ["usd", "export", "--project", NEW, "--output", "a.usda"];
     workspace.ok(&export);
     workspace.ok(&[&export[..], &["--overwrite", "--ids", "a"]].concat());
     let refused = workspace.error(&[&export[..], &["--overwrite", "false"]].concat(), b"");
@@ -1749,8 +1769,8 @@ fn help_is_text_on_every_level() {
 #[test]
 fn the_export_warns_with_a_path_into_the_scene() {
     let workspace = Workspace::room();
-    let answer = workspace.run("usd.export", "room.json", &json!({"output": "room.usda"}));
-    let scene = json!(workspace.scene("room.json"));
+    let answer = workspace.run("usd.export", ROOM, &json!({"output": "room.usda"}));
+    let scene = json!(workspace.scene(ROOM));
     let warnings = answer["warnings"].as_array().unwrap();
     assert!(!warnings.is_empty());
     for warning in warnings {

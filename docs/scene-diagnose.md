@@ -4,7 +4,7 @@
 It needs no GPU and no window. It does not write any file and takes no writer lock.
 
 ```sh
-formora scene diagnose --project PATH [--geometry] [--world] [--width N] [--height N]    # the operation
+formora scene diagnose --project FOLDER [--geometry] [--world] [--width N] [--height N]    # the operation
 formora scene diagnose --scene PATH [--geometry] [--world] [--width N] [--height N]      # the report alone
 ```
 
@@ -20,7 +20,8 @@ The MCP tool is `scene_diagnose`. It reads the open scene. The Rust function is
 | `width` | `--width N` | 1280 | Image width in pixels, for the camera |
 | `height` | `--height N` | 800 | Image height in pixels |
 
-The CLI also reads a scene that is not valid, so that you can find out why.
+The CLI also reads a scene that is not valid, so that you can find out why. A damaged asset is not a finding:
+the operation fails with [`project.corrupt`](project.md#errors).
 
 ## Report
 

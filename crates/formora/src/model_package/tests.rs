@@ -104,15 +104,15 @@ fn preserves_source_bytes_signed_zero_unused_vertices_and_all_slots() {
         (-0.0f64).to_bits()
     );
     assert_eq!(
-        decoded.mesh_assets["mesh"].vertices["unused"][0].to_bits(),
+        decoded.mesh_assets["mesh"].get().unwrap().vertices["unused"][0].to_bits(),
         (-0.0f64).to_bits()
     );
     assert_eq!(
-        decoded.mesh_assets["mesh"].vertices["unused"][1].to_bits(),
+        decoded.mesh_assets["mesh"].get().unwrap().vertices["unused"][1].to_bits(),
         1.0000000000000002f64.to_bits()
     );
     assert_eq!(
-        decoded.mesh_assets["mesh"].triangles["face"].corner_normals,
+        decoded.mesh_assets["mesh"].get().unwrap().triangles["face"].corner_normals,
         None
     );
 }

@@ -62,7 +62,7 @@ fn all_original_polygons_keep_exact_corner_mapping_and_source_bytes() {
                 panic!()
             };
             faces.insert(id.clone());
-            let poly = &project.scene.mesh_assets[&src.mesh].polygons[id];
+            let poly = &project.scene.mesh_assets[&src.mesh].get().unwrap().polygons[id];
             assert_eq!(
                 src.vertex_ids,
                 src.corners.map(|c| poly.vertices[c].clone())
@@ -77,8 +77,21 @@ fn all_original_polygons_keep_exact_corner_mapping_and_source_bytes() {
     assert_eq!(project.resource_bytes("uv_panel.scene.json"), Some(SOURCE));
     assert_eq!(project.resource_bytes("four-colors.png"), Some(PNG));
     assert_eq!(project.project_bytes(), PROJECT);
-    assert_eq!(project.scene.mesh_assets["mesh_mesh"].polygons.len(), 6);
-    assert!(project.scene.mesh_assets["mesh_mesh"].triangles.is_empty());
+    assert_eq!(
+        project.scene.mesh_assets["mesh_mesh"]
+            .get()
+            .unwrap()
+            .polygons
+            .len(),
+        6
+    );
+    assert!(
+        project.scene.mesh_assets["mesh_mesh"]
+            .get()
+            .unwrap()
+            .triangles
+            .is_empty()
+    );
 }
 
 #[test]
@@ -233,7 +246,7 @@ fn source_world_transform_is_applied_once_and_gpu_data_is_derived() {
     );
     let scene = RenderScene::from_project(&p).unwrap();
     let src = &scene.batches()[0].sources()[0];
-    let local = p.scene.mesh_assets[&src.mesh].vertices[&src.vertex_ids[0]];
+    let local = p.scene.mesh_assets[&src.mesh].get().unwrap().vertices[&src.vertex_ids[0]];
     assert_eq!(
         scene.batches()[0].vertices()[0].position,
         [

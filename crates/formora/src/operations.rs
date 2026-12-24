@@ -6,14 +6,14 @@ use crate::operation::{
     Effect, ExternalContext, Operation, ProjectUse, QueryContext, RegistrationError, Registry,
     Result, Warning,
 };
-use crate::scene::{unknown_entity, unknown_mesh};
+use crate::scene::{EntityKind, Geometry, Scene, unknown_entity, unknown_mesh};
 use crate::session::InspectRequest;
 use crate::usd::{self, ExportRequest, Exported};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Calls the registration function of each crate.
 pub fn registry() -> std::result::Result<Registry, RegistrationError> {
@@ -120,6 +120,17 @@ fn inspect(cx: &mut QueryContext, input: Inspect) -> Result<Inspection> {
         world: input.world,
         tessellate: input.tessellate,
     };
+    // The answer of the request has no place for the code of a damaged asset.
+    match (&request.entity, &request.mesh_asset) {
+        // This also checks each mesh. The registry passed over those that nobody had read.
+        (None, None) => scene
+            .mesh_assets
+            .keys()
+            .try_for_each(|id| scene.mesh(id).map(drop))?,
+        (None, Some(id)) => drop(scene.mesh(id)?),
+        (Some(id), _) if request.world => read_mesh_of(scene, id)?,
+        (Some(_), _) => {}
+    }
     // What is left is a placement that is too large for a number.
     let document = request
         .inspect(scene)
@@ -127,10 +138,26 @@ fn inspect(cx: &mut QueryContext, input: Inspect) -> Result<Inspection> {
     Ok(Inspection(document))
 }
 
+fn read_mesh_of(scene: &Scene, entity: &str) -> Result<()> {
+    if let EntityKind::Mesh {
+        geometry: Geometry::Asset { id },
+        ..
+    } = &scene.entities[entity].content
+    {
+        scene.mesh(id)?;
+    }
+    Ok(())
+}
+
 // ---- usd.export ----
 
 fn export_usd(cx: &mut ExternalContext, input: ExportRequest) -> Result<Exported> {
-    let (exported, warnings) = usd::write(cx.scene()?, cx.project_path(), &input).map_err(|e| {
+    if cx.is_in_project(Path::new(&input.output)) {
+        let message = "the output is in the project folder, where nothing else is written";
+        return Err(Error::new(Code::UsdOutputIsSource, "/output", message)
+            .hint("choose a place outside the project"));
+    }
+    let (exported, warnings) = usd::write(cx.scene()?, None, &input).map_err(|e| {
         let code = Code::from_name(e.code).expect("the export makes its errors from codes");
         // These paths lead into the scene, not into the input.
         let in_scene = matches!(code, Code::SceneInvalid | Code::UsdValueOutOfRange);
@@ -282,6 +309,7 @@ pub fn reference(registry: &Registry) -> String {
         let project = match operation.project() {
             ProjectUse::Required => "Needs `--project`.",
             ProjectUse::Unchecked => "Needs `--project`, which can break the rules of the format.",
+            ProjectUse::New => "Makes the folder that `--project` names.",
             ProjectUse::None => "Works without a project.",
         };
         line(format!("Effect: {}. {project}\n", effect(operation)));
@@ -291,13 +319,17 @@ pub fn reference(registry: &Registry) -> String {
         for (i, example) in operation.examples().iter().enumerate() {
             let project = match operation.project() {
                 ProjectUse::None => "",
-                _ => " --project room.json",
+                _ => " --project room.formora",
             };
             if i != 0 {
                 line(String::new());
             }
             for step in &example.after {
-                line(call(&step.operation, " --project room.json", &step.input));
+                line(call(
+                    &step.operation,
+                    " --project room.formora",
+                    &step.input,
+                ));
             }
             line(call(operation.name(), project, &example.input));
         }

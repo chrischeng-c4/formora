@@ -6,11 +6,11 @@ the editable source. The USD file is a static copy for other programs. Formora c
 ## Operation
 
 ```sh
-formora usd export --project PATH --output FILE.usda [--ids a,b] [--overwrite true]
+formora usd export --project FOLDER --output FILE.usda [--ids a,b] [--overwrite true]
 ```
 
-`--scene PATH` in place of `--project PATH` is the old form. This page describes its output. The warnings of the new form have
-`code`, `message` and `path`, and the [errors of the project file](operations.md#errors) replace `scene.unreadable`.
+`--scene PATH`, with a scene file, in place of `--project FOLDER` is the old form. This page describes its output. The warnings of the new form have
+`code`, `message` and `path`, and the [errors of the project](project.md#errors) replace `scene.unreadable`.
 
 The MCP tool is `usd_export`. It exports the scene of the `formora mcp --scene PATH` session.
 
@@ -62,7 +62,7 @@ The counts describe the file. A mesh asset that two entities use counts twice.
 | `entity.not_found` | `/ids/N` | No entity has this ID |
 | `usd.invalid_request` | `/ids` | The list of IDs is empty |
 | `usd.unsupported_format` | `/output` | The output does not end in `.usda`. `.usdc` and `.usdz` are not written. |
-| `usd.output_is_source` | `/output` | The output is the scene file: the same path, a link to it, or another spelling of its name. `overwrite` does not change this. |
+| `usd.output_is_source` | `/output` | The output is the scene file: the same path, a link to it, or another spelling of its name. With `--project` it is every place inside the folder. `overwrite` does not change this. |
 | `usd.output_exists` | `/output` | The output exists and `overwrite` is not `true` |
 | `usd.write_failed` | `/output` | The file system refused the write, for example because the folder does not exist |
 | `usd.value_out_of_range` | the element | A number is too large for a USD `float` |

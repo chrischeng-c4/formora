@@ -127,7 +127,7 @@ fn cli_import_reopens_exact_source_and_rejects_existing_output() {
         1.0000000000000002f64.to_bits()
     );
     assert_eq!(
-        reopened.mesh_assets["mesh"].triangles["face"].corner_normals,
+        reopened.mesh_assets["mesh"].get().unwrap().triangles["face"].corner_normals,
         None
     );
     assert_eq!(first["counts"]["vertices"], 4);

@@ -416,7 +416,9 @@ fn one_asset(value: Value, materials: &[(&str, [f64; 4])], entity_material: Opti
     for (id, color) in materials {
         scene.materials.insert((*id).into(), material(*color));
     }
-    scene.mesh_assets.insert("shape".into(), asset(value));
+    scene
+        .mesh_assets
+        .insert("shape".into(), asset(value).into());
     scene
         .entities
         .insert("object".into(), asset_entity("shape", entity_material));
@@ -1197,7 +1199,9 @@ fn unexportable() -> Scene {
     scene
         .entities
         .insert("copy".into(), asset_entity("shape", None));
-    scene.mesh_assets.insert("unused".into(), asset(l_shape()));
+    scene
+        .mesh_assets
+        .insert("unused".into(), asset(l_shape()).into());
     scene.entities.insert(
         "eye".into(),
         entity(

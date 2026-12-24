@@ -125,7 +125,7 @@
    "version": "0.1",
    "title": "Project storage in a form that suits version control",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Packed Data",
     "url": "https://docs.blender.org/manual/en/5.2/files/blend/packed_data.html"
@@ -134,18 +134,27 @@
     "feature": "Source Control Inside Unreal Editor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/using-source-control-in-the-unreal-editor?application_version=5.8"
    },
-   "today": "crates/formora-core/src/scene.rs writes one JSON file atomically. crates/formora/src/session.rs has a lock file.",
-   "gap": "A project folder, content-addressed assets and a project.json with stable order.",
+   "today": "A project is a folder: project.json in one sorted text form, large data in files with the name of their SHA-256, and the undo history apart from both. The same edits give the same files.",
+   "gap": "",
    "issue": 127,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "project.info",
+    "project.init"
+   ],
+   "tests": [
+    "crates/formora/tests/project.rs::the_document_has_one_form_and_keeps_every_number",
+    "crates/formora/tests/project.rs::a_mesh_is_an_asset_with_the_name_of_its_content",
+    "crates/formora/tests/project.rs::the_same_operations_make_the_same_files",
+    "crates/formora/tests/project.rs::a_folder_with_only_the_document_and_the_assets_is_a_project",
+    "crates/formora/tests/project.rs::a_changed_byte_in_an_asset_is_found"
+   ]
   },
   {
    "id": "project.migration",
    "version": "0.1",
    "title": "Compatibility and migration of old files",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Compatibility",
     "url": "https://docs.blender.org/manual/en/5.2/files/blend/compatibility.html"
@@ -154,35 +163,52 @@
     "feature": "Core Redirects",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/core-redirects-in-unreal-engine?application_version=5.8"
    },
-   "today": "schema_version accepts only 1.",
-   "gap": "Migrate v1 to v2 automatically. Reject newer versions clearly.",
+   "today": "project.migrate makes a project from a scene file of version 1, which stays as it is. A project or file of another version is refused with schema.unsupported_version before anything else is read.",
+   "gap": "",
    "issue": 127,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "project.migrate"
+   ],
+   "tests": [
+    "crates/formora/tests/project.rs::a_migrated_room_is_exactly_the_old_one",
+    "crates/formora/tests/project.rs::contexts_of_the_source_program_survive_the_migration",
+    "crates/formora/tests/project.rs::a_file_that_cannot_be_migrated_makes_no_project",
+    "crates/formora/tests/project.rs::another_schema_version_is_named_before_anything_else"
+   ]
   },
   {
    "id": "project.undo",
    "version": "0.1",
    "title": "Undo and redo",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Undo & Redo",
     "url": "https://docs.blender.org/manual/en/5.2/interface/undo_redo.html"
    },
    "unreal": null,
-   "today": "The Editor in crates/formora-core/src/scene.rs has undo in memory only. Each step stores the whole Scene.",
-   "gap": "Saved to disk, redo, a history list and a size limit.",
+   "today": "history.undo and history.redo go through saved edits and batches, also in a new process. history.list shows them. 1000 steps and 256 MiB are kept.",
+   "gap": "",
    "issue": 127,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "history.list",
+    "history.redo",
+    "history.undo"
+   ],
+   "tests": [
+    "crates/formora/tests/project.rs::fifty_random_edits_are_undone_and_done_again_by_new_processes",
+    "crates/formora/tests/project.rs::undo_goes_several_steps_and_a_new_edit_ends_what_could_be_done_again",
+    "crates/formora/tests/project.rs::a_batch_is_one_step_and_contains_none_of_these_operations",
+    "crates/formora/tests/project.rs::the_list_has_the_newest_step_first",
+    "crates/formora-core/src/project/tests.rs::the_files_of_the_history_stay_below_the_limit"
+   ]
   },
   {
    "id": "project.recovery",
    "version": "0.1",
    "title": "Recovery after a crash",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Recovering Data",
     "url": "https://docs.blender.org/manual/en/5.2/troubleshooting/recover.html"
@@ -191,11 +217,23 @@
     "feature": "Recovery Hub",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/recovery-hub-in-unreal-engine?application_version=5.8"
    },
-   "today": "A temporary file is written first and then renamed.",
-   "gap": "Crash safety and tests for writes of several files.",
+   "today": "Every edit is saved, and a crash leaves the project before or after it with the undo history that fits. The tests stop a save at each write, sync, rename and removal.",
+   "gap": "",
    "issue": 127,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "batch.run",
+    "history.redo",
+    "history.undo",
+    "project.init",
+    "project.migrate"
+   ],
+   "tests": [
+    "crates/formora-core/src/project/tests.rs::a_crash_at_any_step_of_a_save_leaves_the_old_or_the_new_project",
+    "crates/formora-core/src/project/tests.rs::a_crash_leaves_no_new_project_or_a_complete_one",
+    "crates/formora-core/src/project/tests.rs::a_disk_that_fails_once_gives_an_error_only_if_nothing_changed",
+    "crates/formora-core/src/project/tests.rs::everything_is_synced_before_the_document_is_replaced",
+    "crates/formora/tests/project.rs::a_project_works_without_its_history"
+   ]
   },
   {
    "id": "project.concurrency",

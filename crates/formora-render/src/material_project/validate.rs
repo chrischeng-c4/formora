@@ -1,4 +1,5 @@
 use super::*;
+use crate::mesh::MeshHandle;
 use crate::scene::{EntityKind, Geometry, Scene};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -206,7 +207,8 @@ fn check_bindings(project: &Project, scene: &Scene) -> Result<(), Failure> {
             material,
         } = &entity.content
         {
-            let Some(mesh) = scene.mesh_assets.get(id) else {
+            // The rules of the scene are checked later.
+            let Some(Ok(mesh)) = scene.mesh_assets.get(id).map(MeshHandle::get) else {
                 continue;
             };
             let faces = mesh
@@ -253,7 +255,7 @@ const MAX_CONTEXT_BYTES: usize = 1 << 20;
 /// the editor context, which the scene keeps as it is, has a bounded structure.
 fn check_profile(scene: &Scene) -> Result<(), Failure> {
     let fail = |message: String| Failure::new(ErrorCode::InvalidScene, "scene", message);
-    for (id, mesh) in &scene.mesh_assets {
+    for (id, mesh) in scene.loaded_meshes() {
         let mut polygons = mesh.polygons.iter();
         let mut triangles = mesh.triangles.iter();
         if let Some(face) = polygons
@@ -353,7 +355,7 @@ fn check_closure(project: &Project, scene: &Scene) -> Result<(), Failure> {
             }
         }
     }
-    for m in scene.mesh_assets.values() {
+    for (_, m) in scene.loaded_meshes() {
         materials.extend(m.material_slots.iter().filter_map(Option::as_deref));
     }
     let definitions: BTreeSet<_> = scene.materials.keys().map(String::as_str).collect();
@@ -401,15 +403,13 @@ impl PreparedProject {
             mesh_assets: self.scene.mesh_assets.len(),
             polygons: self
                 .scene
-                .mesh_assets
-                .values()
-                .map(|m| m.polygons.len())
+                .loaded_meshes()
+                .map(|(_, m)| m.polygons.len())
                 .sum(),
             triangles: self
                 .scene
-                .mesh_assets
-                .values()
-                .map(|m| m.triangles.len())
+                .loaded_meshes()
+                .map(|(_, m)| m.triangles.len())
                 .sum(),
             images: self
                 .decoded
@@ -453,7 +453,7 @@ impl PreparedProject {
             else {
                 return Err(invalid());
             };
-            let mesh = &self.scene.mesh_assets[id];
+            let mesh = self.scene.mesh(id).map_err(|_| invalid())?;
             let slot = match &query.face {
                 Face::Polygon { id } => mesh.polygons.get(id).ok_or_else(invalid)?.material_slot,
                 Face::Triangle { id } => mesh.triangles.get(id).ok_or_else(invalid)?.material_slot,

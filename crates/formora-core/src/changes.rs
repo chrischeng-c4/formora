@@ -16,12 +16,12 @@ pub fn between(before: &Value, after: &Value) -> Value {
     let mut fields = Vec::new();
     for name in names {
         // An absent field, null and an empty collection are the same.
-        let value = |document: &'_ Value| document.get(name).cloned().unwrap_or(Value::Null);
-        let (old, new) = (value(before), value(after));
-        let difference = match (&old, &new) {
+        let old = before.get(name).unwrap_or(&Value::Null);
+        let new = after.get(name).unwrap_or(&Value::Null);
+        let difference = match (old, new) {
             (Value::Null, Value::Null) => continue,
-            (Value::Object(_) | Value::Null, Value::Object(_) | Value::Null) => by_key(&old, &new),
-            (Value::Array(_) | Value::Null, Value::Array(_) | Value::Null) => by_index(&old, &new),
+            (Value::Object(_) | Value::Null, Value::Object(_) | Value::Null) => by_key(old, new),
+            (Value::Array(_) | Value::Null, Value::Array(_) | Value::Null) => by_index(old, new),
             _ => {
                 if old != new {
                     fields.push(name);
