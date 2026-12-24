@@ -419,3 +419,55 @@ fn duplicate_mesh_ids_in_raw_native_and_mcp_messages_cannot_mutate_the_scene() {
         assert_eq!(fs::read(project.scene()).unwrap(), before);
     }
 }
+
+/// A crossing face has no surface, and render and runtime refuse the scene. The agent
+/// must learn that from the command that made the face.
+#[test]
+fn apply_replies_report_diagnostics_of_the_changed_mesh_assets() {
+    let asset = |corners: [[f64; 2]; 4]| {
+        let ids = ["a", "b", "c", "d"];
+        let vertices: serde_json::Map<_, _> = ids
+            .iter()
+            .zip(corners)
+            .map(|(id, [x, y])| ((*id).to_owned(), json!([x, y, 0])))
+            .collect();
+        json!({
+            "vertices": vertices,
+            "edges": {"ab":["a","b"],"bc":["b","c"],"cd":["c","d"],"da":["d","a"]},
+            "polygons": {"face":{"vertices":ids,"uv_layers":{},"corner_normals":null,
+                "normal":null,"smooth":false,"material_slot":null}},
+            "triangles": {},
+            "material_slots": []
+        })
+    };
+    let set = |revision: u64, id: &str, corners| {
+        json!({"expected_revision":revision,"commands":[
+            {"operation":"set_mesh_asset","id":id,"asset":asset(corners)}]})
+    };
+    let bow = [[0., 0.], [1., 1.], [1., 0.], [0., 1.]];
+    let square = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+    let diagnostics = json!([{"mesh_asset":"bow","polygon":"face",
+        "code":"self_intersecting_polygon","corners":[0,1,2,3]}]);
+
+    let project = Project::new();
+    project.create();
+    let apply = |request: Value| {
+        let output = project.process(&["scene", "apply", "--request", "-"], &request.to_string());
+        assert!(output.status.success());
+        lines(&output).remove(0)
+    };
+    assert_eq!(
+        apply(set(1, "bow", bow)),
+        json!({"revision":2,"diagnostics":diagnostics})
+    );
+    // An unchanged bad asset is not reported again.
+    assert_eq!(apply(set(2, "square", square)), json!({"revision":3}));
+    assert_eq!(apply(set(3, "bow", square)), json!({"revision":4}));
+
+    let request = json!({"id":1,"name":"scene_apply","arguments":set(4, "bow", bow)});
+    let output = project.process(&["scene", "serve"], &requests(&[request]));
+    assert_eq!(
+        lines(&output)[0]["result"],
+        json!({"revision":5,"diagnostics":diagnostics})
+    );
+}

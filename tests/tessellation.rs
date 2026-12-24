@@ -433,3 +433,69 @@ fn one_bad_polygon_does_not_hide_the_others() {
         serde_json::json!({"polygon":"face","code":"self_intersecting_polygon","corners":[0,1,2,3]})
     );
 }
+
+/// The winding number of these outlines is 0 or 1 everywhere, so their triangles do not
+/// overlap. They cross where two sides run along each other.
+#[test]
+fn crossings_hidden_by_overlapping_sides_are_reported() {
+    let shapes: [[P2; 7]; 2] = [
+        [[4., 1.], [3., 3.], [1., 5.], [3., 4.], [2., 2.], [2., 4.], [5., 1.]],
+        [[5., 2.], [3., 1.], [0., 4.], [2., 0.], [3., 4.], [2., 2.], [4., 0.]],
+    ];
+    for shape in shapes {
+        for mut shape in [shape.to_vec(), shape.iter().rev().copied().collect()] {
+            for first in 0..shape.len() {
+                let output = tessellate(&flat(&shape));
+                assert!(output.triangles.is_empty(), "{first}: {shape:?}");
+                assert_eq!(
+                    output.diagnostics[0].code,
+                    DiagnosticCode::SelfIntersectingPolygon,
+                    "{first}: {shape:?}"
+                );
+                shape.rotate_left(1);
+            }
+        }
+    }
+}
+
+/// The two sides of a bridge need not have their corners at the same places.
+#[test]
+fn a_bridge_with_corners_on_one_side_only_stays_open() {
+    let mut random = Random(13);
+    let shape = [
+        [0., 0.],
+        [4., 0.],
+        [4., 4.],
+        [0., 4.],
+        [0., 0.],
+        [0.25, 0.25],
+        [0.75, 0.75],
+        [1., 1.],
+        [1., 3.],
+        [3., 3.],
+        [3., 1.],
+        [1., 1.],
+        [0.5, 0.5],
+    ];
+    let output = tessellate(&flat(&shape));
+    assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+    check_cover(&shape, &output, &mut random, "uneven bridge");
+}
+
+#[test]
+fn a_polygon_has_at_most_1024_corners() {
+    let circle = |n: usize| -> Vec<P3> {
+        (0..n)
+            .map(|i| {
+                let a = i as f64 / n as f64 * std::f64::consts::TAU;
+                [a.cos(), a.sin(), 0.]
+            })
+            .collect()
+    };
+    let output = ring(&circle(1024)).tessellate().unwrap();
+    assert_eq!(output.triangles.len(), 1022);
+    let error = ring(&circle(1025)).validate().unwrap_err().0;
+    for part in ["polygon face", "1024"] {
+        assert!(error.contains(part), "{error}");
+    }
+}
