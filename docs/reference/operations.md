@@ -14,6 +14,9 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
+| [`history.list`](#historylist) | query | List the steps that can be undone or done again, the newest first |
+| [`history.redo`](#historyredo) | edit | Do edits again that were undone |
+| [`history.undo`](#historyundo) | edit | Undo the last edits. Each edit and each batch is one step |
 | [`material.import`](#materialimport) | external | Check a material project and copy it to a new folder |
 | [`material.inspect`](#materialinspect) | query | Check a material project and the hashes of its files |
 | [`material.sample`](#materialsample) | query | Read texture colors at UV points of a material project |
@@ -26,6 +29,9 @@
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
 | [`ops.list`](#opslist) | query | List or search the operations |
+| [`project.info`](#projectinfo) | query | Show the version, revision and sizes of a project, also of a damaged one |
+| [`project.init`](#projectinit) | edit | Make a new project without entities |
+| [`project.migrate`](#projectmigrate) | edit | Make a new project from a scene file of version 1, which stays as it is |
 | [`render.glb`](#renderglb) | external | Render a GLB file with sun, sky and shadows to a PNG file |
 | [`render.image`](#renderimage) | external | Render the scene from its active camera to a PNG file |
 | [`scene.advance`](#sceneadvance) | edit | Advance the scene time and move the doors |
@@ -44,6 +50,8 @@ A shorter command for an operation.
 | Alias | Operation |
 |---|---|
 | `batch` | `batch.run` |
+| `redo` | `history.redo` |
+| `undo` | `history.undo` |
 
 ## Operations
 
@@ -64,7 +72,7 @@ Effect: edit. Needs `--project`.
 | `index` | integer | The position in the list of annotations. |
 
 ```sh
-formora ops run annotation.add --project room.json --input '{"position":[1,0,1.2],"text":"The window goes here"}'
+formora ops run annotation.add --project room.formora --input '{"position":[1,0,1.2],"text":"The window goes here"}'
 ```
 
 ### batch.run
@@ -82,7 +90,7 @@ Effect: edit. Needs `--project`.
 | `results` | list of any JSON | The result of each step, in order. |
 
 ```sh
-formora ops run batch.run --project room.json --input '{"operations":[{"input":{"id":"floor","kind":"cube"},"operation":"scene.create"},{"input":{"entity":{"$ref":"/results/0/id"},"text":"check the floor"},"operation":"annotation.add"}]}'
+formora ops run batch.run --project room.formora --input '{"operations":[{"input":{"id":"floor","kind":"cube"},"operation":"scene.create"},{"input":{"entity":{"$ref":"/results/0/id"},"text":"check the floor"},"operation":"annotation.add"}]}'
 ```
 
 ### door.create
@@ -104,8 +112,8 @@ Effect: edit. Needs `--project`.
 | `id` | string | The ID from the input. |
 
 ```sh
-formora ops run scene.create --project room.json --input '{"id":"box","kind":"cube"}'
-formora ops run door.create --project room.json --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run door.create --project room.formora --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
 ```
 
 ### door.set_duration
@@ -124,9 +132,9 @@ Effect: edit. Needs `--project`.
 | `id` | string | The ID from the input. |
 
 ```sh
-formora ops run scene.create --project room.json --input '{"id":"box","kind":"cube"}'
-formora ops run door.create --project room.json --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
-formora ops run door.set_duration --project room.json --input '{"duration_seconds":4,"id":"hatch"}'
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run door.create --project room.formora --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
+formora ops run door.set_duration --project room.formora --input '{"duration_seconds":4,"id":"hatch"}'
 ```
 
 ### door.trigger
@@ -145,9 +153,73 @@ Effect: edit. Needs `--project`.
 | `id` | string | The ID from the input. |
 
 ```sh
-formora ops run scene.create --project room.json --input '{"id":"box","kind":"cube"}'
-formora ops run door.create --project room.json --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
-formora ops run door.trigger --project room.json --input '{"id":"hatch","open":true}'
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run door.create --project room.formora --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
+formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
+```
+
+### history.list
+
+List the steps that can be undone or done again, the newest first.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `limit` | integer | `20` | The most steps to show, from 1 to 1000. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `redo_steps` | integer | How many steps history.redo can go. |
+| `steps` | list of objects | The newest first. The next step to undo is the first one that is not undone. |
+| `undo_steps` | integer | How many steps history.undo can go. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run history.list --project room.formora --input '{"limit":5}'
+```
+
+### history.redo
+
+Do edits again that were undone.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `steps` | integer | `1` | How many steps, from 1 to 1000. All of them are done, or none. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `operations` | list of strings | The names of the steps in the order in which they were undone or done again. |
+| `redo_steps` | integer | How many steps can still be done again. |
+| `undo_steps` | integer | How many steps can still be undone. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run history.undo --project room.formora --input '{}'
+formora ops run history.redo --project room.formora --input '{"steps":1}'
+```
+
+### history.undo
+
+Undo the last edits. Each edit and each batch is one step.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `steps` | integer | `1` | How many steps, from 1 to 1000. All of them are done, or none. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `operations` | list of strings | The names of the steps in the order in which they were undone or done again. |
+| `redo_steps` | integer | How many steps can still be done again. |
+| `undo_steps` | integer | How many steps can still be undone. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run history.undo --project room.formora --input '{}'
 ```
 
 ### material.import
@@ -289,7 +361,7 @@ Effect: edit. Needs `--project`.
 | `id` | string | The ID from the input. |
 
 ```sh
-formora ops run material.set --project room.json --input '{"base_color":[0.5,0.15,0.1,1],"id":"brick","metallic":0,"roughness":0.9}'
+formora ops run material.set --project room.formora --input '{"base_color":[0.5,0.15,0.1,1],"id":"brick","metallic":0,"roughness":0.9}'
 ```
 
 ### mesh.delete_asset
@@ -307,8 +379,8 @@ Effect: edit. Needs `--project`.
 | `mesh` | string | The ID from the input. |
 
 ```sh
-formora ops run mesh.set_asset --project room.json --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
-formora ops run mesh.delete_asset --project room.json --input '{"mesh":"tri"}'
+formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
+formora ops run mesh.delete_asset --project room.formora --input '{"mesh":"tri"}'
 ```
 
 ### mesh.set_asset
@@ -327,7 +399,7 @@ Effect: edit. Needs `--project`.
 | `mesh` | string | The ID from the input. |
 
 ```sh
-formora ops run mesh.set_asset --project room.json --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
+formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
 ```
 
 ### mesh.set_vertices
@@ -346,8 +418,8 @@ Effect: edit. Needs `--project`.
 | `mesh` | string | The ID from the input. |
 
 ```sh
-formora ops run mesh.set_asset --project room.json --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
-formora ops run mesh.set_vertices --project room.json --input '{"mesh":"tri","positions":{"c":[0,2,0]}}'
+formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
+formora ops run mesh.set_vertices --project room.formora --input '{"mesh":"tri","positions":{"c":[0,2,0]}}'
 ```
 
 ### model.import
@@ -415,7 +487,7 @@ Effect: query. Works without a project.
 | `input` | any JSON | The JSON Schema of the input. |
 | `name` | string |  |
 | `output` | any JSON | The JSON Schema of the result. |
-| `project` | "required" or "none" or "unchecked" | Whether a call needs a project. |
+| `project` | "required" or "none" or "unchecked" or "new" | Whether a call needs a project. |
 | `summary` | string | One line for search results. |
 
 ```sh
@@ -441,6 +513,69 @@ Effect: query. Works without a project.
 
 ```sh
 formora ops run ops.list --input '{"domain":"scene","search":"parent"}'
+```
+
+### project.info
+
+Show the version, revision and sizes of a project, also of a damaged one.
+
+Effect: query. Needs `--project`, which can break the rules of the format.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset_bytes` | integer |  |
+| `assets` | integer | The number of files in assets, also of those that only the history uses. |
+| `document_bytes` | integer | The size of project.json. |
+| `history_bytes` | integer | The sizes of the files in history together. |
+| `redo_steps` | integer | How many steps history.redo can go. |
+| `revision` | integer |  |
+| `schema_version` | integer | The schema version of project.json. |
+| `undo_steps` | integer | How many steps history.undo can go. |
+
+```sh
+formora ops run project.info --project room.formora --input '{}'
+```
+
+### project.init
+
+Make a new project without entities.
+
+Effect: edit. Makes the folder that `--project` names.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer | The schema version of project.json. |
+
+```sh
+formora ops run project.init --project room.formora --input '{}'
+```
+
+### project.migrate
+
+Make a new project from a scene file of version 1, which stays as it is.
+
+Effect: edit. Makes the folder that `--project` names.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | The scene file of schema version 1, for example from formora scene init. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `annotations` | integer |  |
+| `doors` | integer |  |
+| `entities` | integer |  |
+| `from_schema_version` | integer | The schema version of the file. |
+| `materials` | integer |  |
+| `mesh_assets` | integer |  |
+| `schema_version` | integer | The schema version of project.json. |
+
+```sh
+formora ops run project.migrate --project room.formora --input '{"file":"v1/demo-room.scene.json"}'
 ```
 
 ### render.glb
@@ -497,7 +632,7 @@ Effect: external. Needs `--project`.
 |---|---|---|---|
 | `height` | integer | `1024` | Pixels, from 16 to 4096. |
 | `output` | string | required | The PNG file to write. |
-| `overwrite` | boolean | `false` | Replace an existing output. The project file is never replaced. |
+| `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
 | `width` | integer | `1024` | Pixels, from 16 to 4096. |
 
 | Result | Type | Meaning |
@@ -508,10 +643,10 @@ Effect: external. Needs `--project`.
 | `width` | integer | Pixels. |
 
 ```sh
-formora ops run scene.create --project room.json --input '{"id":"box","kind":"cube"}'
-formora ops run scene.create --project room.json --input '{"id":"eye","kind":"camera","translation":[0,0,5]}'
-formora ops run scene.set_active_camera --project room.json --input '{"id":"eye"}'
-formora ops run render.image --project room.json --input '{"height":256,"output":"box.png","width":256}'
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run scene.create --project room.formora --input '{"id":"eye","kind":"camera","translation":[0,0,5]}'
+formora ops run scene.set_active_camera --project room.formora --input '{"id":"eye"}'
+formora ops run render.image --project room.formora --input '{"height":256,"output":"box.png","width":256}'
 ```
 
 ### scene.advance
@@ -529,7 +664,7 @@ Effect: edit. Needs `--project`.
 | `time_seconds` | number | The new scene time in seconds. |
 
 ```sh
-formora ops run scene.advance --project room.json --input '{"seconds":0.5}'
+formora ops run scene.advance --project room.formora --input '{"seconds":0.5}'
 ```
 
 ### scene.create
@@ -563,9 +698,9 @@ Effect: edit. Needs `--project`.
 | `id` | string | The ID from the input. |
 
 ```sh
-formora ops run scene.create --project room.json --input '{"id":"floor","kind":"cube","size":[4,3,0.1],"translation":[0,0,-0.05]}'
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[4,3,0.1],"translation":[0,0,-0.05]}'
 
-formora ops run scene.create --project room.json --input '{"id":"eye","kind":"camera","rotation_euler_degrees":[90,0,0],"translation":[0,-8,1.6],"vertical_fov_degrees":40}'
+formora ops run scene.create --project room.formora --input '{"id":"eye","kind":"camera","rotation_euler_degrees":[90,0,0],"translation":[0,-8,1.6],"vertical_fov_degrees":40}'
 ```
 
 ### scene.delete
@@ -583,8 +718,8 @@ Effect: edit. Needs `--project`.
 | `id` | string | The ID from the input. |
 
 ```sh
-formora ops run scene.create --project room.json --input '{"id":"box","kind":"cube"}'
-formora ops run scene.delete --project room.json --input '{"id":"box"}'
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run scene.delete --project room.formora --input '{"id":"box"}'
 ```
 
 ### scene.diagnose
@@ -603,7 +738,7 @@ Effect: query. Needs `--project`, which can break the rules of the format.
 Result: The report that docs/scene-diagnose.md describes.
 
 ```sh
-formora ops run scene.diagnose --project room.json --input '{"geometry":true}'
+formora ops run scene.diagnose --project room.formora --input '{"geometry":true}'
 ```
 
 ### scene.inspect
@@ -622,10 +757,10 @@ Effect: query. Needs `--project`.
 Result: The revision and the part of the scene document that was asked for. See docs/scene.md.
 
 ```sh
-formora ops run scene.inspect --project room.json --input '{}'
+formora ops run scene.inspect --project room.formora --input '{}'
 
-formora ops run scene.create --project room.json --input '{"id":"box","kind":"cube"}'
-formora ops run scene.inspect --project room.json --input '{"id":"box","world":true}'
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run scene.inspect --project room.formora --input '{"id":"box","world":true}'
 ```
 
 ### scene.set_active_camera
@@ -643,8 +778,8 @@ Effect: edit. Needs `--project`.
 | `id` | string | Null if no camera is active. |
 
 ```sh
-formora ops run scene.create --project room.json --input '{"id":"eye","kind":"camera"}'
-formora ops run scene.set_active_camera --project room.json --input '{"id":"eye"}'
+formora ops run scene.create --project room.formora --input '{"id":"eye","kind":"camera"}'
+formora ops run scene.set_active_camera --project room.formora --input '{"id":"eye"}'
 ```
 
 ### scene.set_transform
@@ -667,8 +802,8 @@ Effect: edit. Needs `--project`.
 | `id` | string | The ID from the input. |
 
 ```sh
-formora ops run scene.create --project room.json --input '{"id":"box","kind":"cube"}'
-formora ops run scene.set_transform --project room.json --input '{"id":"box","rotation_euler_degrees":[0,0,90],"translation":[0,0,1.5]}'
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run scene.set_transform --project room.formora --input '{"id":"box","rotation_euler_degrees":[0,0,90],"translation":[0,0,1.5]}'
 ```
 
 ### usd.export
@@ -697,8 +832,8 @@ Effect: external. Needs `--project`.
 | `sha256` | string | SHA-256 of the file, as lowercase hexadecimal digits. |
 
 ```sh
-formora ops run scene.create --project room.json --input '{"id":"box","kind":"cube"}'
-formora ops run usd.export --project room.json --input '{"ids":["box"],"output":"box.usda"}'
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run usd.export --project room.formora --input '{"ids":["box"],"output":"box.usda"}'
 ```
 
 ## Error and warning codes

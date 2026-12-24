@@ -19,7 +19,9 @@ pub(super) fn prepare(project: &PreparedProject) -> Result<RenderScene<'_>, Rend
         else {
             continue;
         };
-        let mesh = &scene.mesh_assets[mesh_id];
+        let mesh = scene
+            .mesh(mesh_id)
+            .map_err(|e| RenderError::new("invalid_mesh", e))?;
         let world = worlds[entity_id];
         // Scene validation has already checked the mesh.
         let tessellation = tessellate_valid(mesh);

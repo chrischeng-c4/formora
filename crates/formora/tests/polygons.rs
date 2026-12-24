@@ -27,7 +27,7 @@ fn instance(asset: &str) -> Entity {
 }
 fn scene_with(asset: MeshAsset) -> Scene {
     let mut scene = Scene::default();
-    scene.mesh_assets.insert("u".into(), asset);
+    scene.mesh_assets.insert("u".into(), asset.into());
     scene.entities.insert("surface".into(), instance("u"));
     scene
 }
@@ -51,6 +51,7 @@ fn polygon_scenes_round_trip_without_losing_a_field() {
         scene.validate().unwrap();
         assert_eq!(serde_json::to_value(&scene).unwrap(), raw);
         for asset in scene.mesh_assets.values() {
+            let asset = asset.get().unwrap();
             assert!(asset.tessellate().unwrap().diagnostics.is_empty());
         }
         PreparedScene::new(&scene).unwrap();
@@ -364,7 +365,7 @@ fn an_agent_can_create_replace_move_undo_and_delete_polygon_assets() {
     .unwrap();
     let saved = Scene::load(&path).unwrap();
     assert_eq!(&saved, session.scene());
-    let moved = &saved.mesh_assets["u"];
+    let moved = saved.mesh_assets["u"].get().unwrap();
     assert_eq!(moved.vertices["v0"], [-1., 0., 0.]);
     assert_eq!(moved.polygons, asset().polygons);
     // The generated shape is no longer what the recipe would build.
@@ -392,7 +393,10 @@ fn an_agent_can_create_replace_move_undo_and_delete_polygon_assets() {
             expected_revision: 3,
         })
         .unwrap();
-    assert_eq!(session.scene().mesh_assets["u"].vertices["v0"], [0.; 3]);
+    assert_eq!(
+        session.scene().mesh_assets["u"].get().unwrap().vertices["v0"],
+        [0.; 3]
+    );
     apply(
         &mut session,
         4,
@@ -422,7 +426,7 @@ fn inspect_returns_tessellation_and_world_placement() {
     assert_eq!(matrix[3], [0., 0., 0., 1.]);
     let vertices: BTreeMap<String, [f64; 3]> =
         serde_json::from_value(result["world_vertices"].clone()).unwrap();
-    let shape = &scene.mesh_assets["shape"];
+    let shape = scene.mesh_assets["shape"].get().unwrap();
     assert_eq!(vertices.len(), shape.vertices.len());
     for (id, p) in &shape.vertices {
         for (row, actual) in matrix.iter().zip(vertices[id]) {
@@ -502,7 +506,7 @@ fn runtime_draws_and_hits_polygons_with_their_corner_data() {
     for (triangle, source_triangle) in triangles.iter().zip(&tessellation.triangles) {
         assert_eq!(triangle.material.id.as_deref(), Some("red"));
         for (k, corner) in source_triangle.corners.into_iter().enumerate() {
-            let vertex = scene.mesh_assets["u"].vertices[&source.vertices[corner]];
+            let vertex = scene.mesh_assets["u"].get().unwrap().vertices[&source.vertices[corner]];
             assert_eq!(triangle.positions[k], vertex);
             assert_eq!(
                 triangle.uv_layers["SeedUV"][k],

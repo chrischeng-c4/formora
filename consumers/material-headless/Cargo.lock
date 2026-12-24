@@ -288,10 +288,13 @@ dependencies = [
 name = "formora-core"
 version = "0.0.0"
 dependencies = [
+ "fs2",
  "glam",
+ "libm",
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

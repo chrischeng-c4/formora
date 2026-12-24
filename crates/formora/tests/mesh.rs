@@ -33,7 +33,7 @@ fn entity() -> Entity {
 }
 fn populated() -> Scene {
     let mut scene = base();
-    scene.mesh_assets.insert("shared".into(), asset());
+    scene.mesh_assets.insert("shared".into(), asset().into());
     scene.entities.insert("first".into(), entity());
     scene.entities.insert("second".into(), entity());
     scene.validate().unwrap();
@@ -47,7 +47,10 @@ fn stable_ids_coincident_vertices_corner_attributes_and_shared_references_round_
     let restored: Scene = serde_json::from_str(&json).unwrap();
     restored.validate().unwrap();
     assert_eq!(scene, restored);
-    assert_eq!(restored.mesh_assets["shared"].vertices.len(), 5);
+    assert_eq!(
+        restored.mesh_assets["shared"].get().unwrap().vertices.len(),
+        5
+    );
     let mesh = InspectRequest {
         entity: None,
         mesh_asset: Some("shared".into()),
@@ -77,7 +80,7 @@ fn stable_ids_coincident_vertices_corner_attributes_and_shared_references_round_
         .unwrap();
     let mut expected = asset();
     expected.vertices.insert("a".into(), [0., 0., 0.5]);
-    assert_eq!(editor.scene().mesh_assets["shared"], expected);
+    assert_eq!(editor.scene().mesh_assets["shared"], expected.into());
     assert_eq!(editor.scene().entities, scene.entities);
     editor.undo(Some(1)).unwrap();
     assert_eq!(editor.scene().mesh_assets, scene.mesh_assets);
@@ -296,7 +299,9 @@ fn fixed_blender_plane_and_cube_triangle_payloads_preserve_geometry_and_uvs() {
             serde_json::from_str(&serde_json::to_string(&asset).unwrap()).unwrap();
         assert_eq!(copy, asset);
         let mut scene = Scene::default();
-        scene.mesh_assets.insert("shared".into(), copy.clone());
+        scene
+            .mesh_assets
+            .insert("shared".into(), copy.clone().into());
         let mut instance = entity();
         instance.transform = Transform {
             translation: [3., -4., 2.],

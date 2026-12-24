@@ -3,16 +3,31 @@
 //! Every frontend calls [`call`], so none of them knows how a project is stored.
 use crate::call::{Completed, Options};
 use crate::error::{Code, Error};
-use crate::operation::{Registry, Result};
+use crate::files::FileLock;
+use crate::operation::{Effect, Project, ProjectUse, Registry, Result, project_required};
+use crate::scene::Scene;
+use history::{Direction, Entry, History, Step};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::cell::{Cell, OnceCell};
 use std::fmt;
+use std::io;
 use std::path::Path;
 use std::str::FromStr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
+pub(crate) mod assets;
+mod disk;
+pub(crate) mod document;
 #[cfg(test)]
 mod faults;
+pub(crate) mod history;
+pub(crate) mod operations;
 #[cfg(test)]
 mod tests;
+
+pub use assets::NewAssets;
 
 /// The `schema_version` of `project.json`.
 pub const SCHEMA_VERSION: u32 = 2;
@@ -42,9 +57,16 @@ impl Default for HistoryLimits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AssetId([u8; 32]);
 
+impl AssetId {
+    /// The name of an asset with this content.
+    pub fn of(bytes: &[u8]) -> Self {
+        Self(Sha256::digest(bytes).into())
+    }
+}
+
 impl fmt::Display for AssetId {
-    fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!("#127")
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
     }
 }
 
@@ -52,8 +74,28 @@ impl FromStr for AssetId {
     type Err = Error;
 
     /// `project.corrupt` for any other text, because such a name can only come from a document.
-    fn from_str(_: &str) -> Result<Self> {
-        not_implemented()
+    fn from_str(text: &str) -> Result<Self> {
+        let digit = |digit: u8| match digit {
+            b'0'..=b'9' => Some(digit - b'0'),
+            b'a'..=b'f' => Some(digit - b'a' + 10),
+            _ => None,
+        };
+        let mut bytes = [0; 32];
+        let fits = text.len() == 2 * bytes.len()
+            && text
+                .as_bytes()
+                .chunks(2)
+                .zip(&mut bytes)
+                .all(|(pair, byte)| {
+                    let value = digit(pair[0]).zip(digit(pair[1]));
+                    *byte = value.map_or(0, |(high, low)| (high << 4) | low);
+                    value.is_some()
+                });
+        if fits {
+            return Ok(Self(bytes));
+        }
+        let message = "the name of an asset has 64 of the digits 0-9 a-f";
+        Err(Error::new(Code::ProjectCorrupt, "", message))
     }
 }
 
@@ -78,16 +120,353 @@ pub fn call(
 }
 
 pub(crate) fn call_with(
-    _registry: &Registry,
-    _name: &str,
-    _input: Value,
-    _path: Option<&Path>,
-    _options: Options,
-    _limits: HistoryLimits,
+    registry: &Registry,
+    name: &str,
+    input: Value,
+    path: Option<&Path>,
+    options: Options,
+    limits: HistoryLimits,
 ) -> Result<Completed> {
-    not_implemented()
+    let operation = registry.find(name)?;
+    if operation.project() == ProjectUse::None {
+        return registry.call(name, input, None, options);
+    }
+    let path = path.ok_or_else(project_required)?;
+    if operation.project() == ProjectUse::New {
+        check_place(path)?;
+        let mut completed = registry.complete(name, input, None, options)?;
+        let scene = completed.scene.as_ref();
+        let document = document::to_bytes(&document::of(scene.expect("a new project")))?;
+        if options.dry_run {
+            completed.scene = None;
+        } else {
+            make(path, &document, &all_assets(&completed, None)?)?;
+        }
+        return Ok(completed);
+    }
+    let writes = operation.effect() == Effect::Edit && !options.dry_run;
+    // A reader can meet a save that removes the old history. It starts again then, and each
+    // time a writer has made progress.
+    for _ in 0..MAX_READS {
+        let folder = Folder::open(path, writes)?;
+        let completed = registry.complete(name, input.clone(), Some(folder.project()), options);
+        if !folder.is_replaced.get() {
+            return folder.finish(name, completed?, options, limits);
+        }
+    }
+    let message = "other processes change the project all the time";
+    Err(Error::new(Code::ProjectLocked, "", message).hint("repeat the call later"))
 }
 
-pub(crate) fn not_implemented<T>() -> Result<T> {
-    Err(Error::new(Code::ProjectIo, "", "not implemented: #127"))
+const MAX_READS: usize = 100;
+
+/// Every asset that the scene of a call needs and that the project at `folder` lacks.
+fn all_assets(completed: &Completed, folder: Option<&Path>) -> Result<NewAssets> {
+    let mut assets = completed.assets.clone();
+    let scene = completed.scene.iter();
+    for mesh in scene.flat_map(|scene| scene.mesh_assets.values()) {
+        if !folder.is_some_and(|folder| mesh.is_stored_in(folder)) {
+            let bytes = crate::mesh::to_bytes(mesh.get()?);
+            assets::check_size(&bytes)?;
+            assets.insert(mesh.id(), bytes.into());
+        }
+    }
+    Ok(assets)
+}
+
+// ---- a new project ----
+
+/// Accepts a place for a new project: nothing is there, and there is a folder around it.
+fn check_place(path: &Path) -> Result<()> {
+    match path.symlink_metadata() {
+        Ok(_) => return Err(exists(path)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => {
+            let message = format!("cannot use {}: {error}", path.display());
+            return Err(Error::new(Code::ProjectIo, "", message));
+        }
+    }
+    let parent = parent(path);
+    if path.file_name().is_none() || !parent.is_dir() {
+        let message = format!("there is no folder {}", parent.display());
+        return Err(Error::new(Code::ProjectIo, "", message).hint("make this folder first"));
+    }
+    Ok(())
+}
+
+fn exists(path: &Path) -> Error {
+    let message = format!("there is already something at {}", path.display());
+    Error::new(Code::ProjectExists, "", message).hint("choose another name")
+}
+
+/// The parent of a plain name is empty and means the current folder.
+fn parent(path: &Path) -> &Path {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+/// Builds the project beside its place and moves it there, so that it appears complete.
+fn make(path: &Path, document: &[u8], new: &NewAssets) -> Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let parent = parent(path);
+    let mut name = std::ffi::OsString::from(".");
+    name.push(path.file_name().unwrap_or_default());
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    name.push(format!(
+        ".{}-{number}{}",
+        std::process::id(),
+        disk::UNFINISHED
+    ));
+    let temporary = parent.join(name);
+    let not_saved = |error| disk::not_saved(&error);
+    disk::create_folder(&temporary).map_err(not_saved)?;
+    let made = (|| {
+        assets::write(&temporary, new)?;
+        disk::create(&temporary.join(document::NAME), document)?;
+        disk::sync_folder(&temporary)?;
+        disk::rename(&temporary, path)
+    })();
+    if let Err(error) = made {
+        let _ = disk::remove_folder(&temporary);
+        // Another process can have made something there in the meantime.
+        let taken = path.symlink_metadata().is_ok();
+        return Err(if taken {
+            exists(path)
+        } else {
+            not_saved(error)
+        });
+    }
+    // The project is there now, so this cannot make the call fail.
+    let _ = disk::sync_folder(parent);
+    Ok(())
+}
+
+// ---- an existing project ----
+
+/// A project that is open for one call.
+#[derive(Debug)]
+pub struct Folder {
+    /// Resolved, so that every name of the project has the same lock.
+    path: Arc<Path>,
+    /// The exact content of `project.json`.
+    document: Vec<u8>,
+    hash: OnceCell<AssetId>,
+    scene: Scene,
+    /// Whether another process has saved since this one read the document, and that was noticed.
+    is_replaced: Cell<bool>,
+    /// Keeps other writers out until the call has saved its change.
+    lock: Option<FileLock>,
+}
+
+fn read_document(folder: &Path) -> std::result::Result<Vec<u8>, disk::Failure> {
+    disk::read(&folder.join(document::NAME), MAX_DOCUMENT_BYTES)
+}
+
+impl Folder {
+    /// Only a call that will save takes the lock: reading does not need one. The scene can
+    /// break the rules of the format, because the registry decides which operations accept that.
+    fn open(path: &Path, write: bool) -> Result<Self> {
+        let not_found = |message: String| Error::new(Code::ProjectNotFound, "", message);
+        let absent = || {
+            not_found(format!("there is no project at {}", path.display()))
+                .hint("make one with formora project init --project FOLDER")
+        };
+        let unreadable = |error: io::Error| {
+            if disk::is_absent(&error) {
+                return absent();
+            }
+            let message = format!("cannot read {}: {error}", path.display());
+            Error::new(Code::ProjectIo, "", message)
+        };
+        if !path.metadata().map_err(unreadable)?.is_dir() {
+            let message = format!("{} is a file, and a project is a folder", path.display());
+            return Err(not_found(message).hint(
+                "make a project from an old scene file with \
+                 formora project migrate --file FILE --project FOLDER (project.migrate)",
+            ));
+        }
+        let resolved = path.canonicalize().map_err(unreadable)?;
+        // Before the lock, which would make a file in a folder that is no project.
+        let document = resolved.join(document::NAME);
+        document.metadata().map_err(unreadable)?;
+        let lock = write.then(|| FileLock::take(&resolved.join(LOCK)));
+        let lock = lock.transpose()?;
+        let document = read_document(&resolved).map_err(|failure| match failure {
+            disk::Failure::TooLarge => document::too_large(),
+            disk::Failure::NotAFile => {
+                let message = format!("{} is not a regular file", document.display());
+                Error::new(Code::ProjectIo, "", message)
+            }
+            disk::Failure::Io(error) => unreadable(error),
+        })?;
+        let path: Arc<Path> = resolved.into();
+        Ok(Self {
+            scene: document::from_bytes(&document, &path)?,
+            path,
+            document,
+            hash: OnceCell::new(),
+            is_replaced: Cell::new(false),
+            lock,
+        })
+    }
+
+    fn project(&self) -> Project<'_> {
+        Project {
+            scene: &self.scene,
+            path: Some(&self.path),
+            folder: Some(self),
+        }
+    }
+
+    pub(crate) fn scene(&self) -> &Scene {
+        &self.scene
+    }
+
+    pub(crate) fn path(&self) -> &Arc<Path> {
+        &self.path
+    }
+
+    fn hash(&self) -> &AssetId {
+        self.hash.get_or_init(|| AssetId::of(&self.document))
+    }
+
+    fn document_bytes(&self) -> u64 {
+        self.document.len() as u64
+    }
+
+    fn asset_sizes(&self) -> Result<(u64, u64)> {
+        assets::measure(&self.path).map_err(|error| self.unreadable(&error))
+    }
+
+    fn history_bytes(&self) -> Result<u64> {
+        History::measure(&self.path).map_err(|error| self.unreadable(&error))
+    }
+
+    fn unreadable(&self, error: &io::Error) -> Error {
+        let message = format!("cannot read {}: {error}", self.path.display());
+        Error::new(Code::ProjectIo, "", message)
+    }
+
+    /// A part of the history is not there. The reason can be a save of another process.
+    fn miss(&self) {
+        let is_same = || read_document(&self.path).is_ok_and(|now| now == self.document);
+        if self.lock.is_none() && !is_same() {
+            self.is_replaced.set(true);
+        }
+    }
+
+    /// The steps that can be undone and done again. A damaged history is shorter or empty.
+    fn history(&self) -> History {
+        let loaded = History::load(&self.path, self.hash());
+        let mut is_complete = loaded.is_some();
+        let mut history = loaded.unwrap_or_default();
+        is_complete &= !history.check_files(&self.path);
+        if !is_complete {
+            self.miss();
+        }
+        history
+    }
+
+    /// `None` if the file of the step is damaged.
+    fn step(&self, entry: &Entry) -> Option<Step> {
+        let step = entry.read(&self.path);
+        if step.is_none() {
+            self.miss();
+        }
+        step
+    }
+
+    /// The scene some steps back or forward, the history then, and the names of the steps.
+    /// The scene still has the old revision.
+    pub(crate) fn travel(
+        &self,
+        direction: Direction,
+        count: usize,
+    ) -> Result<(Scene, History, Vec<String>)> {
+        let mut history = self.history();
+        let mut document = document::of(&self.scene);
+        let mut operations = Vec::new();
+        while operations.len() < count {
+            let (from, to) = match direction {
+                Direction::Undo => (&mut history.undo, &mut history.redo),
+                Direction::Redo => (&mut history.redo, &mut history.undo),
+            };
+            let step = from
+                .pop()
+                .and_then(|entry| Some((self.step(&entry)?, entry)));
+            let Some((step, entry)) = step.filter(|(step, _)| {
+                // A step that does not fit is as good as damaged.
+                step.apply(&mut document, direction).is_some()
+            }) else {
+                return Err(history_empty(direction, operations.len()));
+            };
+            to.push(entry);
+            operations.push(step.operation);
+        }
+        let scene =
+            document::to_scene(document, &self.path).map_err(|_| history_empty(direction, 0))?;
+        Ok((scene, history, operations))
+    }
+
+    /// Saves what a call changed, if anything.
+    fn finish(
+        &self,
+        name: &str,
+        mut completed: Completed,
+        options: Options,
+        limits: HistoryLimits,
+    ) -> Result<Completed> {
+        let Some(scene) = &completed.scene else {
+            return Ok(completed);
+        };
+        let after = document::of(scene);
+        let document = document::to_bytes(&after)?;
+        let new = all_assets(&completed, Some(&self.path))?;
+        if options.dry_run {
+            completed.scene = None;
+            completed.assets = NewAssets::new();
+            return Ok(completed);
+        }
+        let (history, step) = match completed.history.take() {
+            Some(history) => (history, None),
+            None => {
+                let mut history = History::load(&self.path, self.hash()).unwrap_or_default();
+                let changes = completed.changes.clone().unwrap_or_default();
+                let before = document::of(&self.scene);
+                let step = Step::new(scene.revision, name, changes, &before, &after);
+                let step = history.push(&step, limits);
+                (history, step)
+            }
+        };
+        let hash = AssetId::of(&document);
+        (|| {
+            assets::write(&self.path, &new)?;
+            history.save(&self.path, &hash, step.as_deref())?;
+            disk::replace(&self.path.join(document::NAME), &document)
+        })()
+        .map_err(|error| disk::not_saved(&error))?;
+        // The project is the new one now, so nothing below can make the call fail.
+        let _ = disk::sync_folder(&self.path);
+        history.clean(&self.path, &hash);
+        if !new.is_empty() {
+            assets::clean(&self.path);
+        }
+        Ok(completed)
+    }
+}
+
+const LOCK: &str = ".lock";
+
+pub(crate) fn history_empty(direction: Direction, count: usize) -> Error {
+    let what = match direction {
+        Direction::Undo => "undo",
+        Direction::Redo => "redo",
+    };
+    let message = match count {
+        0 => format!("there is nothing to {what}"),
+        _ => format!("there are only {count} steps to {what}"),
+    };
+    Error::new(Code::HistoryEmpty, "/steps", message)
+        .hint("history.list shows the steps of the project")
 }

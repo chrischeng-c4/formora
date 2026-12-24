@@ -959,7 +959,8 @@ fn undo_has_the_options_of_an_edit() {
     fs2::FileExt::try_lock_exclusive(&lock).unwrap();
     let error = folder.cli_fails(&undo);
     assert_eq!(error["code"], "project.locked");
-    drop(lock);
+    // Closing the file is not enough while another test starts a process.
+    fs2::FileExt::unlock(&lock).unwrap();
     let real = folder.cli_ok(&[&undo[..], &["--expect-revision", "1"]].concat());
     assert_eq!(real["revision"], 2);
     for field in ["changes", "result", "warnings"] {

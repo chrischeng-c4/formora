@@ -62,8 +62,8 @@ fn scene() -> Scene {
             metallic: 0.0,
         },
     );
-    scene.mesh_assets.insert("shape".into(), strip(2));
-    scene.mesh_assets.insert("unused".into(), strip(1));
+    scene.mesh_assets.insert("shape".into(), strip(2).into());
+    scene.mesh_assets.insert("unused".into(), strip(1).into());
     scene.entities.insert(
         "parent".into(),
         Entity {
@@ -109,7 +109,12 @@ fn check(scene: &Scene, cache: &mut GeometryCache) -> Option<Arc<Vec<Vertex>>> {
 }
 
 fn shape(scene: &mut Scene) -> &mut MeshAsset {
-    scene.mesh_assets.get_mut("shape").unwrap()
+    scene
+        .mesh_assets
+        .get_mut("shape")
+        .unwrap()
+        .make_mut()
+        .unwrap()
 }
 
 #[test]
@@ -195,6 +200,8 @@ fn invalid_input_gives_the_error_of_validate_and_leaves_the_cache_usable() {
         |s| {
             s.mesh_assets
                 .get_mut("unused")
+                .unwrap()
+                .make_mut()
                 .unwrap()
                 .vertices
                 .get_mut("a0")
@@ -298,7 +305,7 @@ fn median(mut run: impl FnMut()) -> Duration {
 #[test]
 fn a_warm_cache_is_much_faster_than_the_uncached_path() {
     let mut scene = scene();
-    scene.mesh_assets.insert("shape".into(), strip(200));
+    scene.mesh_assets.insert("shape".into(), strip(200).into());
     for i in 0..100 {
         scene
             .entities

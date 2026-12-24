@@ -10,13 +10,14 @@ pub mod parity;
 pub mod pbr_renderer;
 #[cfg(feature = "preview")]
 pub mod preview;
-pub mod project;
 pub mod runtime;
 pub mod session;
 pub mod usd;
 
 use formora_core::json;
-pub use formora_core::{call, changes, error, operation, scene, scene_store, schema, transforms};
+pub use formora_core::{
+    call, changes, error, operation, project, scene, scene_store, schema, transforms,
+};
 #[cfg(feature = "render")]
 pub use formora_render::material_renderer;
 pub use formora_render::{geometry, headless, material_project};

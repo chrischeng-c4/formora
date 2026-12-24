@@ -18,6 +18,7 @@ formora-mesh = { path = "crates/formora-mesh" }
 formora-render = { path = "crates/formora-render" }
 fs2 = "0.4"
 glam = "0.34"
+libm = "0.2"
 naga = { version = "26.0.0", features = ["wgsl-in"] }
 png = "0.18"
 pollster = "0.4"

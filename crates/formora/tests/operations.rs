@@ -3,6 +3,7 @@ use formora::operation::{Effect, Operation, ProjectUse};
 use formora::operations::{reference, registry};
 use formora::scene::Scene;
 use formora::schema::check;
+use formora_core::files::FileLock;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::Write as _;
@@ -85,10 +86,10 @@ impl Workspace {
     }
 
     /// Holds the lock of a project as another writer does.
-    fn lock(&self, project: &str) -> std::fs::File {
-        let lock = std::fs::File::create(self.path(project).join(".lock")).unwrap();
-        fs2::FileExt::try_lock_exclusive(&lock).unwrap();
-        lock
+    /// It ends with the value: closing the file is not enough while another test starts a
+    /// process, which has the file open for a moment.
+    fn lock(&self, project: &str) -> FileLock {
+        FileLock::take(&self.path(project).join(".lock")).unwrap()
     }
 
     fn path(&self, name: &str) -> PathBuf {

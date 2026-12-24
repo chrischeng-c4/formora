@@ -4,7 +4,7 @@ use formora::call::{Completed, Options};
 use formora::error::{Code, Error, did_you_mean, quoted};
 use formora::operation::{Effect, MAX_INPUT_BYTES, Operation, ProjectUse, Registry, Result};
 use formora::operations::{reference, registry, type_of};
-use formora::project::ProjectFile;
+use formora::project;
 use formora::schema::{resolve, types};
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
@@ -89,7 +89,7 @@ fn ops(registry: &Registry, arguments: &[String]) -> ExitCode {
             print(&domain_help("ops", &registry.search(Some("ops"), ""), more))
         }
         "run" if help => print(
-            "formora ops run NAME [--project FILE] [--input JSON|FILE|-] [--dry-run] \
+            "formora ops run NAME [--project FOLDER] [--input JSON|FILE|-] [--dry-run] \
              [--expect-revision N]\n\n\
              Run an operation with a JSON input. Without --input it is {}.\n\
              formora ops describe NAME shows the fields.\n",
@@ -296,10 +296,13 @@ fn parse(
     let name = operation.name();
     match (operation.project(), &call.project) {
         (ProjectUse::None, Some(_)) => Err(format!("{name} takes no --project")),
+        (ProjectUse::New, Some(_)) if call.options.expect_revision.is_some() => Err(format!(
+            "{name} makes a project, so it takes no --expect-revision"
+        )),
         (ProjectUse::None, None) if call.options.expect_revision.is_some() => {
             Err(format!("{name} takes no --expect-revision"))
         }
-        (ProjectUse::Required | ProjectUse::Unchecked, None) => {
+        (ProjectUse::Required | ProjectUse::Unchecked | ProjectUse::New, None) => {
             Err(format!("--project is required for {name}"))
         }
         _ if flags && name == "ops.describe" && call.input.is_none() && call.fields.is_empty() => {
@@ -313,18 +316,8 @@ fn execute(registry: &Registry, operation: &Operation, call: Call) -> ExitCode {
     let options = call.options;
     let outcome = (|| {
         let input = input(operation, &call)?;
-        // A dry run saves nothing, so it needs no lock.
-        let write = operation.effect() == Effect::Edit && !options.dry_run;
-        let file = match &call.project {
-            Some(path) => Some(ProjectFile::open(Path::new(path), write)?),
-            None => None,
-        };
-        let project = file.as_ref().map(ProjectFile::project);
-        let completed = registry.call(operation.name(), input, project, options)?;
-        if let (Some(scene), Some(file)) = (&completed.scene, file) {
-            file.save(scene)?;
-        }
-        Ok(completed)
+        let path = call.project.as_ref().map(Path::new);
+        project::call(registry, operation.name(), input, path, options)
     })();
     answer(operation.name(), options.dry_run, outcome)
 }
@@ -460,10 +453,15 @@ fn help(operation: &Operation) -> String {
         names.is_some_and(|names| names.iter().any(|n| n == name))
     };
     let mut options = Vec::new();
-    if operation.project() != ProjectUse::None {
+    let project = match operation.project() {
+        ProjectUse::Required | ProjectUse::Unchecked => Some("The folder of the project."),
+        ProjectUse::New => Some("The folder to make for the project. Nothing may exist there."),
+        ProjectUse::None => None,
+    };
+    if let Some(meaning) = project {
         options.push((
-            "--project FILE".to_owned(),
-            "The scene file. Required.".to_owned(),
+            "--project FOLDER".to_owned(),
+            format!("{meaning} Required."),
         ));
     }
     // The required fields first.
@@ -497,7 +495,10 @@ fn help(operation: &Operation) -> String {
             "Report the changes and save nothing.".into(),
         ));
     }
-    if operation.project() != ProjectUse::None {
+    if matches!(
+        operation.project(),
+        ProjectUse::Required | ProjectUse::Unchecked
+    ) {
         options.push((
             "--expect-revision N".into(),
             "Fail if the project does not have this revision.".into(),
@@ -505,6 +506,7 @@ fn help(operation: &Operation) -> String {
     }
     let command = command_name(operation);
     let effect = match operation.effect() {
+        _ if operation.project() == ProjectUse::New => "It makes a project.",
         Effect::Query => "It changes nothing.",
         Effect::Edit => "It changes the project.",
         Effect::External => "It writes files outside the project.",

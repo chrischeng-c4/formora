@@ -106,10 +106,35 @@ fn original_polygon_panel_and_png_are_preserved_exactly() {
     assert_eq!(p.project_bytes(), PROJECT);
     assert_eq!(p.resource_bytes("uv_panel.scene.json"), Some(SOURCE));
     assert_eq!(p.resource_bytes("four-colors.png"), Some(PNG));
-    assert_eq!(p.scene.mesh_assets["mesh_mesh"].polygons.len(), 6);
-    assert!(p.scene.mesh_assets["mesh_mesh"].triangles.is_empty());
-    assert!(p.scene.mesh_assets["mesh_mesh"].uv_layout.is_some());
-    assert!(p.scene.mesh_assets["mesh_mesh"].recipe.is_none());
+    assert_eq!(
+        p.scene.mesh_assets["mesh_mesh"]
+            .get()
+            .unwrap()
+            .polygons
+            .len(),
+        6
+    );
+    assert!(
+        p.scene.mesh_assets["mesh_mesh"]
+            .get()
+            .unwrap()
+            .triangles
+            .is_empty()
+    );
+    assert!(
+        p.scene.mesh_assets["mesh_mesh"]
+            .get()
+            .unwrap()
+            .uv_layout
+            .is_some()
+    );
+    assert!(
+        p.scene.mesh_assets["mesh_mesh"]
+            .get()
+            .unwrap()
+            .recipe
+            .is_none()
+    );
     assert_eq!(p.inspect().polygons, 6);
     assert_eq!(p.inspect().images["four"].width, 4);
 }
@@ -472,17 +497,23 @@ fn native_source_values_context_and_unused_vertices_stay_in_raw_bytes() {
     )
     .unwrap();
     assert_eq!(p.scene.revision, u64::MAX);
-    assert!(p.scene.mesh_assets["mesh_mesh"].recipe.is_some());
+    assert!(
+        p.scene.mesh_assets["mesh_mesh"]
+            .get()
+            .unwrap()
+            .recipe
+            .is_some()
+    );
     assert_eq!(
-        p.scene.mesh_assets["mesh_mesh"].vertices["unused"][0].to_bits(),
+        p.scene.mesh_assets["mesh_mesh"].get().unwrap().vertices["unused"][0].to_bits(),
         (-0.0f64).to_bits()
     );
     assert_eq!(
-        p.scene.mesh_assets["mesh_mesh"].vertices["unused"][1].to_bits(),
+        p.scene.mesh_assets["mesh_mesh"].get().unwrap().vertices["unused"][1].to_bits(),
         1.0000000000000002f64.to_bits()
     );
     assert!(
-        p.scene.mesh_assets["mesh_mesh"].polygons["p0001"]
+        p.scene.mesh_assets["mesh_mesh"].get().unwrap().polygons["p0001"]
             .corner_normals
             .is_none()
     );
@@ -547,7 +578,14 @@ fn entity_material_overrides_slots_and_all_unused_slots_are_kept() {
         p.samples(&[query([0.25, 0.25])]).unwrap().samples[0].material,
         "fixture_white"
     );
-    assert_eq!(p.scene.mesh_assets["mesh_mesh"].material_slots.len(), 2);
+    assert_eq!(
+        p.scene.mesh_assets["mesh_mesh"]
+            .get()
+            .unwrap()
+            .material_slots
+            .len(),
+        2
+    );
 }
 
 #[test]

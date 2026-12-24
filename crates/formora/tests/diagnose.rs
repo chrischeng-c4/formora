@@ -212,7 +212,7 @@ fn each_stage_fails_with_its_own_code() {
 #[test]
 fn a_polygon_that_crosses_itself_has_its_own_geometry_code() {
     let mut scene = scene();
-    let asset = serde_json::from_value(json!({
+    let asset: MeshAsset = serde_json::from_value(json!({
         "vertices": {"a": [0,0,0], "b": [2,2,0], "c": [2,0,0], "d": [0,1,0]},
         "triangles": {}, "material_slots": [],
         "edges": {"e1": ["a","b"], "e2": ["b","c"], "e3": ["c","d"], "e4": ["d","a"]},
@@ -220,7 +220,7 @@ fn a_polygon_that_crosses_itself_has_its_own_geometry_code() {
             "corner_normals": null, "normal": null, "smooth": false, "material_slot": null}}
     }))
     .unwrap();
-    scene.mesh_assets.insert("bow".into(), asset);
+    scene.mesh_assets.insert("bow".into(), asset.into());
     let content = EntityKind::Mesh {
         geometry: Geometry::Asset { id: "bow".into() },
         material: None,
@@ -414,7 +414,7 @@ fn geometry_above_the_triangle_limit_is_refused_before_it_is_built() {
         mesh.triangles.insert(format!("t{i}"), face.clone());
     }
     let mut scene = Scene::default();
-    scene.mesh_assets.insert("mesh".into(), mesh);
+    scene.mesh_assets.insert("mesh".into(), mesh.into());
     // 2001 instances of 2000 triangles: 2000 more than the limit.
     for i in 0..2001 {
         let content = EntityKind::Mesh {

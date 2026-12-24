@@ -202,8 +202,7 @@ fn a_usage_error_names_the_operation_if_the_command_line_does() {
         (&["scenes", "create"], Value::Null),
         (&["mesh", "explode"], Value::Null),
         (&["ops"], Value::Null),
-        // Its target is not registered yet.
-        (&["undo", "--project", PROJECT], Value::Null),
+        (&["undo"], json!("history.undo")),
     ] {
         workspace.usage(arguments);
         let answer = workspace.answer(arguments, b"", 64);

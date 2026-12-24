@@ -1,8 +1,10 @@
 //! Operations: what an agent can do, registered once. See `docs/operations.md`.
 use crate::batch;
 use crate::error::{Code, Error, did_you_mean, quoted, shortened_message};
-use crate::files::same_file;
-use crate::project::{AssetId, not_implemented};
+use crate::files::{is_inside, same_file};
+use crate::project::history::{Direction, History};
+use crate::project::operations::{Travel, Traveled};
+use crate::project::{AssetId, Folder, NewAssets, assets, document, history_empty};
 use crate::scene::{Scene, SceneError};
 use crate::schema;
 use schemars::{JsonSchema, generate::SchemaSettings};
@@ -51,6 +53,8 @@ pub enum ProjectUse {
     Required,
     /// Required, but its scene can break the rules of the format.
     Unchecked,
+    /// The call makes the project, and nothing may be at its place.
+    New,
     None,
 }
 
@@ -80,7 +84,8 @@ pub struct Warning {
 /// }
 /// ```
 pub struct QueryContext<'a> {
-    scene: Option<&'a Scene>,
+    project: Option<Project<'a>>,
+    assets: &'a NewAssets,
     registry: &'a Registry,
     warnings: &'a mut Vec<Warning>,
 }
@@ -88,12 +93,22 @@ pub struct QueryContext<'a> {
 impl<'a> QueryContext<'a> {
     /// `project.required` if the operation was registered with [`Operation::without_project`].
     pub fn scene(&self) -> Result<&'a Scene> {
-        self.scene.ok_or_else(project_required)
+        let project = self.project.ok_or_else(project_required)?;
+        Ok(project.scene)
     }
 
     /// The content of an asset of the project. It is checked against its name.
-    pub fn asset(&self, _: &AssetId) -> Result<Arc<[u8]>> {
-        not_implemented()
+    pub fn asset(&self, id: &AssetId) -> Result<Arc<[u8]>> {
+        read_asset(id, self.assets, self.project)
+    }
+
+    /// The saved project, for operations about it.
+    pub(crate) fn folder(&self) -> Result<&'a Folder> {
+        let project = self.project.ok_or_else(project_required)?;
+        project.folder.ok_or_else(|| {
+            let message = "the operation needs a project that is saved in a folder";
+            Error::new(Code::ProjectRequired, "", message)
+        })
     }
 
     /// The registry that runs this call, for operations about operations.
@@ -109,6 +124,8 @@ impl<'a> QueryContext<'a> {
 /// What an edit receives: a copy of the scene that replaces the project if the call succeeds.
 pub struct EditContext<'a> {
     scene: &'a mut Scene,
+    project: Project<'a>,
+    assets: &'a mut NewAssets,
     warnings: &'a mut Vec<Warning>,
 }
 
@@ -119,14 +136,17 @@ impl EditContext<'_> {
 
     /// The content of an asset of the project, or of one that this call added. It is checked
     /// against its name.
-    pub fn asset(&self, _: &AssetId) -> Result<Arc<[u8]>> {
-        not_implemented()
+    pub fn asset(&self, id: &AssetId) -> Result<Arc<[u8]>> {
+        read_asset(id, self.assets, Some(self.project))
     }
 
     /// Keeps large data as an asset. Put the ID into the document. The file is written if the
     /// call succeeds and is no dry run.
-    pub fn add_asset(&mut self, _: Vec<u8>) -> Result<AssetId> {
-        not_implemented()
+    pub fn add_asset(&mut self, bytes: Vec<u8>) -> Result<AssetId> {
+        assets::check_size(&bytes)?;
+        let id = AssetId::of(&bytes);
+        self.assets.insert(id, bytes.into());
+        Ok(id)
     }
 
     /// The registry sets `revision` after the handler, so a change to it has no effect.
@@ -150,6 +170,7 @@ impl EditContext<'_> {
 /// ```
 pub struct ExternalContext<'a> {
     project: Option<Project<'a>>,
+    assets: &'a NewAssets,
     warnings: &'a mut Vec<Warning>,
 }
 
@@ -162,8 +183,8 @@ impl<'a> ExternalContext<'a> {
     }
 
     /// The content of an asset of the project. It is checked against its name.
-    pub fn asset(&self, _: &AssetId) -> Result<Arc<[u8]>> {
-        not_implemented()
+    pub fn asset(&self, id: &AssetId) -> Result<Arc<[u8]>> {
+        read_asset(id, self.assets, self.project)
     }
 
     /// Where the project is saved, so that the operation can refuse to write over it.
@@ -171,15 +192,25 @@ impl<'a> ExternalContext<'a> {
         self.project?.path
     }
 
-    /// Whether `path` leads to the file of the project, by any name.
-    pub fn is_project_file(&self, path: &Path) -> bool {
-        self.project_path()
-            .is_some_and(|project| same_file(project, path))
+    /// Whether `path` is the project or something in it, by any name. It does not have to exist.
+    pub fn is_in_project(&self, path: &Path) -> bool {
+        self.project_path().is_some_and(|project| {
+            is_inside(project, path) || same_file(&project.join(document::NAME), path)
+        })
     }
 
     pub fn warn(&mut self, warning: Warning) {
         self.warnings.push(warning);
     }
+}
+
+fn read_asset(id: &AssetId, new: &NewAssets, project: Option<Project>) -> Result<Arc<[u8]>> {
+    if let Some(bytes) = new.get(id) {
+        return Ok(Arc::clone(bytes));
+    }
+    let folder = project.and_then(|project| project.folder);
+    let folder = folder.ok_or_else(project_required)?;
+    assets::read(folder.path(), id).map(Arc::from)
 }
 
 pub(crate) fn project_required() -> Error {
@@ -190,12 +221,16 @@ pub(crate) fn project_required() -> Error {
 /// operation has the same type, so the dispatch code exists once.
 #[expect(
     clippy::type_complexity,
-    reason = "three aliases would only repeat these lines"
+    reason = "aliases would only repeat these lines"
 )]
 enum Run {
     Query(Box<dyn Fn(&mut QueryContext, Value) -> Result<Value> + Send + Sync>),
     Edit(Box<dyn Fn(&mut EditContext, Value) -> Result<Value> + Send + Sync>),
     External(Box<dyn Fn(&mut ExternalContext, Value) -> Result<Value> + Send + Sync>),
+    /// Makes the scene of a new project.
+    Create(Box<dyn Fn(&mut QueryContext, Value) -> Result<(Scene, Value)> + Send + Sync>),
+    /// `history.undo` and `history.redo`, which replace the document by another one.
+    Travel(Direction),
     /// `batch.run`, the only operation that runs operations.
     Batch,
 }
@@ -307,6 +342,35 @@ impl Operation {
         Self::new(name, summary, input_schema::<I>, output_schema::<O>, run)
     }
 
+    /// Makes a new project. The context has no project, and the scene is the content.
+    pub fn create<I, O>(
+        name: &str,
+        summary: &str,
+        run: fn(&mut QueryContext, I) -> Result<(Scene, O)>,
+    ) -> Self
+    where
+        I: DeserializeOwned + JsonSchema + 'static,
+        O: Serialize + JsonSchema + 'static,
+    {
+        let run = Run::Create(Box::new(move |cx, input| {
+            run(cx, decode(input)?).map(|(scene, output)| (scene, encode(output)))
+        }));
+        Self {
+            project: ProjectUse::New,
+            ..Self::new(name, summary, input_schema::<I>, output_schema::<O>, run)
+        }
+    }
+
+    /// `history.undo` and `history.redo`.
+    pub(crate) fn travel<I: JsonSchema, O: JsonSchema>(
+        name: &str,
+        summary: &str,
+        direction: Direction,
+    ) -> Self {
+        let run = Run::Travel(direction);
+        Self::new(name, summary, input_schema::<I>, output_schema::<O>, run)
+    }
+
     /// `batch.run`. It changes the project through the operations that it runs.
     pub(crate) fn batch<I: JsonSchema, O: JsonSchema>(name: &str, summary: &str) -> Self {
         Self::new(
@@ -377,7 +441,7 @@ impl Operation {
     pub fn effect(&self) -> Effect {
         match self.run {
             Run::Query(_) => Effect::Query,
-            Run::Edit(_) | Run::Batch => Effect::Edit,
+            Run::Edit(_) | Run::Create(_) | Run::Travel(_) | Run::Batch => Effect::Edit,
             Run::External(_) => Effect::External,
         }
     }
@@ -414,7 +478,8 @@ pub enum RegistrationError {
     /// Empty, over [`MAX_SUMMARY`] characters, or more than one line
     InvalidSummary(String),
     MissingExample(String),
-    /// An edit without a project, or an edit that accepts a broken one
+    /// An edit without a project, an edit that accepts a broken one, or a new project where
+    /// the operation does not make one
     InvalidProjectUse(String),
 }
 
@@ -449,12 +514,19 @@ impl std::error::Error for RegistrationError {}
 pub struct Project<'a> {
     pub scene: &'a Scene,
     pub path: Option<&'a Path>,
+    /// What [`crate::project::call`] has opened. Without it there are no saved assets and
+    /// no history.
+    pub folder: Option<&'a Folder>,
 }
 
 impl<'a> Project<'a> {
     /// A scene in memory that is saved nowhere.
     pub fn of(scene: &'a Scene) -> Self {
-        Self { scene, path: None }
+        Self {
+            scene,
+            path: None,
+            folder: None,
+        }
     }
 }
 
@@ -462,6 +534,10 @@ impl<'a> Project<'a> {
 pub struct Outcome {
     /// The new scene after an edit. The caller saves it, or drops it.
     pub scene: Option<Scene>,
+    /// The assets that the edit added.
+    pub assets: NewAssets,
+    /// What can be undone after `history.undo` or `history.redo`.
+    pub(crate) history: Option<History>,
     pub result: Value,
     pub warnings: Vec<Warning>,
 }
@@ -511,7 +587,11 @@ impl Registry {
         if operation.examples.is_empty() {
             return Err(RegistrationError::MissingExample(name));
         }
-        if operation.effect() == Effect::Edit && operation.project != ProjectUse::Required {
+        let fits = match operation.run {
+            Run::Create(_) => operation.project == ProjectUse::New,
+            _ => operation.effect() != Effect::Edit || operation.project == ProjectUse::Required,
+        };
+        if !fits {
             return Err(RegistrationError::InvalidProjectUse(name));
         }
         match self.operations.entry(name) {
@@ -595,7 +675,7 @@ impl Registry {
     pub fn run(&self, name: &str, input: Value, project: Option<Project>) -> Result<Outcome> {
         let operation = self.find(name)?;
         let project = match operation.project {
-            ProjectUse::None => None,
+            ProjectUse::None | ProjectUse::New => None,
             _ => Some(project.ok_or_else(project_required)?),
         };
         schema::check(&operation.input_schema(), &input)?;
@@ -603,13 +683,42 @@ impl Registry {
             project.scene.validate().map_err(scene_invalid)?;
         }
         let mut warnings = Vec::new();
-        let (result, scene) = match operation.run {
+        let mut assets = NewAssets::new();
+        let mut history = None;
+        let (result, scene) = match &operation.run {
             Run::Batch => {
                 let project = project.ok_or_else(project_required)?;
-                batch::run(self, input, project, &mut warnings)?
+                batch::run(self, input, project, &mut assets, &mut warnings)?
+            }
+            Run::Create(run) => {
+                let context = &mut QueryContext {
+                    project: None,
+                    assets: &assets,
+                    registry: self,
+                    warnings: &mut warnings,
+                };
+                let (scene, result) = run(context, input)?;
+                scene.validate().map_err(scene_invalid)?;
+                (result, Some(scene))
+            }
+            Run::Travel(direction) => {
+                let project = project.ok_or_else(project_required)?;
+                let count = decode::<Travel>(input)?.steps;
+                let folder = project.folder.ok_or_else(|| history_empty(*direction, 0))?;
+                let (mut scene, new, operations) = folder.travel(*direction, count)?;
+                scene.validate().map_err(scene_invalid)?;
+                scene.revision = next_revision(project.scene.revision)?;
+                let result = encode(Traveled {
+                    operations,
+                    undo_steps: new.undo_steps(),
+                    redo_steps: new.redo_steps(),
+                });
+                history = Some(new);
+                (result, Some(scene))
             }
             _ => {
-                let (result, mut scene) = self.apply(operation, input, project, &mut warnings)?;
+                let (result, mut scene) =
+                    self.apply(operation, input, project, &mut assets, &mut warnings)?;
                 if let (Some(after), Some(project)) = (&mut scene, project) {
                     after.revision = next_revision(project.scene.revision)?;
                 }
@@ -618,6 +727,8 @@ impl Registry {
         };
         Ok(Outcome {
             scene,
+            assets,
+            history,
             result,
             warnings,
         })
@@ -630,40 +741,44 @@ impl Registry {
         operation: &Operation,
         input: Value,
         project: Option<Project>,
+        assets: &mut NewAssets,
         warnings: &mut Vec<Warning>,
     ) -> Result<(Value, Option<Scene>)> {
         let mut scene = None;
         let result = match &operation.run {
             Run::Query(run) => run(
                 &mut QueryContext {
-                    scene: project.map(|project| project.scene),
+                    project,
+                    assets,
                     registry: self,
                     warnings,
                 },
                 input,
             )?,
-            Run::External(run) => run(&mut ExternalContext { project, warnings }, input)?,
+            Run::External(run) => run(
+                &mut ExternalContext {
+                    project,
+                    assets,
+                    warnings,
+                },
+                input,
+            )?,
             Run::Edit(run) => {
-                let before = project.ok_or_else(project_required)?.scene;
-                let mut after = before.clone();
+                let project = project.ok_or_else(project_required)?;
+                let mut after = project.scene.clone();
                 let context = &mut EditContext {
                     scene: &mut after,
+                    project,
+                    assets,
                     warnings,
                 };
                 let result = run(context, input)?;
-                // An asset that the edit left alone is still valid. That keeps a long
-                // batch from checking every mesh once for each step.
-                after
-                    .validate_with(|id, asset| match before.mesh_assets.get(id) {
-                        Some(old) if old == asset => Ok(()),
-                        _ => asset.validate(),
-                    })
-                    .map_err(scene_invalid)?;
+                after.validate().map_err(scene_invalid)?;
                 scene = Some(after);
                 result
             }
-            // `run` handles it, and a batch does not run it.
-            Run::Batch => unreachable!("a batch is not a step"),
+            // `run` handles them, and a batch does not run them.
+            Run::Batch | Run::Create(_) | Run::Travel(_) => unreachable!("not a step"),
         };
         Ok((result, scene))
     }
@@ -735,7 +850,7 @@ pub(crate) fn next_revision(revision: u64) -> Result<u64> {
         .ok_or_else(|| Error::new(Code::SceneInvalid, "", "the scene revision is exhausted"))
 }
 
-fn scene_invalid(error: SceneError) -> Error {
+pub(crate) fn scene_invalid(error: SceneError) -> Error {
     Error::new(Code::SceneInvalid, "", shortened_message(&error.0))
         .hint("scene.diagnose checks a saved project")
 }

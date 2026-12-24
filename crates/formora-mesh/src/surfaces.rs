@@ -154,7 +154,7 @@ fn asset_triangles<'a>(id: &str, asset: &'a MeshAsset) -> Result<Vec<SurfaceTria
 /// however many entities use it.
 pub struct Surfaces<'a> {
     scene: &'a Scene,
-    assets: BTreeMap<&'a str, Rc<[SurfaceTriangle<'a>]>>,
+    assets: BTreeMap<String, Rc<[SurfaceTriangle<'a>]>>,
 }
 
 impl<'a> Surfaces<'a> {
@@ -170,16 +170,11 @@ impl<'a> Surfaces<'a> {
         let Geometry::Asset { id } = geometry else {
             return Ok(primitive_triangles(geometry).into());
         };
-        let (id, asset) = self
-            .scene
-            .mesh_assets
-            .get_key_value(id)
-            .expect("validated asset");
-        if let Some(found) = self.assets.get(id.as_str()) {
+        if let Some(found) = self.assets.get(id) {
             return Ok(found.clone());
         }
-        let found: Rc<[_]> = asset_triangles(id, asset)?.into();
-        self.assets.insert(id, found.clone());
+        let found: Rc<[_]> = asset_triangles(id, self.scene.mesh(id)?)?.into();
+        self.assets.insert(id.clone(), found.clone());
         Ok(found)
     }
 }

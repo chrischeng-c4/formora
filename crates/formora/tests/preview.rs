@@ -223,7 +223,7 @@ fn shared_triangle_assets_render_pick_edit_materials_and_keep_authored_zero_area
             metallic: 0.,
         },
     );
-    scene.mesh_assets.insert("surface".into(), asset);
+    scene.mesh_assets.insert("surface".into(), asset.into());
     let mut a = mesh("A", [0., 0., 1.]);
     a.content = EntityKind::Mesh {
         geometry: Geometry::Asset {
@@ -265,7 +265,10 @@ fn shared_triangle_assets_render_pick_edit_materials_and_keep_authored_zero_area
     let vertices = math::vertices(&moved).unwrap();
     assert!(vertices.iter().any(|v| v.position == [2., 0., 1.5]));
     assert!(vertices.iter().any(|v| v.position == [0., 0., 2.5]));
-    assert_eq!(moved.mesh_assets["surface"].vertices.len(), 5);
+    assert_eq!(
+        moved.mesh_assets["surface"].get().unwrap().vertices.len(),
+        5
+    );
     let mut collapsed = scene.clone();
     collapsed
         .entities
