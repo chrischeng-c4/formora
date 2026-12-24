@@ -1,0 +1,663 @@
+{
+ "schema_version": 1,
+ "revision": 7,
+ "time_seconds": 0.0,
+ "entities": {
+  "root": {
+   "name": "Root",
+   "parent": null,
+   "transform": {
+    "translation": [
+     1.0,
+     2.0,
+     3.0
+    ],
+    "rotation": {
+     "kind": "euler",
+     "angles": [
+      0.31,
+      -0.27,
+      0.43
+     ],
+     "order": "yzx"
+    },
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "content": {
+    "kind": "empty"
+   }
+  },
+  "arm": {
+   "name": "Arm",
+   "parent": "root",
+   "transform": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": {
+     "kind": "axis_angle",
+     "axis": [
+      0.0,
+      0.0,
+      5.0
+     ],
+     "radians": 1.5707963267948966
+    },
+    "scale": [
+     2.0,
+     0.5,
+     -1.5
+    ],
+    "precision": "f32"
+   },
+   "content": {
+    "kind": "empty"
+   }
+  },
+  "model": {
+   "name": "Model",
+   "parent": "arm",
+   "transform": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.7071067811865476,
+     0.7071067811865476
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "delta": {
+     "translation": [
+      0.25,
+      -0.5,
+      1.0
+     ],
+     "euler": [
+      0.4,
+      0.2,
+      -0.7
+     ],
+     "quaternion_wxyz": [
+      -2.0,
+      0.0,
+      0.0,
+      -2.0
+     ],
+     "scale": [
+      -2.0,
+      0.5,
+      3.0
+     ]
+    }
+   },
+   "content": {
+    "kind": "mesh",
+    "geometry": {
+     "kind": "asset",
+     "id": "shape"
+    },
+    "material": null
+   }
+  },
+  "channels": {
+   "name": "Channels",
+   "parent": "root",
+   "transform": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": {
+     "kind": "channels",
+     "channels": {
+      "mode": "quaternion",
+      "euler": [
+       0.1,
+       0.2,
+       0.3
+      ],
+      "quaternion_wxyz": [
+       2.0,
+       0.0,
+       0.0,
+       2.0
+      ],
+      "axis_angle": [
+       0.5,
+       0.0,
+       3.0,
+       4.0
+      ]
+     }
+    },
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "content": {
+    "kind": "empty"
+   }
+  },
+  "spin": {
+   "name": "Spin",
+   "parent": "channels",
+   "transform": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": {
+     "kind": "channels",
+     "channels": {
+      "mode": "axis_angle",
+      "euler": [
+       0.1,
+       0.2,
+       0.3
+      ],
+      "quaternion_wxyz": [
+       2.0,
+       0.0,
+       0.0,
+       2.0
+      ],
+      "axis_angle": [
+       0.5,
+       0.0,
+       3.0,
+       4.0
+      ]
+     }
+    },
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "content": {
+    "kind": "empty"
+   }
+  }
+ },
+ "materials": {
+  "paint": {
+   "base_color": [
+    0.2,
+    0.4,
+    0.6,
+    1.0
+   ],
+   "roughness": 0.5,
+   "metallic": 0.0
+  }
+ },
+ "mesh_assets": {
+  "shape": {
+   "vertices": {
+    "a": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "b": [
+     2.0,
+     0.0,
+     0.0
+    ],
+    "c": [
+     2.0,
+     2.0,
+     0.0
+    ],
+    "d": [
+     1.0,
+     0.5,
+     0.0
+    ],
+    "e": [
+     0.0,
+     2.0,
+     0.0
+    ],
+    "f": [
+     3.0,
+     0.0,
+     0.0
+    ],
+    "g": [
+     3.0,
+     2.0,
+     0.0
+    ],
+    "h": [
+     4.0,
+     0.0,
+     0.0
+    ]
+   },
+   "triangles": {
+    "tri": {
+     "vertices": [
+      "f",
+      "h",
+      "g"
+     ],
+     "uv_layers": {
+      "base": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0
+       ]
+      ],
+      "light": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        0.5,
+        0.0
+       ],
+       [
+        0.0,
+        0.5
+       ]
+      ]
+     },
+     "corner_normals": null,
+     "material_slot": 1
+    }
+   },
+   "edges": {
+    "ab": [
+     "a",
+     "b"
+    ],
+    "bc": [
+     "b",
+     "c"
+    ],
+    "cd": [
+     "c",
+     "d"
+    ],
+    "de": [
+     "d",
+     "e"
+    ],
+    "ea": [
+     "e",
+     "a"
+    ],
+    "bf": [
+     "b",
+     "f"
+    ],
+    "fg": [
+     "f",
+     "g"
+    ],
+    "gc": [
+     "g",
+     "c"
+    ],
+    "loose": [
+     "a",
+     "h"
+    ]
+   },
+   "polygons": {
+    "notch": {
+     "vertices": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e"
+     ],
+     "uv_layers": {
+      "base": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0
+       ],
+       [
+        1.0,
+        1.0
+       ],
+       [
+        0.5,
+        0.25
+       ],
+       [
+        0.0,
+        1.0
+       ]
+      ],
+      "light": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        0.5,
+        0.0
+       ],
+       [
+        0.5,
+        0.5
+       ],
+       [
+        0.25,
+        0.125
+       ],
+       [
+        0.0,
+        0.5
+       ]
+      ]
+     },
+     "corner_normals": [
+      [
+       0.0,
+       0.0,
+       1.0
+      ],
+      [
+       0.0,
+       0.0,
+       1.0
+      ],
+      [
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       1.0
+      ],
+      [
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "smooth": true,
+     "material_slot": 0
+    },
+    "quad": {
+     "vertices": [
+      "b",
+      "f",
+      "g",
+      "c"
+     ],
+     "uv_layers": {
+      "base": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0
+       ],
+       [
+        1.0,
+        1.0
+       ],
+       [
+        0.0,
+        1.0
+       ]
+      ],
+      "light": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0
+       ],
+       [
+        1.0,
+        1.0
+       ],
+       [
+        0.0,
+        1.0
+       ]
+      ]
+     },
+     "corner_normals": null,
+     "normal": null,
+     "smooth": false,
+     "material_slot": null
+    }
+   },
+   "uv_layout": {
+    "layers": [
+     "light",
+     "base"
+    ],
+    "active": "base"
+   },
+   "material_slots": [
+    "paint",
+    null
+   ],
+   "active_material_index": 1,
+   "recipe": {
+    "primitive": {
+     "kind": "grid",
+     "x_subdivisions": 2,
+     "y_subdivisions": 1,
+     "size": 2.0,
+     "calc_uvs": true
+    },
+    "max_components": 1000,
+    "edited": true
+   },
+   "diagnostics": [
+    "source_note"
+   ],
+   "editing": {
+    "preview": false,
+    "mode": [
+     "vertex",
+     "face"
+    ],
+    "selected": {
+     "vertices": [
+      "a",
+      "b"
+     ],
+     "edges": [
+      "ab"
+     ],
+     "faces": []
+    },
+    "hidden": {
+     "vertices": [],
+     "edges": [
+      "loose"
+     ],
+     "faces": [
+      {
+       "kind": "triangle",
+       "id": "tri"
+      }
+     ]
+    },
+    "history": [
+     {
+      "domain": "vertex",
+      "id": "a"
+     }
+    ],
+    "active_face": {
+     "kind": "polygon",
+     "id": "quad"
+    }
+   },
+   "vertex_groups": [
+    "body",
+    "tip"
+   ],
+   "vertex_weights": {
+    "a": {
+     "body": 1.0,
+     "tip": 0.25
+    },
+    "h": {
+     "tip": 1.0
+    }
+   },
+   "edge_seams": [
+    "bc"
+   ],
+   "smooth_triangles": [
+    "tri"
+   ],
+   "integer_attributes": {
+    "vertices": {
+     "level": {
+      "a": 0,
+      "b": 1,
+      "c": 2,
+      "d": 3,
+      "e": 4,
+      "f": 5,
+      "g": 6,
+      "h": 7
+     }
+    },
+    "edges": {},
+    "polygons": {
+     "part": {
+      "notch": -3,
+      "quad": 7
+     }
+    },
+    "triangles": {
+     "part": {
+      "tri": 2
+     }
+    }
+   }
+  }
+ },
+ "doors": {},
+ "active_camera": null,
+ "annotations": [],
+ "authoring_context": {
+  "cursor_location": [
+   1.0,
+   2.0,
+   3.0
+  ],
+  "cursor_rotation": [
+   0.0,
+   0.0,
+   0.5
+  ],
+  "view_rotation": [
+   0.1,
+   0.0,
+   0.0
+  ]
+ },
+ "object_context": {
+  "order": [
+   "root",
+   "arm",
+   "model"
+  ],
+  "selected": [
+   "model"
+  ],
+  "active": "model",
+  "edit_objects": [],
+  "states": {
+   "arm": {
+    "parent_inverse": [
+     [
+      1.0,
+      0.0,
+      0.0,
+      -4.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0,
+      5.0
+     ],
+     [
+      0.0,
+      0.0,
+      2.0,
+      6.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    "lock_location": [
+     true,
+     false,
+     false
+    ],
+    "lock_rotation": [
+     false,
+     false,
+     false
+    ]
+   }
+  },
+  "skip_children": false,
+  "origins_only": false
+ }
+}

@@ -11,7 +11,10 @@ pub mod mesh;
 pub mod model_package;
 pub mod parity;
 #[cfg(feature = "preview")]
+pub mod pbr_renderer;
+#[cfg(feature = "preview")]
 pub mod preview;
 pub mod runtime;
 pub mod scene;
 pub mod session;
+pub mod transforms;

@@ -1,4 +1,4 @@
-use crate::runtime::{SurfaceTriangle, triangles};
+use crate::runtime::{SurfaceTriangle, Surfaces};
 use crate::scene::{EntityKind, Geometry, Result, Scene, SceneError};
 use glam::{DMat4, DVec3, DVec4};
 use std::collections::BTreeMap;
@@ -25,7 +25,7 @@ pub struct Hit {
 }
 
 pub fn world_transforms(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
-    crate::runtime::world_transforms(scene)
+    crate::transforms::world_matrices(scene)
 }
 
 pub fn camera(scene: &Scene, width: u32, height: u32) -> Result<Camera> {
@@ -74,7 +74,7 @@ pub fn camera(scene: &Scene, width: u32, height: u32) -> Result<Camera> {
 
 fn append_triangle(
     vertices: &mut Vec<Vertex>,
-    triangle: SurfaceTriangle<'_>,
+    triangle: &SurfaceTriangle<'_>,
     matrix: DMat4,
     color: [f32; 4],
     surface: [f32; 2],
@@ -101,7 +101,9 @@ fn append_triangle(
         vertices.push(Vertex {
             position: p.to_array(),
             normal: normal.to_array(),
-            color,
+            color: triangle
+                .colors
+                .map_or(color, |colors| colors[index].map(|v| v as f32)),
             surface,
         });
     }
@@ -111,9 +113,10 @@ fn append_triangle(
 pub fn vertices(scene: &Scene) -> Result<Vec<Vertex>> {
     let world = world_transforms(scene)?;
     let mut result = Vec::new();
+    let mut surfaces = Surfaces::new(scene);
     for (id, entity) in &scene.entities {
         if let EntityKind::Mesh { geometry, material } = &entity.content {
-            for triangle in triangles(scene, geometry) {
+            for triangle in surfaces.triangles(geometry)?.iter() {
                 // An entity material is an explicit override of all asset slots.
                 let binding = material.as_deref().or(triangle.material);
                 let (color, surface) = match binding.and_then(|id| scene.materials.get(id)) {
@@ -128,7 +131,10 @@ pub fn vertices(scene: &Scene) -> Result<Vec<Vertex>> {
         }
     }
     for note in &scene.annotations {
-        for triangle in triangles(scene, &Geometry::Cube { size: [0.06; 3] }) {
+        for triangle in surfaces
+            .triangles(&Geometry::Cube { size: [0.06; 3] })?
+            .iter()
+        {
             append_triangle(
                 &mut result,
                 triangle,
@@ -168,11 +174,12 @@ pub fn pick(scene: &Scene, origin: DVec3, direction: DVec3) -> Result<Option<Hit
     }
     let world = world_transforms(scene)?;
     let mut closest: Option<Hit> = None;
+    let mut surfaces = Surfaces::new(scene);
     for (id, entity) in &scene.entities {
         let EntityKind::Mesh { geometry, .. } = &entity.content else {
             continue;
         };
-        for triangle in triangles(scene, geometry) {
+        for triangle in surfaces.triangles(geometry)?.iter() {
             let [a, b, c] = triangle.points.map(|p| world[id].transform_point3(p));
             let edge1 = b - a;
             let edge2 = c - a;

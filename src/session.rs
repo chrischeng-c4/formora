@@ -1,7 +1,11 @@
 //! Shared, locked, persist-on-success operations for agent interfaces.
-use crate::scene::{Command, Editor, Result, Scene, SceneError};
+use crate::mesh::TessellationDiagnostic;
+use crate::scene::{Command, Editor, EntityKind, Geometry, Result, Scene, SceneError, fail};
+use crate::transforms::world_matrix;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 
@@ -10,6 +14,22 @@ use std::path::{Path, PathBuf};
 pub struct ApplyRequest {
     pub expected_revision: u64,
     pub commands: Vec<Command>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AssetDiagnostic {
+    pub mesh_asset: String,
+    #[serde(flatten)]
+    pub diagnostic: TessellationDiagnostic,
+}
+
+/// What agent interfaces answer after a successful apply.
+#[derive(Debug, Serialize)]
+pub struct ApplyReply {
+    pub revision: u64,
+    /// Problems in the mesh assets that this batch added or changed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<AssetDiagnostic>,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -23,16 +43,76 @@ pub struct UndoRequest {
 pub struct InspectRequest {
     pub entity: Option<String>,
     pub mesh_asset: Option<String>,
+    /// With an entity: add its world matrix and the world position of its vertices.
+    #[serde(default)]
+    pub world: bool,
+    /// With a mesh asset: add the triangles of its polygons and diagnostics.
+    #[serde(default)]
+    pub tessellate: bool,
+}
+
+/// Vertices of the geometry before the entity transform. Cubes and planes have no
+/// stored vertices, so they get names here.
+fn local_vertices(scene: &Scene, geometry: &Geometry) -> BTreeMap<String, [f64; 3]> {
+    let (count, size) = match geometry {
+        Geometry::Asset { id } => return scene.mesh_assets[id].vertices.clone(),
+        Geometry::Cube { size } => (8, *size),
+        Geometry::Plane { size: [x, y] } => (4, [*x, *y, 0.0]),
+    };
+    (0..count)
+        .map(|i| {
+            let corner = std::array::from_fn(|axis| {
+                size[axis] * if (i >> axis) & 1 == 0 { -0.5 } else { 0.5 }
+            });
+            (format!("builtin_v{i}"), corner)
+        })
+        .collect()
 }
 
 impl InspectRequest {
     /// The CLI can inspect a saved scene without taking the writer lock.
-    pub fn inspect(&self, scene: &Scene) -> Result<serde_json::Value> {
+    pub fn inspect(&self, scene: &Scene) -> Result<Value> {
+        let revision = scene.revision;
+        if self.world && self.entity.is_none() {
+            return fail("world needs an entity");
+        }
+        if self.tessellate && self.mesh_asset.is_none() {
+            return fail("tessellate needs a mesh_asset");
+        }
         match (&self.entity, &self.mesh_asset) {
-            (Some(_), Some(_)) => Err(SceneError("inspect accepts either entity or mesh_asset".into())),
-            (Some(id), None) => scene.entities.get(id).map(|entity| serde_json::json!({"revision":scene.revision,"id":id,"entity":entity})).ok_or_else(|| SceneError(format!("unknown entity: {id}"))),
-            (None, Some(id)) => scene.mesh_assets.get(id).map(|asset| serde_json::json!({"revision":scene.revision,"id":id,"mesh_asset":asset})).ok_or_else(|| SceneError(format!("unknown mesh asset: {id}"))),
-            (None, None) => Ok(serde_json::json!({"revision":scene.revision,"scene":scene})),
+            (Some(_), Some(_)) => fail("inspect accepts either entity or mesh_asset"),
+            (None, None) => Ok(json!({"revision":revision,"scene":scene})),
+            (Some(id), None) => {
+                let entity = scene
+                    .entities
+                    .get(id)
+                    .ok_or_else(|| SceneError(format!("unknown entity: {id}")))?;
+                let mut result = json!({"revision":revision,"id":id,"entity":entity});
+                if self.world {
+                    let matrix = world_matrix(scene, id)?;
+                    // Rows, so that it reads like the matrix on paper.
+                    result["world_matrix"] = json!(matrix.transpose().to_cols_array_2d());
+                    if let EntityKind::Mesh { geometry, .. } = &entity.content {
+                        let vertices: BTreeMap<_, _> = local_vertices(scene, geometry)
+                            .into_iter()
+                            .map(|(id, p)| (id, matrix.transform_point3(p.into()).to_array()))
+                            .collect();
+                        result["world_vertices"] = json!(vertices);
+                    }
+                }
+                Ok(result)
+            }
+            (None, Some(id)) => {
+                let asset = scene
+                    .mesh_assets
+                    .get(id)
+                    .ok_or_else(|| SceneError(format!("unknown mesh asset: {id}")))?;
+                let mut result = json!({"revision":revision,"id":id,"mesh_asset":asset});
+                if self.tessellate {
+                    result["tessellation"] = json!(asset.tessellate()?);
+                }
+                Ok(result)
+            }
         }
     }
 }
@@ -114,7 +194,7 @@ impl Session {
         self.editor.scene()
     }
 
-    pub fn inspect(&self, request: InspectRequest) -> Result<serde_json::Value> {
+    pub fn inspect(&self, request: InspectRequest) -> Result<Value> {
         request.inspect(self.scene())
     }
 
@@ -124,6 +204,29 @@ impl Session {
         candidate.scene().save(&self.path)?;
         self.editor = candidate;
         Ok(revision)
+    }
+
+    /// Apply, and report what the caller would otherwise only learn at the next render.
+    pub fn apply_reply(&mut self, request: ApplyRequest) -> Result<ApplyReply> {
+        let before = self.scene().mesh_assets.clone();
+        let revision = self.apply(request)?;
+        let diagnostics = self
+            .scene()
+            .mesh_assets
+            .iter()
+            .filter(|(id, asset)| before.get(*id) != Some(*asset))
+            .flat_map(|(id, asset)| {
+                let found = asset.tessellate_valid().diagnostics;
+                found.into_iter().map(|diagnostic| AssetDiagnostic {
+                    mesh_asset: id.clone(),
+                    diagnostic,
+                })
+            })
+            .collect();
+        Ok(ApplyReply {
+            revision,
+            diagnostics,
+        })
     }
 
     pub fn undo(&mut self, request: UndoRequest) -> Result<u64> {
