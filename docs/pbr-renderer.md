@@ -25,7 +25,13 @@ fills, `1.0` = to the edge).
 | 64 | Usage error: unknown or missing option, value out of range | Message and usage on stderr |
 
 A build without the `preview` feature exits 1 with an error.
-`--output` must not be the input file.
+`--output` must not be the input file, or a hard or symbolic link to it. The PNG
+is written beside the output and then renamed over it, so a link at the output
+path is replaced and its target is not changed.
+
+The camera distance, the clipping planes, the shadow map and the occlusion
+radius follow the size of the scene, so a 1 cm part and a 1 km site both fill
+the frame.
 
 ## Options
 
@@ -57,6 +63,10 @@ move the sun, `O` water plane, `B` backdrop, `R` reset, Escape to close.
 Lengths are metres, as in glTF. The file is right-handed Y-up. Formora converts
 it to right-handed Z-up: `(x, y, z)` becomes `(x, -z, y)`.
 
+Geometry far from the origin keeps its detail: vertices are stored relative to
+the centre of the scene. Parts that are themselves thousands of kilometres apart
+still lose precision.
+
 ## Supported
 
 - Node transforms (matrix or translation, rotation, scale) and instanced meshes.
@@ -65,13 +75,18 @@ it to right-handed Z-up: `(x, y, z)` becomes `(x, -z, y)`.
 - Metallic-roughness materials: base color, metallic-roughness and normal
   textures; base color, metallic, roughness, normal scale and emissive factors;
   `OPAQUE`, `MASK` and `BLEND`; double-sided.
-- Embedded PNG images, with wrap mode and magnification filter.
+- Embedded PNG images, with the wrap mode and magnification filter of each
+  texture.
+- The default material for a primitive that names none.
+- The `KHR_mesh_quantization` extension.
 - One sun with shadows, procedural sky light, SSAO, 4x MSAA, AgX tone mapping.
 
 ## Not supported
 
 These are errors:
 
+- A required extension (`extensionsRequired`) other than the one above, for
+  example Draco compression. The error names it.
 - Sparse accessors, and accessors without a `bufferView`.
 - Buffers outside the BIN chunk (`uri`).
 - Images that are not PNG (for example JPEG or KTX2) when a material uses them.
@@ -84,11 +99,9 @@ These are ignored without an error, so the picture can differ from other viewers
 
 - Primitives that are not triangle lists (points, lines, strips, fans).
 - Occlusion and emissive textures, `TEXCOORD_1` and later, extensions
-  (including required ones, such as texture transforms), skins, morph targets,
-  animation, and cameras and lights in the file.
+  that the file does not require, skins, morph targets, animation, and cameras
+  and lights in the file.
 - `BLEND` surfaces are not sorted by depth.
-- A primitive without a material uses the first material of the file.
-- An image used by two textures for the same purpose uses the first sampler.
 
 ## Name hints
 
@@ -110,7 +123,7 @@ A GLB is treated as untrusted input. Passing a limit is an error that names it.
 | File size | 2 GiB |
 | JSON chunk | 256 MiB |
 | Texture side | 16384 px, and the GPU's own limit |
-| Decoded textures in total, without mipmaps | 8 GiB |
+| Decoded textures in total, without mipmaps | 2 GiB |
 | Node depth | 1024 |
 | Primitives, counted once for each node that draws them | 1,000,000 |
 | Vertices, counted the same way | 40,000,000 |

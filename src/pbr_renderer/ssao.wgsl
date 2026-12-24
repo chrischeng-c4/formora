@@ -33,6 +33,7 @@ fn reconstruct_view_pos(uv: vec2<f32>, depth: f32) -> vec3<f32> {
     return view_h.xyz / max(abs(view_h.w), 1e-6);
 }
 
+// David Hoskins, "Hash without Sine" (MIT, see NOTICE).
 fn hash12(p: vec2<f32>) -> f32 {
     var p3 = fract(vec3<f32>(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);

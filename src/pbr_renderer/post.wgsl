@@ -25,7 +25,7 @@ struct VsOut {
 }
 
 // AgX is by Troy Sobotka. This 6th-order fit of its contrast curve and the two
-// matrices follow Benjamin Wrensch's published "Minimal AgX" (MIT).
+// matrices follow Benjamin Wrensch's published "Minimal AgX" (MIT, see NOTICE).
 fn agx_default_contrast_approx(x: vec3<f32>) -> vec3<f32> {
     let x2 = x * x;
     let x4 = x2 * x2;

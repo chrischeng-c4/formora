@@ -45,6 +45,7 @@ fn physical_sky_radiance(ray: vec3<f32>, sun_dir: vec3<f32>, sun_intensity: f32,
     return (sky_col + sun_glow * sun_intensity) * sky_strength + sun_disc;
 }
 
+// David Hoskins, "Hash without Sine" (MIT, see NOTICE).
 fn hash21(p: vec2<f32>) -> f32 {
     var p3 = fract(vec3<f32>(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
