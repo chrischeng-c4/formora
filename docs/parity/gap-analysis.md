@@ -131,7 +131,7 @@ No timeline or shots (`sequence.timeline`, `sequence.shots`, `camera.motion`), r
 ### 0.9 Production pipeline and delivery
 
 No asset library (`asset.library`, `asset.link-append`, `asset.dependencies`, `asset.validation`), FBX or Alembic
-(`io.fbx`, `io.alembic`), no USD import or USDZ (`io.usd`), plugins or merging (`plugin.extend`, `collab.diff-merge`), cooking and packaging
+(`io.fbx`, `io.alembic`), plugins or merging (`plugin.extend`, `collab.diff-merge`), cooking and packaging
 (`build.cook`, `build.package`), profiling (`profile.stats`, `profile.budget`, `profile.trace`), display overlays
 (`view.overlays`) or agent guide (`agent.guide`).
 
