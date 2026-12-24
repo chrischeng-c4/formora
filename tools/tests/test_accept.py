@@ -345,6 +345,54 @@ class Timeouts(Harness):
         time.sleep(1.5)
         self.assertFalse(mark.exists(), "a process of the step survived")
 
+    @POSIX
+    def test_signal_while_a_step_starts_ends_that_step(self):
+        # The signal arrives inside Popen, before the process is in the set of running ones.
+        # The step runs on this thread, because a signal handler always runs on the main thread.
+        pidfile = self.tmp / "pid"
+        script = self.tmp / "race.py"
+        script.write_text(
+            textwrap.dedent(f"""
+                import signal, subprocess, sys
+                from pathlib import Path
+
+                sys.path.insert(0, {str(ROOT / "scripts")!r})
+                import acceptlib
+
+                COMMAND = ["sleep", "60"]
+                RealPopen = subprocess.Popen
+
+                class RacingPopen(RealPopen):
+                    def __init__(self, command, *args, **kwargs):
+                        super().__init__(command, *args, **kwargs)
+                        if command == COMMAND:
+                            Path({str(pidfile)!r}).write_text(str(self.pid))
+                            signal.raise_signal(signal.SIGTERM)
+
+                subprocess.Popen = RacingPopen
+                acceptlib._stop_on_signal(Path({str(self.tmp / "work")!r}))
+                acceptlib._execute(COMMAND, Path({str(self.tmp)!r}), {{}}, None, 60, 1024)
+            """),
+            encoding="utf-8",
+        )
+        run = subprocess.run([sys.executable, str(script)], capture_output=True, encoding="utf-8", timeout=30)
+        self.assertEqual(run.returncode, 128 + signal.SIGTERM, run.stdout + run.stderr)
+        pid = int(pidfile.read_text())
+        deadline = time.monotonic() + 5
+        try:
+            while True:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                self.assertLess(time.monotonic(), deadline, "the process of the step survived")
+                time.sleep(0.05)
+        finally:
+            try:
+                os.kill(pid, signal.SIGKILL)  # do not leave it behind when the test fails
+            except ProcessLookupError:
+                pass
+
 
 class NotRun(Harness):
     def test_gpu_steps_are_skipped_and_counted_without_a_gpu(self):
