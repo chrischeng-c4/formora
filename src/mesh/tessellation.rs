@@ -154,6 +154,109 @@ fn is_ear(points: &[Point], ring: &[usize], index: usize) -> bool {
     })
 }
 
+/// The two segments cross at a point inside both of them.
+fn cross_inside(a: [Point; 2], b: [Point; 2]) -> bool {
+    let splits = |line: [Point; 2], ends: [Point; 2]| {
+        let [first, second] = ends.map(|p| turn(line[0], line[1], p));
+        first.is_ne() && second == first.reverse()
+    };
+    !apart(&a, &b) && splits(a, b) && splits(b, a)
+}
+
+/// `x` is inside the angle at `p` that goes counterclockwise from `u` to `v`.
+/// `x` must not be in the direction of `u` or `v`.
+fn in_angle(p: Point, u: Point, v: Point, x: Point) -> bool {
+    let after_u = turn(p, u, x).is_gt();
+    let before_v = turn(p, x, v).is_gt();
+    match turn(p, u, v) {
+        Ordering::Greater => after_u && before_v,
+        Ordering::Less => after_u || before_v,
+        Ordering::Equal => after_u,
+    }
+}
+
+fn order(a: &Point, b: &Point) -> Ordering {
+    a.partial_cmp(b).expect("finite coordinates")
+}
+
+/// The outline as a loop of places. A side that passes through another corner is split
+/// there, so that two sides either are the same or meet only at their ends.
+fn split_outline(points: &[Point], ring: &[usize]) -> (Vec<Point>, Vec<usize>) {
+    let mut places: Vec<Point> = ring.iter().map(|i| points[*i]).collect();
+    places.sort_by(order);
+    places.dedup();
+    let place = |i: usize| {
+        places
+            .binary_search_by(|p| order(p, &points[ring[i % ring.len()]]))
+            .expect("every corner has a place")
+    };
+    let mut walk = Vec::new();
+    for i in 0..ring.len() {
+        let (from, to) = (place(i), place(i + 1));
+        walk.push(from);
+        // Places are sorted, so those inside a side are between its ends in the list.
+        let inside = (from.min(to) + 1..from.max(to))
+            .filter(|p| turn(places[from], places[to], places[*p]).is_eq());
+        if from < to {
+            walk.extend(inside);
+        } else {
+            walk.extend(inside.rev());
+        }
+    }
+    (places, walk)
+}
+
+/// Whether the outline crosses itself, not only touches itself. Triangles that do not
+/// overlap do not rule this out: where sides run along each other in opposite directions,
+/// the outline can change over without covering anything twice.
+fn crosses(points: &[Point], ring: &[usize]) -> bool {
+    let side = |i: usize| [points[ring[i]], points[ring[(i + 1) % ring.len()]]];
+    if (0..ring.len()).any(|i| (0..i).any(|j| cross_inside(side(i), side(j)))) {
+        return true;
+    }
+    let (places, walk) = split_outline(points, ring);
+    let count = walk.len();
+    // The place that is `steps` after position `from` of the walk, in either direction.
+    let at = |from: usize, steps: isize| {
+        walk[(from as isize + steps).rem_euclid(count as isize) as usize]
+    };
+    let angle = |p: usize, u: usize, v: usize, x: usize| {
+        in_angle(places[p], places[u], places[v], places[x])
+    };
+    let mut visits = vec![Vec::new(); places.len()];
+    (0..count).for_each(|i| visits[walk[i]].push(i));
+    visits.iter().any(|visits| {
+        visits.iter().any(|&i| {
+            let (p, back, next) = (walk[i], at(i, -1), at(i, 1));
+            visits.iter().filter(|j| **j != i).any(|&j| {
+                let other = [at(j, -1), at(j, 1)];
+                if !other.contains(&back) && !other.contains(&next) {
+                    return angle(p, back, next, other[0]) != angle(p, back, next, other[1]);
+                }
+                // The two visits share a path that starts here. They cross when the
+                // other one is on the left at one end and on the right at the other.
+                [1, -1].into_iter().any(|way| {
+                    if at(j, way) != next || at(j, -way) == back {
+                        return false;
+                    }
+                    let shared = |steps: isize| at(i, steps) == at(j, way * steps);
+                    let Some(end) = (1..count as isize).find(|s| !shared(s + 1)) else {
+                        return true;
+                    };
+                    let left_at_start = angle(p, next, back, at(j, -way));
+                    let left_at_end = angle(
+                        at(i, end),
+                        at(i, end + 1),
+                        at(i, end - 1),
+                        at(j, way * (end + 1)),
+                    );
+                    left_at_start != left_at_end
+                })
+            })
+        })
+    })
+}
+
 /// Triangles of a ring without empty corners, or None when the outline crosses itself.
 fn clip(points: &mut [Point], mut ring: Vec<usize>) -> Option<Vec<[usize; 3]>> {
     let area = sign_of_sum((0..ring.len()).flat_map(|i| {
@@ -166,6 +269,7 @@ fn clip(points: &mut [Point], mut ring: Vec<usize>) -> Option<Vec<[usize; 3]>> {
         Ordering::Less => points.iter_mut().for_each(|p| p.swap(0, 1)),
         Ordering::Greater => {}
     }
+    let outline = ring.clone();
     let mut triangles = Vec::with_capacity(ring.len() - 2);
     // Starting here makes a convex polygon a fan from its first corner.
     let mut start = 1;
@@ -180,11 +284,10 @@ fn clip(points: &mut [Point], mut ring: Vec<usize>) -> Option<Vec<[usize; 3]>> {
         start = ear;
     }
     // The triangles add up to the winding number of the outline. If no two overlap,
-    // that number is 0 or 1 everywhere: the outline does not cross itself and each
-    // part of the surface is covered once.
+    // that number is 0 or 1 everywhere and each part of the surface is covered once.
     let shapes: Vec<_> = triangles.iter().map(|t| t.map(|i| points[i])).collect();
-    let crossing = (0..shapes.len()).any(|i| (0..i).any(|j| overlap(shapes[i], shapes[j])));
-    (!crossing).then_some(triangles)
+    let covered_twice = (0..shapes.len()).any(|i| (0..i).any(|j| overlap(shapes[i], shapes[j])));
+    (!covered_twice && !crosses(points, &outline)).then_some(triangles)
 }
 
 fn normalized(points: &[[f64; 3]]) -> Vec<[f64; 3]> {

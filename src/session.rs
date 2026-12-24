@@ -1,4 +1,5 @@
 //! Shared, locked, persist-on-success operations for agent interfaces.
+use crate::mesh::TessellationDiagnostic;
 use crate::scene::{Command, Editor, EntityKind, Geometry, Result, Scene, SceneError, fail};
 use crate::transforms::world_matrix;
 use schemars::JsonSchema;
@@ -13,6 +14,22 @@ use std::path::{Path, PathBuf};
 pub struct ApplyRequest {
     pub expected_revision: u64,
     pub commands: Vec<Command>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AssetDiagnostic {
+    pub mesh_asset: String,
+    #[serde(flatten)]
+    pub diagnostic: TessellationDiagnostic,
+}
+
+/// What agent interfaces answer after a successful apply.
+#[derive(Debug, Serialize)]
+pub struct ApplyReply {
+    pub revision: u64,
+    /// Problems in the mesh assets that this batch added or changed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<AssetDiagnostic>,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -187,6 +204,29 @@ impl Session {
         candidate.scene().save(&self.path)?;
         self.editor = candidate;
         Ok(revision)
+    }
+
+    /// Apply, and report what the caller would otherwise only learn at the next render.
+    pub fn apply_reply(&mut self, request: ApplyRequest) -> Result<ApplyReply> {
+        let before = self.scene().mesh_assets.clone();
+        let revision = self.apply(request)?;
+        let diagnostics = self
+            .scene()
+            .mesh_assets
+            .iter()
+            .filter(|(id, asset)| before.get(*id) != Some(*asset))
+            .flat_map(|(id, asset)| {
+                let found = asset.tessellate_valid().diagnostics;
+                found.into_iter().map(|diagnostic| AssetDiagnostic {
+                    mesh_asset: id.clone(),
+                    diagnostic,
+                })
+            })
+            .collect();
+        Ok(ApplyReply {
+            revision,
+            diagnostics,
+        })
     }
 
     pub fn undo(&mut self, request: UndoRequest) -> Result<u64> {

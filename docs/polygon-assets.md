@@ -164,7 +164,7 @@ A polygon has these fields. Each list has one value for each corner, in the orde
 
 | Field | Content |
 | --- | --- |
-| `vertices` | Three different vertex IDs or more, counterclockwise when seen from the front. |
+| `vertices` | 3 to 1024 different vertex IDs, counterclockwise when seen from the front. |
 | `uv_layers` | Layer name to `[u, v]` for each corner. |
 | `corner_normals` | Unit vectors, or `null`. A zero vector uses the next rule. |
 | `normal` | An authored unit normal, or `null`. Without it, each triangle uses its own normal. |
@@ -192,6 +192,12 @@ Corners on a straight side stay in the triangles, so that no crack opens to a ne
 
 For a polygon that is not flat, the shape is seen along the axis nearest to its normal.
 It must not cross itself in that view.
+
+A polygon can have at most 1024 corners, because triangulation time grows faster than the
+corner count. Split a larger face into several polygons.
+
+The reply of `scene_apply` has a `diagnostics` list when a mesh asset that the batch added or
+changed has a problem. Each item also names the `mesh_asset`. The batch is still saved.
 
 A diagnostic has a `polygon`, a `code` and the `corners` that no triangle uses:
 

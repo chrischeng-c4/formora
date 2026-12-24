@@ -1,6 +1,6 @@
 //! Reference and value checks. Every error names the element that is wrong.
 use super::editing::{Component, Editing, Elements, FaceRef};
-use super::{IntegerAttributes, MeshAsset, Named, valid_name};
+use super::{IntegerAttributes, MAX_POLYGON_CORNERS, MeshAsset, Named, valid_name};
 use crate::scene::{Result, valid_id};
 use crate::scene::{SceneError, fail};
 use std::collections::{BTreeMap, BTreeSet};
@@ -196,6 +196,12 @@ impl MeshAsset {
             if !valid_id(id) || vertices.len() < 3 {
                 return fail(format!(
                     "polygon {id}: needs a valid ID and 3 vertices or more"
+                ));
+            }
+            if vertices.len() > MAX_POLYGON_CORNERS {
+                return fail(format!(
+                    "polygon {id}: has {} vertices, the limit is {MAX_POLYGON_CORNERS}",
+                    vertices.len()
                 ));
             }
             Face {

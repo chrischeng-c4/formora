@@ -44,8 +44,8 @@ pub fn dispatch(session: &mut Session, name: &str, arguments: Value) -> Result<V
             .inspect(parse::<InspectRequest>(arguments)?)
             .map_err(|e| e.to_string()),
         "scene_apply" => session
-            .apply(parse::<ApplyRequest>(arguments)?)
-            .map(|revision| json!({"revision":revision}))
+            .apply_reply(parse::<ApplyRequest>(arguments)?)
+            .map(|reply| json!(reply))
             .map_err(|e| e.to_string()),
         "scene_undo" => session
             .undo(parse::<UndoRequest>(arguments)?)
@@ -64,7 +64,7 @@ pub fn tools() -> Value {
         {"name":"model_package_schema","description":"Read the model package manifest, request, and receipt schemas. No model or game state changes.","inputSchema":schemars::schema_for!(crate::model_package::SchemaRequest),"annotations":{"readOnlyHint":true}},
         {"name":"model_import","description":"Validate and copy a static main-profile model package to a NEW owned directory. Check the returned receipt ok flag. Never overwrites an existing output or changes this scene/game save. No GPU is used.","inputSchema":crate::model_package::schemas()["import_request"],"annotations":{"readOnlyHint":false,"destructiveHint":false}},
         {"name":"scene_inspect","description":"Inspect the current scene, one entity, or one mesh_asset. With an entity, world adds its world_matrix (rows) and world_vertices. With a mesh_asset, tessellate adds the triangles of its polygons and diagnostics for polygons without a clean triangulation. No changes are made.","inputSchema":schemars::schema_for!(InspectRequest),"annotations":{"readOnlyHint":true}},
-        {"name":"scene_apply","description":"Apply one atomic command batch at expected_revision. Every command must leave a valid scene. Success is saved before returning. Query the scene first to obtain its revision.","inputSchema":schemars::schema_for!(ApplyRequest),"annotations":{"readOnlyHint":false,"destructiveHint":true}},
+        {"name":"scene_apply","description":"Apply one atomic command batch at expected_revision. Every command must leave a valid scene. Success is saved before returning. The reply lists diagnostics for polygons of added or changed mesh assets; a self_intersecting_polygon stops render and runtime until it is fixed. Query the scene first to obtain its revision.","inputSchema":schemars::schema_for!(ApplyRequest),"annotations":{"readOnlyHint":false,"destructiveHint":true}},
         {"name":"scene_undo","description":"Undo the last successful batch in this process. The restored scene is saved with a new revision. Undo history is not kept across process restarts.","inputSchema":schemars::schema_for!(UndoRequest),"annotations":{"readOnlyHint":false,"destructiveHint":true}}
     ])
 }

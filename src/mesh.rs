@@ -41,6 +41,9 @@ pub struct Triangle {
     pub material_slot: Option<usize>,
 }
 
+/// Triangulation time grows faster than the corner count, and scenes are untrusted input.
+pub const MAX_POLYGON_CORNERS: usize = 1024;
+
 /// A face with three corners or more. Every list has one value for each corner,
 /// in the same order as vertices.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, JsonSchema)]
