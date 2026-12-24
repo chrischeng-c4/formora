@@ -141,6 +141,8 @@ class Case:
 _running: set[subprocess.Popen[bytes]] = set()
 _running_lock = threading.RLock()
 _stopping = False
+_starting = False  # _start is inside Popen, on the thread that holds the lock
+_held_signal: int | None = None  # a signal that arrived meanwhile, raised again by _start
 _print_lock = threading.Lock()
 
 
@@ -185,6 +187,25 @@ def _tail(file: IO[bytes], keep: int) -> bytes:
     return file.read(min(size, keep))
 
 
+def _start(command: list[str], **options: Any) -> subprocess.Popen[bytes]:
+    """Start a process and list it as running, with no gap that a signal could fall into."""
+    global _starting, _held_signal
+    with _running_lock:
+        if _stopping:
+            raise RuntimeError("the harness is stopping")
+        _starting = True
+        try:
+            process = subprocess.Popen(command, **options)
+            _running.add(process)
+        finally:
+            _starting = False
+            held, _held_signal = _held_signal, None
+            if held is not None:
+                # The signal ran in the gap above: end the processes now that this one is listed.
+                signal.raise_signal(held)
+    return process
+
+
 def _execute(
     command: list[str], cwd: Path, env: Mapping[str, str], input: str | None, timeout: float, keep: int
 ) -> tuple[int | None, bytes, bytes]:
@@ -198,19 +219,15 @@ def _execute(
     with tempfile.TemporaryFile() as stdin, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         stdin.write((input or "").encode())
         stdin.seek(0)
-        with _running_lock:
-            if _stopping:
-                raise RuntimeError("the harness is stopping")
-            process = subprocess.Popen(
-                command,
-                cwd=cwd,
-                env=environment,
-                stdin=stdin,
-                stdout=out,
-                stderr=err,
-                start_new_session=True,
-            )
-            _running.add(process)
+        process = _start(
+            command,
+            cwd=cwd,
+            env=environment,
+            stdin=stdin,
+            stdout=out,
+            stderr=err,
+            start_new_session=True,
+        )
         try:
             exit_code: int | None = process.wait(timeout)
             if os.name != "nt":
@@ -333,11 +350,9 @@ def _build(target: Path, binary: Path) -> str | None:
     environment.setdefault("RUSTUP_TOOLCHAIN", "1.85.0")
     print(f"accept: {shlex.join(command)}", file=sys.stderr, flush=True)
     try:
-        with _running_lock:
-            # Not a new session, unlike a step: Ctrl-C has to reach cargo too.
-            # Standard output holds only results.
-            process = subprocess.Popen(command, cwd=ROOT, env=environment, stdout=sys.stderr)
-            _running.add(process)
+        # Not a new session, unlike a step: Ctrl-C has to reach cargo too.
+        # Standard output holds only results.
+        process = _start(command, cwd=ROOT, env=environment, stdout=sys.stderr)
     except OSError as error:
         return f"the build cannot start: {error}"
     try:
@@ -377,8 +392,12 @@ def _stop_on_signal(work: Path) -> None:
     """A signal for the harness alone reaches neither the steps nor the build."""
 
     def stop(number: int, _frame: object) -> None:
-        global _stopping
+        global _stopping, _held_signal
         with _running_lock:
+            if _starting:
+                # The process is not listed yet. _start raises the signal again once it is.
+                _held_signal = number
+                return
             _stopping = True
             for process in _running:
                 _end_tree(process.pid)
