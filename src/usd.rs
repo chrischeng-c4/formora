@@ -464,23 +464,11 @@ fn asset_mesh<'a>(
     Ok(mesh)
 }
 
-/// The IDs of the materials that a mesh binds.
-fn bound_materials<'a>(
-    scene: &'a Scene,
-    geometry: &Geometry,
-    material: Option<&'a str>,
-) -> Vec<&'a str> {
-    if let Some(material) = material {
-        return vec![material];
-    }
-    let Geometry::Asset { id } = geometry else {
-        return Vec::new();
-    };
-    let asset = &scene.mesh_assets[id];
-    faces(asset)
-        .iter()
-        .filter_map(|face| asset.material_slots[face.slot?].as_deref())
-        .collect()
+/// The material slots that a face uses.
+fn used_slots(asset: &MeshAsset) -> BTreeSet<usize> {
+    let triangles = asset.triangles.values().map(|face| face.material_slot);
+    let polygons = asset.polygons.values().map(|face| face.material_slot);
+    triangles.chain(polygons).flatten().collect()
 }
 
 // ---- selection ----
@@ -557,6 +545,47 @@ fn select<'a>(scene: &'a Scene, ids: Option<&[String]>) -> Result<Selection<'a>,
     })
 }
 
+/// The mesh assets of the entities `ids`, each with the materials that those entities
+/// have. `None` stands for an entity that keeps the slot materials. A mesh can be shared
+/// by many entities, so work on it starts here and is done once.
+type UsedAssets<'a> = BTreeMap<&'a str, BTreeSet<Option<&'a str>>>;
+
+fn used_assets<'a>(scene: &'a Scene, ids: &BTreeSet<&str>) -> UsedAssets<'a> {
+    let mut used = UsedAssets::new();
+    for id in ids {
+        if let EntityKind::Mesh {
+            geometry: Geometry::Asset { id: asset },
+            material,
+        } = &scene.entities[*id].content
+        {
+            used.entry(asset).or_default().insert(material.as_deref());
+        }
+    }
+    used
+}
+
+/// The IDs of the materials that the meshes of the entities `ids` bind.
+fn bound_materials<'a>(
+    scene: &'a Scene,
+    ids: &BTreeSet<&str>,
+    used: &UsedAssets<'a>,
+) -> BTreeSet<&'a str> {
+    let mut bound = BTreeSet::new();
+    for id in ids {
+        if let EntityKind::Mesh { material, .. } = &scene.entities[*id].content {
+            bound.extend(material.as_deref());
+        }
+    }
+    for (id, materials) in used {
+        if materials.contains(&None) {
+            let asset = &scene.mesh_assets[*id];
+            let slots = used_slots(asset).into_iter();
+            bound.extend(slots.filter_map(|slot| asset.material_slots[slot].as_deref()));
+        }
+    }
+    bound
+}
+
 // ---- warnings ----
 
 #[derive(Default)]
@@ -596,7 +625,12 @@ fn has_other_object_state(context: &Value) -> bool {
         }))
 }
 
-fn warnings(scene: &Scene, selection: &Selection<'_>, whole: bool) -> Vec<Warning> {
+fn warnings(
+    scene: &Scene,
+    selection: &Selection<'_>,
+    used: &UsedAssets<'_>,
+    whole: bool,
+) -> Vec<Warning> {
     let mut found = Warnings::default();
     if scene.time_seconds != 0.0 {
         found.ignored(
@@ -652,41 +686,39 @@ fn warnings(scene: &Scene, selection: &Selection<'_>, whole: bool) -> Vec<Warnin
         }
     }
 
-    let mut used = BTreeSet::new();
-    let mut colored_with_material = BTreeSet::new();
-    for id in &selection.all {
-        let EntityKind::Mesh {
-            geometry: Geometry::Asset { id: asset_id },
-            material,
-        } = &scene.entities[*id].content
-        else {
-            continue;
-        };
-        used.insert(asset_id.as_str());
-        let asset = &scene.mesh_assets[asset_id];
+    for (id, materials) in used {
+        let asset = &scene.mesh_assets[*id];
+        let replaced = materials.iter().any(Option::is_some);
         let shaded = faces(asset).iter().any(|face| {
             face.colors.is_some()
-                && (material.is_some()
-                    || face.slot.is_some_and(|s| asset.material_slots[s].is_some()))
+                && (replaced || face.slot.is_some_and(|s| asset.material_slots[s].is_some()))
         });
         if shaded {
-            colored_with_material.insert(asset_id.as_str());
+            found.add(
+                "usd.corner_colors_not_shaded",
+                Some(id),
+                "corner_colors",
+                "the colors are in displayColor, but the USD material does not read them",
+            );
         }
-    }
-    for id in colored_with_material {
-        found.add(
-            "usd.corner_colors_not_shaded",
-            Some(id),
-            "corner_colors",
-            "the colors are in displayColor, but the USD material does not read them",
-        );
-    }
-    for id in &used {
-        asset_warnings(&mut found, id, &scene.mesh_assets[*id]);
+        let slots = used_slots(asset);
+        let lost = asset.material_slots.iter().enumerate().any(|(slot, own)| {
+            own.as_deref().is_some_and(|own| {
+                !slots.contains(&slot) || materials.iter().flatten().any(|m| *m != own)
+            })
+        });
+        if lost {
+            found.ignored(
+                Some(id),
+                "material_slots",
+                "a slot material that no face uses, or that an entity material replaces, is not written",
+            );
+        }
+        asset_warnings(&mut found, id, asset);
     }
     if whole {
         for id in scene.mesh_assets.keys() {
-            if !used.contains(id.as_str()) {
+            if !used.contains_key(id.as_str()) {
                 found.ignored(
                     Some(id),
                     "mesh_asset",
@@ -1075,16 +1107,12 @@ pub fn document(
     let selection = select(scene, ids)?;
     let whole = ids.is_none();
 
-    let mut materials = BTreeSet::new();
-    if whole {
-        materials.extend(scene.materials.keys().map(String::as_str));
+    let used = used_assets(scene, &selection.all);
+    let materials = if whole {
+        scene.materials.keys().map(String::as_str).collect()
     } else {
-        for id in &selection.all {
-            if let EntityKind::Mesh { geometry, material } = &scene.entities[*id].content {
-                materials.extend(bound_materials(scene, geometry, material.as_deref()));
-            }
-        }
-    }
+        bound_materials(scene, &selection.all, &used)
+    };
 
     let mut writer = Writer {
         out: "#usda 1.0\n(\n    defaultPrim = \"Formora\"\n    metersPerUnit = 1\n    upAxis = \"Z\"\n)\n\n".into(),
@@ -1139,7 +1167,7 @@ pub fn document(
         }
     }
     Ok(Document {
-        warnings: warnings(scene, &selection, whole),
+        warnings: warnings(scene, &selection, &used, whole),
         text: writer.out,
         counts: writer.counts,
     })

@@ -1322,6 +1322,13 @@ fn a_slot_material_that_is_not_written_is_reported() {
         .insert("painted".into(), asset_entity("shape", Some("gold")));
     assert!(lost(&shared, Some(&["object"])).is_empty());
     assert_eq!(lost(&shared, Some(&["object", "painted"])), reported);
+    // The slot materials are still written for the entity that keeps them.
+    let written = |selection: &[&str]| {
+        let exported = document(&shared, Some(&ids(selection)), MAX_OUTPUT_BYTES).unwrap();
+        exported.counts.materials
+    };
+    assert_eq!(written(&["painted"]), 1);
+    assert_eq!(written(&["object", "painted"]), 3);
 }
 
 #[test]

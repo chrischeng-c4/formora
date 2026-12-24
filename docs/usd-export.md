@@ -174,6 +174,7 @@ the exported entities and their meshes is reported, and scene-wide data.
 | `edges` | the asset | An edge is not the side of a face |
 | `smooth` | the asset | A polygon is smooth and has no corner normals. It is written flat. |
 | `uv_layers` | the asset | A layer is not on every face. It is not written. |
+| `material_slots` | the asset | A slot has a material that no face uses, or that an entity material replaces with another. The slot material is not written. |
 
 The code `usd.corner_colors_not_shaded`, with the field `corner_colors`, says that a mesh has corner
 colors and a material. The colors are in `displayColor`, but the USD material does not read them.
