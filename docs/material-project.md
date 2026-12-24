@@ -229,7 +229,8 @@ roots, counts, and requested samples. Only import success has `saved_location`.
 Failure receipts contain only version, `ok: false`, code, stage, message,
 and an optional observed raw project hash. Success fields must be omitted, not set to null.
 `validator_revision` hashes compiled-in source inputs: the scene, mesh, triangulation and transform
-code, this module, the CLI and MCP entry points, `Cargo.toml` and `Cargo.lock`.
+code, this module, the `Cargo.toml` files of their crates and of the workspace, and `Cargo.lock`.
+The CLI and MCP entry points are not part of it: they pass the request on and print the receipt.
 Its value changes when one of these files changes. Do not compare it with a fixed value.
 It is not a Git commit, executable hash, or reproducible-build attestation.
 Record the delivered source archive and executable identity separately.

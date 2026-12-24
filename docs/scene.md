@@ -93,7 +93,7 @@ and material bindings, and [polygon assets](polygon-assets.md) for polygons and 
 
 ## Transforms
 
-`src/transforms.rs` is the only implementation of entity placement. The runtime, the preview,
+`crates/formora-core/src/transforms.rs` is the only implementation of entity placement. The runtime, the preview,
 picking and `scene_inspect` with `world` use it. It calculates in double precision.
 
 The `rotation` of a transform has one of these forms. A saved scene keeps the form.

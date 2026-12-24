@@ -93,7 +93,74 @@ GPU images are compared with a tolerance. The CPU rasterizer and the path tracer
 | `formora` (CLI) | Binary, MCP server, preview window, composition of all crates | all |
 
 A crate registers its own operations. No crate below the CLI parses command lines or opens a window.
+A crate exists only when it has code. Today these are core, mesh, render and the CLI, each in `crates/<name>/`.
 Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib) for GPU access, physics, codecs and file formats.
+
+### Where the code is today
+
+| Module | Crate | Why it is there |
+|---|---|---|
+| `json`, `transforms`, `scene_store` | `formora-core` | Every crate reads scenes, places entities and refuses duplicate keys. `json` also holds `Flag`, a JSON boolean with one permitted value. |
+| `scene` | `formora-core` | The document, its validation, commands and undo |
+| `mesh`: `MeshAsset`, its parts, `mesh::editing`, validation | `formora-core` | A scene contains them. `mesh::editing` is stored selection data, not an algorithm. |
+| `mesh`: `Tessellate`, `Tessellation` and its parts | `formora-mesh` | Triangulation is an algorithm. Later editing goes here too. |
+| `surfaces`: the triangles of any scene geometry | `formora-mesh` | Drawing and ray casts both start from them |
+| `geometry`, `headless` | `formora-render` | CPU vertices, camera, picking and their diagnostics |
+| `preview`: `Renderer`, prepared snapshots, `render_png` | `formora-render` | Offscreen drawing, or drawing to a window that the caller owns |
+| `pbr_renderer` without `window_glb` | `formora-render` | GLB loading and drawing |
+| `material_renderer` | `formora-render` | Drawing in the render pass of a caller |
+| `material_project` with `render_data` | `formora-render` | `material_renderer` draws a checked project, so the check cannot be above it |
+| `preview`: `Playback`, `run`; `pbr_renderer`: `window_glb`, `preview_glb` | `formora` | They serve the preview windows |
+| `main`, `agent`, `parity`, `baseline` | `formora` | Command line, MCP and repository checks |
+| `session` | `formora` | It answers `inspect` and `apply` with triangulation results, so it cannot be in core |
+| `runtime` with `motion`, `occluders`, `planar`, `strike`, `surface`, `visibility`, `weather` | `formora` | Waits for `formora-game` and `formora-anim`. `PreparedScene` needs triangles, so it cannot be in core. |
+| `usd`, `model_package` | `formora` | Wait for `formora-io` |
+
+Rules that `tools/tests/test_workspace.py` checks:
+
+- Formora crates depend on each other only as the table of crates above permits. This includes dependencies of tests.
+- `formora-core` and `formora-mesh` do not reach `wgpu`, `winit`, `pollster` or `arboard`.
+- A crate does not include source files of a crate above it with `include_str!` or `include_bytes!`.
+  Otherwise each edit of the command line builds the renderer again.
+- The root `Cargo.toml` is only a workspace. It states each version once in `[workspace.dependencies]`,
+  and the lints that all crates share forbid unsafe code.
+
+Features `render` and `preview` of `formora` turn on the features of the same name in `formora-render`. Both are off by default.
+
+| Feature | `formora-render` adds | `formora` adds |
+|---|---|---|
+| none | CPU geometry and material projects | – |
+| `render` | `wgpu`, `material_renderer` | – |
+| `preview` (includes `render`) | `preview`, `pbr_renderer`, `pollster`, and `winit` for the type of the window that a caller passes | `winit`, `pollster` and `arboard` for its own windows |
+
+#### Paths for Rust programs
+
+A Rust program depends on `formora` and uses `formora::scene`, `formora::geometry`, `formora::preview` and so on.
+`formora` exports the public modules of the lower crates again under these names, so a move between crates does not change a path.
+The test `public_paths` fixes them. The names of the lower crates, and their `json` and `surfaces` modules, are not a stable interface.
+
+One call needs an import, because Rust does not permit an inherent method on a type of another crate:
+
+```rust
+use formora::mesh::{MeshAsset, Tessellate};
+
+fn triangle_count(asset: &MeshAsset) -> formora::scene::Result<usize> {
+    Ok(asset.tessellate()?.triangles.len())
+}
+```
+
+`tessellate` validates the asset first and returns the error of the validation.
+
+#### Tests and fixtures
+
+Tests of the binary and of the public paths are in `crates/formora/tests`. Unit tests stay beside their code.
+`tests/fixtures` stays at the root of the repository, because several crates, the consumer and the Python tools read it.
+`tests/fixtures/cli` has the recorded output of `scene init`, `inspect`, `apply` and `schema`.
+After an intended change, record it again and review the difference:
+
+```sh
+FORMORA_RECORD_GOLDEN=1 cargo test --locked --test cli_golden
+```
 
 ### How the crates work together
 
