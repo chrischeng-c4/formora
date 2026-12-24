@@ -257,6 +257,23 @@ fn crosses(points: &[Point], ring: &[usize]) -> bool {
     })
 }
 
+/// The fan of a triangle or a convex quad, which most faces are. Four turns in one direction
+/// add up to less than two full circles, so the outline goes around once and cannot cross itself.
+fn small_convex(points: &[Point], ring: &[usize]) -> Option<Vec<[usize; 3]>> {
+    let turn_at = |i: usize| {
+        let [a, b, c] = around(ring, i).map(|i| points[i]);
+        turn(a, b, c)
+    };
+    let first = turn_at(0);
+    let convex = ring.len() <= 4 && first.is_ne() && (1..ring.len()).all(|i| turn_at(i) == first);
+    convex.then(|| {
+        ring[1..]
+            .windows(2)
+            .map(|side| [ring[0], side[0], side[1]])
+            .collect()
+    })
+}
+
 /// Triangles of a ring without empty corners, or None when the outline crosses itself.
 fn clip(points: &mut [Point], mut ring: Vec<usize>) -> Option<Vec<[usize; 3]>> {
     let area = sign_of_sum((0..ring.len()).flat_map(|i| {
@@ -319,41 +336,52 @@ pub(super) struct Problem {
     pub corners: Vec<usize>,
 }
 
-/// Corner indices of the triangles, in the winding of the polygon. The points must be finite.
-pub(super) fn triangulate(points: &[[f64; 3]]) -> (Vec<[usize; 3]>, Option<Problem>) {
-    let every_corner = |code| {
-        let corners = (0..points.len()).collect();
-        (Vec::new(), Some(Problem { code, corners }))
-    };
+/// The outline in the plane where it is seen, and its corners without the empty ones.
+/// None when nothing is left, because all corners are on one line or in one point.
+fn outline(points: &[[f64; 3]]) -> Option<(Vec<Point>, Vec<usize>)> {
     let points = normalized(points);
     let normal = area_vector(&points);
     let mut axes = [0, 1, 2];
     axes.sort_by(|a, b| normal[*b].abs().total_cmp(&normal[*a].abs()));
     // An outline that crosses itself can have a zero area vector although its corners
     // are not on one line. The other projections find that out.
-    for axis in axes {
-        let mut projected: Vec<Point> = points
+    axes.into_iter().find_map(|axis| {
+        let projected: Vec<Point> = points
             .iter()
             .map(|p| [p[(axis + 1) % 3], p[(axis + 2) % 3]])
             .collect();
         let mut ring: Vec<_> = (0..projected.len()).collect();
         remove_empty_corners(&projected, &mut ring);
-        if ring.len() < 3 {
-            continue;
-        }
-        let Some(triangles) = clip(&mut projected, ring) else {
-            return every_corner(DiagnosticCode::SelfIntersectingPolygon);
-        };
-        let mut used = vec![false; points.len()];
-        triangles.iter().flatten().for_each(|i| used[*i] = true);
-        let unused: Vec<_> = (0..points.len()).filter(|i| !used[*i]).collect();
-        let problem = (!unused.is_empty()).then_some(Problem {
-            code: DiagnosticCode::CollapsedPolygonCorners,
-            corners: unused,
-        });
-        return (triangles, problem);
-    }
-    every_corner(DiagnosticCode::DegeneratePolygon)
+        (ring.len() >= 3).then_some((projected, ring))
+    })
+}
+
+/// Whether [`triangulate`] would report a degenerate polygon.
+pub(super) fn is_degenerate(points: &[[f64; 3]]) -> bool {
+    outline(points).is_none()
+}
+
+/// Corner indices of the triangles, in the winding of the polygon. The points must be finite.
+pub(super) fn triangulate(points: &[[f64; 3]]) -> (Vec<[usize; 3]>, Option<Problem>) {
+    let every_corner = |code| {
+        let corners = (0..points.len()).collect();
+        (Vec::new(), Some(Problem { code, corners }))
+    };
+    let Some((mut projected, ring)) = outline(points) else {
+        return every_corner(DiagnosticCode::DegeneratePolygon);
+    };
+    let fan = small_convex(&projected, &ring);
+    let Some(triangles) = fan.or_else(|| clip(&mut projected, ring)) else {
+        return every_corner(DiagnosticCode::SelfIntersectingPolygon);
+    };
+    let mut used = vec![false; points.len()];
+    triangles.iter().flatten().for_each(|i| used[*i] = true);
+    let unused: Vec<_> = (0..points.len()).filter(|i| !used[*i]).collect();
+    let problem = (!unused.is_empty()).then_some(Problem {
+        code: DiagnosticCode::CollapsedPolygonCorners,
+        corners: unused,
+    });
+    (triangles, problem)
 }
 
 #[cfg(test)]
@@ -371,5 +399,29 @@ mod tests {
                 assert_eq!(turn([12., 12.], p, [24., 24.]), i.cmp(&j), "{i} {j}");
             }
         }
+    }
+
+    /// Every quad with corners on a grid of 4 by 4 points, also those that cross themselves.
+    #[test]
+    fn the_fan_of_a_small_face_is_what_clipping_gives() {
+        let mut convex = 0;
+        for code in 0..16_usize.pow(4) {
+            for count in [3, 4] {
+                let mut points: Vec<Point> = (0..count)
+                    .map(|k| code >> (4 * k))
+                    .map(|n| [(n % 4) as f64, (n / 4 % 4) as f64])
+                    .collect();
+                let mut ring: Vec<_> = (0..count).collect();
+                remove_empty_corners(&points, &mut ring);
+                if ring.len() < 3 {
+                    continue;
+                }
+                if let Some(fan) = small_convex(&points, &ring) {
+                    convex += 1;
+                    assert_eq!(clip(&mut points, ring), Some(fan), "{code} {count}");
+                }
+            }
+        }
+        assert!(convex > 10_000, "{convex}");
     }
 }

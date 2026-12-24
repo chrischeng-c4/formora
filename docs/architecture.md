@@ -108,6 +108,8 @@ Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib)
 | `json`, `transforms`, `scene_store` | `formora-core` | Every crate reads scenes, places entities and refuses duplicate keys. `json` also holds `Flag`, a JSON boolean with one permitted value. |
 | `scene` | `formora-core` | The document, its validation, commands and undo |
 | `mesh`: `MeshAsset`, its parts, `mesh::editing`, validation | `formora-core` | A scene contains them. `mesh::editing` is stored selection data, not an algorithm. |
+| `mesh::topology`: `Mesh`, its edits, layers, encoding and conversion | `formora-core` | [Scenes will contain it](mesh.md). An edit must keep the private links between elements correct. |
+| `queries`, `check`: walks over a `Mesh` and its validation | `formora-mesh` | Algorithms that need only the public interface of `Mesh` |
 | `mesh`: `Tessellate`, `Tessellation` and its parts | `formora-mesh` | Triangulation is an algorithm. Later editing goes here too. |
 | `surfaces`: the triangles of any scene geometry | `formora-mesh` | Drawing and ray casts both start from them |
 | `geometry`, `headless` | `formora-render` | CPU vertices, camera, picking and their diagnostics |

@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod editing;
+pub mod topology;
 mod validate;
 
 /// A map with unique keys that can be the value of another map.
