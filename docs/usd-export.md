@@ -66,7 +66,9 @@ The counts describe the file. A mesh asset that two entities use counts twice.
 | `limit.exceeded` | `/output` | The file would be larger than 256 MiB (268,435,456 bytes) |
 
 The file is written next to the target and then moved into place. A failure leaves an existing
-target as it was, and leaves no temporary file.
+target as it was, and leaves no temporary file. Without `overwrite`, the file is put in place with a
+hard link, so that a target made in the meantime is not replaced. On a file system without hard
+links the export fails with `usd.write_failed`; with `overwrite` it works there.
 
 ## Profile
 
@@ -75,7 +77,7 @@ right-handed. The export converts no coordinates.
 
 The same scene and the same IDs give the same bytes. The children of each prim are sorted by prim
 name, in byte order. Numbers have the shortest decimal form that reads back as the same value.
-Matrices are `double`. Points, normals, UVs, colors and the other values of type `float` are rounded
+A number of 1e16 or more, or below 1e-7, is written with an exponent. Matrices are `double`. Points, normals, UVs, colors and the other values of type `float` are rounded
 to `float`, as the USD schemas require.
 
 ### Prims
@@ -165,7 +167,8 @@ the exported entities and their meshes is reported, and scene-wide data.
 | `object_context` | `null` | It holds more than `states.<entity>.parent_inverse` |
 | `active_camera` | the camera | The active camera is written. USD has no active camera in this profile. |
 | `door` | the entity | A door controls it. The current rotation is written. |
-| `annotations` | the entity or `null` | Each annotation |
+| `annotations` | the entity or `null` | There are annotations. One warning for each entity, and one for those without an entity, which an export with `ids` leaves out. |
+| `name` | the entity | The name holds a NUL character. It is in the file, but USD ends a string there. |
 | `mesh_asset` | the asset | No entity uses it (export of the whole scene) |
 | `recipe`, `editing`, `diagnostics`, `vertex_groups`, `vertex_weights`, `edge_seams`, `integer_attributes`, `smooth_triangles`, `active_material_index` | the asset | The asset has a value |
 | `edges` | the asset | An edge is not the side of a face |

@@ -1645,3 +1645,134 @@ fn the_openusd_tools_accept_the_output() {
         );
     }
 }
+
+// ---- edges of the value ranges ----
+
+#[test]
+fn very_large_and_small_numbers_take_an_exponent() {
+    let mut scene = Scene::default();
+    scene.entities.insert(
+        "object".into(),
+        entity(
+            None,
+            [1e300, 1e-300, 1e15],
+            EntityKind::Light {
+                color: [1e30, 0., 0.],
+                intensity: 1e20,
+            },
+        ),
+    );
+    let (text, stage) = export(&scene);
+    assert!(
+        text.contains("(1e300, 1e-300, 1000000000000000, 1)"),
+        "{text}"
+    );
+    let light = stage.at("Formora/object/Light");
+    light.floats("inputs:color", &[1e30, 0., 0.]);
+    light.floats("inputs:intensity", &[1e20]);
+}
+
+#[test]
+fn every_float_that_is_too_large_names_its_element() {
+    let refused = |scene: &Scene| {
+        let error = document(scene, None, MAX_OUTPUT_BYTES).unwrap_err();
+        assert_eq!(error.code, "usd.value_out_of_range");
+        error.path
+    };
+    let one = |content| {
+        let mut scene = Scene::default();
+        scene
+            .entities
+            .insert("object".into(), entity(None, [0.; 3], content));
+        scene
+    };
+    let camera = |vertical_fov_degrees, near, far| {
+        one(EntityKind::Camera {
+            vertical_fov_degrees,
+            near,
+            far,
+        })
+    };
+    let light = |color, intensity| one(EntityKind::Light { color, intensity });
+    let cube = Geometry::Cube { size: [1e39; 3] };
+    for (scene, field) in [
+        (camera(60., 1e39, 1e40), "near"),
+        (camera(60., 1., 1e39), "far"),
+        (camera(1e-40, 1., 2.), "vertical_fov_degrees"),
+        (light([1e39, 0., 0.], 1.), "color"),
+        (light([1.; 3], 1e39), "intensity"),
+        (
+            one(EntityKind::Mesh {
+                geometry: cube,
+                material: None,
+            }),
+            "geometry/size",
+        ),
+    ] {
+        assert_eq!(refused(&scene), format!("/entities/object/content/{field}"));
+    }
+
+    let mut face = triangle(["a", "b", "c"]);
+    face["uv_layers"] = json!({"u/v~":[[0,0],[1e39,0],[0,1]]});
+    let scene = one_asset(
+        json!({"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]},"triangles":{"t":face}}),
+        &[],
+        None,
+    );
+    assert_eq!(
+        refused(&scene),
+        "/mesh_assets/shape/triangles/t/uv_layers/u~1v~0"
+    );
+}
+
+#[test]
+fn a_name_with_a_nul_is_reported_because_usd_strings_end_there() {
+    let mut scene = Scene::default();
+    let mut object = entity(None, [0.; 3], EntityKind::Empty);
+    object.name = "before\0after".into();
+    scene.entities.insert("object".into(), object);
+    let exported = document(&scene, None, MAX_OUTPUT_BYTES).unwrap();
+    assert_eq!(
+        warned(&exported.warnings),
+        [(Some("object"), "name", "usd.ignored")]
+    );
+}
+
+#[test]
+fn object_state_in_another_shape_is_reported() {
+    let mut scene = hierarchy();
+    for context in [
+        json!({"other": 1}),
+        json!({"states": []}),
+        json!({"states": {"child": 1}}),
+        json!([1]),
+    ] {
+        scene.object_context = Some(context.clone());
+        let warnings = document(&scene, None, MAX_OUTPUT_BYTES).unwrap().warnings;
+        assert_eq!(
+            warned(&warnings),
+            [(None, "object_context", "usd.ignored")],
+            "{context}"
+        );
+    }
+}
+
+#[test]
+fn a_mesh_without_vertices_is_written_without_an_extent() {
+    let scene = one_asset(json!({"vertices":{}}), &[], None);
+    let mesh = geometry(&scene);
+    assert!(mesh.integers("faceVertexCounts").is_empty());
+    assert!(!mesh.attributes.contains_key("extent"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_nothing_is_an_existing_target() {
+    let project = Project::with(&hierarchy());
+    std::os::unix::fs::symlink(project.path("gone"), project.path("out.usda")).unwrap();
+    let output = project.export("scene.json", "out.usda", &[]);
+    assert_error(&document_of(&output, 1), "usd.output_exists", "/output");
+    // With overwrite the link is replaced, and nothing is written where it pointed.
+    project.exported("out.usda", &["--overwrite", "true"]);
+    assert_eq!(project.files(), ["out.usda", "scene.json"]);
+}

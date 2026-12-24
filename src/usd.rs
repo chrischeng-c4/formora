@@ -642,6 +642,16 @@ fn warnings(scene: &Scene, selection: &Selection<'_>, whole: bool) -> Vec<Warnin
         }
     }
 
+    for id in &selection.all {
+        if scene.entities[*id].name.contains('\0') {
+            found.ignored(
+                Some(id),
+                "name",
+                "USD ends a string at a NUL, so other programs read a shorter name",
+            );
+        }
+    }
+
     let mut used = BTreeSet::new();
     let mut colored_with_material = BTreeSet::new();
     for id in &selection.all {
