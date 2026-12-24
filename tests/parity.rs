@@ -11,7 +11,7 @@ const BLENDER: &str = "https://docs.blender.org/manual/en/5.2/modeling/bevel.htm
 const UNREAL: &str =
     "https://dev.epicgames.com/documentation/unreal-engine/bevel?application_version=5.8";
 
-const COMMANDS: [&str; 20] = [
+const COMMANDS: [&str; 21] = [
     "scene init",
     "scene inspect",
     "scene apply",
@@ -32,6 +32,7 @@ const COMMANDS: [&str; 20] = [
     "baseline check",
     "parity check",
     "parity list",
+    "usd export",
 ];
 
 // The tests that the fixture rows can name.
