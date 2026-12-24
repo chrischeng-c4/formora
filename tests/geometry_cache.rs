@@ -217,7 +217,7 @@ fn invalid_input_gives_the_error_of_validate_and_leaves_the_cache_usable() {
             s.mesh_assets.remove("shape");
         },
         |s| s.entities.get_mut("child").unwrap().parent = Some("child".into()),
-        |s| s.entities.get_mut("parent").unwrap().transform.translation[0] = f64::MAX / 8.,
+        |s| s.entities.get_mut("parent").unwrap().transform.translation[2] = f64::MAX / 8.,
     ];
     let mut cache = GeometryCache::default();
     let first = check(&good, &mut cache).unwrap();
