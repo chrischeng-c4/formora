@@ -3,7 +3,7 @@
 //! Until #127 brings the project folder, a project is one scene file. Only this module
 //! knows that.
 use crate::error::{Code, Error};
-use crate::operation::{Effect, Project, Result};
+use crate::operation::{Project, Result};
 use crate::scene::Scene;
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -18,10 +18,10 @@ pub struct ProjectFile {
 }
 
 impl ProjectFile {
-    /// Only an edit takes the lock: reading does not need one. The scene can break the rules
-    /// of the format, because the registry decides which operations accept that.
-    pub fn open(path: &Path, effect: Effect) -> Result<Self> {
-        if effect != Effect::Edit {
+    /// Only a call that will save takes the lock: reading does not need one. The scene can
+    /// break the rules of the format, because the registry decides which operations accept that.
+    pub fn open(path: &Path, write: bool) -> Result<Self> {
+        if !write {
             return Ok(Self {
                 scene: load(path)?,
                 path: path.into(),

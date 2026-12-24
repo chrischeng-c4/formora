@@ -88,7 +88,9 @@ lane_binary() {
   "$cargo" build --locked &&
     "$CARGO_TARGET_DIR/debug/formora" baseline check --root . &&
     "$CARGO_TARGET_DIR/debug/formora" parity check --root . &&
-    run_python tools/mcp_smoke.py "$CARGO_TARGET_DIR/debug/formora"
+    run_python tools/mcp_smoke.py "$CARGO_TARGET_DIR/debug/formora" &&
+    # The test lane has every feature. Some error codes exist only without them.
+    "$cargo" test --locked -p formora --test operations every_error_code
 }
 lane_consumer_test() {
   "$cargo" test --locked --manifest-path "$consumer" --bin formora-material-headless-consumer source_tests

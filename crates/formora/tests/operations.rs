@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+/// The result envelope, exit codes, dry runs, expected revisions, batches and aliases.
+#[path = "operations/contract.rs"]
+mod contract;
+
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 fn copy(from: &Path, to: &Path) {
@@ -137,12 +141,19 @@ impl Workspace {
         error
     }
 
-    /// A command line that is wrong, and the reason on standard error.
+    /// A command line that is wrong: `cli.usage` on standard output, and the reason
+    /// on standard error.
     #[track_caller]
     fn usage(&self, arguments: &[&str]) -> String {
         let output = self.formora(arguments, b"");
         assert_eq!(output.status.code(), Some(64), "{arguments:?}: {output:?}");
-        assert_eq!(output.stdout, b"", "{arguments:?}");
+        let answer: Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|error| panic!("{arguments:?}: {error}: {output:?}"));
+        assert_eq!(answer["ok"], false, "{answer}");
+        assert_eq!(answer["error"]["code"], "cli.usage", "{answer}");
+        assert_eq!(answer["error"]["path"], "", "{answer}");
+        assert!(answer.get("operation").is_some(), "{answer}");
+        assert!(!answer["error"]["message"].as_str().unwrap().is_empty());
         String::from_utf8(output.stderr).unwrap()
     }
 

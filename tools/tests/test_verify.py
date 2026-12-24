@@ -1,5 +1,6 @@
 """scripts/verify.sh: how many lanes run at once, with which command, and what fails."""
 import os
+import re
 import subprocess
 import tempfile
 import textwrap
@@ -78,6 +79,12 @@ class Lanes(unittest.TestCase):
         run, calls = self.verify(*lanes, VERIFY_LANES="9")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertEqual(len(calls), 2 * (2 + 8 + 1 + 1 + 1))
+
+    def test_no_lane_names_cargo_itself(self):
+        # The lane `binary` runs what it builds, so a stand-in cannot take the place of cargo there.
+        source = (ROOT / "scripts/verify.sh").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"^ *cargo .*|&& cargo .*", source, re.MULTILINE), [])
+        self.assertIn('"$cargo" build', source)
 
     def test_a_wrong_number_or_name_runs_nothing(self):
         for lanes, environment in [

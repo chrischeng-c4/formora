@@ -23,7 +23,19 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         });
         ("door.create", input)
     };
+    // Each appears once its target is registered.
+    for (alias, target) in [
+        ("batch", "batch.run"),
+        ("query", "scene.query"),
+        ("redo", "history.redo"),
+        ("serve", "serve.run"),
+        ("undo", "history.undo"),
+        ("validate", "validate.run"),
+    ] {
+        registry.alias(alias, target)?;
+    }
     for operation in [
+        crate::batch::operation(),
         Operation::query("ops.list", "List or search the operations", list)
             .without_project()
             .example(json!({"domain": "scene", "search": "parent"})),

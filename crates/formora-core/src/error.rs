@@ -1,5 +1,6 @@
 //! The error of every operation, and the list of its codes.
 use serde::{Serialize, Serializer};
+use serde_json::{Map, Value};
 use std::fmt;
 
 // One line for each code gives the variant, its name and its meaning. The three would
@@ -32,12 +33,15 @@ macro_rules! codes {
 }
 
 codes! {
+    CliUsage "cli.usage" "The command line is wrong.",
     DoorExists "door.exists" "A door already has this ID.",
     DoorNotFound "door.not_found" "No door has this ID.",
     EntityExists "entity.exists" "An entity already has this ID.",
     EntityNotFound "entity.not_found" "No entity has this ID.",
+    InputBadReference "input.bad_reference" "A $ref in a batch leads to no earlier result.",
     InputInvalid "input.invalid" "The input is not JSON, or a value has the wrong type or range.",
     InputUnknownField "input.unknown_field" "The input has a field that the operation does not know.",
+    InputUnsupported "input.unsupported" "The operation cannot be used in this way.",
     LimitExceeded "limit.exceeded" "The input is larger than a stated limit.",
     MaterialClosureMismatch "material.closure_mismatch" "The material project does not name exactly the files that it uses.",
     MaterialHashMismatch "material.hash_mismatch" "A file of the material project has another SHA-256.",
@@ -92,6 +96,7 @@ codes! {
     RenderOutputExists "render.output_exists" "The output exists and overwrite is not true.",
     RenderSizeLimit "render.size_limit" "The image size is outside the permitted range.",
     RenderUnavailable "render.unavailable" "This build has no renderer.",
+    RevisionConflict "revision.conflict" "The project does not have the expected revision.",
     SceneInvalid "scene.invalid" "The document would break a rule of the scene format.",
     UsdCornerColorsNotShaded "usd.corner_colors_not_shaded" "The corner colors are in the file, but its material does not use them.",
     UsdIgnored "usd.ignored" "The file does not hold this part of the scene.",
@@ -132,6 +137,9 @@ pub struct Error {
     pub path: String,
     /// What the caller can do. Empty when the message says it.
     pub hint: String,
+    /// Values that a program can read. Only some errors have them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<Map<String, Value>>,
 }
 
 impl Error {
@@ -141,12 +149,19 @@ impl Error {
             message: message.into(),
             path: path.into(),
             hint: String::new(),
+            details: None,
         }
     }
 
     #[must_use]
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = hint.into();
+        self
+    }
+
+    #[must_use]
+    pub fn details(mut self, details: Map<String, Value>) -> Self {
+        self.details = Some(details);
         self
     }
 }

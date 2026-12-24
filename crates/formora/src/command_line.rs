@@ -1,5 +1,6 @@
 //! The command line of the operations. Every command, flag and help text comes from the
 //! registration, and only for the operation that is called. See `docs/operations.md`.
+use formora::call::{Completed, Options};
 use formora::error::{Code, Error, did_you_mean, quoted};
 use formora::operation::{Effect, MAX_INPUT_BYTES, Operation, ProjectUse, Registry, Result};
 use formora::operations::{reference, registry, type_of};
@@ -15,6 +16,14 @@ use std::process::ExitCode;
 const OLD_DOMAINS: [&str; 4] = ["material", "render", "scene", "usd"];
 const OLD_FLAGS: [&str; 3] = ["--glb", "--request", "--scene"];
 
+/// One usage line for each alias, from the registry, without a last newline.
+pub fn alias_usage() -> String {
+    let registry = registry().expect("a test registers every operation");
+    let line = |(alias, target)| format!("  formora {alias} [options]    the operation {target}");
+    let lines: Vec<_> = registry.aliases().into_iter().map(line).collect();
+    lines.join("\n")
+}
+
 /// Runs the command, or returns `None` if it is not one of an operation.
 pub fn run(arguments: &[String]) -> Option<ExitCode> {
     let (domain, rest) = arguments.split_first()?;
@@ -22,21 +31,34 @@ pub fn run(arguments: &[String]) -> Option<ExitCode> {
     if domain == "ops" {
         return Some(ops(&registry, rest));
     }
+    // A domain can have the name of an alias. An action tells them apart.
+    if rest.first().is_none_or(|next| next.starts_with("--")) {
+        let aliases = registry.aliases();
+        if let Some((_, target)) = aliases.iter().find(|(alias, _)| alias == domain) {
+            let operation = registry.find(target).expect("an alias has its target");
+            return Some(command(&registry, operation, rest));
+        }
+    }
     let operations = registry.search(Some(&domain.replace('-', "_")), "");
     if operations.is_empty() {
         return None;
     }
-    let had_commands = OLD_DOMAINS.contains(&domain.as_str());
+    let mut had_commands = OLD_DOMAINS.contains(&domain.as_str());
     if had_commands && rest.iter().any(|flag| OLD_FLAGS.contains(&flag.as_str())) {
         return None;
     }
+    // No old command has this flag, so a wrong action with it gets the answer of an operation.
+    had_commands &= !rest.iter().any(|flag| flag == "--project");
     let (action, rest) = match rest.split_first() {
         Some((help, _)) if help == "--help" => {
             return Some(print(&domain_help(domain, &operations, "")));
         }
         Some((action, rest)) if !action.starts_with("--") => (action, rest),
         _ if had_commands => return None,
-        _ => return Some(usage(domain, &format!("{domain} needs an action"))),
+        _ => {
+            let message = format!("{domain} needs an action");
+            return Some(usage(domain, None, &message));
+        }
     };
     let named = |operation: &&&Operation| operation.verb().replace('_', "-") == *action;
     let Some(operation) = operations.iter().find(named) else {
@@ -48,18 +70,16 @@ pub fn run(arguments: &[String]) -> Option<ExitCode> {
             .map(|operation| operation.verb().replace('_', "-"))
             .collect();
         let hint = did_you_mean(action, verbs.iter().map(String::as_str));
-        let message = format!("{domain} has no action {}. {hint}", quoted(action));
-        return Some(usage(domain, message.trim_end()));
+        let message = format!("unknown {domain} action {}. {hint}", quoted(action));
+        return Some(usage(domain, None, message.trim_end()));
     };
     Some(command(&registry, operation, rest))
 }
 
 fn ops(registry: &Registry, arguments: &[String]) -> ExitCode {
     let Some((action, rest)) = arguments.split_first() else {
-        return usage(
-            "ops",
-            "ops needs an action: list, describe, run or reference",
-        );
+        let message = "ops needs an action: list, describe, run or reference";
+        return usage("ops", None, message);
     };
     let help = rest.iter().any(|argument| argument == "--help");
     match action.as_str() {
@@ -69,7 +89,8 @@ fn ops(registry: &Registry, arguments: &[String]) -> ExitCode {
             print(&domain_help("ops", &registry.search(Some("ops"), ""), more))
         }
         "run" if help => print(
-            "formora ops run NAME [--project FILE] [--input JSON|FILE|-]\n\n\
+            "formora ops run NAME [--project FILE] [--input JSON|FILE|-] [--dry-run] \
+             [--expect-revision N]\n\n\
              Run an operation with a JSON input. Without --input it is {}.\n\
              formora ops describe NAME shows the fields.\n",
         ),
@@ -78,14 +99,14 @@ fn ops(registry: &Registry, arguments: &[String]) -> ExitCode {
                 .split_first()
                 .filter(|(name, _)| !name.starts_with('-'))
             else {
-                return usage("ops run", "ops run needs the name of an operation");
+                return usage("ops run", None, "ops run needs the name of an operation");
             };
             match registry.find(name) {
                 Ok(operation) => match parse(operation, rest, false) {
                     Ok(call) => execute(registry, operation, call),
-                    Err(message) => usage("ops run", &message),
+                    Err(message) => usage("ops run", Some(name), &message),
                 },
-                Err(error) => answer(name, Err(error)),
+                Err(error) => answer(name, false, Err(error)),
             }
         }
         "reference" if help => {
@@ -93,11 +114,17 @@ fn ops(registry: &Registry, arguments: &[String]) -> ExitCode {
         }
         "reference" => match rest.first() {
             None => print(&reference(registry)),
-            Some(extra) => usage("ops reference", &format!("unexpected argument: {extra}")),
+            Some(extra) => {
+                let message = format!("unexpected argument: {extra}");
+                usage("ops reference", None, &message)
+            }
         },
         _ => match registry.find(&format!("ops.{action}")) {
             Ok(operation) => command(registry, operation, rest),
-            Err(_) => usage("ops", &format!("ops has no action {}", quoted(action))),
+            Err(_) => {
+                let message = format!("ops has no action {}", quoted(action));
+                usage("ops", None, &message)
+            }
         },
     }
 }
@@ -108,7 +135,7 @@ fn command(registry: &Registry, operation: &Operation, arguments: &[String]) -> 
     }
     match parse(operation, arguments, true) {
         Ok(call) => execute(registry, operation, call),
-        Err(message) => usage(&command_name(operation), &message),
+        Err(message) => usage(&command_name(operation), Some(operation.name()), &message),
     }
 }
 
@@ -118,8 +145,24 @@ fn command_name(operation: &Operation) -> String {
 
 // ---- output ----
 
-fn usage(command: &str, message: &str) -> ExitCode {
-    eprintln!("{message}\nSee: formora {command} --help");
+/// A wrong command line: the reason for a person, and `cli.usage` for a program.
+fn usage(command: &str, operation: Option<&str>, message: &str) -> ExitCode {
+    let see = format!("See: formora {command} --help");
+    wrong_command_line(operation, message, &see, &see)
+}
+
+/// `help` follows the message on standard error.
+pub fn wrong_command_line(
+    operation: Option<&str>,
+    message: &str,
+    hint: &str,
+    help: &str,
+) -> ExitCode {
+    eprintln!("{message}\n{help}");
+    let error = Error::new(Code::CliUsage, "", message).hint(hint);
+    let document = json!({"ok": false, "operation": operation, "error": error});
+    // Exit code 64 stands also if the reader has stopped.
+    print(&format!("{document}\n"));
     ExitCode::from(64)
 }
 
@@ -135,27 +178,27 @@ pub fn print(text: &str) -> ExitCode {
     }
 }
 
-struct Success {
-    /// Only an operation with a project has one.
-    revision: Option<u64>,
-    result: Value,
-    warnings: Value,
-}
-
-fn answer(name: &str, outcome: Result<Success>) -> ExitCode {
+fn answer(name: &str, dry_run: bool, outcome: Result<Completed>) -> ExitCode {
     let (document, exit) = match outcome {
-        Ok(success) => {
+        Ok(completed) => {
             // A check that found something is a success with its own exit code.
-            let exit = if success.result["passed"] == false {
+            let exit = if completed.result["passed"] == false {
                 2
             } else {
                 0
             };
             let mut document = json!({
-                "ok": true, "operation": name, "result": success.result, "warnings": success.warnings
+                "ok": true, "operation": name,
+                "result": completed.result, "warnings": completed.warnings
             });
-            if let Some(revision) = success.revision {
+            if let Some(revision) = completed.revision {
                 document["revision"] = json!(revision);
+            }
+            if let Some(changes) = completed.changes {
+                document["changes"] = changes;
+            }
+            if dry_run {
+                document["dry_run"] = json!(true);
             }
             (document, exit)
         }
@@ -176,6 +219,7 @@ struct Call {
     project: Option<String>,
     /// Field names and the text of their flags. A flag alone has none.
     fields: Vec<(String, Option<String>)>,
+    options: Options,
 }
 
 /// An error is about the command line itself and leads to exit code 64.
@@ -189,7 +233,9 @@ fn parse(
         input: None,
         project: None,
         fields: Vec::new(),
+        options: Options::default(),
     };
+    let mut dry_run = None;
     let mut rest = arguments.iter().peekable();
     while let Some(argument) = rest.next() {
         let Some(flag) = argument.strip_prefix("--") else {
@@ -202,7 +248,8 @@ fn parse(
         let field = flag.replace('-', "_");
         let property = schema["properties"].get(&field);
         let property = property.filter(|_| flags && !flag.contains('_'));
-        if !["input", "project"].contains(&flag) && property.is_none() {
+        let of_a_call = ["dry-run", "expect-revision", "input", "project"];
+        if !of_a_call.contains(&flag) && property.is_none() {
             let names = schema["properties"].as_object().into_iter().flatten();
             let names: Vec<_> = names.map(|(name, _)| flag_name(name)).collect();
             let hint = if flags {
@@ -214,8 +261,9 @@ fn parse(
                 .trim_end()
                 .into());
         }
-        let boolean =
-            property.is_some_and(|property| types(resolve(&schema, property)).contains(&"boolean"));
+        let boolean = flag == "dry-run"
+            || property
+                .is_some_and(|property| types(resolve(&schema, property)).contains(&"boolean"));
         let value = if boolean {
             rest.next_if(|value| ["true", "false"].contains(&value.as_str()))
         } else {
@@ -226,6 +274,14 @@ fn parse(
         let repeated = match flag {
             "input" => std::mem::replace(&mut call.input, value).is_some(),
             "project" => std::mem::replace(&mut call.project, value).is_some(),
+            "dry-run" => dry_run.replace(value.as_deref() != Some("false")).is_some(),
+            "expect-revision" => {
+                let text = value.unwrap_or_default();
+                let revision = text.parse().map_err(|_| {
+                    format!("{argument} is a whole number from 0, not {}", quoted(&text))
+                })?;
+                call.options.expect_revision.replace(revision).is_some()
+            }
             _ => {
                 let repeated = call.fields.iter().any(|(name, _)| *name == field);
                 call.fields.push((field, value));
@@ -236,9 +292,13 @@ fn parse(
             return Err(format!("duplicate option: {argument}"));
         }
     }
+    call.options.dry_run = dry_run == Some(true);
     let name = operation.name();
     match (operation.project(), &call.project) {
         (ProjectUse::None, Some(_)) => Err(format!("{name} takes no --project")),
+        (ProjectUse::None, None) if call.options.expect_revision.is_some() => {
+            Err(format!("{name} takes no --expect-revision"))
+        }
         (ProjectUse::Required | ProjectUse::Unchecked, None) => {
             Err(format!("--project is required for {name}"))
         }
@@ -250,29 +310,23 @@ fn parse(
 }
 
 fn execute(registry: &Registry, operation: &Operation, call: Call) -> ExitCode {
+    let options = call.options;
     let outcome = (|| {
         let input = input(operation, &call)?;
+        // A dry run saves nothing, so it needs no lock.
+        let write = operation.effect() == Effect::Edit && !options.dry_run;
         let file = match &call.project {
-            Some(path) => Some(ProjectFile::open(Path::new(path), operation.effect())?),
+            Some(path) => Some(ProjectFile::open(Path::new(path), write)?),
             None => None,
         };
         let project = file.as_ref().map(ProjectFile::project);
-        let before = project.map(|project| project.scene.revision);
-        let outcome = registry.run(operation.name(), input, project)?;
-        let revision = match (outcome.scene, file) {
-            (Some(scene), Some(file)) => {
-                file.save(&scene)?;
-                Some(scene.revision)
-            }
-            _ => before,
-        };
-        Ok(Success {
-            revision,
-            result: outcome.result,
-            warnings: json!(outcome.warnings),
-        })
+        let completed = registry.call(operation.name(), input, project, options)?;
+        if let (Some(scene), Some(file)) = (&completed.scene, file) {
+            file.save(scene)?;
+        }
+        Ok(completed)
     })();
-    answer(operation.name(), outcome)
+    answer(operation.name(), options.dry_run, outcome)
 }
 
 fn invalid(path: &str, message: impl Into<String>) -> Error {
@@ -437,6 +491,18 @@ fn help(operation: &Operation) -> String {
         "--input JSON|FILE|-".into(),
         "All fields as one JSON object. The flags above replace its fields.".into(),
     ));
+    if operation.effect() == Effect::Edit {
+        options.push((
+            "--dry-run".into(),
+            "Report the changes and save nothing.".into(),
+        ));
+    }
+    if operation.project() != ProjectUse::None {
+        options.push((
+            "--expect-revision N".into(),
+            "Fail if the project does not have this revision.".into(),
+        ));
+    }
     let command = command_name(operation);
     let effect = match operation.effect() {
         Effect::Query => "It changes nothing.",
