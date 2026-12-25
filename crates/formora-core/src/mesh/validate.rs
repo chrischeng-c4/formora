@@ -30,7 +30,8 @@ fn has_edge(asset: &MeshAsset, id: &str) -> bool {
 
 /// The data that a polygon and a triangle have in common, one item for each corner.
 struct Face<'a, V, U, N, C> {
-    label: String,
+    kind: &'a str,
+    id: &'a str,
     vertices: &'a [V],
     uv_layers: &'a BTreeMap<String, U>,
     corner_normals: Option<&'a N>,
@@ -46,47 +47,72 @@ where
     C: AsRef<[[f64; 4]]>,
 {
     fn validate(&self, asset: &MeshAsset, layout: Option<&BTreeSet<&str>>) -> Result<()> {
-        let label = &self.label;
+        let (kind, id) = (self.kind, self.id);
         let count = self.vertices.len();
-        let mut seen = BTreeSet::new();
-        for vertex in self.vertices {
-            let vertex = vertex.as_ref();
-            if !asset.vertices.contains_key(vertex) {
-                return fail(format!("{label}: unknown vertex {vertex}"));
+        if count == 3 {
+            let v0 = self.vertices[0].as_ref();
+            if !asset.vertices.contains_key(v0) {
+                return fail(format!("{kind} {id}: unknown vertex {v0}"));
             }
-            if !seen.insert(vertex) {
-                return fail(format!("{label}: vertex {vertex} is used more than once"));
+            let v1 = self.vertices[1].as_ref();
+            if !asset.vertices.contains_key(v1) {
+                return fail(format!("{kind} {id}: unknown vertex {v1}"));
+            }
+            if v1 == v0 {
+                return fail(format!("{kind} {id}: vertex {v1} is used more than once"));
+            }
+            let v2 = self.vertices[2].as_ref();
+            if !asset.vertices.contains_key(v2) {
+                return fail(format!("{kind} {id}: unknown vertex {v2}"));
+            }
+            if v2 == v0 || v2 == v1 {
+                return fail(format!("{kind} {id}: vertex {v2} is used more than once"));
+            }
+        } else {
+            let mut seen = BTreeSet::new();
+            for vertex in self.vertices {
+                let vertex = vertex.as_ref();
+                if !asset.vertices.contains_key(vertex) {
+                    return fail(format!("{kind} {id}: unknown vertex {vertex}"));
+                }
+                if !seen.insert(vertex) {
+                    return fail(format!(
+                        "{kind} {id}: vertex {vertex} is used more than once"
+                    ));
+                }
             }
         }
         if let Some(slot) = self.material_slot {
             if slot >= asset.material_slots.len() {
-                return fail(format!("{label}: material slot {slot} does not exist"));
+                return fail(format!("{kind} {id}: material slot {slot} does not exist"));
             }
         }
         for (name, uvs) in self.uv_layers {
             let uvs = uvs.as_ref();
             if !valid_name(name) {
-                return fail(format!("{label}: UV layer names need 1 to 128 bytes"));
+                return fail(format!("{kind} {id}: UV layer names need 1 to 128 bytes"));
             }
             if uvs.len() != count || !uvs.iter().flatten().all(|n| n.is_finite()) {
                 return fail(format!(
-                    "{label}: UV layer {name} needs {count} finite [u, v] pairs"
+                    "{kind} {id}: UV layer {name} needs {count} finite [u, v] pairs"
                 ));
             }
         }
         if let Some(layout) = layout {
-            let names: BTreeSet<_> = self.uv_layers.keys().map(String::as_str).collect();
-            if let Some(name) = names.symmetric_difference(layout).next() {
-                return fail(format!(
-                    "{label}: UV layer {name} must be in both the face and uv_layout"
-                ));
+            if !(self.uv_layers.is_empty() && layout.is_empty()) {
+                let names: BTreeSet<_> = self.uv_layers.keys().map(String::as_str).collect();
+                if let Some(name) = names.symmetric_difference(layout).next() {
+                    return fail(format!(
+                        "{kind} {id}: UV layer {name} must be in both the face and uv_layout"
+                    ));
+                }
             }
         }
         if let Some(normals) = self.corner_normals {
             let normals = normals.as_ref();
             if normals.len() != count || !normals.iter().all(unit_or_zero) {
                 return fail(format!(
-                    "{label}: corner_normals needs {count} unit or zero vectors"
+                    "{kind} {id}: corner_normals needs {count} unit or zero vectors"
                 ));
             }
         }
@@ -94,7 +120,7 @@ where
             let colors = colors.as_ref();
             if colors.len() != count || !colors.iter().all(|c| unit_range(c)) {
                 return fail(format!(
-                    "{label}: corner_colors needs {count} RGBA colors from 0 to 1"
+                    "{kind} {id}: corner_colors needs {count} RGBA colors from 0 to 1"
                 ));
             }
         }
@@ -205,7 +231,8 @@ impl MeshAsset {
                 ));
             }
             Face {
-                label: format!("polygon {id}"),
+                kind: "polygon",
+                id,
                 vertices,
                 uv_layers: &polygon.uv_layers,
                 corner_normals: polygon.corner_normals.as_ref(),
@@ -230,7 +257,8 @@ impl MeshAsset {
                 return fail(format!("triangle {id}: invalid ID"));
             }
             Face {
-                label: format!("triangle {id}"),
+                kind: "triangle",
+                id,
                 vertices: &triangle.vertices,
                 uv_layers: &triangle.uv_layers,
                 corner_normals: triangle.corner_normals.as_ref(),
@@ -414,9 +442,7 @@ mod tests {
             ),
         ] {
             let mut asset = base_asset();
-            asset
-                .triangles
-                .insert("t0".into(), triangle_with(vertices));
+            asset.triangles.insert("t0".into(), triangle_with(vertices));
             let error = asset.validate().unwrap_err();
             assert_eq!(error.0, expected, "vertices={vertices:?}");
         }
