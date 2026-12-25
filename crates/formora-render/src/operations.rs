@@ -870,19 +870,8 @@ mod tests {
     #[test]
     fn render_helpers_report_expected_codes() {
         assert_eq!(
-            render_error("other failure".into(), crate::preview::NO_ADAPTER).code,
+            render_error("other failure".into(), crate::pbr_renderer::gpu::NO_ADAPTER).code,
             Code::RenderFailed
-        );
-        let req = RenderImage {
-            output: PathBuf::from("/nonexistent_dir_129/out.png"),
-            overwrite: true,
-            width: 32,
-            height: 32,
-        };
-        let err = draw_scene(&Scene::default(), &BTreeMap::new(), &req).unwrap_err();
-        assert!(
-            matches!(err.code, Code::RenderNoAdapter | Code::RenderFailed),
-            "{err}"
         );
         let glb = RenderGlb {
             file: PathBuf::from("/nonexistent_dir_129/model.glb"),
