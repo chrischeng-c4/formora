@@ -1603,7 +1603,7 @@ fn the_mcp_tool_returns_the_same_document_and_file() {
     let cli = project.exported("cli.usda", &["--ids", "child"]);
     let call = |id: u64, arguments: Value| {
         json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
-               "params":{"name":"usd_export","arguments":arguments}})
+               "params":{"name":"ops_run","arguments":{"operation":"usd.export","input":arguments}}})
     };
     let requests = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
@@ -1628,25 +1628,15 @@ fn the_mcp_tool_returns_the_same_document_and_file() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    let tool = replies[1]["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|tool| tool["name"] == "usd_export")
-        .expect("usd_export is listed");
-    assert_eq!(tool["annotations"]["readOnlyHint"], false);
-    let properties = tool["inputSchema"]["properties"].as_object().unwrap();
-    assert_eq!(
-        properties.keys().collect::<Vec<_>>(),
-        ["ids", "output", "overwrite"]
-    );
-    assert_eq!(tool["inputSchema"]["required"], json!(["output"]));
+    let tools = replies[1]["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 6);
+    assert!(tools.iter().any(|tool| tool["name"] == "ops_run"));
 
     let success = &replies[2]["result"];
     assert_eq!(success["isError"], false, "{success}");
     let mut expected = cli;
     expected["result"]["output"] = json!("mcp.usda");
-    assert_eq!(success["structuredContent"], expected);
+    assert_eq!(success["structuredContent"]["result"], expected["result"]);
     assert_eq!(project.read("mcp.usda"), project.read("cli.usda"));
 
     for (reply, code, path) in [

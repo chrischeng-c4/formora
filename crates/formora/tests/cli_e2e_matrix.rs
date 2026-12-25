@@ -1,0 +1,664 @@
+//! Exhaustive CLI E2E scenario matrix executed through the compiled `formora` binary.
+use serde_json::{Map, Value, json};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+struct Workspace(PathBuf);
+impl Workspace {
+    fn new() -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "formora-cli-e2e-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&root).unwrap();
+        Self(root)
+    }
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+    fn fixtures() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures")
+    }
+    fn run(&self, args: &[String]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_formora"))
+            .args(args)
+            .output()
+            .unwrap()
+    }
+    fn run_str(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_formora"))
+            .args(args)
+            .output()
+            .unwrap()
+    }
+    fn run_stdin(&self, args: &[&str], input: &[u8]) -> Output {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_formora"))
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let _ = stdin.write_all(input);
+        drop(stdin);
+        child.wait_with_output().unwrap()
+    }
+    fn init_project(&self, name: &str) -> PathBuf {
+        let project = self.path(name);
+        let out = self.run_str(&["project", "init", "--project", project.to_str().unwrap()]);
+        assert!(
+            out.status.success(),
+            "project init failed: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        project
+    }
+}
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn json_out(output: &Output) -> Value {
+    let text = String::from_utf8(output.stdout.clone()).unwrap();
+    let trimmed = text.trim();
+    serde_json::from_str(trimmed).unwrap_or_else(|e| {
+        panic!(
+            "stdout was not JSON ({e}):\nstdout: {text}\nstderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+    })
+}
+
+fn rewrite_paths(op: &str, input: &Value, ws: &Workspace, tag: &str) -> Value {
+    let fixtures = Workspace::fixtures();
+    let mut out = input.clone();
+    let Some(obj) = out.as_object_mut() else {
+        return out;
+    };
+    for key in ["file", "manifest", "a", "b"] {
+        if let Some(Value::String(rel)) = obj.get(key) {
+            if !Path::new(rel).is_absolute() {
+                let candidate = fixtures.join(rel);
+                if candidate.exists() {
+                    obj.insert(key.into(), json!(candidate.to_str().unwrap()));
+                }
+            }
+        }
+    }
+    if op == "project.migrate" && obj.get("file").is_some() {
+        let legacy = ws.path(&format!("{tag}-legacy.scene.json"));
+        if !legacy.exists() {
+            let out = ws.run_str(&[
+                "scene",
+                "init",
+                "--scene",
+                legacy.to_str().unwrap(),
+                "--demo-room",
+            ]);
+            assert!(out.status.success());
+        }
+        obj.insert("file".into(), json!(legacy.to_str().unwrap()));
+    }
+    if let Some(Value::String(rel)) = obj.get("output") {
+        let unique = ws.path(&format!("{tag}-{rel}"));
+        obj.insert("output".into(), json!(unique.to_str().unwrap()));
+    }
+    out
+}
+
+fn encode_flag_value(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        Value::Array(items)
+            if !items.is_empty()
+                && items.iter().all(|i| i.is_string() || i.is_number())
+                && !items.iter().any(|i| i.to_string().contains(',')) =>
+        {
+            items
+                .iter()
+                .map(|i| match i {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        }
+        other => other.to_string(),
+    }
+}
+
+fn can_pass_as_flags(obj: &Map<String, Value>) -> bool {
+    obj.values().all(|v| {
+        if v.is_null() {
+            return false;
+        }
+        let encoded = encode_flag_value(v);
+        !encoded.starts_with("--")
+    })
+}
+
+fn normalize_output_paths(v: &mut Value, tag_a: &str, tag_b: &str) {
+    match v {
+        Value::String(s) => {
+            *s = s.replace(tag_a, "TAG").replace(tag_b, "TAG");
+        }
+        Value::Array(items) => {
+            for item in items {
+                normalize_output_paths(item, tag_a, tag_b);
+            }
+        }
+        Value::Object(map) => {
+            for val in map.values_mut() {
+                normalize_output_paths(val, tag_a, tag_b);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn matrix_every_registered_operation_describe_help_ops_run_and_cli_flags() {
+    let ws = Workspace::new();
+    let list_out = ws.run_str(&["ops", "list"]);
+    assert_eq!(list_out.status.code(), Some(0));
+    let list = json_out(&list_out);
+    assert_eq!(list["ok"], true);
+    let operations = list["result"]["operations"].as_array().unwrap();
+    assert!(!operations.is_empty());
+
+    let mut seen_domains = std::collections::BTreeSet::new();
+    let mut ran_examples = 0usize;
+    let mut compared_flag_pairs = 0usize;
+
+    for (op_idx, entry) in operations.iter().enumerate() {
+        let name = entry["name"].as_str().unwrap();
+        let (domain, verb) = name.split_once('.').unwrap();
+        let cli_domain = domain.replace('_', "-");
+        let cli_verb = verb.replace('_', "-");
+
+        // Domain --help (once per domain).
+        if seen_domains.insert(cli_domain.clone()) {
+            let dh = ws.run_str(&[&cli_domain, "--help"]);
+            assert_eq!(
+                dh.status.code(),
+                Some(0),
+                "help failed for domain {cli_domain}"
+            );
+            assert!(String::from_utf8_lossy(&dh.stdout).contains(&format!("formora {cli_domain}")));
+        }
+
+        // Verb --help.
+        let vh = ws.run_str(&[&cli_domain, &cli_verb, "--help"]);
+        assert_eq!(
+            vh.status.code(),
+            Some(0),
+            "help failed for {cli_domain} {cli_verb}"
+        );
+        assert!(String::from_utf8_lossy(&vh.stdout).contains(name));
+
+        // ops describe schema validity.
+        let desc_out = ws.run_str(&["ops", "describe", name]);
+        assert_eq!(
+            desc_out.status.code(),
+            Some(0),
+            "ops describe failed for {name}"
+        );
+        let desc = json_out(&desc_out);
+        assert_eq!(desc["ok"], true);
+        let spec = &desc["result"];
+        assert_eq!(spec["name"], name);
+        assert_eq!(spec["input"]["type"], "object");
+        assert!(spec["output"].is_object());
+        let project_mode = spec["project"].as_str().unwrap();
+        let examples = spec["examples"].as_array().unwrap();
+        assert!(!examples.is_empty(), "{name} has no examples");
+
+        for (ex_idx, example) in examples.iter().enumerate() {
+            let after = example["after"].as_array().unwrap();
+            let raw_input = &example["input"];
+
+            let run_once = |mode: &str, use_flags: bool| -> (Output, Option<PathBuf>) {
+                let tag = format!("op{op_idx}-ex{ex_idx}-{mode}");
+                let project = match project_mode {
+                    "none" => None,
+                    "new" => Some(ws.path(&format!("{tag}.formora"))),
+                    _ => {
+                        let p = ws.init_project(&format!("{tag}.formora"));
+                        for step in after {
+                            let step_op = step["operation"].as_str().unwrap();
+                            let step_in = rewrite_paths(step_op, &step["input"], &ws, &tag);
+                            let out = ws.run_str(&[
+                                "ops",
+                                "run",
+                                step_op,
+                                "--project",
+                                p.to_str().unwrap(),
+                                "--input",
+                                &step_in.to_string(),
+                            ]);
+                            assert!(
+                                out.status.success(),
+                                "setup {step_op} failed for {name}: {}",
+                                String::from_utf8_lossy(&out.stdout)
+                            );
+                        }
+                        Some(p)
+                    }
+                };
+                let input = rewrite_paths(name, raw_input, &ws, &tag);
+                let mut args = if use_flags {
+                    vec![cli_domain.clone(), cli_verb.clone()]
+                } else {
+                    vec!["ops".into(), "run".into(), name.into()]
+                };
+                if let Some(p) = &project {
+                    args.push("--project".into());
+                    args.push(p.to_str().unwrap().into());
+                }
+                if use_flags {
+                    for (k, v) in input.as_object().unwrap() {
+                        args.push(format!("--{}", k.replace('_', "-")));
+                        args.push(encode_flag_value(v));
+                    }
+                } else {
+                    args.push("--input".into());
+                    args.push(input.to_string());
+                }
+                (ws.run(&args), project)
+            };
+
+            let (ops_out, ops_proj) = run_once("ops", false);
+            if name == "serve.run" {
+                assert_eq!(
+                    ops_out.status.code(),
+                    Some(0),
+                    "serve.run should exit 0 on EOF"
+                );
+                ran_examples += 1;
+                continue;
+            }
+            let ops_json = json_out(&ops_out);
+            ran_examples += 1;
+
+            // Handle render.glb when built without `preview` or without a GPU adapter.
+            let allowed_unavailable = name == "render.glb"
+                && ops_out.status.code() == Some(1)
+                && matches!(
+                    ops_json["error"]["code"].as_str(),
+                    Some("render.unavailable" | "render.no_adapter")
+                );
+            if !allowed_unavailable {
+                assert_eq!(
+                    ops_out.status.code(),
+                    Some(0),
+                    "ops run {name} ex {ex_idx} failed: {ops_json}"
+                );
+                assert_eq!(ops_json["ok"], true, "{name}: {ops_json}");
+                assert_eq!(ops_json["operation"], name);
+            } else {
+                eprintln!(
+                    "skipping {name} example {ex_idx}: {}",
+                    ops_json["error"]["code"]
+                );
+            }
+
+            if raw_input.as_object().is_some_and(can_pass_as_flags) {
+                let (flag_out, flag_proj) = run_once("cli", true);
+                let mut flag_json = json_out(&flag_out);
+                let mut cmp_ops = ops_json.clone();
+                assert_eq!(
+                    flag_out.status.code(),
+                    ops_out.status.code(),
+                    "exit code mismatch for {name} ex {ex_idx}"
+                );
+                let tag_ops = format!("op{op_idx}-ex{ex_idx}-ops");
+                let tag_cli = format!("op{op_idx}-ex{ex_idx}-cli");
+                normalize_output_paths(&mut cmp_ops, &tag_ops, &tag_cli);
+                normalize_output_paths(&mut flag_json, &tag_ops, &tag_cli);
+                // Ignore temp path prefix inside model.import / material.import output fields.
+                if name == "model.import" || name == "material.import" {
+                    if let Some(m) = cmp_ops["result"].as_object_mut() {
+                        m.remove("saved_location");
+                    }
+                    if let Some(m) = flag_json["result"].as_object_mut() {
+                        m.remove("saved_location");
+                    }
+                }
+                assert_eq!(
+                    flag_json, cmp_ops,
+                    "envelope mismatch between ops run and CLI flags for {name} ex {ex_idx}"
+                );
+                if let (Some(p1), Some(p2)) = (ops_proj, flag_proj) {
+                    if p1.join("project.json").exists() && p2.join("project.json").exists() {
+                        assert_eq!(
+                            fs::read(p1.join("project.json")).unwrap(),
+                            fs::read(p2.join("project.json")).unwrap(),
+                            "project.json mismatch for {name} ex {ex_idx}"
+                        );
+                    }
+                }
+                compared_flag_pairs += 1;
+            }
+        }
+    }
+
+    assert!(ran_examples >= operations.len());
+    assert!(compared_flag_pairs >= 1);
+}
+
+#[test]
+fn matrix_dry_run_expect_revision_batch_and_history_across_processes() {
+    let ws = Workspace::new();
+    let project = ws.init_project("room.formora");
+    let p = project.to_str().unwrap();
+
+    // --dry-run on edit leaves project.json byte-identical.
+    let before = fs::read(project.join("project.json")).unwrap();
+    let dry = ws.run_str(&[
+        "scene",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "ghost",
+        "--kind",
+        "cube",
+        "--dry-run",
+    ]);
+    assert_eq!(dry.status.code(), Some(0));
+    let dry_json = json_out(&dry);
+    assert_eq!(dry_json["ok"], true);
+    assert_eq!(dry_json["dry_run"], true);
+    assert_eq!(dry_json["revision"], 0);
+    assert_eq!(dry_json["changes"]["entities"]["added"], json!(["ghost"]));
+    assert_eq!(fs::read(project.join("project.json")).unwrap(), before);
+
+    // --dry-run on external op fails with input.unsupported (exit 1).
+    let ext_dry = ws.run_str(&[
+        "render",
+        "image",
+        "--project",
+        p,
+        "--output",
+        ws.path("nope.png").to_str().unwrap(),
+        "--dry-run",
+    ]);
+    assert_eq!(ext_dry.status.code(), Some(1));
+    assert_eq!(json_out(&ext_dry)["error"]["code"], "input.unsupported");
+
+    // Batch with $ref succeeds and advances revision by 1.
+    let batch = json!({
+        "operations": [
+            {"operation":"scene.create","input":{"id":"floor","kind":"cube","size":[4,3,0.1],"translation":[0,0,-0.05]}},
+            {"operation":"scene.create","input":{"id":"wall","kind":"cube","size":[4,0.1,2.7],"translation":[0,1.45,1.35]}},
+            {"operation":"annotation.add","input":{"text":"check floor","entity":{"$ref":"/results/0/id"}}}
+        ]
+    });
+    let batch_out = ws.run_str(&["batch", "--project", p, "--input", &batch.to_string()]);
+    assert_eq!(batch_out.status.code(), Some(0));
+    let batch_json = json_out(&batch_out);
+    assert_eq!(batch_json["revision"], 1);
+    assert_eq!(batch_json["result"]["results"].as_array().unwrap().len(), 3);
+
+    // Mid-batch failure rolls back completely.
+    let rev1_bytes = fs::read(project.join("project.json")).unwrap();
+    let bad_batch = json!({
+        "operations": [
+            {"operation":"scene.create","input":{"id":"temp","kind":"cube"}},
+            {"operation":"scene.delete","input":{"id":"does_not_exist"}}
+        ]
+    });
+    let bad_out = ws.run_str(&["batch", "--project", p, "--input", &bad_batch.to_string()]);
+    assert_eq!(bad_out.status.code(), Some(1));
+    assert_eq!(json_out(&bad_out)["ok"], false);
+    assert_eq!(fs::read(project.join("project.json")).unwrap(), rev1_bytes);
+
+    // --expect-revision match succeeds, mismatch fails with revision.conflict (exit 1).
+    let ok_rev = ws.run_str(&[
+        "scene",
+        "set-transform",
+        "--project",
+        p,
+        "--id",
+        "wall",
+        "--translation",
+        "0,2.0,1.35",
+        "--expect-revision",
+        "1",
+    ]);
+    assert_eq!(ok_rev.status.code(), Some(0));
+    assert_eq!(json_out(&ok_rev)["revision"], 2);
+
+    let rev2_bytes = fs::read(project.join("project.json")).unwrap();
+    let conflict = ws.run_str(&[
+        "scene",
+        "set-transform",
+        "--project",
+        p,
+        "--id",
+        "wall",
+        "--translation",
+        "0,3.0,1.35",
+        "--expect-revision",
+        "1",
+    ]);
+    assert_eq!(conflict.status.code(), Some(1));
+    assert_eq!(json_out(&conflict)["error"]["code"], "revision.conflict");
+    assert_eq!(fs::read(project.join("project.json")).unwrap(), rev2_bytes);
+
+    // History undo, redo, list across separate OS processes (including aliases).
+    let hist = ws.run_str(&["history", "list", "--project", p]);
+    assert_eq!(hist.status.code(), Some(0));
+    let hist_json = json_out(&hist);
+    assert!(hist_json["result"]["undo_steps"].as_u64().unwrap() >= 2);
+    assert!(hist_json["result"]["steps"].as_array().unwrap().len() >= 2);
+
+    let undo = ws.run_str(&["undo", "--project", p]);
+    assert_eq!(undo.status.code(), Some(0));
+    assert_eq!(json_out(&undo)["revision"], 3);
+
+    let redo = ws.run_str(&["redo", "--project", p]);
+    assert_eq!(redo.status.code(), Some(0));
+    assert_eq!(json_out(&redo)["revision"], 4);
+}
+
+#[test]
+fn matrix_exit_codes_legacy_commands_and_untrusted_inputs() {
+    let ws = Workspace::new();
+
+    // Exit code 64 (cli.usage).
+    for args in [
+        vec!["--no-such-flag"],
+        vec!["ops", "run"],
+        vec!["scene", "create"],
+        vec![
+            "scene",
+            "create",
+            "--project",
+            "p",
+            "--expect-revision",
+            "nope",
+        ],
+        vec!["ops", "list", "--project", "p"],
+    ] {
+        let out = ws.run_str(&args);
+        assert_eq!(out.status.code(), Some(64), "expected 64 for {args:?}");
+        assert_eq!(json_out(&out)["error"]["code"], "cli.usage");
+    }
+
+    // Exit code 1 (operation error).
+    let missing = ws.run_str(&["ops", "run", "no.such_op"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert_eq!(json_out(&missing)["error"]["code"], "op.not_found");
+
+    // Exit code 2 (check ran and found problems: ok=true, result.passed=false).
+    let broken = ws.init_project("broken.formora");
+    let pf = broken.join("project.json");
+    let mut doc: Value = serde_json::from_slice(&fs::read(&pf).unwrap()).unwrap();
+    doc["active_camera"] = json!("missing");
+    fs::write(&pf, serde_json::to_vec(&doc).unwrap()).unwrap();
+    let diag = ws.run_str(&["scene", "diagnose", "--project", broken.to_str().unwrap()]);
+    assert_eq!(diag.status.code(), Some(2));
+    let diag_json = json_out(&diag);
+    assert_eq!(diag_json["ok"], true);
+    assert_eq!(diag_json["result"]["passed"], false);
+
+    // Duplicate JSON keys rejected cleanly (exit 1).
+    let dup = ws.run_str(&[
+        "ops",
+        "run",
+        "ops.list",
+        "--input",
+        r#"{"domain":"scene","domain":"mesh"}"#,
+    ]);
+    assert_eq!(dup.status.code(), Some(1));
+    assert_eq!(json_out(&dup)["error"]["code"], "input.invalid");
+
+    // Oversized input (> 16 MiB) rejected cleanly (exit 1, limit.exceeded).
+    let mut big = Vec::with_capacity(16 * 1024 * 1024 + 32);
+    big.extend_from_slice(br#"{"domain":""#);
+    big.resize(big.len() + 16 * 1024 * 1024, b'a');
+    big.extend_from_slice(br#""}"#);
+    let over = ws.run_stdin(&["ops", "run", "ops.list", "--input", "-"], &big);
+    assert_eq!(over.status.code(), Some(1));
+    assert_eq!(json_out(&over)["error"]["code"], "limit.exceeded");
+
+    // Legacy top-level commands.
+    let legacy_scene = ws.path("legacy.scene.json");
+    assert!(
+        ws.run_str(&[
+            "scene",
+            "init",
+            "--scene",
+            legacy_scene.to_str().unwrap(),
+            "--demo-room"
+        ])
+        .status
+        .success()
+    );
+    assert!(
+        ws.run_str(&[
+            "scene",
+            "inspect",
+            "--scene",
+            legacy_scene.to_str().unwrap()
+        ])
+        .status
+        .success()
+    );
+    let apply_out = ws.run_stdin(
+        &[
+            "scene",
+            "apply",
+            "--scene",
+            legacy_scene.to_str().unwrap(),
+            "--request",
+            "-",
+        ],
+        br#"{"expected_revision":1,"commands":[{"operation":"advance","seconds":0.5}]}"#,
+    );
+    assert!(apply_out.status.success());
+    let serve_out = ws.run_stdin(
+        &["scene", "serve", "--scene", legacy_scene.to_str().unwrap()],
+        br#"{"id":1,"name":"scene_inspect","arguments":{}}
+"#,
+    );
+    assert!(serve_out.status.success());
+    assert!(ws.run_str(&["scene", "schema"]).status.success());
+
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = repo_root.to_str().unwrap();
+    let baseline = ws.run_str(&["baseline", "check", "--root", root]);
+    assert!(matches!(baseline.status.code(), Some(0 | 2)));
+    let parity = ws.run_str(&["parity", "check", "--root", root]);
+    assert_eq!(parity.status.code(), Some(0));
+    let plist = ws.run_str(&["parity", "list", "--root", root, "--version", "0.1"]);
+    assert_eq!(plist.status.code(), Some(0));
+    assert!(ws.run_str(&["render-glb", "--help"]).status.code() == Some(64));
+    assert_eq!(ws.run_str(&["model", "schema"]).status.code(), Some(0));
+    assert_eq!(ws.run_str(&["material", "schema"]).status.code(), Some(0));
+}
+
+#[test]
+fn matrix_mcp_pipe_matches_cli_project_and_cpu_render() {
+    let ws = Workspace::new();
+    let cli_proj = ws.init_project("cli.formora");
+    let mcp_proj = ws.init_project("mcp.formora");
+    let batch = json!({
+        "operations": [
+            {"operation":"scene.create","input":{"id":"floor","kind":"cube","size":[4,3,0.1],"translation":[0,0,-0.05]}},
+            {"operation":"scene.create","input":{"id":"box","kind":"cube","size":[1,1,1],"translation":[0,0,0.5]}}
+        ]
+    });
+    assert!(
+        ws.run_str(&[
+            "batch",
+            "--project",
+            cli_proj.to_str().unwrap(),
+            "--input",
+            &batch.to_string(),
+        ])
+        .status
+        .success()
+    );
+    let cli_png = ws.path("cli_sheet.png");
+    assert!(
+        ws.run_str(&[
+            "render",
+            "contact-sheet",
+            "--project",
+            cli_proj.to_str().unwrap(),
+            "--views",
+            "front,right,top,iso",
+            "--cell-size",
+            "128",
+            "--engine",
+            "cpu",
+            "--output",
+            cli_png.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+
+    let mcp_input = [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"matrix","version":"1"}}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ops_batch","arguments":batch}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"render","arguments":{"views":["front","right","top","iso"],"cell_size":128,"engine":"cpu"}}}),
+    ]
+    .iter()
+    .map(|v| v.to_string() + "\n")
+    .collect::<String>();
+
+    let mcp_out = ws.run_stdin(
+        &["mcp", "--project", mcp_proj.to_str().unwrap()],
+        mcp_input.as_bytes(),
+    );
+    assert!(mcp_out.status.success());
+    assert_eq!(
+        fs::read(mcp_proj.join("project.json")).unwrap(),
+        fs::read(cli_proj.join("project.json")).unwrap()
+    );
+    let replies: Vec<Value> = String::from_utf8(mcp_out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(replies[2]["result"]["isError"], false);
+    assert_eq!(
+        replies[2]["result"]["structuredContent"]["result"]["png_bytes"],
+        fs::read(&cli_png).unwrap().len()
+    );
+}

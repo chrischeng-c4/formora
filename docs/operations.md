@@ -1,8 +1,7 @@
 # Operations
 
 An operation is one capability of Formora, for example `scene.create`. It is registered once, in Rust.
-The command line, the JSON Schemas and [the reference](reference/operations.md) come from that registration.
-The new MCP tools (#130) will use it too.
+The command line, the JSON Schemas, the MCP tools and [the reference](reference/operations.md) come from that registration.
 
 This page has two parts: how to [use](#use) operations, and how to [write](#write-an-operation) one.
 Lengths are metres, Z is up, and the axes are right-handed. A quaternion is x, y, z, w.
@@ -379,7 +378,7 @@ The old ones take a scene file, and `--project` takes only a folder.
 | `create_door`, `set_door_duration`, `trigger_door` | `door.create`, `door.set_duration`, `door.trigger` |
 | `annotate` | `annotation.add` |
 | several commands in one `scene apply` | `batch.run` |
-| `scene schema` | `ops.list` and `ops.describe`. The old command prints the old MCP tools until #130. |
+| `scene schema` | `ops.list` and `ops.describe`. The old command prints the 6 fixed MCP tools. |
 | `scene init` | `project.init`. There is no demo room: use `project.migrate` on the file of `scene init --demo-room`. |
 | `scene serve`, MCP `scene_undo` | `serve.run` (#131), `history.undo` |
 | `usd export --scene` | `usd.export` |

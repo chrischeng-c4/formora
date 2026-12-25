@@ -23,7 +23,7 @@ Usage:
 {aliases}
   formora scene init --scene PATH [--demo-room]
   formora scene serve --scene PATH
-  formora mcp --scene PATH [--preview] [--capture PNG]
+  formora mcp --project FOLDER | --scene PATH [--preview] [--capture PNG]
   formora preview --scene PATH [--capture PNG]
   formora preview-glb --glb PATH {GLB_OPTIONS}
   formora baseline check [--root PATH] [--strict]
@@ -107,7 +107,7 @@ fn scene_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::
         "diagnose" => &["--scene", "--geometry", "--world", "--width", "--height"],
         "apply" => &["--scene", "--request"],
         "serve" => &["--scene"],
-        "mcp" => &["--scene", "--preview", "--capture"],
+        "mcp" => &["--project", "--scene", "--preview", "--capture"],
         "preview" => &["--scene", "--capture"],
         "render" => &["--scene", "--output", "--width", "--height"],
         "schema" => &[],
@@ -124,6 +124,37 @@ fn scene_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::
         );
         return std::process::ExitCode::SUCCESS;
     }
+    if action == "mcp" {
+        let has_project = options.contains_key("--project");
+        let has_scene = options.contains_key("--scene");
+        if has_project == has_scene {
+            return usage("give either --project or --scene");
+        }
+        if has_project && (options.contains_key("--preview") || options.contains_key("--capture")) {
+            return usage("--preview and --capture require --scene");
+        }
+        if options.contains_key("--capture") && !options.contains_key("--preview") {
+            return usage("--capture requires --preview");
+        }
+        if let Some(project_path) = options.get("--project") {
+            let path = Path::new(project_path);
+            let result = formora::project::read(path, |_| Ok(()))
+                .map_err(|e| e.message)
+                .and_then(|_| {
+                    let stdin = std::io::stdin();
+                    let stdout = std::io::stdout();
+                    formora::agent::mcp_serve_project(path, stdin.lock(), stdout.lock())
+                        .map_err(|e| e.to_string())
+                });
+            return match result {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::ExitCode::from(1)
+                }
+            };
+        }
+    }
     let Some(path) = options.get("--scene") else {
         return usage("--scene is required");
     };
@@ -132,9 +163,6 @@ fn scene_cli(action: &str, args: impl Iterator<Item = String>) -> std::process::
     }
     if action == "render" && !options.contains_key("--output") {
         return usage("--output is required");
-    }
-    if action == "mcp" && options.contains_key("--capture") && !options.contains_key("--preview") {
-        return usage("--capture requires --preview");
     }
     if action == "diagnose" {
         return diagnose_cli(Path::new(path), &options);

@@ -349,7 +349,7 @@ fn mcp_lists_the_tool_and_a_failed_check_is_not_a_tool_error() {
     scene.active_camera = Some("camera".into());
     let call = |id: u32, arguments: Value| {
         json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
-            "params":{"name":"scene_diagnose","arguments":arguments}})
+            "params":{"name":"ops_run","arguments":{"operation":"scene.diagnose","input":arguments}}})
     };
     let requests = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
@@ -369,19 +369,21 @@ fn mcp_lists_the_tool_and_a_failed_check_is_not_a_tool_error() {
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
         let tools = replies[1]["result"]["tools"].as_array().unwrap();
-        let tool = tools
-            .iter()
-            .find(|t| t["name"] == "scene_diagnose")
-            .unwrap();
-        assert_eq!(tool["annotations"]["readOnlyHint"], true);
+        assert_eq!(tools.len(), 6);
+        assert!(tools.iter().any(|t| t["name"] == "ops_run"));
         let result = &replies[2]["result"];
         assert_eq!(result["isError"], false);
-        assert_eq!(result["structuredContent"]["passed"], passed);
+        assert_eq!(result["structuredContent"]["ok"], true);
+        assert_eq!(result["structuredContent"]["operation"], "scene.diagnose");
+        assert_eq!(result["structuredContent"]["result"]["passed"], passed);
         let request = DiagnoseRequest {
             geometry: true,
             ..Default::default()
         };
-        assert_eq!(result["structuredContent"], diagnose(&scene, &request));
+        assert_eq!(
+            result["structuredContent"]["result"],
+            diagnose(&scene, &request)
+        );
         assert_eq!(replies[3]["result"]["isError"], true);
         assert_eq!(replies[4]["result"]["isError"], true);
     }
