@@ -43,19 +43,44 @@ pub(crate) fn check(field: &Field) -> Result<()> {
 
 /// What a field needs to know about a body and the step.
 pub(crate) struct Probe {
-    pub position: Point<Real>,
-    pub velocity: Vector<Real>,
-    pub mass: Real,
-    pub time: Real,
-    pub step: Real,
-    pub seed: u64,
+    pub(crate) position: Point<Real>,
+    pub(crate) velocity: Vector<Real>,
+    pub(crate) gravity: Vector<Real>,
+    pub(crate) mass: Real,
+    pub(crate) time: Real,
+    pub(crate) step: Real,
+    pub(crate) seed: u64,
 }
 
 fn within(distance: Real, radius: Option<f64>) -> bool {
     radius.is_none_or(|r| distance <= r)
 }
 
-pub(crate) fn force(kind: &FieldKind, probe: &Probe) -> Vector<Real> {
+/// The force of all fields on a body during the next substep.
+///
+/// Drag is implicit: it is that of the velocity at the end of the substep, which follows from
+/// gravity, the other fields and the sum of all coefficients. So a body never turns back, and
+/// ends at the speed where the forces balance.
+pub(crate) fn total<'a>(
+    fields: impl Iterator<Item = &'a FieldKind>,
+    probe: &Probe,
+) -> Vector<Real> {
+    let (mut sum, mut drag) = (Vector::zeros(), 0.0);
+    for kind in fields {
+        match *kind {
+            FieldKind::Drag { coefficient } => drag += coefficient,
+            _ => sum += force(kind, probe),
+        }
+    }
+    if drag > 0.0 && probe.mass > 0.0 {
+        let free = probe.velocity + (probe.gravity + sum / probe.mass) * probe.step;
+        sum -= free * (drag / (1.0 + drag * probe.step / probe.mass));
+    }
+    sum
+}
+
+/// The force of a field other than drag, which depends on the others.
+fn force(kind: &FieldKind, probe: &Probe) -> Vector<Real> {
     let zero = Vector::zeros();
     match *kind {
         FieldKind::Uniform { force } => force.into(),
@@ -102,15 +127,7 @@ pub(crate) fn force(kind: &FieldKind, probe: &Probe) -> Vector<Real> {
             ];
             Vector::from(noise(probe.seed, at)) * strength
         }
-        // Implicit in the velocity: a large coefficient stops a body and never turns it back.
-        FieldKind::Drag { coefficient } => {
-            let held = if probe.mass > 0.0 {
-                1.0 + coefficient * probe.step / probe.mass
-            } else {
-                1.0
-            };
-            probe.velocity * (-coefficient / held)
-        }
+        FieldKind::Drag { .. } => zero,
     }
 }
 

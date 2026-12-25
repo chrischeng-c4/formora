@@ -117,11 +117,21 @@ pub(crate) fn settings(settings: &Settings) -> Result<()> {
 
 /// A shape of the library. `local` turns its axes to ours: the library builds cylinders along Y.
 pub(crate) struct Built {
-    pub shape: SharedShape,
-    pub local: Isometry<Real>,
+    pub(crate) shape: SharedShape,
+    pub(crate) local: Isometry<Real>,
 }
 
-/// Whether four of the points are not in one plane.
+/// Whether the three points span an area that is not only rounding.
+fn has_area([a, b, c]: [Point<Real>; 3]) -> bool {
+    let longest = [b - a, c - a, c - b]
+        .map(|edge| edge.norm_squared())
+        .into_iter()
+        .fold(0.0, f64::max);
+    (b - a).cross(&(c - a)).norm() > 1e-12 * longest
+}
+
+/// Whether four of the points are not in one plane, and the hull is as large as the smallest
+/// size of the other shapes in each direction.
 fn spans_a_volume(points: &[Point<Real>]) -> bool {
     let first = points[0];
     let farthest = |measure: &dyn Fn(&Point<Real>) -> f64| {
@@ -135,8 +145,12 @@ fn spans_a_volume(points: &[Point<Real>]) -> bool {
     let (area, third) = farthest(&|p| edge.cross(&(p - first)).norm());
     let normal = edge.cross(&(third - first));
     let (volume, _) = farthest(&|p| normal.dot(&(p - first)).abs());
-    // The distance to the plane, against the size of the hull.
-    length > 0.0 && area > 0.0 && volume / area > 1e-6 * length
+    // The distance from the line and from the plane. The last also against the size of the
+    // hull, for the rounding of points in one plane.
+    length >= MIN_POSITIVE
+        && area >= length * MIN_POSITIVE
+        && volume > 0.0
+        && volume >= area * MIN_POSITIVE.max(1e-6 * length)
 }
 
 pub(crate) fn shape(shape: &Shape, path: &str) -> Result<Built> {
@@ -192,7 +206,7 @@ pub(crate) fn shape(shape: &Shape, path: &str) -> Result<Built> {
             require(
                 points.len() >= 4 && spans_a_volume(&points),
                 &at("points"),
-                "must hold at least 4 points that are not in one plane",
+                "must hold at least 4 points that are not in one plane, at least 1e-6 apart in each direction",
             )?;
             guard(&mut || SharedShape::convex_hull(&points), "points")?
         }
@@ -206,7 +220,6 @@ pub(crate) fn shape(shape: &Shape, path: &str) -> Result<Built> {
             if triangles.len() > MAX_TRIANGLES {
                 return Err(limit(at("triangles"), "triangles", MAX_TRIANGLES));
             }
-            require(!triangles.is_empty(), &at("triangles"), "must not be empty")?;
             let vertices = vertices
                 .iter()
                 .enumerate()
@@ -219,8 +232,20 @@ pub(crate) fn shape(shape: &Shape, path: &str) -> Result<Built> {
                     "names a vertex that does not exist",
                 )?;
             }
+            // A triangle without area covers nothing, but the library takes a point beside it
+            // for one on it. T-junctions and fan cuts make such triangles.
+            let covering: Vec<_> = triangles
+                .iter()
+                .copied()
+                .filter(|t| has_area(t.map(|v| vertices[v as usize])))
+                .collect();
+            require(
+                !covering.is_empty(),
+                &at("triangles"),
+                "must hold a triangle with an area",
+            )?;
             guard(
-                &mut || SharedShape::trimesh(vertices.clone(), triangles.clone()).ok(),
+                &mut || SharedShape::trimesh(vertices.clone(), covering.clone()).ok(),
                 "triangles",
             )?
         }

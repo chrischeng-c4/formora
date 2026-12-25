@@ -700,7 +700,7 @@ dependencies = [
 name = "formora-physics"
 version = "0.0.0"
 dependencies = [
- "formora-core",
+ "libm",
  "rapier3d-f64",
  "rmp-serde",
  "rmpv",

@@ -189,6 +189,22 @@ fn a_small_snapshot_cannot_claim_many_slots() {
 }
 
 #[test]
+fn a_list_of_edges_without_an_end_is_refused() {
+    let bytes = saved();
+    // The graphs of the joints, the contacts and the sensors.
+    for (part, graph) in [(4, 2), (6, 0), (6, 1)] {
+        let looped = altered(&bytes, |payload| {
+            let set = list(&mut list(payload)[part]);
+            let edges = list(&mut list(&mut list(&mut set[graph])[0])[1]);
+            // The first edge follows itself, out and in.
+            list(&mut edges[0])[1] = Value::Array(vec![0.into(), 0.into()]);
+        });
+        // A step of such a world would not return.
+        assert_eq!(code(&looped), Code::SnapshotInvalid, "{part} {graph}");
+    }
+}
+
+#[test]
 fn a_world_that_had_many_bodies_is_restored() {
     let mut world = world(vec![floor()]);
     for i in 0..5000 {

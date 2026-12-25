@@ -66,13 +66,17 @@ The order of the lists does not matter: the world orders everything by ID.
 | `linear_velocity`, `angular_velocity` | zero | Dynamic bodies only; other kinds refuse a value that is not zero |
 | `mass` | none | Kilograms. Replaces the mass that the densities give. Dynamic bodies only use it. |
 | `ccd` | false | Continuous collision detection, for fast bodies |
-| `can_sleep` | true | A body that rests for a while stops being computed |
+| `can_sleep` | true | A body at rest stops being computed until something wakes it. See below. |
 | `asleep` | false | Starts asleep, for example in a level that was settled before |
 | `enabled` | true | A disabled body does not move, collide or appear in a query |
 | `colliders` | none | The shapes of the body |
 
 A dynamic body needs a `mass` or a collider that is not a sensor.
 A body with a `mass` and no solid collider moves but never turns.
+
+A dynamic body with `can_sleep` falls asleep when it has been slower than 0.01 m/s and 0.01 rad/s for 2 s.
+It then stands still wherever it is. So a swing or a push that never reaches this speed stops: from rest,
+an acceleration under 0.005 m/s^2 does not move a body for long. Set `can_sleep` to false for such a body.
 
 ### Colliders
 
@@ -97,11 +101,12 @@ Two colliders collide when `a.layers & b.mask != 0` and `b.layers & a.mask != 0`
 | `Box` | `half_extents` | |
 | `Capsule` | `radius`, `half_height` | Along Z. `half_height` is of the straight part, so the total height is `2 * (half_height + radius)`. |
 | `Cylinder` | `radius`, `half_height` | Along Z |
-| `ConvexHull` | `points` | At least 4 points that are not in one plane |
-| `Trimesh` | `vertices`, `triangles` | Static and kinematic bodies only (`physics.dynamic_trimesh`). Both sides are solid. It has no inside. |
+| `ConvexHull` | `points` | At least 4 points that are not in one plane, at least 1e-6 apart in each direction |
+| `Trimesh` | `vertices`, `triangles` | Static and kinematic bodies only (`physics.dynamic_trimesh`). Both sides are solid. It has no inside. It has no smallest size. Triangles without an area are left out, and a mesh of only such triangles is refused. |
 
-All sizes, a `mass`, a `density`, the `size` and `period` of turbulence, a `radius` and a `max_distance` are at
-least 1e-6: far smaller values overflow the solver.
+All sizes of the other shapes, a `mass`, a `density`, the `size` and `period` of turbulence, a `radius` and a
+`max_distance` are at least 1e-6: far smaller values overflow the solver. Contacts are accurate to about 1 mm,
+so a dynamic shape smaller than that can sink into or through what it lands on.
 
 ### Joints
 
@@ -113,9 +118,12 @@ An axis is a world direction at that time; its length does not matter, but it is
 |---|---|---|
 | `Fixed` | `anchor` | The whole relative pose |
 | `Point` | `anchor` | The anchor; all rotations are free |
-| `Hinge` | `anchor`, `axis`, `limits` | The anchor and the axis. The angle of `b` against `a` is right-handed about the axis and 0 at the start. `limits` is `[min, max]` in radians, within -π and π. |
+| `Hinge` | `anchor`, `axis`, `limits` | The anchor and the axis. The angle of `b` against `a` is right-handed about the axis and 0 at the start. `limits` is `[min, max]` in radians, within -π and π and at most 3π/2 apart. |
 | `Slider` | `anchor`, `axis`, `limits` | The relative rotation and the line of the axis. The distance is that of `b` against `a` along the axis, 0 at the start. `limits` is `[min, max]` in metres. |
 | `Spring` | `anchor_a`, `anchor`, `rest_length`, `stiffness`, `damping` | Pulls the two anchors to `rest_length` apart. N/m and N·s/m. `anchor_a` defaults to the position of `a`, `anchor` to that of `b`. |
+
+A limit of a hinge is noticed after it is passed. It holds while the hinge turns less than π - (`max` - `min`) / 2
+in a quarter of a substep: at 60 Hz and the widest range that is 188 rad/s. A faster hinge can go round.
 
 ### Force fields
 
@@ -127,11 +135,12 @@ A field acts on every enabled dynamic body, at its centre of mass. Forces are ne
 | `Point { position, strength, radius }` | `strength` newtons away from `position`; a negative value attracts. Zero at the point. |
 | `Vortex { position, axis, strength, radius }` | `strength` newtons around the axis through `position`, right-handed. Zero on the axis. |
 | `Turbulence { strength, size, period }` | Noise from the world seed. Each component is within `±strength`. It changes smoothly over `size` metres and `period` seconds. |
-| `Drag { coefficient }` | `-coefficient * velocity`, with `coefficient` in N·s/m, 0 or more |
+| `Drag { coefficient }` | `-coefficient * velocity`, with `coefficient` in N·s/m, 0 or more. Several drags add up. |
 
 `radius` is optional: the field does nothing farther away. There is no falloff with the distance.
-The force of `Drag` is computed for the velocity at the end of the substep, so a large coefficient stops a body
-and never turns it back.
+The force of `Drag` is computed for the velocity at the end of the substep, as gravity, the other fields and
+all drags lead to it. So a large coefficient stops a body and never turns it back, and a falling body ends at the
+speed where the forces balance, `mass * g / coefficient`. Contacts and joints are not part of that forecast.
 `set_field` and `remove_field` wake all dynamic bodies. The fields and joints of the description wake nothing. A field does
 not act on a sleeping body, so a body that comes to rest in turbulence stays at rest.
 
@@ -142,21 +151,28 @@ The integrator is semi-implicit Euler: the velocity changes first, then the posi
 In free fall after time `t` a body is therefore lower than `g t² / 2` by at most `g t h / 2`, with `h` the length of one integration step.
 With the defaults this is at most 0.082 m after 1 s. More substeps make it smaller.
 
+The integrator also damps what swings on a spring. With 200 N/m, 2 kg and no `damping`, a swing of 0.1 m is
+0.018 m after 10 s, and 0.081 m with 8 substeps.
+
 Changes apply at once, and their cost does not grow with the size of the world, except for fields.
 It grows with what the changed body touches.
 
 | Change | Effect |
 |---|---|
 | `add_body`, `add_joint`, `set_field` | As in the description. `set_field` replaces a field with the same ID. |
-| `remove_body` | Removes its joints too and wakes the bodies that touched it |
-| `remove_joint`, `remove_field` | Removes it |
-| `teleport` | Sets the pose and keeps the velocity. Wakes the body, those that touched it and those near its new place. |
+| `remove_body` | Removes its joints too and wakes the bodies that touched it or were joined to it |
+| `remove_joint`, `remove_field` | Removes it. `remove_joint` wakes its two bodies, `remove_field` all dynamic bodies. |
+| `teleport` | Sets the pose and keeps the velocity. Wakes the body, those that touched it, those near its new place and those joined to it. |
 | `set_velocity`, `apply_impulse` | Dynamic bodies only (`physics.wrong_kind`). An impulse is in N·s, at a world point or else at the centre of mass. |
-| `set_kinematic_target` | Kinematic bodies only. The body moves there in equal parts during the substeps of the next step and pushes dynamic bodies. Without a new target it then stands still. |
-| `set_enabled` | Turns a body on or off |
+| `set_kinematic_target` | Kinematic bodies only. The body moves there in equal parts during the substeps of the next step and pushes dynamic bodies. Without a new target it then stands still. A target other than its pose wakes the bodies joined to it. |
+| `set_enabled` | Turns a body on or off, and wakes the bodies joined to it |
 
 `add_body` of a body that is enabled and not asleep also wakes the sleeping bodies near it.
 A change that fails leaves the world as it was.
+
+A `teleport` of one end of a joint pulls it apart, and the solver pulls it together again in the next steps.
+A small body on a long arm, such as a 0.1 m ball 1 m under its anchor, can stay apart after a jump of several
+metres. Teleport the jointed bodies together to avoid that.
 
 `state(id)` returns position, rotation, linear and angular velocity, and `asleep` of one body.
 `states()` does the same for all bodies in the order of their IDs, without a copy of the world.
@@ -211,16 +227,18 @@ Saved games, simulation caches and tests use this.
 
 `restore` checks the size, the magic, the version, the length and the hash before it decodes the payload.
 It refuses another version with `physics.snapshot_unsupported` and damage with `physics.snapshot_invalid`.
-A size in the payload cannot make the decoder reserve much more memory than there is data, and it follows at most
-64 nested values.
+It also refuses settings that are out of their range, lists of joints or contacts that do not end, and more slots
+for bodies and colliders than a world can have: a free slot is a few bytes in the payload and up to a kilobyte in
+memory. Apart from that, the memory that it takes grows with the size of the payload. It follows at most 64 nested
+values.
 The payload holds the state of the physics library, so the version changes when that library changes.
 A snapshot is for the same build of Formora on the same platform; it is not a long-term format.
 It takes about 2.3 KB for each resting box.
 
 The hash detects damage. It does not prove who wrote the file. **Restore only snapshots that Formora wrote.**
-A payload that someone made by hand, with a right hash, is not checked in every part. `restore` and `step` do not
-panic on it: a fault is reported as `physics.snapshot_invalid`, and the world then refuses further steps and
-snapshots. Such a world can still compute nonsense, and a step of it can fail to end.
+A payload that someone made by hand, with a right hash, is not checked in every part. No call panics on it: a
+fault is reported as `physics.snapshot_invalid`, and after a change or a step that fails so, the world refuses
+further steps and snapshots. Such a world can still compute nonsense, and a call of it can fail to end.
 
 ## Determinism
 
@@ -242,12 +260,18 @@ for a trimesh floor. It is not promised for every mesh: thin, long or bent trian
 | Dynamic and kinematic bodies | 10,000 |
 | Static bodies | 100,000 |
 | Colliders of one body | 64 |
+| Colliders of a world | 262,144 |
+| Pairs of colliders that touch or nearly touch | 200,000 |
 | Vertices or triangles of one trimesh | 1,000,000 each |
 | Points of one convex hull | 4,096 |
 | Joints | 10,000 |
 | Fields | 64 |
 | Size of a snapshot | 256 MiB |
 | Magnitude of any number of the input | 1e9 |
+
+Pairs arise only when bodies move, so `step` reports that limit. A pile of bodies in one place reaches it, for
+example bodies that all kept the default position. The world then refuses further steps and snapshots: build it
+again with the bodies apart. Near the limit the pairs take about 1 GB.
 
 The world has no limit on the number of steps. The operation `physics.simulate` will have the limit of 100,000 frames.
 

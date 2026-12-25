@@ -8,6 +8,10 @@ use rapier3d_f64::prelude::{
 };
 use std::f64::consts::PI;
 
+/// The widest range of a hinge. The library sees an angle only between -π and π from the
+/// middle of the range, so this leaves π/4 at each end to notice a limit that was passed.
+const WIDEST_HINGE: f64 = 1.5 * PI;
+
 /// The turn that takes +X to `axis`, from a square root only.
 fn along(axis: Vector<Real>) -> UnitQuaternion<Real> {
     let cross = Vector::x().cross(&axis);
@@ -55,8 +59,26 @@ pub(crate) fn build(joint: &Joint, a: &Isometry<Real>, b: &Isometry<Real>) -> Re
         } => {
             let axis = check::direction(axis, "/axis")?;
             limits(range, PI)?;
-            let builder = frames(JointAxesMask::LOCKED_REVOLUTE_AXES, axis);
-            limited(builder, JointAxis::AngX, range)
+            let mut hinge = frames(JointAxesMask::LOCKED_REVOLUTE_AXES, axis).build();
+            if let Some([min, max]) = range {
+                if max - min > WIDEST_HINGE {
+                    return Err(invalid(
+                        "/limits",
+                        "/limits of a hinge must span at most 3π/2, which can be held; \
+                         leave them out for a hinge that turns freely",
+                    ));
+                }
+                // The library compares the sines of half angles, which turn round at half a
+                // turn. So the angle of the joint is taken from the middle of the range.
+                let middle = (min + max) / 2.0;
+                let (sin, cos) = (libm::sin(middle / -2.0), libm::cos(middle / -2.0));
+                let turn = UnitQuaternion::new_unchecked(Quaternion::new(cos, sin, 0.0, 0.0));
+                hinge.local_frame2 *= turn;
+                let half = (max - min) / 2.0;
+                hinge.set_limits(JointAxis::AngX, [-half, half]);
+            }
+            hinge.set_contacts_enabled(false);
+            return Ok(hinge);
         }
         JointKind::Slider {
             axis,
