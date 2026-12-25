@@ -1,10 +1,20 @@
 //! End-to-end tests for `formora serve` (`serve.run`). See `docs/serve.md`.
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::io::Write;
+#[cfg(unix)]
+use std::io::{BufRead, BufReader};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::process::Child;
+use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+#[cfg(unix)]
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicU32, Ordering};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 struct TempProject {
@@ -42,6 +52,7 @@ impl TempProject {
         Self { dir, project }
     }
 
+    #[cfg(unix)]
     fn socket_path(&self, name: &str) -> PathBuf {
         self.dir.join(name)
     }
