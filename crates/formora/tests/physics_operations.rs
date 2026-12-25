@@ -135,8 +135,7 @@ fn add_box(
     rot: [f64; 4],
     kind: &str,
     half_extents: [f64; 3],
-    friction: f64,
-    restitution: f64,
+    (friction, restitution): (f64, f64),
 ) {
     ws.batch(json!([
         step(
@@ -170,8 +169,7 @@ fn add_floor(ws: &Workspace, friction: f64, restitution: f64) {
         [0.0, 0.0, 0.0, 1.0],
         "static",
         [20.0, 20.0, 0.5],
-        friction,
-        restitution,
+        (friction, restitution),
     );
 }
 
@@ -231,8 +229,7 @@ fn criterion_2_unit_cube_comes_to_rest_on_floor() {
         [0.0, 0.0, 0.0, 1.0],
         "dynamic",
         [0.5, 0.5, 0.5],
-        0.5,
-        0.0,
+        (0.5, 0.0),
     );
     let res = ws.op(
         "physics.simulate",
@@ -273,8 +270,7 @@ fn criterion_3_incline_friction_static_and_sliding() {
             rot,
             "static",
             [10.0, 2.0, 0.5],
-            friction,
-            0.0,
+            (friction, 0.0),
         );
         add_box(
             &ws,
@@ -283,8 +279,7 @@ fn criterion_3_incline_friction_static_and_sliding() {
             rot,
             "dynamic",
             [0.5, 0.5, 0.5],
-            friction,
-            0.0,
+            (friction, 0.0),
         );
         let res = ws.op(
             "physics.simulate",
@@ -433,8 +428,7 @@ fn criterion_6_raycast_unit_cube_exact_distance_and_normal() {
         [0.0, 0.0, 0.0, 1.0],
         "static",
         [0.5, 0.5, 0.5],
-        0.5,
-        0.0,
+        (0.5, 0.0),
     );
     let res = ws.op(
         "physics.raycast",
@@ -571,8 +565,7 @@ fn spatial_queries_fields_joints_and_references_work() {
         [0.0, 0.0, 0.0, 1.0],
         "static",
         [0.5, 0.5, 0.5],
-        0.5,
-        0.0,
+        (0.5, 0.0),
     );
     add_box(
         &ws,
@@ -581,8 +574,7 @@ fn spatial_queries_fields_joints_and_references_work() {
         [0.0, 0.0, 0.0, 1.0],
         "dynamic",
         [0.5, 0.5, 0.5],
-        0.5,
-        0.0,
+        (0.5, 0.0),
     );
     ws.op(
         "physics.body_set",
