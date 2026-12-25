@@ -321,8 +321,7 @@ fn validates_state_machines_and_scripts() {
     sm.transitions[0].emit_payload = Some(json!("x".repeat(MAX_EVENT_PAYLOAD_BYTES + 1)));
     check_bad_sm(&mut s, "big_emit_payload", sm);
     let mut sm = valid_sm();
-    sm.states[0].on_enter_set_variables =
-        BTreeMap::from([("bad id".into(), GameValue::Int(1))]);
+    sm.states[0].on_enter_set_variables = BTreeMap::from([("bad id".into(), GameValue::Int(1))]);
     check_bad_sm(&mut s, "bad_enter_var_id", sm);
     let mut sm = valid_sm();
     sm.states[0].on_enter_set_variables =
@@ -335,9 +334,18 @@ fn validates_state_machines_and_scripts() {
     sm.transitions[0].set_variables = BTreeMap::from([("bad id".into(), GameValue::Int(1))]);
     check_bad_sm(&mut s, "bad_tr_var_id", sm);
     let mut sm = valid_sm();
-    sm.transitions[0].set_variables =
-        BTreeMap::from([("x".into(), GameValue::Float(f64::NAN))]);
+    sm.transitions[0].set_variables = BTreeMap::from([("x".into(), GameValue::Float(f64::NAN))]);
     check_bad_sm(&mut s, "bad_tr_var_val", sm);
+    let mut too_many_vars = BTreeMap::new();
+    for i in 0..=MAX_GAME_VARIABLES {
+        too_many_vars.insert(format!("v{i}"), GameValue::Int(0));
+    }
+    let mut sm = valid_sm();
+    sm.states[0].on_enter_set_variables = too_many_vars.clone();
+    check_bad_sm(&mut s, "too_many_enter_vars", sm);
+    let mut sm = valid_sm();
+    sm.transitions[0].set_variables = too_many_vars;
+    check_bad_sm(&mut s, "too_many_tr_vars", sm);
     s.game.state_machines.clear();
 
     // Script validation edge cases.

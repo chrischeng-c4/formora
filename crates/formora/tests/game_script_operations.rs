@@ -746,6 +746,20 @@ fn review_137_cli_regressions_tick0_priv_mem_and_fsm_var_validation() {
         json!({"id": "sm_e", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a", "event": "go", "set_variables": {"x": 1e12}}]}),
         "input.invalid",
     );
+    let mut too_many_vars = serde_json::Map::new();
+    for i in 0..=1_024 {
+        too_many_vars.insert(format!("v{i}"), json!(0));
+    }
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm_e", "initial": "a", "states": [{"name": "a", "on_enter_set_variables": too_many_vars}], "transitions": []}),
+        "limit.exceeded",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm_e", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a", "event": "go", "set_variables": too_many_vars}]}),
+        "limit.exceeded",
+    );
 
     // 2. Unexported oversized (memory 272) fails script.check (exit 2) and script.add (exit 1).
     ws.write_file(
@@ -762,7 +776,10 @@ fn review_137_cli_regressions_tick0_priv_mem_and_fsm_var_validation() {
     ]);
     assert_eq!(chk_exit, 2, "{chk}");
     assert_eq!(chk["result"]["passed"], false, "{chk}");
-    assert_eq!(chk["result"]["problems"][0]["code"], "script.memory_limit", "{chk}");
+    assert_eq!(
+        chk["result"]["problems"][0]["code"], "script.memory_limit",
+        "{chk}"
+    );
 
     let (add_exit, add) = ws.run(&[
         "script",
@@ -803,6 +820,12 @@ fn review_137_cli_regressions_tick0_priv_mem_and_fsm_var_validation() {
         "7",
     ]);
     assert_eq!(e0, 0, "{s0}");
-    assert_eq!(s0["result"]["systems"]["state_machines"]["door"]["state"], "closed", "{s0}");
-    assert_eq!(s0["result"]["systems"]["scripts"]["bot"]["globals"]["g"], 9, "{s0}");
+    assert_eq!(
+        s0["result"]["systems"]["state_machines"]["door"]["state"], "closed",
+        "{s0}"
+    );
+    assert_eq!(
+        s0["result"]["systems"]["scripts"]["bot"]["globals"]["g"], 9,
+        "{s0}"
+    );
 }
