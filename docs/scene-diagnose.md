@@ -54,7 +54,7 @@ A failed check also has `error` with `code` and `message`. The message names the
 | `diagnose.camera_range` | `camera` | The active camera cannot be inverted or does not fit `f32` | Correct the camera or its parents |
 | `diagnose.invalid_surface` | `geometry` | A polygon crosses itself and has no triangles | Correct the outline of the named polygon |
 | `diagnose.geometry_limit` | `geometry` | More than 4000000 triangles, counted for each element, with 12 for each annotation, or [more copies](evaluated-scene.md#limits) than instances may make | Diagnose fewer entities, fewer instances or a simpler mesh |
-| `diagnose.geometry_range` | `geometry` | A vertex does not fit `f32` | Move the geometry closer to the origin |
+| `diagnose.geometry_range` | `geometry` | A vertex does not fit `f32`, or the [evaluation](evaluated-scene.md) failed, for example because the placement of a copy is not finite | Move the geometry closer to the origin, or correct what the message names |
 
 `world_sha256` is SHA-256 over every entity in ID order: the ID, one zero byte, then the 16
 matrix values row by row as little-endian `f64`.

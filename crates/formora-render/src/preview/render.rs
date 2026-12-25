@@ -3,6 +3,7 @@ use super::math::{self, GeometryCache, Vertex};
 use crate::geometry::{self, MeshRanges};
 use crate::scene::{EntityKind, Result, Scene, SceneError, fail};
 use crate::scene_store::SceneStore;
+use crate::transforms::world_matrices_validated;
 use glam::DMat4;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -539,14 +540,25 @@ impl Renderer {
         view: &wgpu::TextureView,
     ) -> Result<wgpu::CommandEncoder> {
         // One validation and one set of world matrices serve the whole frame.
-        let (snapshot, world) = {
+        scene.validate()?;
+        self.encode_placed(scene, &world_matrices_validated(scene)?, view)
+    }
+
+    /// [`Renderer::encode_scene`] for entities whose world matrices the caller made.
+    fn encode_placed(
+        &self,
+        scene: &Scene,
+        world: &BTreeMap<String, DMat4>,
+        view: &wgpu::TextureView,
+    ) -> Result<wgpu::CommandEncoder> {
+        let snapshot = {
             let mut last = self.last();
             let mut cache = last.cache.clone();
-            let (vertices, world) = cache.vertices_and_world(scene)?;
-            (self.keep(&mut last, cache, vertices)?, world)
+            let vertices = cache.placed(scene, world)?;
+            self.keep(&mut last, cache, vertices)?
         };
-        let camera = geometry::camera_in(scene, &world, self.width, self.height)?;
-        let lighting = self.upload_lights(scene, &world)?;
+        let camera = geometry::camera_in(scene, world, self.width, self.height)?;
+        let lighting = self.upload_lights(scene, world)?;
         let layers = [&snapshot];
         let order = self.check_layers(&layers, &camera, &lighting)?;
         self.encode(&layers, &order, &camera, &lighting, view)
@@ -668,6 +680,19 @@ impl Renderer {
 pub fn render_png(scene: &Scene, path: &Path, width: u32, height: u32) -> Result<String> {
     let renderer = pollster::block_on(Renderer::new(None, width, height))?;
     renderer.capture(scene, path)?;
+    Ok(renderer.adapter)
+}
+
+/// [`render_png`] of what [`geometry::drawn`] takes from an evaluated scene.
+pub(crate) fn render_placed_png(
+    scene: &Scene,
+    world: &BTreeMap<String, DMat4>,
+    path: &Path,
+    width: u32,
+    height: u32,
+) -> Result<String> {
+    let renderer = pollster::block_on(Renderer::new(None, width, height))?;
+    renderer.capture_frame(path, |view| renderer.encode_placed(scene, world, view))?;
     Ok(renderer.adapter)
 }
 
