@@ -24,8 +24,26 @@ impl TestDir {
     }
 
     fn run(&self, args: &[&str]) -> (i32, Value) {
+        // Avoid Linux/Windows argv length limits when passing large JSON via --input.
+        let mut owned: Vec<String> = Vec::with_capacity(args.len());
+        let mut i = 0;
+        while i < args.len() {
+            if args[i] == "--input"
+                && i + 1 < args.len()
+                && args[i + 1].trim_start().starts_with('{')
+            {
+                let input_name = "_test_input.json";
+                std::fs::write(self.path(input_name), args[i + 1]).unwrap();
+                owned.push("--input".to_owned());
+                owned.push(input_name.to_owned());
+                i += 2;
+            } else {
+                owned.push(args[i].to_owned());
+                i += 1;
+            }
+        }
         let output: Output = Command::new(env!("CARGO_BIN_EXE_formora"))
-            .args(args)
+            .args(&owned)
             .current_dir(&self.0)
             .output()
             .unwrap();
