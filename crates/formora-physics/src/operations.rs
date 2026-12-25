@@ -1241,11 +1241,9 @@ fn resolve_shape(
     }
 }
 
-fn entity_geometry(
-    scene: &Scene,
-    entity_id: &str,
-    scale: [f64; 3],
-) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>)> {
+type MeshData = (Vec<[f64; 3]>, Vec<[u32; 3]>);
+
+fn entity_geometry(scene: &Scene, entity_id: &str, scale: [f64; 3]) -> Result<MeshData> {
     let apply_scale = |p: [f64; 3]| [p[0] * scale[0], p[1] * scale[1], p[2] * scale[2]];
     let EntityKind::Mesh { geometry, .. } = &scene.entities[entity_id].content else {
         return Err(invalid_value(
