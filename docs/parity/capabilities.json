@@ -300,7 +300,7 @@
    },
    "today": "scene.rename changes the ID or the name of an entity, and every reference follows a new ID. A batch renames many entities as one step, each by its ID.",
    "gap": "No rename of many entities by a pattern or by find and replace, and no rename of meshes, materials or collections.",
-   "issue": 128,
+   "issue": 212,
    "operations": [
     "scene.rename"
    ],
@@ -351,7 +351,7 @@
     "feature": "Grouping Actors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/grouping-actors-in-unreal-engine?application_version=5.8"
    },
-   "today": "collection.create, collection.link, collection.set_visible and collection.delete. A collection is a named set of entities; a hidden one leaves them out of images, diagnostics and USD. An instance shows a copy of each member.",
+   "today": "collection.create, collection.link, collection.set_visible and collection.delete. A collection is a named set of entities; a hidden one leaves them out of images and diagnostics, and marks them invisible in USD. An instance shows a copy of each member.",
    "gap": "",
    "issue": 128,
    "operations": [
@@ -383,7 +383,7 @@
    },
    "today": "scene.query filters entities by kind, name pattern, collection, parent, material, world bounds and what refers to them, returns chosen fields, also what refers to each one, and pages through the result.",
    "gap": "Only entities are found. What uses a mesh cannot be asked, and there is no filter for the collection that an instance shows.",
-   "issue": 128,
+   "issue": 212,
    "operations": [
     "scene.query"
    ],

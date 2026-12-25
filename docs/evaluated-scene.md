@@ -32,7 +32,8 @@ An element:
 | `visible` | [Whether it is drawn](scene.md#visibility) |
 | `content` | As the content of an entity. A mesh asset ID is a key of `meshes`. |
 
-A mesh, a set of particles and a stroke can also hold their positions at the time before. A renderer uses them for motion vectors.
+A volume can also hold its placement, and a mesh, a set of particles and a stroke their positions, at the time before.
+A renderer uses them for motion vectors.
 Without an evaluator there is no time before.
 
 ## Evaluators
@@ -60,6 +61,10 @@ Edits do not expand instances and stay possible, so that the scene can be repair
 
 `render.image`, `usd.export` and a `scene.query` that needs bounds give `limit.exceeded`.
 `scene.diagnose` with `geometry` reports it as `diagnose.geometry_limit`.
+
+Drawing (`render.image` and `scene.diagnose` with `geometry`) also limits the total to 4000000 triangles across all visible
+elements and annotations, counted before any vertex is made. More gives `limit.exceeded` in `render.image` and
+`diagnose.geometry_limit` in `scene.diagnose`.
 
 ## Example
 
