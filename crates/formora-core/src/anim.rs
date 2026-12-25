@@ -1129,5 +1129,23 @@ mod tests {
             },
         );
         assert!(validate(&bad).is_err());
+
+        for bad_var in ["", "123bad", "a/b", "a+b"] {
+            let mut bad = scene.clone();
+            bad.drivers.insert(
+                "/entities/e2/translation/1".into(),
+                Driver {
+                    expression: "1".into(),
+                    variables: BTreeMap::from([(
+                        bad_var.into(),
+                        "/entities/e1_new/translation/0".into(),
+                    )]),
+                },
+            );
+            assert!(
+                validate(&bad).is_err(),
+                "expected validate err for driver var {bad_var:?}"
+            );
+        }
     }
 }

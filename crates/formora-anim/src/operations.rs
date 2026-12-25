@@ -899,5 +899,22 @@ mod tests {
             json!({"target": "/entities/cube/translation/1"}),
         );
         assert!(s.drivers.is_empty());
+
+        for bad_var in ["", "123bad", "a/b", "a+b"] {
+            assert_eq!(
+                err(
+                    &r,
+                    &s,
+                    "anim.driver_set",
+                    json!({
+                        "target": "/entities/cube/translation/1",
+                        "expression": "1",
+                        "variables": {bad_var: "/entities/cube/translation/0"}
+                    })
+                ),
+                Code::InputInvalid,
+                "expected InputInvalid for var {bad_var:?}"
+            );
+        }
     }
 }

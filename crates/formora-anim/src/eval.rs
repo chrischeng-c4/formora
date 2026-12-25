@@ -235,6 +235,13 @@ mod tests {
 
         let vals = sample_scene(&scene, Some("move"), 0.5).unwrap();
         assert!((vals["/entities/cube/translation/0"] - 2.0).abs() < 1e-12);
+        // All 4 normalized quaternion components must be emitted when any quaternion channel exists.
+        for c in 0..4 {
+            assert!(
+                vals.contains_key(&format!("/entities/cube/rotation/{c}")),
+                "missing /entities/cube/rotation/{c}"
+            );
+        }
         assert!((vals["/entities/cube/rotation/3"].abs() - 1.0).abs() < 1e-12);
         assert!((vals["/entities/target/translation/2"] - 4.0).abs() < 1e-12);
     }

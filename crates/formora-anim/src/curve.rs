@@ -536,4 +536,180 @@ mod tests {
         assert_eq!(resolve_out_tangent(&dup_keys, 1, 2, 1.0).1, 0.0);
         assert_eq!(resolve_in_tangent(&dup_keys, 1, 2, 1.0).1, 0.0);
     }
+
+    #[test]
+    fn regression_overflow_cycle_never_panics() {
+        let huge = Channel {
+            extrapolation: Extrapolation::Cycle,
+            keys: vec![
+                kf(-1e308, 0.0, Interpolation::Linear),
+                kf(0.9e308, 1.0, Interpolation::Linear),
+            ],
+        };
+        assert_eq!(
+            sample_channel(&huge, 1.5e308).unwrap_err().code,
+            Code::AnimValueNotFinite
+        );
+        assert_eq!(
+            eval_segment(&huge.keys, 0, 1, 0.0).unwrap_err().code,
+            Code::AnimValueNotFinite
+        );
+    }
+
+    #[test]
+    fn regression_quaternion_tangent_flip_and_partial_components() {
+        // 2a: Bezier tangent dv must negate on flipped quaternion keyframe.
+        let third = 1.0 / 3.0;
+        let ch_w = Channel {
+            extrapolation: Extrapolation::Hold,
+            keys: vec![
+                Keyframe {
+                    time: 0.0,
+                    value: 1.0,
+                    interpolation: Interpolation::Bezier,
+                    in_tangent: None,
+                    out_tangent: Some([third, 0.0]),
+                },
+                Keyframe {
+                    time: 1.0,
+                    value: -1.0,
+                    interpolation: Interpolation::Bezier,
+                    in_tangent: Some([third, -3.0]),
+                    out_tangent: None,
+                },
+            ],
+        };
+        let ch_z = Channel {
+            extrapolation: Extrapolation::Hold,
+            keys: vec![
+                kf(0.0, 0.0, Interpolation::Linear),
+                kf(1.0, 0.0, Interpolation::Linear),
+            ],
+        };
+        let q_flip =
+            sample_quaternion([None, None, Some(&ch_z), Some(&ch_w)], [0.0, 0.0, 0.0, 1.0], 0.75)
+                .unwrap();
+        // Flipping k1 from w=-1, dv_in=-3 to w=+1, dv_in=+3 keeps curve strictly below 1.0 at t=0.75;
+        // without negating dv_in, w overshoots > 1.0 (unaligned slope) relative to resting norm.
+        let q_aligned = sample_quaternion(
+            [
+                None,
+                None,
+                Some(&ch_z),
+                Some(&Channel {
+                    extrapolation: Extrapolation::Hold,
+                    keys: vec![
+                        Keyframe {
+                            time: 0.0,
+                            value: 1.0,
+                            interpolation: Interpolation::Bezier,
+                            in_tangent: None,
+                            out_tangent: Some([third, 0.0]),
+                        },
+                        Keyframe {
+                            time: 1.0,
+                            value: 1.0,
+                            interpolation: Interpolation::Bezier,
+                            in_tangent: Some([third, 3.0]),
+                            out_tangent: None,
+                        },
+                    ],
+                }),
+            ],
+            [0.0, 0.0, 0.0, 1.0],
+            0.75,
+        )
+        .unwrap();
+        for c in 0..4 {
+            assert!((q_flip[c] - q_aligned[c]).abs() < 1e-12, "c={c} {q_flip:?} vs {q_aligned:?}");
+        }
+        // Directly verify un-normalized scalar flip uses negated dv:
+        let ch_x = Channel {
+            extrapolation: Extrapolation::Hold,
+            keys: vec![
+                Keyframe {
+                    time: 0.0,
+                    value: 0.0,
+                    interpolation: Interpolation::Bezier,
+                    in_tangent: None,
+                    out_tangent: Some([third, 0.0]),
+                },
+                Keyframe {
+                    time: 1.0,
+                    value: -0.6,
+                    interpolation: Interpolation::Bezier,
+                    in_tangent: Some([third, -1.8]),
+                    out_tangent: None,
+                },
+            ],
+        };
+        let ch_w2 = Channel {
+            extrapolation: Extrapolation::Hold,
+            keys: vec![
+                kf(0.0, 1.0, Interpolation::Linear),
+                kf(1.0, -0.8, Interpolation::Linear),
+            ],
+        };
+        let q_tan =
+            sample_quaternion([Some(&ch_x), None, None, Some(&ch_w2)], [0.0, 0.0, 0.0, 1.0], 0.75)
+                .unwrap();
+        // With flipped k1: x(0)=0 -> x(1)=+0.6, dv_in=+1.8, so P2x = 0.6 - 1.8 = -1.2 (same as non-flipped!).
+        let ch_x_pos = Channel {
+            extrapolation: Extrapolation::Hold,
+            keys: vec![
+                Keyframe {
+                    time: 0.0,
+                    value: 0.0,
+                    interpolation: Interpolation::Bezier,
+                    in_tangent: None,
+                    out_tangent: Some([third, 0.0]),
+                },
+                Keyframe {
+                    time: 1.0,
+                    value: 0.6,
+                    interpolation: Interpolation::Bezier,
+                    in_tangent: Some([third, 1.8]),
+                    out_tangent: None,
+                },
+            ],
+        };
+        let ch_w2_pos = Channel {
+            extrapolation: Extrapolation::Hold,
+            keys: vec![
+                kf(0.0, 1.0, Interpolation::Linear),
+                kf(1.0, 0.8, Interpolation::Linear),
+            ],
+        };
+        let q_tan_ref = sample_quaternion(
+            [Some(&ch_x_pos), None, None, Some(&ch_w2_pos)],
+            [0.0, 0.0, 0.0, 1.0],
+            0.75,
+        )
+        .unwrap();
+        for c in 0..4 {
+            assert!(
+                (q_tan[c] - q_tan_ref[c]).abs() < 1e-12,
+                "tangent flip mismatch c={c}: {q_tan:?} vs {q_tan_ref:?}"
+            );
+        }
+
+        // 2b: Partial-component flip must flip unkeyed resting components too.
+        let resting = [0.0, 0.0, 0.3, 0.9539392014169457];
+        let only_w = Channel {
+            extrapolation: Extrapolation::Hold,
+            keys: vec![
+                kf(0.0, resting[3], Interpolation::Linear),
+                kf(1.0, -resting[3], Interpolation::Linear),
+            ],
+        };
+        let q_partial = sample_quaternion([None, None, None, Some(&only_w)], resting, 1.0).unwrap();
+        // Flipping k1 negates all components so k1 becomes [0, 0, -0.3, +0.9539...], not [0, 0, +0.3, +0.9539...].
+        assert!(
+            (q_partial[2] - (-resting[2])).abs() < 1e-12,
+            "expected z={}, got {}",
+            -resting[2],
+            q_partial[2]
+        );
+        assert!((q_partial[3] - resting[3]).abs() < 1e-12);
+    }
 }
