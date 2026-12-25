@@ -34,6 +34,8 @@ macro_rules! codes {
 
 codes! {
     CliUsage "cli.usage" "The command line is wrong.",
+    CollectionExists "collection.exists" "A collection already has this ID.",
+    CollectionNotFound "collection.not_found" "No collection has this ID.",
     DoorExists "door.exists" "A door already has this ID.",
     DoorNotFound "door.not_found" "No door has this ID.",
     EntityExists "entity.exists" "An entity already has this ID.",
@@ -99,7 +101,12 @@ codes! {
     RenderSizeLimit "render.size_limit" "The image size is outside the permitted range.",
     RenderUnavailable "render.unavailable" "This build has no renderer.",
     RevisionConflict "revision.conflict" "The project does not have the expected revision.",
+    SceneHasChildren "scene.has_children" "The entity has children, and the call does not delete them.",
+    SceneInUse "scene.in_use" "Something refers to the entity or collection, or a door sets its rotation.",
+    SceneInstanceCycle "scene.instance_cycle" "The collection would contain an instance of itself.",
     SceneInvalid "scene.invalid" "The document would break a rule of the scene format.",
+    SceneParentCycle "scene.parent_cycle" "The new parent is the entity or below it.",
+    SceneUnrepresentableTransform "scene.unrepresentable_transform" "No translation, rotation and scale keep the world placement.",
     SchemaUnsupportedVersion "schema.unsupported_version" "The project has a schema version that this program cannot read.",
     UsdCornerColorsNotShaded "usd.corner_colors_not_shaded" "The corner colors are in the file, but its material does not use them.",
     UsdIgnored "usd.ignored" "The file does not hold this part of the scene.",

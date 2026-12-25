@@ -57,17 +57,13 @@ pub struct InspectRequest {
 /// Vertices of the geometry before the entity transform. Cubes and planes have no
 /// stored vertices, so they get names here.
 fn local_vertices(scene: &Scene, geometry: &Geometry) -> Result<BTreeMap<String, [f64; 3]>> {
-    let (count, size) = match geometry {
-        Geometry::Asset { id } => return Ok(scene.mesh(id)?.vertices.clone()),
-        Geometry::Cube { size } => (8, *size),
-        Geometry::Plane { size: [x, y] } => (4, [*x, *y, 0.0]),
-    };
-    let vertices = (0..count).map(|i| {
-        let corner =
-            std::array::from_fn(|axis| size[axis] * if (i >> axis) & 1 == 0 { -0.5 } else { 0.5 });
-        (format!("builtin_v{i}"), corner)
-    });
-    Ok(vertices.collect())
+    if let Geometry::Asset { id } = geometry {
+        return Ok(scene.mesh(id)?.vertices.clone());
+    }
+    let corners = geometry.corners().into_iter().enumerate();
+    Ok(corners
+        .map(|(i, corner)| (format!("builtin_v{i}"), corner))
+        .collect())
 }
 
 impl InspectRequest {
@@ -87,7 +83,7 @@ impl InspectRequest {
                 let entity = scene
                     .entities
                     .get(id)
-                    .ok_or_else(|| unknown_entity("/entity", id))?;
+                    .ok_or_else(|| unknown_entity(scene, "/entity", id))?;
                 let mut result = json!({"revision":revision,"id":id,"entity":entity});
                 if self.world {
                     let matrix = world_matrix(scene, id)?;
