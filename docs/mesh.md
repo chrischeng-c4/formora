@@ -319,10 +319,36 @@ The way there and back gives an equal asset, with one exception: `integer_attrib
 An asset that needs more than 64 layers gives `mesh.limit_exceeded`.
 Vertex weights stay outside the layers, because a character can have more than 64 vertex groups and few weights at each vertex.
 
+## Primitives
+
+Eight edit operations create common procedural shapes with predictable topology, deterministic floating-point coordinates (computed with `libm` in `f64`), and a default corner `vec2` UV layer named `uv` with values in `[0, 1]`.
+
+All primitives share these rules:
+
+- Coordinate frame: origin at the shape center, axis `+Z`, units in metres, right-handed Z-up.
+- Winding: outward counterclockwise for all faces; closed shapes have positive signed volume and zero non-manifold edges.
+- Scene entity: each operation inserts the mesh into `mesh_assets` under `mesh` and creates an entity with the same ID (`entity == mesh`, `geometry.kind = "asset"`) positioned at `translation` (default `[0.0, 0.0, 0.0]`, all components finite).
+- Existing IDs: if `mesh` already exists in `mesh_assets`, the operation fails with `mesh.already_exists` at `/mesh`. If an entity already has that ID, it fails with `entity.exists` at `/mesh`.
+- Invalid parameters: non-finite or out-of-range parameters fail with `mesh.invalid_parameter` and point at the offending field (for example `/segments`, `/size`, `/radius`, `/translation`).
+
+| Operation | Parameters and defaults | Range / rules |
+|---|---|---|
+| `mesh.primitive_cube` | `mesh`, `size: [2, 2, 2]`, `translation: [0, 0, 0]` | Each `size` component finite and `> 0`. `V=8, E=12, F=6`. |
+| `mesh.primitive_plane` | `mesh`, `size: [2, 2]`, `cuts: [0, 0]`, `translation: [0, 0, 0]` | Each `size` component finite and `> 0`; each `cuts` value `<= 2000`. Lies in XY (`z = 0`), normal `+Z`. |
+| `mesh.primitive_circle` | `mesh`, `radius: 1`, `segments: 32`, `fill: "ngon"`, `translation: [0, 0, 0]` | `radius` finite and `> 0`; `segments` `3..=4096` (`<= 1024` when `fill == "ngon"`). `fill`: `ngon`, `triangle_fan`, or `none` (wire edges only). |
+| `mesh.primitive_cylinder` | `mesh`, `radius: 1`, `height: 2`, `segments: 32`, `translation: [0, 0, 0]` | `radius`, `height` finite and `> 0`; `segments` `3..=4096`. Uses n-gon caps for `segments <= 1024` (`V=64, E=96, F=34` at 32) and triangle-fan caps above 1024. |
+| `mesh.primitive_cone` | `mesh`, `radius: 1`, `top_radius: 0`, `height: 2`, `segments: 32`, `translation: [0, 0, 0]` | `radius >= 0`, `top_radius >= 0` (not both `0`), `height > 0`, finite; `segments` `3..=4096`. Uses triangle-fan caps above 1024. |
+| `mesh.primitive_uv_sphere` | `mesh`, `radius: 1`, `segments: 32`, `rings: 16`, `translation: [0, 0, 0]` | `radius` finite and `> 0`; `segments` `3..=4096`; `rings` `2..=4096`. At `32x16`: `V=482, F=512, Euler=2`. |
+| `mesh.primitive_ico_sphere` | `mesh`, `radius: 1`, `level: 2`, `translation: [0, 0, 0]` | `radius` finite and `> 0`; `level` `1..=8` (`1`: base 20-face icosahedron `V=12, F=20`; `2`: `V=42, F=80`; `3`: `V=162, F=320`). Every vertex sits at distance `radius` from origin. |
+| `mesh.primitive_torus` | `mesh`, `major_radius: 1`, `minor_radius: 0.25`, `major_segments: 48`, `minor_segments: 24`, `translation: [0, 0, 0]` | Radii finite and `> 0`; segment counts `3..=4096`. At `48x24`: `V=1152, F=1152, Euler=0`. |
+
+A bare corner `vec2` layer named `uv` converts to the legacy mesh asset UV layer `"uv"` when no `uv:uv` layer is present.
+
 ## Errors
 
 | Code | Meaning |
 |---|---|
+| `mesh.already_exists` | A mesh asset already has this ID |
 | `mesh.attribute_exists` | A layer already has this name |
 | `mesh.attribute_mismatch` | The value has another type, or the element another domain, than the layer. Or `blend` got elements of different domains. |
 | `mesh.attribute_not_found` | No layer has this name |
@@ -331,6 +357,7 @@ Vertex weights stay outside the layers, because a character can have more than 6
 | `mesh.invalid_edit` | The elements do not fit the edit, for example two corners side by side in `split_face`, or one vertex joined with itself |
 | `mesh.invalid_encoding` | The bytes are not a mesh in the form that `encode` writes |
 | `mesh.invalid_face` | A face has fewer than 3 corners, or the same vertex twice in a row |
+| `mesh.invalid_parameter` | A primitive parameter is not finite or out of range |
 | `mesh.invalid_reference` | An ID, index or removed handle names no element |
 | `mesh.invalid_value` | A number is not finite or out of range, or a name or text has a wrong length |
 | `mesh.limit_exceeded` | A limit of this page |
