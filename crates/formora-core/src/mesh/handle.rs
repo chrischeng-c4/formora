@@ -133,8 +133,7 @@ impl MeshHandle {
 
     /// Encodes the mesh into its canonical project asset bytes.
     pub(crate) fn to_bytes(&self) -> operation::Result<Vec<u8>> {
-        if let Some(topology) = self.0.topology.get() {
-            let (mesh, rest) = topology.as_ref().map_err(Clone::clone)?;
+        if let Some(Ok((mesh, rest))) = self.0.topology.get() {
             return Ok(encode_topology(mesh, rest.as_ref()));
         }
         if matches!(self.0.valid.get(), Some(Ok(()))) {
