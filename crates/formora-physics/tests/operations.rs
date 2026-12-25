@@ -517,3 +517,115 @@ fn covers_body_joint_field_and_simulate_paths() {
         Code::PhysicsJointNotFound,
     );
 }
+
+#[test]
+fn review_regressions_joint_kind_change_limits_and_hinge_rounding() {
+    use formora_core::physics::{MAX_DYNAMIC_KINEMATIC_BODIES, PhysicsBody, PhysicsBodyKind};
+    use formora_core::scene::{Entity, EntityKind, Transform};
+
+    let r = reg();
+    let mut s = Scene::default();
+    for (id, z) in [("a", 0.0), ("b", 2.0)] {
+        (s, _) = run(
+            &r,
+            &s,
+            "scene.create",
+            json!({"id": id, "kind": "cube", "translation": [0, 0, z]}),
+        );
+    }
+    (s, _) = run(
+        &r,
+        &s,
+        "physics.body_set",
+        json!({"entity": "a", "kind": "static"}),
+    );
+    (s, _) = run(
+        &r,
+        &s,
+        "physics.body_set",
+        json!({"entity": "b", "kind": "dynamic"}),
+    );
+    (s, _) = run(
+        &r,
+        &s,
+        "physics.collider_set",
+        json!({"entity": "b", "shape": {"type": "box", "half_extents": [0.5, 0.5, 0.5]}}),
+    );
+    // 3. Hinge limits_degrees at IEEE-754 boundary [-111.7, 158.3] must simulate cleanly.
+    for limits in [[-111.7, 158.3], [-180.0, 90.0], [-90.0, 180.0]] {
+        (s, _) = run(
+            &r,
+            &s,
+            "physics.joint_set",
+            json!({
+                "id": "j1",
+                "type": "hinge",
+                "a": "a",
+                "b": "b",
+                "axis": [0, 0, 1],
+                "limits_degrees": limits
+            }),
+        );
+        let _ = run(&r, &s, "physics.simulate", json!({"frames": 1}));
+    }
+
+    // 1. Switching b (the only dynamic body of j1) to static/kinematic returns physics.joint_invalid.
+    err(
+        &r,
+        &s,
+        "physics.body_set",
+        json!({"entity": "b", "kind": "static"}),
+        Code::PhysicsJointInvalid,
+    );
+    err(
+        &r,
+        &s,
+        "physics.body_set",
+        json!({"entity": "b", "kind": "kinematic"}),
+        Code::PhysicsJointInvalid,
+    );
+
+    // 2. Per-kind body limit returns physics.limit_exceeded on both insert and static->dynamic change.
+    let mut full = Scene::default();
+    for i in 0..MAX_DYNAMIC_KINEMATIC_BODIES {
+        let id = format!("d{i}");
+        full.entities.insert(
+            id.clone(),
+            Entity {
+                name: id.clone(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        );
+        full.physics_bodies
+            .insert(id, PhysicsBody::new(PhysicsBodyKind::Dynamic));
+    }
+    for id in ["extra", "stat"] {
+        full.entities.insert(
+            id.into(),
+            Entity {
+                name: id.into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        );
+    }
+    full.physics_bodies
+        .insert("stat".into(), PhysicsBody::new(PhysicsBodyKind::Static));
+    err(
+        &r,
+        &full,
+        "physics.body_set",
+        json!({"entity": "extra", "kind": "dynamic"}),
+        Code::PhysicsLimitExceeded,
+    );
+    err(
+        &r,
+        &full,
+        "physics.body_set",
+        json!({"entity": "stat", "kind": "dynamic"}),
+        Code::PhysicsLimitExceeded,
+    );
+}

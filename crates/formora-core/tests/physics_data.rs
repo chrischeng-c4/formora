@@ -136,6 +136,12 @@ fn validates_physics_colliders_and_shapes() {
         PhysicsShape::ConvexHull {
             points: Some(vec![[f64::NAN, 0.0, 0.0]]),
         },
+        PhysicsShape::ConvexHull {
+            points: Some(vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
+        },
+        PhysicsShape::ConvexHull {
+            points: Some(vec![[0.0, 0.0, 0.0]; 4_097]),
+        },
         PhysicsShape::Trimesh {
             vertices: Some(vec![]),
             triangles: None,
@@ -143,6 +149,22 @@ fn validates_physics_colliders_and_shapes() {
         PhysicsShape::Trimesh {
             vertices: Some(vec![[0.0; 3]]),
             triangles: Some(vec![]),
+        },
+        PhysicsShape::Trimesh {
+            vertices: Some(vec![]),
+            triangles: Some(vec![[0, 0, 0]]),
+        },
+        PhysicsShape::Trimesh {
+            vertices: Some(vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
+            triangles: Some(vec![[0, 1, 3]]),
+        },
+        PhysicsShape::Trimesh {
+            vertices: Some(vec![[0.0; 3]; 1_000_001]),
+            triangles: Some(vec![[0, 0, 0]]),
+        },
+        PhysicsShape::Trimesh {
+            vertices: Some(vec![[0.0; 3]; 3]),
+            triangles: Some(vec![[0, 1, 2]; 1_000_001]),
         },
     ] {
         s.physics_colliders.insert("a".into(), col(bad_shape));
