@@ -28,7 +28,7 @@ A test keeps this table equal to the data.
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
-| 0.2 Modeling | 2 | 6 | 22 | 30 | 1 |
+| 0.2 Modeling | 3 | 6 | 21 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 3 | 6 | 17 | 26 | 6 |
 | 0.5 Physics and effects | 7 | 3 | 17 | 27 | 5 |
@@ -36,7 +36,7 @@ A test keeps this table equal to the data.
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 42 | 34 | 159 | 235 | 42 |
+| All | 43 | 34 | 158 | 235 | 42 |
 
 ## What works today
 
@@ -58,7 +58,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
   that the caller supplies (`mesh.normals`, `uv.unwrap`), vertex groups and weights as stored data
   (`paint.vertex-weight`), cubes and planes (`mesh.primitives`), quaternion, Euler, axis-angle and delta transforms
-  and vertex moves (`mesh.transform`), and import of one static model package profile (`io.d25-package`).
+  and vertex moves (`mesh.transform`), conditional selection with combinators and named selections (`mesh.selection`), and import of one static model package profile (`io.d25-package`).
 - **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
   (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
   (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
@@ -96,8 +96,7 @@ The base for every later version. All core operations, feedback tools, headless 
 
 ### 0.2 Modeling
 
-This is the largest distance from Blender. Missing: selection, proportional editing and snapping (`mesh.selection`,
-`mesh.proportional`, `mesh.snap`); extrude, bevel, cuts and booleans (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`,
+This is the largest distance from Blender. Missing: proportional editing and snapping (`mesh.proportional`, `mesh.snap`); extrude, bevel, cuts and booleans (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`,
 `mesh.boolean`); cleanup and symmetry (`mesh.cleanup`, `mesh.symmetrize`); modifiers and procedural graphs
 (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`, `procedural.graph`); curves, text and volumes
 (`curve.mesh`, `text.mesh`, `volume.mesh`); sculpting and painting (`sculpt.stroke`, `sculpt.multires`,

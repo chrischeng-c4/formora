@@ -49,6 +49,9 @@
 | [`mesh.create`](#meshcreate) | edit | Create or replace a mesh from vertex positions and face index lists |
 | [`mesh.delete_asset`](#meshdelete_asset) | edit | Delete a mesh asset that no entity uses |
 | [`mesh.query`](#meshquery) | query | Query paginated elements, adjacency, attributes and counts of a mesh |
+| [`mesh.select`](#meshselect) | edit | Select mesh vertices, edges, or faces by condition and optionally save by name |
+| [`mesh.selection_combine`](#meshselection_combine) | edit | Combine two selections or invert one using union, intersection, difference, or invert |
+| [`mesh.selection_grow`](#meshselection_grow) | edit | Expand, shrink, or collect connected elements from a selection |
 | [`mesh.set_asset`](#meshset_asset) | edit | Create or replace a mesh asset with its vertices, faces and attributes |
 | [`mesh.set_vertices`](#meshset_vertices) | edit | Move vertices of a mesh asset by their IDs |
 | [`mesh.validate`](#meshvalidate) | query | Report non-manifold edges, winding, zero-area, duplicate and loose elements |
@@ -1079,6 +1082,88 @@ Effect: query. Needs `--project`.
 ```sh
 formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
 formora ops run mesh.query --project room.formora --input '{"domain":"face","limit":100,"mesh":"tri"}'
+```
+
+### mesh.select
+
+Select mesh vertices, edges, or faces by condition and optionally save by name.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `domain` | "vertex" or "edge" or "face" | required | Element domain to select: `vertex`, `edge`, or `face`. |
+| `mesh` | string | required | Mesh asset ID. |
+| `save_as` | string | - | Optional name to save the resulting selection under on this mesh. |
+| `where` | any JSON | required | Selector condition JSON object. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `count` | integer | Number of selected elements. |
+| `domain` | "vertex" or "edge" or "face" | Element domain of the returned IDs. |
+| `ids` | list of strings | Selected element IDs in mesh creation order. |
+| `mesh` | string | Mesh asset ID. |
+| `saved_as` | string | Saved selection name when `save_as` was provided. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
+formora ops run mesh.select --project room.formora --input '{"domain":"face","mesh":"tri","where":{"sides":3}}'
+```
+
+### mesh.selection_combine
+
+Combine two selections or invert one using union, intersection, difference, or invert.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `a` | string or object | required | First selection: saved selection name or inline `{ domain, where }`. |
+| `b` | string or object | - | Second selection (required for union, intersection, difference; omit for invert). |
+| `mesh` | string | required | Mesh asset ID. |
+| `mode` | "union" or "intersection" or "difference" or "invert" | required | Set operation: `union`, `intersection`, `difference`, or `invert`. |
+| `save_as` | string | - | Optional name to save the resulting selection under on this mesh. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `count` | integer | Number of selected elements. |
+| `domain` | "vertex" or "edge" or "face" | Element domain of the returned IDs. |
+| `ids` | list of strings | Selected element IDs in mesh creation order. |
+| `mesh` | string | Mesh asset ID. |
+| `saved_as` | string | Saved selection name when `save_as` was provided. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
+formora ops run mesh.select --project room.formora --input '{"domain":"face","mesh":"tri","save_as":"all_tris","where":{"sides":3}}'
+formora ops run mesh.selection_combine --project room.formora --input '{"a":"all_tris","mesh":"tri","mode":"invert"}'
+```
+
+### mesh.selection_grow
+
+Expand, shrink, or collect connected elements from a selection.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID. |
+| `mode` | "grow" or "shrink" or "linked" | - | Operation mode: `grow` (default), `shrink`, or `linked`. |
+| `save_as` | string | - | Optional name to save the resulting selection under on this mesh. |
+| `selection` | string or object | required | Input selection: saved selection name or inline `{ domain, where }`. |
+| `steps` | integer | `1` | Number of steps in `-10000..=10000` (default 1). Negative shrinks when mode is `grow`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `count` | integer | Number of selected elements. |
+| `domain` | "vertex" or "edge" or "face" | Element domain of the returned IDs. |
+| `ids` | list of strings | Selected element IDs in mesh creation order. |
+| `mesh` | string | Mesh asset ID. |
+| `saved_as` | string | Saved selection name when `save_as` was provided. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
+formora ops run mesh.select --project room.formora --input '{"domain":"face","mesh":"tri","save_as":"all_tris","where":{"sides":3}}'
+formora ops run mesh.selection_grow --project room.formora --input '{"mesh":"tri","mode":"grow","selection":"all_tris","steps":1}'
 ```
 
 ### mesh.set_asset
@@ -2378,11 +2463,14 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.invalid_encoding` | The bytes are not a mesh in the form that encode writes. |
 | `mesh.invalid_face` | A face has fewer than 3 corners or repeats a vertex in a row. |
 | `mesh.invalid_reference` | An ID, index or removed handle names no element. |
+| `mesh.invalid_selector` | The selection condition is unknown, malformed, too deep or does not apply to this domain. |
 | `mesh.invalid_value` | A number is not finite or out of range, or a name or text has a wrong length. |
 | `mesh.limit_exceeded` | A limit of a mesh was exceeded. |
 | `mesh.not_closed` | The mesh is not closed, so its volume is not defined. |
 | `mesh.not_found` | No mesh asset has this ID. |
 | `mesh.not_representable` | The older mesh asset format cannot hold the mesh. |
+| `mesh.selection_empty` | No elements matched the selection. |
+| `mesh.selection_not_found` | No saved selection on this mesh has this name. |
 | `mesh.self_intersecting_polygon` | A polygon crosses itself and has no triangles. |
 | `mesh.unsupported_version` | The encoding has a version that this program cannot read. |
 | `model.closure_mismatch` | The model package does not name exactly the data that it uses. |

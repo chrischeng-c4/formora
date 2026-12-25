@@ -113,6 +113,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         registry.add(operation)?;
     }
     crate::feedback::register(registry)?;
+    crate::selection::register(registry)?;
     Ok(())
 }
 
@@ -380,6 +381,9 @@ fn create(cx: &mut EditContext, input: Create) -> Result<Created> {
     let handle = MeshHandle::from_topology(mesh, None);
     let asset = handle.id().to_string();
     let mesh_id = input.mesh;
+    if let Ok((topo, _)) = handle.topology() {
+        cx.scene_mut().prune_mesh_selections(&mesh_id, topo);
+    }
     cx.scene_mut().mesh_assets.insert(mesh_id.clone(), handle);
     Ok(Created {
         mesh: mesh_id,

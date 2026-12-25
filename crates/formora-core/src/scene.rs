@@ -1189,3 +1189,97 @@ pub fn room_demo() -> Result<Scene> {
     editor.apply(&commands, Some(0))?;
     Ok(editor.scene)
 }
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+    use crate::mesh::topology::Mesh;
+
+    #[test]
+    fn mesh_selections_validate_and_prune_all_domains() {
+        let mut scene = Scene::default();
+        let mesh = Mesh::from_faces(
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            &[[0, 1, 2]],
+        )
+        .unwrap();
+        scene.mesh_selections.insert(
+            "missing_mesh".into(),
+            BTreeMap::from([(
+                "s".into(),
+                NamedSelection {
+                    domain: SelectionDomain::Vertex,
+                    ids: vec!["v0".into()],
+                },
+            )]),
+        );
+        assert!(scene.validate().is_err());
+
+        scene.mesh_selections.clear();
+        scene
+            .mesh_assets
+            .insert("tri".into(), MeshHandle::from_topology(mesh.clone(), None));
+        scene.mesh_selections.insert(
+            "tri".into(),
+            BTreeMap::from([(
+                "bad name".into(),
+                NamedSelection {
+                    domain: SelectionDomain::Face,
+                    ids: vec!["f0".into()],
+                },
+            )]),
+        );
+        assert!(scene.validate().is_err());
+
+        scene.mesh_selections.insert(
+            "tri".into(),
+            BTreeMap::from([
+                (
+                    "vs".into(),
+                    NamedSelection {
+                        domain: SelectionDomain::Vertex,
+                        ids: vec!["v0".into(), "v9".into()],
+                    },
+                ),
+                (
+                    "es".into(),
+                    NamedSelection {
+                        domain: SelectionDomain::Edge,
+                        ids: vec!["e0".into(), "e9".into()],
+                    },
+                ),
+                (
+                    "fs".into(),
+                    NamedSelection {
+                        domain: SelectionDomain::Face,
+                        ids: vec!["f0".into(), "f9".into()],
+                    },
+                ),
+            ]),
+        );
+        assert!(scene.validate().is_ok());
+        scene.prune_mesh_selections("tri", &mesh);
+        assert_eq!(scene.mesh_selections["tri"]["vs"].ids, vec!["v0"]);
+        assert_eq!(scene.mesh_selections["tri"]["es"].ids, vec!["e0"]);
+        assert_eq!(scene.mesh_selections["tri"]["fs"].ids, vec!["f0"]);
+        assert_eq!(SelectionDomain::Vertex.as_str(), "vertex");
+        assert_eq!(SelectionDomain::Edge.as_str(), "edge");
+        assert_eq!(SelectionDomain::Face.as_str(), "face");
+        assert_eq!(
+            SelectionDomain::from_topology_domain(crate::mesh::topology::Domain::Corner),
+            None
+        );
+        assert_eq!(
+            SelectionDomain::from_topology_domain(SelectionDomain::Vertex.to_topology_domain()),
+            Some(SelectionDomain::Vertex)
+        );
+        assert_eq!(
+            SelectionDomain::from_topology_domain(SelectionDomain::Edge.to_topology_domain()),
+            Some(SelectionDomain::Edge)
+        );
+        assert_eq!(
+            SelectionDomain::from_topology_domain(SelectionDomain::Face.to_topology_domain()),
+            Some(SelectionDomain::Face)
+        );
+    }
+}

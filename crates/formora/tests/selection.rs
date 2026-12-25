@@ -27,7 +27,11 @@ impl Workspace {
             .args(["project", "init", "--project", path.to_str().unwrap()])
             .output()
             .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
         path.to_str().unwrap().to_owned()
     }
 
@@ -163,7 +167,11 @@ fn uv_sphere_input(mesh: &str, segs: u32, rings: u32) -> Value {
     }
     // South cap triangles
     for s in 0..segs {
-        faces.push(vec![south_pole, ring_v(rings - 1, s + 1), ring_v(rings - 1, s)]);
+        faces.push(vec![
+            south_pole,
+            ring_v(rings - 1, s + 1),
+            ring_v(rings - 1, s),
+        ]);
     }
     json!({
         "mesh": mesh,
@@ -274,7 +282,11 @@ fn ac3_uv_sphere_mid_latitude_edge_loop() {
             "where": {"edge_loop": {"edge": seed}}
         }),
     );
-    assert_eq!(loop_res["result"]["count"], 16, "query total: {}", query["result"]["total"]);
+    assert_eq!(
+        loop_res["result"]["count"], 16,
+        "query total: {}",
+        query["result"]["total"]
+    );
     assert_eq!(ids_of(&loop_res), ids_of(&eq_edges));
 }
 
@@ -430,14 +442,16 @@ fn topology_edit_prunes_deleted_ids_and_rename_delete_follow_mesh() {
     // Single face f0 is in "picked", so invert leaves 0 faces.
     assert_eq!(kept["result"]["count"], 0);
     // Check persisted project.json only contains f0.
-    let doc: Value = serde_json::from_slice(&fs::read(format!("{p}/project.json")).unwrap()).unwrap();
+    let doc: Value =
+        serde_json::from_slice(&fs::read(format!("{p}/project.json")).unwrap()).unwrap();
     assert_eq!(
         doc["mesh_selections"]["box_renamed"]["picked"]["ids"],
         json!(["f0"])
     );
     // Deleting the mesh removes its selections entry cleanly.
     ws.ok("mesh.delete_asset", &p, &json!({"mesh": "box_renamed"}));
-    let doc_after: Value = serde_json::from_slice(&fs::read(format!("{p}/project.json")).unwrap()).unwrap();
+    let doc_after: Value =
+        serde_json::from_slice(&fs::read(format!("{p}/project.json")).unwrap()).unwrap();
     assert!(doc_after.get("mesh_selections").is_none());
 }
 
@@ -474,7 +488,11 @@ fn nesting_depth_limit_and_invalid_selectors() {
         json!({"no_such": 1}),
         json!({"area": {"min": 0}}), // wrong domain on edge below
     ] {
-        let domain = if bad.get("area").is_some() { "edge" } else { "face" };
+        let domain = if bad.get("area").is_some() {
+            "edge"
+        } else {
+            "face"
+        };
         ws.err(
             "mesh.select",
             &p,
@@ -627,4 +645,45 @@ fn remaining_predicates_and_grow_shrink_linked() {
         &json!({"mesh": "cube", "domain": "edge", "where": {"non_manifold": true}}),
     );
     assert_eq!(nm["result"]["count"], 0);
+
+    // selection_combine: difference, invert with b error, union without b error
+    let diff = ws.ok(
+        "mesh.selection_combine",
+        &p,
+        &json!({
+            "mesh": "grid",
+            "a": {"domain": "face", "where": {"ids": ["f0", "f1", "f2"]}},
+            "b": {"domain": "face", "where": {"ids": ["f1"]}},
+            "mode": "difference"
+        }),
+    );
+    assert_eq!(ids_of(&diff), vec!["f0", "f2"]);
+
+    ws.err(
+        "mesh.selection_combine",
+        &p,
+        &json!({"mesh": "grid", "a": "plus", "b": "plus", "mode": "invert"}),
+        "mesh.invalid_selector",
+    );
+    ws.err(
+        "mesh.selection_combine",
+        &p,
+        &json!({"mesh": "grid", "a": "plus", "mode": "union"}),
+        "mesh.invalid_selector",
+    );
+
+    // selection_grow: negative steps shrinks; out-of-range steps fails
+    let neg_grow = ws.ok(
+        "mesh.selection_grow",
+        &p,
+        &json!({"mesh": "grid", "selection": "plus", "mode": "grow", "steps": -1}),
+    );
+    assert_eq!(ids_of(&neg_grow), vec!["f4"]);
+
+    ws.err(
+        "mesh.selection_grow",
+        &p,
+        &json!({"mesh": "grid", "selection": "plus", "steps": 10001}),
+        "input.invalid",
+    );
 }
