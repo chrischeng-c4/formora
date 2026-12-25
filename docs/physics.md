@@ -1,9 +1,8 @@
 # Physics
 
 The crate `formora-physics` simulates rigid bodies, colliders, joints and force fields in fixed steps, and answers spatial queries.
-`physics.simulate` will use it offline and the game runtime ([#175](https://github.com/chrischeng-c4/formora/issues/175)) at a fixed tick for hours.
-This page is the design of the library part of [#166](https://github.com/chrischeng-c4/formora/issues/166).
-No operation uses it yet: the `physics.*` operations need the project folder of #127 and the scene operations of #128.
+`physics.simulate` uses it offline and the game runtime ([#175](https://github.com/chrischeng-c4/formora/issues/175)) at a fixed tick for hours.
+This page is the design of [#166](https://github.com/chrischeng-c4/formora/issues/166): the library, the scene data, and the eight `physics.*` operations.
 
 ## Units and axes
 
@@ -273,7 +272,37 @@ Pairs arise only when bodies move, so `step` reports that limit. A pile of bodie
 example bodies that all kept the default position. The world then refuses further steps and snapshots: build it
 again with the bodies apart. Near the limit the pairs take about 1 GB.
 
-The world has no limit on the number of steps. The operation `physics.simulate` will have the limit of 100,000 frames.
+The world has no limit on the number of steps. The operation `physics.simulate` has the limit of 100,000 frames.
+
+## Scene data and operations
+
+Authored physics data is stored in `Scene` in four optional `BTreeMap` collections: `physics_bodies` and `physics_colliders` (keyed by entity ID), and `physics_joints` and `physics_fields` (keyed by their own ID). Empty maps are omitted when saving, so existing `project.json` files without physics stay byte-identical.
+
+- **References**: `physics_joints` register their `a` and `b` entities in `references.rs`. `scene.rename` and `scene.rename_many` update joint references and move `physics_bodies` / `physics_colliders` keys atomically. `scene.delete` blocks deleting an entity referenced by a joint (`scene.in_use` with `details.referenced_by` containing `physics_joint/ID`), and removes an entity's own body and collider when it is deleted. `scene.duplicate` copies bodies and colliders onto the duplicated entities. `scene.query` accepts `referenced_by: "physics_joint/ID"`.
+- **Step interface**: `formora_physics::Simulator` exposes `init(&WorldDesc)`, `step_frame()`, `output_states()` and `output_contacts()` for `physics.simulate`, offline caches ([#172](https://github.com/chrischeng-c4/formora/issues/172)), and the game loop ([#175](https://github.com/chrischeng-c4/formora/issues/175)).
+- **Evaluation**: `physics.simulate`, `physics.raycast`, `physics.shapecast` and `physics.overlap` read world poses from `EvaluatedScene` (never mutating the project) and build a `World` in deterministic ID order. Derived `convex_hull` and `trimesh` shapes omit explicit point/vertex arrays and are built from the entity's geometry (with polygons triangulated).
+
+| Operation | Effect | Purpose |
+|---|---|---|
+| `physics.body_set` | edit | Set or remove a rigid body (`static`, `dynamic`, `kinematic`, `density`, `mass`, velocities, `ccd`, `can_sleep`, `asleep`, `enabled`). Switching an entity with a trimesh collider to `dynamic` fails with `physics.dynamic_trimesh`. |
+| `physics.collider_set` | edit | Set or remove a collider (`sphere`, `box`, `capsule`, `cylinder`, `convex_hull`, `trimesh`, local `position`/`rotation`, `friction` default 0.5, `restitution` default 0.0, `density`, `layers`, `mask`, `sensor`). Requires a body (`physics.body_not_found`). A `trimesh` on a `dynamic` body fails with `physics.dynamic_trimesh`. |
+| `physics.joint_set` | edit | Create, update or remove a `fixed`, `point`, `hinge`, `slider` or `spring` joint. Hinge limits use `limits_degrees` (`[min, max]` in degrees within -180 to 180 and span at most 270). Slider limits use `limits` in metres. |
+| `physics.field_set` | edit | Create, update or remove a `uniform`, `point`, `vortex`, `turbulence` or `drag` force field. |
+| `physics.simulate` | query | Simulate `frames` (up to 100,000) at `fps` (default 60) with `substeps` (1–32), `gravity` (default `[0,0,-9.81]`), `seed` (default 0), optional `ids` filter and optional `contacts` flag. Returns sorted body states and optional final-frame contacts. |
+| `physics.raycast` | query | Cast a ray from `origin` along `direction` up to `max_distance` with optional `mask`, `exclude` and `sensors`. |
+| `physics.shapecast` | query | Sweep a non-trimesh `shape` (at `rotation`) from `from` to `to` with optional `mask`, `exclude` and `sensors`. |
+| `physics.overlap` | query | Return sorted IDs of bodies overlapping a non-trimesh `shape` at `position` and `rotation`. |
+
+```sh
+formora ops run physics.body_set --project wall.formora --input '{"entity":"ball","kind":"dynamic","density":1000}'
+formora ops run physics.collider_set --project wall.formora --input '{"entity":"ball","shape":{"type":"sphere","radius":0.5},"friction":0.5,"restitution":0.8}'
+formora ops run physics.joint_set --project wall.formora --input '{"id":"h1","type":"hinge","a":"frame","b":"door","axis":[0,0,1],"limits_degrees":[0,90]}'
+formora ops run physics.field_set --project wall.formora --input '{"id":"wind","type":"uniform","force":[3,0,0]}'
+formora physics simulate --project wall.formora --frames 120 --ids ball --seed 1
+formora ops run physics.raycast --project wall.formora --input '{"origin":[0,0,5],"direction":[0,0,-1],"max_distance":100}'
+formora ops run physics.shapecast --project wall.formora --input '{"shape":{"type":"sphere","radius":0.2},"from":[0,0,5],"to":[0,0,-5]}'
+formora ops run physics.overlap --project wall.formora --input '{"shape":{"type":"box","half_extents":[1,1,1]},"position":[0,0,0]}'
+```
 
 ## Errors
 
@@ -287,6 +316,7 @@ An error has a code, a message and a path: a JSON Pointer to the field, for exam
 | `physics.dynamic_trimesh` | A dynamic body has a trimesh |
 | `physics.body_exists` | A body with this ID exists |
 | `physics.body_not_found` | No body has this ID |
+| `physics.entity_not_found` | No scene entity has this ID |
 | `physics.joint_invalid` | A joint names an unknown body or the same body twice, has no dynamic body, or its ID exists |
 | `physics.joint_not_found` | No joint has this ID |
 | `physics.field_not_found` | No field has this ID |
