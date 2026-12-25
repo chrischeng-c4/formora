@@ -759,9 +759,10 @@ fn review_167_mirrored_negative_scale_wall_and_door_still_block() {
             trigger_revision: 0,
         },
     );
-    scene
-        .entities
-        .insert("hero".into(), cube("Hero", [0.4, 0.4, 1.6], [0.0, 0.0, 0.0]));
+    scene.entities.insert(
+        "hero".into(),
+        cube("Hero", [0.4, 0.4, 1.6], [0.0, 0.0, 0.0]),
+    );
     scene.game.components.insert(
         "hero".into(),
         EntityGameComponents {
