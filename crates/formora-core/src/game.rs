@@ -265,10 +265,7 @@ impl VariableCondition {
     /// Evaluates this condition against `actual` (or missing variable).
     pub fn evaluate(&self, actual: Option<&GameValue>) -> bool {
         let Some(actual) = actual else {
-            return match self.op.as_str() {
-                "!=" => true,
-                _ => false,
-            };
+            return self.op == "!=";
         };
         match self.op.as_str() {
             "==" => values_equal(actual, &self.value),
