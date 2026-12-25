@@ -841,7 +841,7 @@ impl Random {
                 Ok(_) => return,
                 Err(error) => {
                     let code = error.code.as_str();
-                    let expected = ["entity.", "mesh.", "door.", "scene.invalid"];
+                    let expected = ["entity.", "mesh.", "door.", "scene.in_use", "scene.invalid"];
                     assert!(
                         expected.iter().any(|start| code.starts_with(start)),
                         "{error}"

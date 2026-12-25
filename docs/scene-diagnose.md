@@ -23,6 +23,9 @@ The MCP tool is `scene_diagnose`. It reads the open scene. The Rust function is
 The CLI also reads a scene that is not valid, so that you can find out why. A damaged asset is not a finding:
 the operation fails with [`project.corrupt`](project.md#errors).
 
+`geometry` is built from the [evaluated scene](evaluated-scene.md): the copies of instances are included, and
+[hidden](scene.md#visibility) entities are not. `counts`, `world_sha256` and `world_matrices` are about authored entities.
+
 ## Report
 
 The same input gives the same bytes. There are no times in the report.

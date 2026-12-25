@@ -311,7 +311,7 @@ A new `rotation` replaces every stored rotation channel, and is stored as a quat
 `entity.exists` and `entity.not_found` have the path of the field, for example `/id` or `/parent`.
 So does `material.not_found` with `/material`. A `rotation` that is not a unit quaternion and a `far` that is not above `near`
 give `input.invalid` with the path of the field. So do the two rotations of `door.create`.
-Deleting an entity that has children or that something refers to gives `scene.invalid`; #128 adds more exact codes.
+`scene.delete`, the other structure operations, `collection.*` and `scene.query` are described in [the scene page](scene.md#structure-operations).
 
 ### Images
 

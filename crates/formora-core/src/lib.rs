@@ -6,6 +6,7 @@ mod batch;
 pub mod call;
 pub mod changes;
 pub mod error;
+pub mod evaluated;
 pub mod files;
 pub mod json;
 pub mod mesh;
