@@ -4,8 +4,10 @@ State of `main` on 2026-12-25, compared with Blender 5.2.3 and Unreal Engine 5.8
 
 **The short answer: very far.** Formora has a small scene core, a CPU mesh format with polygons, a PBR renderer
 for GLB files, two simple GPU pipelines for its own data and some runtime functions that only Rust code can call.
-Seventeen rows are done: programs can discover and call the operations (`core.scripting-api`), and run many of them as one change
-or only see what they would change (`core.batch`). A project is a folder that suits version control (`project.storage`),
+Nineteen rows are done: every function can be operated from the command line (`core.cli-automation`),
+programs can discover and call the operations (`core.scripting-api`), MCP clients get six fixed tools generated from the registry (`core.mcp`),
+and callers can run many operations as one change or only see what they would change (`core.batch`).
+A project is a folder that suits version control (`project.storage`),
 made from an old file if there is one (`project.migration`), with undo on disk (`project.undo`), safe against a crash (`project.recovery`),
 and served with parallel reads and serialized writes (`project.concurrency`).
 Entities can be parented and moved (`scene.hierarchy`), duplicated and instanced (`scene.duplicate`), collected (`scene.collections`),
@@ -25,7 +27,7 @@ A test keeps this table equal to the data.
 
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
-| 0.1 Operation core | 18 | 3 | 2 | 23 | 3 |
+| 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
 | 0.2 Modeling | 0 | 8 | 22 | 30 | 1 |
 | 0.3 Materials and rendering | 0 | 7 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
@@ -34,7 +36,7 @@ A test keeps this table equal to the data.
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 18 | 48 | 169 | 235 | 42 |
+| All | 19 | 47 | 169 | 235 | 42 |
 
 ## What works today
 
@@ -51,7 +53,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   (`scene.query`), measured (`measure.geometry`), validated (`validate.data`) and compared across revisions
   or PNG images (`diff.revisions`). Headless rendering draws multiple views, contact sheets,
   and auxiliary passes (`color`, `depth`, `normal`, `object_id`, `wireframe`) on GPU or CPU (`render.views`, `render.aux-passes`).
-  The code is in four crates with checked dependencies (`core.modular`); the game runtime and the importers have none yet.
+  The code is in five crates (`formora-core`, `formora-mesh`, `formora-render`, `formora-physics`, and `formora`) with checked dependencies (`core.modular`); the remaining domain crates described in [docs/architecture.md](../architecture.md) arrive in versions 0.2–0.9.
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
   that the caller supplies (`mesh.normals`, `uv.unwrap`), vertex groups and weights as stored data
