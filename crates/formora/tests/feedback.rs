@@ -1928,7 +1928,13 @@ fn validate_checks_mesh_and_budget_even_with_broken_reference() {
     raw["active_camera"] = json!("missing_cam");
     std::fs::write(&doc_path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
 
-    let (code, doc) = dir.run(&["validate", "--project", "both.formora", "--max-triangles", "5"]);
+    let (code, doc) = dir.run(&[
+        "validate",
+        "--project",
+        "both.formora",
+        "--max-triangles",
+        "5",
+    ]);
     assert_eq!(code, 2, "{doc}");
     let codes: Vec<&str> = doc["result"]["problems"]
         .as_array()
