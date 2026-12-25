@@ -1,13 +1,14 @@
 //! Images, diagnostics and material projects as operations. See `docs/operations.md`.
-use crate::geometry;
+use crate::cpu_raster::{
+    MAX_CONTACT_SHEET_VIEWS, MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, RasterBuffer, RenderCamera,
+    RenderEngine, RenderPass, RenderScene, ViewSpec, build_camera, prepare_scene, rasterize_cpu,
+};
 use crate::headless::{DiagnoseRequest, diagnose_with};
 use crate::material_project::{self as project, Failure, Query, Receipt, Success};
-use crate::scene::{EntityKind, Geometry, Scene};
 use formora_core::error::{Code, Error};
 use formora_core::operation::{
     ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
-use glam::DMat4;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -29,19 +30,21 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         .example(json!({"geometry": true})),
         Operation::external(
             "render.image",
-            "Render the scene from its active camera to a PNG file",
+            "Render one view and pass of the scene to a PNG file",
             render_image,
         )
         .example_after(
-            [
-                ("scene.create", json!({"id": "box", "kind": "cube"})),
-                (
-                    "scene.create",
-                    json!({"id": "eye", "kind": "camera", "translation": [0, 0, 5]}),
-                ),
-                ("scene.set_active_camera", json!({"id": "eye"})),
-            ],
-            json!({"output": "box.png", "width": 256, "height": 256}),
+            [("scene.create", json!({"id": "box", "kind": "cube"}))],
+            json!({"output": "box.png", "view": "front", "width": 256, "height": 256, "engine": "cpu"}),
+        ),
+        Operation::external(
+            "render.contact_sheet",
+            "Render multiple views of the scene into a grid PNG contact sheet",
+            render_contact_sheet,
+        )
+        .example_after(
+            [("scene.create", json!({"id": "box", "kind": "cube"}))],
+            json!({"output": "sheet.png", "views": ["front", "right", "top", "iso"], "cell_size": 128, "engine": "cpu"}),
         ),
         Operation::external(
             "render.glb",
@@ -157,6 +160,126 @@ fn image_side() -> u32 {
     1024
 }
 
+fn default_cell_size() -> u32 {
+    512
+}
+
+fn default_passes() -> Vec<RenderPass> {
+    vec![RenderPass::Color]
+}
+
+fn default_contact_views() -> Vec<String> {
+    vec!["front".into(), "right".into(), "top".into(), "iso".into()]
+}
+
+fn single_pass(passes: &[RenderPass]) -> Result<RenderPass> {
+    match passes {
+        [] => Err(Error::new(
+            Code::InputInvalid,
+            "/passes",
+            "passes must list at least one render pass",
+        )),
+        [pass] => Ok(*pass),
+        _ => Err(Error::new(
+            Code::RenderPassUnsupported,
+            "/passes",
+            "version 0.1 writes only one render pass per call",
+        )
+        .hint("pass a single value, for example --passes depth")),
+    }
+}
+
+fn check_output_folder(cx: &ExternalContext, output: &Path, overwrite: bool) -> Result<()> {
+    if cx.is_in_project(output) {
+        let message = "the output is in the project folder, where nothing else is written";
+        return Err(Error::new(Code::InputInvalid, "/output", message)
+            .hint("choose a place outside the project"));
+    }
+    check_output(output, overwrite)?;
+    // The parent of a plain file name is empty and means the current folder.
+    let folder = output.parent().filter(|p| !p.as_os_str().is_empty());
+    if let Some(folder) = folder.filter(|folder| !folder.is_dir()) {
+        let message = format!("cannot write {output:?}: there is no folder {folder:?}");
+        return Err(
+            Error::new(Code::RenderFailed, "/output", message).hint("make the folder first")
+        );
+    }
+    Ok(())
+}
+
+enum ResolvedBackend {
+    Cpu,
+    #[cfg(feature = "preview")]
+    Gpu(crate::gpu_raster::GpuPassRenderer),
+}
+
+impl ResolvedBackend {
+    fn acquire(engine: RenderEngine) -> Result<Self> {
+        match engine {
+            RenderEngine::Cpu => Ok(Self::Cpu),
+            RenderEngine::Gpu => {
+                #[cfg(feature = "preview")]
+                {
+                    Ok(Self::Gpu(crate::gpu_raster::GpuPassRenderer::new()?))
+                }
+                #[cfg(not(feature = "preview"))]
+                {
+                    Err(Error::new(
+                        Code::RenderNoAdapter,
+                        "",
+                        "no GPU adapter is available in this build",
+                    )
+                    .hint("use --engine cpu or --engine auto, or build with --features preview"))
+                }
+            }
+            RenderEngine::Auto => {
+                #[cfg(feature = "preview")]
+                {
+                    match crate::gpu_raster::GpuPassRenderer::new() {
+                        Ok(gpu) => Ok(Self::Gpu(gpu)),
+                        Err(_) => Ok(Self::Cpu),
+                    }
+                }
+                #[cfg(not(feature = "preview"))]
+                {
+                    Ok(Self::Cpu)
+                }
+            }
+        }
+    }
+
+    fn engine_name(&self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            #[cfg(feature = "preview")]
+            Self::Gpu(_) => "gpu",
+        }
+    }
+
+    fn gpu_name(&self) -> Option<String> {
+        match self {
+            Self::Cpu => None,
+            #[cfg(feature = "preview")]
+            Self::Gpu(gpu) => Some(gpu.adapter_name().to_owned()),
+        }
+    }
+
+    fn render(
+        &self,
+        scene: &RenderScene,
+        camera: &RenderCamera,
+        width: u32,
+        height: u32,
+        pass: RenderPass,
+    ) -> Result<RasterBuffer> {
+        match self {
+            Self::Cpu => Ok(rasterize_cpu(scene, camera, width, height, pass)),
+            #[cfg(feature = "preview")]
+            Self::Gpu(gpu) => gpu.render(scene, camera, width, height, pass),
+        }
+    }
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RenderImage {
@@ -172,6 +295,15 @@ struct RenderImage {
     /// Pixels, from 16 to 4096.
     #[serde(default = "image_side")]
     height: u32,
+    /// Viewpoint: front, back, left, right, top, bottom, iso, or camera:<id>. Defaults to active camera or front.
+    #[serde(default)]
+    view: Option<String>,
+    /// Render passes to output. Version 0.1 supports one pass per call.
+    #[serde(default = "default_passes")]
+    passes: Vec<RenderPass>,
+    /// Rendering backend: auto (GPU if available, else CPU), cpu, or gpu.
+    #[serde(default)]
+    engine: RenderEngine,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -182,78 +314,223 @@ struct Image {
     width: u32,
     /// Pixels.
     height: u32,
-    /// The graphics adapter that drew the image.
-    gpu: String,
+    /// Resolved view name.
+    view: String,
+    /// Rendered pass.
+    pass: RenderPass,
+    /// Engine that rendered the image: "cpu" or "gpu".
+    engine: String,
+    /// Graphics adapter name when rendered on GPU.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gpu: Option<String>,
+    /// Camera near distance in metres (present for depth pass).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    near: Option<f64>,
+    /// Camera far distance in metres (present for depth pass).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    far: Option<f64>,
+    /// Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    object_ids: Option<BTreeMap<String, String>>,
 }
 
 fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
-    check_size([("width", input.width), ("height", input.height)], 16, 4096)?;
-    if cx.is_in_project(&input.output) {
-        let message = "the output is in the project folder, where nothing else is written";
-        return Err(Error::new(Code::InputInvalid, "/output", message)
-            .hint("choose a place outside the project"));
-    }
-    check_output(&input.output, input.overwrite)?;
-    // The parent of a plain file name is empty and means the current folder.
-    let folder = input.output.parent().filter(|p| !p.as_os_str().is_empty());
-    if let Some(folder) = folder.filter(|folder| !folder.is_dir()) {
-        let message = format!(
-            "cannot write {:?}: there is no folder {folder:?}",
-            input.output
-        );
-        return Err(
-            Error::new(Code::RenderFailed, "/output", message).hint("make the folder first")
-        );
-    }
-    let (scene, world) = geometry::drawn(&cx.registry().evaluate(cx.scene()?)?);
-    // The renderer has no code for a damaged asset.
-    for entity in scene.entities.values() {
-        if let EntityKind::Mesh {
-            geometry: Geometry::Asset { id },
-            ..
-        } = &entity.content
-        {
-            scene.mesh(id)?;
-        }
-    }
-    let triangles = geometry::drawn_triangles(&scene)
-        .map_err(|error| Error::new(Code::SceneInvalid, "", error.0))?;
-    if triangles > geometry::MAX_DRAWN_TRIANGLES {
-        let message = format!(
-            "the scene has {triangles} triangles and the limit is {}",
-            geometry::MAX_DRAWN_TRIANGLES
-        );
-        return Err(Error::new(Code::LimitExceeded, "", message)
-            .hint("reduce the meshes or the number of copies"));
-    }
-    let gpu = draw_scene(&scene, &world, &input)?;
+    check_size(
+        [("width", input.width), ("height", input.height)],
+        MIN_IMAGE_SIDE,
+        MAX_IMAGE_SIDE,
+    )?;
+    let pass = single_pass(&input.passes)?;
+    check_output_folder(cx, &input.output, input.overwrite)?;
+
+    let evaluated = cx.registry().evaluate(cx.scene()?)?;
+    let view_spec = match &input.view {
+        Some(text) => ViewSpec::parse(text, "/view")?,
+        None => match &evaluated.active_camera {
+            Some(id) => ViewSpec::Camera(id.clone()),
+            None => ViewSpec::Front,
+        },
+    };
+    let render_scene = prepare_scene(&evaluated)?;
+    let camera = build_camera(
+        &evaluated,
+        render_scene.bounds,
+        &view_spec,
+        input.width,
+        input.height,
+        "/view",
+    )?;
+    let backend = ResolvedBackend::acquire(input.engine)?;
+    let buffer = backend.render(&render_scene, &camera, input.width, input.height, pass)?;
+    buffer.write_png(&input.output)?;
+
     Ok(Image {
         output: input.output,
         width: input.width,
         height: input.height,
-        gpu,
+        view: view_spec.canonical_name(),
+        pass,
+        engine: backend.engine_name().into(),
+        gpu: backend.gpu_name(),
+        near: (pass == RenderPass::Depth).then_some(camera.near),
+        far: (pass == RenderPass::Depth).then_some(camera.far),
+        object_ids: (pass == RenderPass::ObjectId).then_some(render_scene.object_ids),
     })
 }
 
-#[cfg(feature = "preview")]
-fn draw_scene(
-    scene: &Scene,
-    world: &BTreeMap<String, DMat4>,
-    input: &RenderImage,
-) -> Result<String> {
-    let RenderImage {
-        output,
-        width,
-        height,
-        ..
-    } = input;
-    crate::preview::render_placed_png(scene, world, output, *width, *height)
-        .map_err(|error| render_error(error.0, crate::preview::NO_ADAPTER))
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RenderContactSheet {
+    /// The PNG file to write.
+    #[schemars(length(min = 1))]
+    output: PathBuf,
+    /// Replace an existing output. Nothing in the project folder is ever replaced.
+    #[serde(default)]
+    overwrite: bool,
+    /// 1 to 16 views: front, back, left, right, top, bottom, iso, or camera:<id>.
+    #[serde(default = "default_contact_views")]
+    views: Vec<String>,
+    /// Width and height of each cell in pixels, from 16 to 4096 (default 512).
+    #[serde(default = "default_cell_size")]
+    cell_size: u32,
+    /// Render pass to output. Version 0.1 supports one pass per call.
+    #[serde(default = "default_passes")]
+    passes: Vec<RenderPass>,
+    /// Rendering backend: auto (GPU if available, else CPU), cpu, or gpu.
+    #[serde(default)]
+    engine: RenderEngine,
 }
 
-#[cfg(not(feature = "preview"))]
-fn draw_scene(_: &Scene, _: &BTreeMap<String, DMat4>, _: &RenderImage) -> Result<String> {
-    unavailable()
+#[derive(Serialize, JsonSchema)]
+struct ContactSheet {
+    /// The PNG file.
+    output: PathBuf,
+    /// Total sheet width in pixels.
+    width: u32,
+    /// Total sheet height in pixels.
+    height: u32,
+    /// Width and height of each cell in pixels.
+    cell_size: u32,
+    /// Number of columns in the grid.
+    columns: u32,
+    /// Number of rows in the grid.
+    rows: u32,
+    /// Resolved views in grid order (row-major).
+    views: Vec<String>,
+    /// Rendered pass.
+    pass: RenderPass,
+    /// Engine that rendered the sheet: "cpu" or "gpu".
+    engine: String,
+    /// Graphics adapter name when rendered on GPU.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gpu: Option<String>,
+    /// Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    object_ids: Option<BTreeMap<String, String>>,
+}
+
+fn grid_dimensions(count: usize) -> (u32, u32) {
+    let n = count as u32;
+    let mut cols = 1u32;
+    while cols * cols < n {
+        cols += 1;
+    }
+    let rows = n.div_ceil(cols);
+    (cols, rows)
+}
+
+fn render_contact_sheet(
+    cx: &mut ExternalContext,
+    input: RenderContactSheet,
+) -> Result<ContactSheet> {
+    if input.views.is_empty() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/views",
+            "contact sheet requires at least 1 view",
+        ));
+    }
+    if input.views.len() > MAX_CONTACT_SHEET_VIEWS {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "/views",
+            format!(
+                "contact sheet has {} views and the limit is {MAX_CONTACT_SHEET_VIEWS}",
+                input.views.len()
+            ),
+        ));
+    }
+    check_size(
+        [
+            ("cell_size", input.cell_size),
+            ("cell_size", input.cell_size),
+        ],
+        MIN_IMAGE_SIDE,
+        MAX_IMAGE_SIDE,
+    )?;
+    let (columns, rows) = grid_dimensions(input.views.len());
+    let width = columns.saturating_mul(input.cell_size);
+    let height = rows.saturating_mul(input.cell_size);
+    if width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE {
+        return Err(Error::new(
+            Code::RenderSizeLimit,
+            "/cell_size",
+            format!(
+                "contact sheet size {width}x{height} exceeds the {MAX_IMAGE_SIDE}x{MAX_IMAGE_SIDE} pixel limit"
+            ),
+        )
+        .hint("reduce cell_size or the number of views"));
+    }
+    let pass = single_pass(&input.passes)?;
+    let mut specs = Vec::with_capacity(input.views.len());
+    for (i, text) in input.views.iter().enumerate() {
+        specs.push(ViewSpec::parse(text, &format!("/views/{i}"))?);
+    }
+    check_output_folder(cx, &input.output, input.overwrite)?;
+
+    let evaluated = cx.registry().evaluate(cx.scene()?)?;
+    let render_scene = prepare_scene(&evaluated)?;
+    let mut cameras = Vec::with_capacity(specs.len());
+    for (i, spec) in specs.iter().enumerate() {
+        cameras.push(build_camera(
+            &evaluated,
+            render_scene.bounds,
+            spec,
+            input.cell_size,
+            input.cell_size,
+            &format!("/views/{i}"),
+        )?);
+    }
+
+    let backend = ResolvedBackend::acquire(input.engine)?;
+    let mut sheet = RasterBuffer::blank(width, height, pass);
+    for (idx, camera) in cameras.iter().enumerate() {
+        let cell = backend.render(
+            &render_scene,
+            camera,
+            input.cell_size,
+            input.cell_size,
+            pass,
+        )?;
+        let col = (idx as u32) % columns;
+        let row = (idx as u32) / columns;
+        cell.blit_into(&mut sheet, col * input.cell_size, row * input.cell_size);
+    }
+    sheet.write_png(&input.output)?;
+
+    Ok(ContactSheet {
+        output: input.output,
+        width,
+        height,
+        cell_size: input.cell_size,
+        columns,
+        rows,
+        views: specs.iter().map(ViewSpec::canonical_name).collect(),
+        pass,
+        engine: backend.engine_name().into(),
+        gpu: backend.gpu_name(),
+        object_ids: (pass == RenderPass::ObjectId).then_some(render_scene.object_ids),
+    })
 }
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]

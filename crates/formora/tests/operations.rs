@@ -1633,10 +1633,6 @@ fn a_picture_has_a_bounded_size_and_never_replaces_a_file_unasked() {
     };
     let glb = |output: &str| json!({"file": "triangle.glb", "output": output});
     if !cfg!(feature = "preview") {
-        assert_eq!(
-            render("render.image", json!({"output": "a.png"})),
-            "render.unavailable"
-        );
         assert_eq!(render("render.glb", glb("a.png")), "render.unavailable");
         return;
     }

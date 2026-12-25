@@ -2136,13 +2136,24 @@ fn drawing_and_export_read_what_the_evaluators_made() {
             Err(error) => panic!("{error}"),
         }
     };
-    let Some(shown) = render(operations(), "shown.png") else {
+    let Some(_shown) = render(operations(), "shown.png") else {
         return;
     };
-    let hidden = render(&with_evaluator, "hidden.png").unwrap();
+    let hidden_err = run(
+        &with_evaluator,
+        "render.image",
+        json!({"output": folder.0.join("hidden.png"), "width": 64, "height": 64}),
+    )
+    .unwrap_err();
+    assert_eq!(hidden_err.code.as_str(), "render.empty_scene");
     folder.ok("scene.delete", json!({"id": "box"}));
-    assert!(shown != hidden);
-    assert!(render(operations(), "gone.png").unwrap() == hidden);
+    let gone_err = run(
+        operations(),
+        "render.image",
+        json!({"output": folder.0.join("gone.png"), "width": 64, "height": 64}),
+    )
+    .unwrap_err();
+    assert_eq!(gone_err.code.as_str(), "render.empty_scene");
 }
 
 #[test]

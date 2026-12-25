@@ -27,7 +27,12 @@ impl TempDir {
     fn project(&self, name: &str) -> PathBuf {
         let dir = self.path(name);
         let out = run_cli(&["project", "init", "--project", dir.to_str().unwrap()]);
-        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
         dir
     }
 }
@@ -411,7 +416,10 @@ fn ac6_ac7_gpu_and_auto_engine_behavior() {
     if gpu_out.status.code() != Some(0) {
         assert_eq!(gpu_out.status.code(), Some(1), "{gpu_doc}");
         assert_eq!(gpu_doc["error"]["code"], "render.no_adapter", "{gpu_doc}");
-        assert!(!gpu_path.exists(), "no file should be created on render.no_adapter");
+        assert!(
+            !gpu_path.exists(),
+            "no file should be created on render.no_adapter"
+        );
 
         // Auto must succeed on CPU when no adapter is available.
         let auto_path = dir.path("auto_id.png");
@@ -621,4 +629,141 @@ fn epic_room_object_ids_and_pass_and_view_validation() {
         ],
         "input.invalid",
     );
+
+    // Contact sheet validation & auxiliary passes:
+    // 1. Default views (front, right, top, iso) with depth pass & small cell size.
+    let depth_sheet = dir.path("depth_sheet.png");
+    let depth_doc = run_ok(&[
+        "render",
+        "contact-sheet",
+        "--project",
+        room.to_str().unwrap(),
+        "--passes",
+        "depth",
+        "--cell-size",
+        "32",
+        "--engine",
+        "cpu",
+        "--output",
+        depth_sheet.to_str().unwrap(),
+    ]);
+    assert_eq!(depth_doc["result"]["width"], 64);
+    assert_eq!(depth_doc["result"]["height"], 64);
+    let (dw, dh, _) = decode_gray16_png(&depth_sheet);
+    assert_eq!((dw, dh), (64, 64));
+
+    // 2. Contact sheet with 3 views (non-square count -> 2x2 grid) and object_id pass.
+    let id_sheet = dir.path("id_sheet.png");
+    let id_sheet_doc = run_ok(&[
+        "render",
+        "contact-sheet",
+        "--project",
+        room.to_str().unwrap(),
+        "--views",
+        "front,top,iso",
+        "--passes",
+        "object_id",
+        "--cell-size",
+        "32",
+        "--engine",
+        "cpu",
+        "--output",
+        id_sheet.to_str().unwrap(),
+    ]);
+    assert_eq!(id_sheet_doc["result"]["columns"], 2);
+    assert_eq!(id_sheet_doc["result"]["rows"], 2);
+    assert_eq!(
+        id_sheet_doc["result"]["object_ids"]
+            .as_object()
+            .unwrap()
+            .len(),
+        5
+    );
+
+    // 3. Contact sheet > 16 views -> limit.exceeded.
+    let too_many_views = vec!["front"; 17].join(",");
+    run_err(
+        &[
+            "render",
+            "contact-sheet",
+            "--project",
+            room.to_str().unwrap(),
+            "--views",
+            &too_many_views,
+            "--cell-size",
+            "32",
+            "--engine",
+            "cpu",
+            "--output",
+            dir.path("too_many.png").to_str().unwrap(),
+        ],
+        "limit.exceeded",
+    );
+
+    // 4. Contact sheet total size > 4096 -> render.size_limit.
+    run_err(
+        &[
+            "render",
+            "contact-sheet",
+            "--project",
+            room.to_str().unwrap(),
+            "--views",
+            "front,right,top,iso",
+            "--cell-size",
+            "2049",
+            "--engine",
+            "cpu",
+            "--output",
+            dir.path("too_big.png").to_str().unwrap(),
+        ],
+        "render.size_limit",
+    );
+
+    // 5. Contact sheet empty views / empty passes via ops run -> input.invalid.
+    let empty_views_input =
+        json!({"output": dir.path("ev.png"), "views": [], "engine": "cpu"}).to_string();
+    run_err(
+        &[
+            "ops",
+            "run",
+            "render.contact_sheet",
+            "--project",
+            room.to_str().unwrap(),
+            "--input",
+            &empty_views_input,
+        ],
+        "input.invalid",
+    );
+    let empty_passes_input =
+        json!({"output": dir.path("ep.png"), "passes": [], "engine": "cpu"}).to_string();
+    run_err(
+        &[
+            "ops",
+            "run",
+            "render.image",
+            "--project",
+            room.to_str().unwrap(),
+            "--input",
+            &empty_passes_input,
+        ],
+        "input.invalid",
+    );
+
+    // 6. Default view when no active camera is set -> front.
+    let default_out = dir.path("default_view.png");
+    let default_doc = run_ok(&[
+        "render",
+        "image",
+        "--project",
+        room.to_str().unwrap(),
+        "--width",
+        "32",
+        "--height",
+        "32",
+        "--engine",
+        "cpu",
+        "--output",
+        default_out.to_str().unwrap(),
+    ]);
+    assert_eq!(default_doc["result"]["view"], "front");
 }

@@ -351,6 +351,7 @@ dependencies = [
  "formora-core",
  "formora-mesh",
  "glam",
+ "libm",
  "png",
  "schemars",
  "serde",

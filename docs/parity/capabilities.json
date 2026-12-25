@@ -458,7 +458,7 @@
    "version": "0.1",
    "title": "Headless rendering with several views",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Viewport Render",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/viewport_render.html"
@@ -467,18 +467,26 @@
     "feature": "Taking Screenshots",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/taking-screenshots-in-unreal-engine?application_version=5.8"
    },
-   "today": "render draws one fixed view of a project and needs a GPU. render-glb draws a GLB file from a chosen direction and distance.",
-   "gap": "A chosen view of a project, contact sheets and a CPU path without a GPU.",
+   "today": "render.image and render.contact_sheet render front, back, left, right, top, bottom, iso, and camera:<id> views with 10% auto-framing on both GPU and a deterministic CPU rasterizer.",
+   "gap": "",
    "issue": 132,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.contact_sheet",
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/render_headless.rs::ac4_cpu_render_is_bit_identical_across_runs",
+    "crates/formora/tests/render_headless.rs::ac5_contact_sheet_cells_match_single_view_images",
+    "crates/formora/tests/render_headless.rs::ac6_ac7_gpu_and_auto_engine_behavior",
+    "crates/formora/tests/render_headless.rs::ac8_empty_scene_and_size_limit_fail_without_creating_files"
+   ]
   },
   {
    "id": "render.aux-passes",
    "version": "0.1",
    "title": "Depth, normal and object ID output",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Passes",
     "url": "https://docs.blender.org/manual/en/5.2/render/layers/passes.html"
@@ -487,11 +495,19 @@
     "feature": "Movie Render Pipeline",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "depth, normal, object_id and wireframe images, and an ID lookup table.",
+   "today": "render.image and render.contact_sheet output color, 16-bit grayscale depth (with near/far), world normal, un-antialiased object_id (with color-to-ID lookup table), and wireframe passes.",
+   "gap": "",
    "issue": 132,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.contact_sheet",
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/render_headless.rs::ac1_front_cube_object_id_coverage_matches_analytical_value",
+    "crates/formora/tests/render_headless.rs::ac2_normal_pass_center_pixel_matches_expected_world_normal",
+    "crates/formora/tests/render_headless.rs::ac3_depth_pass_decodes_known_plane_distance",
+    "crates/formora/tests/render_headless.rs::epic_room_object_ids_and_pass_and_view_validation"
+   ]
   },
   {
    "id": "diff.revisions",
