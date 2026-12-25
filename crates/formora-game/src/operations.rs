@@ -1346,6 +1346,7 @@ fn play_events(cx: &mut QueryContext, input: PlayEventsInput) -> Result<PlayEven
         Some(path) => load_input_log(Path::new(path))?,
         None => Vec::new(),
     };
+    validate_input_events(runtime.input_map(), &input_events, "/input_log")?;
     let script_assets = load_script_assets(scene, |id| cx.asset(id))?;
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
     let _ = sys.run_ticks(&mut runtime, input.ticks, &input_events)?;
@@ -1898,11 +1899,13 @@ struct GameTemplateOutput {
 }
 
 fn game_template(
-    _: &mut QueryContext,
+    cx: &mut QueryContext,
     input: GameTemplateInput,
 ) -> Result<(Scene, GameTemplateOutput)> {
     let tpl = build_template(&input.name)?;
-    let input_log_path = if let Some(path) = &input.input_log {
+    let input_log_path = if cx.is_dry_run() {
+        None
+    } else if let Some(path) = &input.input_log {
         write_input_log(Path::new(path), &tpl.winning_input_log, input.overwrite)?;
         Some(path.clone())
     } else {

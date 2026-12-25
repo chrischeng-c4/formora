@@ -205,9 +205,9 @@ impl DoorRuntime {
         size: [f64; 3],
         scale: [f64; 3],
     ) -> Self {
-        let sx = size[0] * scale[0];
-        let sy = size[1] * scale[1];
-        let sz = size[2] * scale[2];
+        let sx = (size[0] * scale[0]).abs();
+        let sy = (size[1] * scale[1]).abs();
+        let sz = (size[2] * scale[2]).abs();
         let (length, thickness, closed_axis_offset) = if sx >= sy {
             (sx, sy, 0.0)
         } else {
@@ -432,16 +432,22 @@ impl SpatialRuntime {
                 Geometry::Cube { size } => {
                     obstacles.push(StaticObstacle {
                         entity_id: id.clone(),
-                        half_extents: [size[0] * scale[0] * 0.5, size[1] * scale[1] * 0.5],
+                        half_extents: [
+                            (size[0] * scale[0]).abs() * 0.5,
+                            (size[1] * scale[1]).abs() * 0.5,
+                        ],
                         xy_center_offset: [0.0, 0.0],
-                        z_half: size[2] * scale[2] * 0.5,
+                        z_half: (size[2] * scale[2]).abs() * 0.5,
                         z_center_offset: 0.0,
                     });
                 }
                 Geometry::Plane { size } => {
                     obstacles.push(StaticObstacle {
                         entity_id: id.clone(),
-                        half_extents: [size[0] * scale[0] * 0.5, size[1] * scale[1] * 0.5],
+                        half_extents: [
+                            (size[0] * scale[0]).abs() * 0.5,
+                            (size[1] * scale[1]).abs() * 0.5,
+                        ],
                         xy_center_offset: [0.0, 0.0],
                         z_half: 0.0,
                         z_center_offset: 0.0,

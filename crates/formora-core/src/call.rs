@@ -90,7 +90,7 @@ impl Registry {
                     .hint("read the project again before you repeat the call"));
             }
         }
-        let outcome = self.run(name, input, project)?;
+        let outcome = self.run_with_dry_run(name, input, project, options.dry_run)?;
         let nothing = Scene::default();
         // A new project is compared with an empty one.
         let before = project.map(|project| project.scene);
