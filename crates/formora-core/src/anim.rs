@@ -473,6 +473,14 @@ pub fn check_rotation_mode_conflict<'a>(
     Ok(())
 }
 
+/// Returns whether `name` is a valid driver variable identifier (`[A-Za-z_][A-Za-z0-9_]*`).
+pub fn valid_var_name(name: &str) -> bool {
+    matches!(
+        name.as_bytes().first(),
+        Some(b'A'..=b'Z' | b'a'..=b'z' | b'_')
+    ) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 /// Validates all actions and drivers stored on `scene`.
 pub(crate) fn validate(scene: &Scene) -> scene::Result<()> {
     for (action_id, action) in &scene.actions {
@@ -547,6 +555,12 @@ pub(crate) fn validate(scene: &Scene) -> scene::Result<()> {
             ));
         }
         for (var_name, var_ptr) in &driver.variables {
+            if !valid_var_name(var_name) {
+                return fail(format!(
+                    "driver {target_ptr}: invalid variable name {}",
+                    quoted(var_name)
+                ));
+            }
             let var_target = resolve_target(scene, "", var_ptr)?;
             if var_target.pointer() != *var_ptr {
                 return fail(format!(

@@ -72,9 +72,7 @@ pub fn sample_scene(
                 })?;
             let q = sample_quaternion(channels, resting, time)?;
             for (comp, value) in q.into_iter().enumerate() {
-                if channels[comp].is_some() {
-                    values.insert(format!("/entities/{eid}/rotation/{comp}"), value);
-                }
+                values.insert(format!("/entities/{eid}/rotation/{comp}"), value);
             }
         }
     }

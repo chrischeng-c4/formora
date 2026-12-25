@@ -29,7 +29,7 @@ pub fn sample_channel(channel: &Channel, time: f64) -> Result<Option<f64>, Error
         first.value,
         last.value,
         channel.extrapolation,
-    );
+    )?;
     if sample_time <= first.time {
         return ensure_finite(first.value + offset, "/time").map(Some);
     }
@@ -37,6 +37,9 @@ pub fn sample_channel(channel: &Channel, time: f64) -> Result<Option<f64>, Error
         return ensure_finite(last.value + offset, "/time").map(Some);
     }
     let right_idx = keys.partition_point(|k| k.time <= sample_time);
+    if right_idx == 0 {
+        return ensure_finite(first.value + offset, "/time").map(Some);
+    }
     let left_idx = right_idx - 1;
     let value = eval_segment(keys, left_idx, right_idx, sample_time)?;
     ensure_finite(value + offset, "/time").map(Some)
@@ -66,6 +69,7 @@ pub fn sample_quaternion(
         let mut prev_q = [0.0_f64; 4];
         let mut need_align = false;
         let mut samples = Vec::with_capacity(times.len());
+        let mut flipped = Vec::with_capacity(times.len());
         for (i, &t) in times.iter().enumerate() {
             let mut q = resting;
             for c in 0..4 {
@@ -75,40 +79,50 @@ pub fn sample_quaternion(
                     }
                 }
             }
+            let mut is_flipped = false;
             if i > 0 {
                 let dot: f64 = (0..4).map(|c| prev_q[c] * q[c]).sum();
                 if dot < 0.0 {
                     for comp in &mut q {
                         *comp = -*comp;
                     }
+                    is_flipped = true;
                     need_align = true;
                 }
             }
             prev_q = q;
             samples.push((t, q));
+            flipped.push(is_flipped);
         }
         if need_align {
+            let fallback_extrap = channels
+                .into_iter()
+                .flatten()
+                .next()
+                .map_or(Extrapolation::Hold, |ch| ch.extrapolation);
+            let flip_tan = |tan: Option<[f64; 2]>, is_flipped: bool| {
+                tan.map(|[dt, dv]| if is_flipped { [dt, -dv] } else { [dt, dv] })
+            };
             for c in 0..4 {
-                if let Some(ch) = channels[c] {
-                    let keys = samples
-                        .iter()
-                        .map(|(t, q)| {
-                            let orig = ch.keys.iter().find(|k| k.time == *t);
-                            Keyframe {
-                                time: *t,
-                                value: q[c],
-                                interpolation: orig
-                                    .map_or(Interpolation::Linear, |k| k.interpolation),
-                                in_tangent: orig.and_then(|k| k.in_tangent),
-                                out_tangent: orig.and_then(|k| k.out_tangent),
-                            }
-                        })
-                        .collect();
-                    aligned[c] = Some(Channel {
-                        extrapolation: ch.extrapolation,
-                        keys,
-                    });
-                }
+                let ch_opt = channels[c];
+                let keys = samples
+                    .iter()
+                    .zip(&flipped)
+                    .map(|((t, q), &is_flipped)| {
+                        let orig = ch_opt.and_then(|ch| ch.keys.iter().find(|k| k.time == *t));
+                        Keyframe {
+                            time: *t,
+                            value: q[c],
+                            interpolation: orig.map_or(Interpolation::Linear, |k| k.interpolation),
+                            in_tangent: flip_tan(orig.and_then(|k| k.in_tangent), is_flipped),
+                            out_tangent: flip_tan(orig.and_then(|k| k.out_tangent), is_flipped),
+                        }
+                    })
+                    .collect();
+                aligned[c] = Some(Channel {
+                    extrapolation: ch_opt.map_or(fallback_extrap, |ch| ch.extrapolation),
+                    keys,
+                });
             }
             for c in 0..4 {
                 if let Some(ch) = &aligned[c] {
@@ -166,25 +180,44 @@ fn wrap_time(
     v_first: f64,
     v_last: f64,
     mode: Extrapolation,
-) -> (f64, f64) {
+) -> Result<(f64, f64), Error> {
     if time >= t_first && time <= t_last {
-        return (time, 0.0);
+        return Ok((time, 0.0));
     }
     match mode {
-        Extrapolation::Hold => (time.clamp(t_first, t_last), 0.0),
+        Extrapolation::Hold => Ok((time.clamp(t_first, t_last), 0.0)),
         Extrapolation::Cycle | Extrapolation::CycleOffset => {
             let period = t_last - t_first;
-            if period <= 0.0 {
-                return (t_first, 0.0);
+            if !period.is_finite() {
+                return Err(Error::new(
+                    Code::AnimValueNotFinite,
+                    "/time",
+                    "channel period overflows finite f64 range",
+                ));
             }
-            let cycles = libm::floor((time - t_first) / period);
+            if period <= 0.0 {
+                return Ok((t_first, 0.0));
+            }
+            let delta = time - t_first;
+            let cycles = libm::floor(delta / period);
             let wrapped = (time - cycles * period).clamp(t_first, t_last);
             let offset = if mode == Extrapolation::CycleOffset {
                 cycles * (v_last - v_first)
             } else {
                 0.0
             };
-            (wrapped, offset)
+            if !delta.is_finite()
+                || !cycles.is_finite()
+                || !wrapped.is_finite()
+                || !offset.is_finite()
+            {
+                return Err(Error::new(
+                    Code::AnimValueNotFinite,
+                    "/time",
+                    "cyclic extrapolation produced a non-finite value",
+                ));
+            }
+            Ok((wrapped, offset))
         }
     }
 }
@@ -198,6 +231,13 @@ fn eval_segment(
     let k0 = &keys[left_idx];
     let k1 = &keys[right_idx];
     let seg_dt = k1.time - k0.time;
+    if !seg_dt.is_finite() {
+        return Err(Error::new(
+            Code::AnimValueNotFinite,
+            "/time",
+            "segment duration overflows finite f64 range",
+        ));
+    }
     if seg_dt <= 0.0 {
         return Ok(k0.value);
     }
@@ -523,7 +563,7 @@ mod tests {
         assert_eq!(sample_channel(&zero_span, 5.0).unwrap(), Some(3.0));
         assert_eq!(eval_segment(&zero_span.keys, 0, 1, 1.0).unwrap(), 3.0);
         assert_eq!(
-            wrap_time(5.0, 1.0, 1.0, 3.0, 9.0, Extrapolation::Cycle),
+            wrap_time(5.0, 1.0, 1.0, 3.0, 9.0, Extrapolation::Cycle).unwrap(),
             (1.0, 0.0)
         );
         // Auto-tangent when surrounding keys share identical timestamp.
@@ -586,9 +626,12 @@ mod tests {
                 kf(1.0, 0.0, Interpolation::Linear),
             ],
         };
-        let q_flip =
-            sample_quaternion([None, None, Some(&ch_z), Some(&ch_w)], [0.0, 0.0, 0.0, 1.0], 0.75)
-                .unwrap();
+        let q_flip = sample_quaternion(
+            [None, None, Some(&ch_z), Some(&ch_w)],
+            [0.0, 0.0, 0.0, 1.0],
+            0.75,
+        )
+        .unwrap();
         // Flipping k1 from w=-1, dv_in=-3 to w=+1, dv_in=+3 keeps curve strictly below 1.0 at t=0.75;
         // without negating dv_in, w overshoots > 1.0 (unaligned slope) relative to resting norm.
         let q_aligned = sample_quaternion(
@@ -621,7 +664,10 @@ mod tests {
         )
         .unwrap();
         for c in 0..4 {
-            assert!((q_flip[c] - q_aligned[c]).abs() < 1e-12, "c={c} {q_flip:?} vs {q_aligned:?}");
+            assert!(
+                (q_flip[c] - q_aligned[c]).abs() < 1e-12,
+                "c={c} {q_flip:?} vs {q_aligned:?}"
+            );
         }
         // Directly verify un-normalized scalar flip uses negated dv:
         let ch_x = Channel {
@@ -650,9 +696,12 @@ mod tests {
                 kf(1.0, -0.8, Interpolation::Linear),
             ],
         };
-        let q_tan =
-            sample_quaternion([Some(&ch_x), None, None, Some(&ch_w2)], [0.0, 0.0, 0.0, 1.0], 0.75)
-                .unwrap();
+        let q_tan = sample_quaternion(
+            [Some(&ch_x), None, None, Some(&ch_w2)],
+            [0.0, 0.0, 0.0, 1.0],
+            0.75,
+        )
+        .unwrap();
         // With flipped k1: x(0)=0 -> x(1)=+0.6, dv_in=+1.8, so P2x = 0.6 - 1.8 = -1.2 (same as non-flipped!).
         let ch_x_pos = Channel {
             extrapolation: Extrapolation::Hold,

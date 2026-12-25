@@ -5,6 +5,7 @@ use crate::eval::sample_scene;
 use formora_core::anim::{
     Action, Driver, Extrapolation, Interpolation, Keyframe, MAX_EXPRESSION_CHARS, MAX_FPS,
     MAX_KEYS_PER_CHANNEL, MIN_FPS, check_rotation_mode_conflict, default_fps, resolve_target,
+    valid_var_name,
 };
 use formora_core::error::{Code, Error, quoted};
 use formora_core::operation::{
@@ -637,6 +638,14 @@ fn driver_set(cx: &mut EditContext, input: DriverSetInput) -> Result<DriverResul
     }
     let mut resolved_vars = BTreeMap::new();
     for (name, var_ptr) in &input.variables {
+        if !valid_var_name(name) {
+            return Err(Error::new(
+                Code::InputInvalid,
+                "/variables",
+                format!("invalid driver variable name {}", quoted(name)),
+            )
+            .hint("use an identifier matching [A-Za-z_][A-Za-z0-9_]*"));
+        }
         let var_target = resolve_target(scene, &format!("/variables/{name}"), var_ptr)?;
         resolved_vars.insert(name.clone(), var_target.pointer());
     }
