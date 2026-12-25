@@ -1636,7 +1636,7 @@ fn a_picture_has_a_bounded_size_and_never_replaces_a_file_unasked() {
         assert_eq!(render("render.glb", glb("a.png")), "render.unavailable");
         return;
     }
-    for size in [15, 4097] {
+    for size in [15, 8193] {
         let input = json!({"output": "a.png", "width": size});
         assert_eq!(render("render.image", input), "render.size_limit");
     }

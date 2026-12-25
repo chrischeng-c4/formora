@@ -1,13 +1,21 @@
 //! Layers 2 & 3 of the unified rendering core: GPU resources, centralized pipeline creation,
 //! adapter discovery, and the `Rgba16Float` HDR pass graph.
+#[cfg(feature = "preview")]
 use super::extract::{ExtractedLight, ExtractedScene, ExtractedVertex, split_vertex_ranges};
-use super::{HDR_BLIT_SHADER, INTERNAL_HDR_FORMAT_NAME, SUPPORTED_PASSES, UNIFIED_SHADER};
-use crate::cpu_raster::{MAX_IMAGE_SIDE, RasterBuffer, RenderCamera, RenderPass, RenderScene};
+#[cfg(feature = "preview")]
+use super::{HDR_BLIT_SHADER, UNIFIED_SHADER};
+use super::{INTERNAL_HDR_FORMAT_NAME, SUPPORTED_PASSES};
+use crate::cpu_raster::MAX_IMAGE_SIDE;
+#[cfg(feature = "preview")]
+use crate::cpu_raster::{RasterBuffer, RenderCamera, RenderPass, RenderScene};
 use bytemuck::{Pod, Zeroable};
+#[cfg(feature = "preview")]
 use formora_core::error::{Code, Error};
+#[cfg(feature = "preview")]
 use formora_core::operation::Result;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "preview")]
 use wgpu::util::DeviceExt;
 
 /// Internal HDR render-target format used by the unified pass graph.
@@ -117,6 +125,7 @@ pub struct UnifiedUniforms {
     pub light_dir: [f32; 4],
 }
 
+#[cfg(feature = "preview")]
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct BlitParams {
@@ -125,6 +134,7 @@ struct BlitParams {
 
 /// Unified offscreen GPU renderer with internal `Rgba16Float` HDR pass graph and automatic
 /// triangle-aligned vertex buffer batching.
+#[cfg(feature = "preview")]
 pub struct UnifiedRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -136,6 +146,7 @@ pub struct UnifiedRenderer {
     buffer_chunk_limit: u64,
 }
 
+#[cfg(feature = "preview")]
 impl UnifiedRenderer {
     /// Acquire a GPU adapter from primary backends and build the unified pass pipelines.
     /// Returns `Code::RenderNoAdapter` if no adapter is available.
@@ -660,7 +671,7 @@ impl UnifiedRenderer {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "preview"))]
 mod tests {
     use super::*;
     use crate::core::extract::build_ortho_camera;
