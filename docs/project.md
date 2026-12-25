@@ -165,7 +165,7 @@ A writer locks `.lock` from its read to its save. If another process has it, an 
 Every command releases the lock at its end, and the system does if it crashes.
 
 Reading takes no lock and writes no file. During a save it sees the project before or after it, never a part of each.
-A dry run is a read.
+A dry run is a read. For a long-running server with parallel reads and serialized writes, see [serve](serve.md).
 
 A save has this order:
 
