@@ -1,6 +1,6 @@
 //! The evaluated scene and its evaluators, as docs/evaluated-scene.md describes them.
 use formora_core::error::{Code, Error};
-use formora_core::evaluated::{Evaluator, MAX_INSTANCED_ELEMENTS, Particles, Stage};
+use formora_core::evaluated::{Evaluator, MAX_INSTANCED_ELEMENTS, Particles, Stage, Volume};
 use formora_core::operation::{Project, RegistrationError, Registry, Result};
 use formora_core::project::call;
 use formora_core::scene::Scene;
@@ -375,4 +375,128 @@ fn evaluation_does_not_change_the_project() {
     assert!(scene == authored);
     assert!(fs::read(project.join("project.json")).unwrap() == before);
     let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn copies_share_their_entity_name() {
+    let registry = registry();
+    let mut scene = nested(&registry);
+    apply(
+        &registry,
+        &mut scene,
+        "scene.rename",
+        json!({"id": "chair", "name": "A very long dining chair name"}),
+    );
+    let evaluated = registry.evaluate(&scene).unwrap();
+    let own = &evaluated.elements["chair"].name;
+    let copy = &evaluated.elements["copy/chair"].name;
+    let deep = &evaluated.elements["house1/copy/chair"].name;
+    assert_eq!(&**own, "A very long dining chair name");
+    assert_eq!(own.as_ptr(), copy.as_ptr());
+    assert_eq!(own.as_ptr(), deep.as_ptr());
+}
+
+#[test]
+fn world_bounds_refuses_non_finite_coordinates() {
+    let registry = registry();
+    let mut scene = Scene::default();
+    batch(
+        &registry,
+        &mut scene,
+        vec![create(
+            "huge",
+            "cube",
+            json!({"size": [1e308, 1.0, 1.0], "translation": [1.5e308, 0.0, 0.0]}),
+        )],
+    );
+    let evaluated = registry.evaluate(&scene).unwrap();
+    let error = evaluated.world_bounds("huge").unwrap_err();
+    assert_eq!(error.code, Code::SceneInvalid, "{error}");
+
+    let mut mesh_scene = Scene::default();
+    let asset = json!({
+        "vertices": {"a": [1e200, 0.0, 0.0], "b": [0.0, 1.0, 0.0], "c": [0.0, 0.0, 1.0]},
+        "triangles": {"t0": {"vertices": ["a", "b", "c"]}},
+        "material_slots": []
+    });
+    let command = serde_json::from_value::<formora_core::scene::Command>(json!(
+        {"operation": "set_mesh_asset", "id": "far", "asset": asset}
+    ))
+    .unwrap();
+    command.apply(&mut mesh_scene).unwrap();
+    apply(
+        &registry,
+        &mut mesh_scene,
+        "scene.create",
+        json!({"id": "part", "kind": "mesh", "mesh": "far", "scale": [1e200, 1.0, 1.0]}),
+    );
+    let evaluated = registry.evaluate(&mesh_scene).unwrap();
+    let error = evaluated.world_bounds("part").unwrap_err();
+    assert_eq!(error.code, Code::SceneInvalid, "{error}");
+}
+
+#[test]
+fn volume_holds_previous_world_placement() {
+    let identity = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let volume = Volume {
+        world: identity,
+        previous_world: Some(identity),
+    };
+    assert_eq!(volume.previous_world, Some(identity));
+}
+
+#[test]
+fn hidden_parent_keeps_visible_child_and_hidden_outer_instance_hides_nested_copies() {
+    let registry = registry();
+    let mut scene = nested(&registry);
+    batch(
+        &registry,
+        &mut scene,
+        vec![
+            create(
+                "parent_box",
+                "cube",
+                json!({"translation": [2.0, 0.0, 0.0]}),
+            ),
+            create(
+                "child_box",
+                "cube",
+                json!({"parent": "parent_box", "translation": [0.0, 1.0, 0.0]}),
+            ),
+            step("collection.create", json!({"id": "off", "visible": false})),
+            step(
+                "collection.link",
+                json!({"id": "off", "add": ["parent_box", "house1"]}),
+            ),
+        ],
+    );
+    let evaluated = registry.evaluate(&scene).unwrap();
+    assert!(!evaluated.elements["parent_box"].visible);
+    assert!(evaluated.elements["child_box"].visible);
+    assert!(!evaluated.elements["house1"].visible);
+    assert!(!evaluated.elements["house1/copy"].visible);
+    assert!(!evaluated.elements["house1/copy/chair"].visible);
+    assert!(evaluated.elements["chair"].visible);
+    assert!(evaluated.elements["copy/chair"].visible);
+}
+
+#[test]
+fn copy_with_non_finite_placement_is_invalid() {
+    let registry = registry();
+    let mut scene = Scene::default();
+    let mut steps = vec![create("chair", "cube", json!({"translation": [1e308, 0.0, 0.0]}))];
+    steps.extend(collection("set", &["chair".into()]));
+    steps.push(create(
+        "copy",
+        "instance",
+        json!({"collection": "set", "translation": [1e308, 0.0, 0.0]}),
+    ));
+    batch(&registry, &mut scene, steps);
+    let error = registry.evaluate(&scene).unwrap_err();
+    assert_eq!(error.code, Code::SceneInvalid, "{error}");
 }
