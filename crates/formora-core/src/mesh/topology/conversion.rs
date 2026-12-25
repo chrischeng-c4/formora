@@ -38,6 +38,9 @@ struct OldFace<'a> {
 }
 
 fn uv_slices<T: AsRef<[[f64; 2]]>>(uvs: &BTreeMap<String, T>) -> BTreeMap<&str, &[[f64; 2]]> {
+    if uvs.is_empty() {
+        return BTreeMap::new();
+    }
     uvs.iter()
         .map(|(name, uvs)| (name.as_str(), uvs.as_ref()))
         .collect()
@@ -45,7 +48,8 @@ fn uv_slices<T: AsRef<[[f64; 2]]>>(uvs: &BTreeMap<String, T>) -> BTreeMap<&str, 
 
 /// Polygons, and then triangles.
 fn old_faces(asset: &MeshAsset) -> Vec<OldFace<'_>> {
-    let polygons = asset.polygons.iter().map(|(id, face)| OldFace {
+    let mut out = Vec::with_capacity(asset.polygons.len() + asset.triangles.len());
+    out.extend(asset.polygons.iter().map(|(id, face)| OldFace {
         id,
         vertices: &face.vertices,
         uvs: uv_slices(&face.uv_layers),
@@ -54,8 +58,9 @@ fn old_faces(asset: &MeshAsset) -> Vec<OldFace<'_>> {
         normal: face.normal,
         slot: face.material_slot,
         smooth: face.smooth,
-    });
-    let triangles = asset.triangles.iter().map(|(id, face)| OldFace {
+    }));
+    let has_smooth = !asset.smooth_triangles.is_empty();
+    out.extend(asset.triangles.iter().map(|(id, face)| OldFace {
         id,
         vertices: &face.vertices,
         uvs: uv_slices(&face.uv_layers),
@@ -63,9 +68,9 @@ fn old_faces(asset: &MeshAsset) -> Vec<OldFace<'_>> {
         colors: face.corner_colors.as_ref().map(|c| &c[..]),
         normal: None,
         slot: face.material_slot,
-        smooth: asset.smooth_triangles.contains(id),
-    });
-    polygons.chain(triangles).collect()
+        smooth: has_smooth && asset.smooth_triangles.contains(id),
+    }));
+    out
 }
 
 /// The layers of the new mesh.
@@ -108,10 +113,10 @@ impl Target {
         column: fn(Vec<[f64; N]>) -> Column,
         of: impl Fn(&'a OldFace<'a>) -> Option<&'a [[f64; N]]>,
     ) -> Result<()> {
-        let has: Vec<_> = faces.iter().map(|f| of(f).is_some()).collect();
-        if !has.contains(&true) {
+        if !faces.iter().any(|f| of(f).is_some()) {
             return Ok(());
         }
+        let has: Vec<_> = faces.iter().map(|f| of(f).is_some()).collect();
         let mut values = Vec::with_capacity(self.0.places(Domain::Corner));
         for face in faces {
             match of(face) {
@@ -136,14 +141,22 @@ impl Mesh {
         if let Err(error) = asset.validate() {
             return fail(ErrorCode::InvalidAsset, error.to_string());
         }
+        Self::from_validated_asset(asset)
+    }
+
+    /// Converts an asset that has already passed [`MeshAsset::validate`].
+    pub(crate) fn from_validated_asset(asset: &MeshAsset) -> Result<(Self, AssetRest)> {
         let faces = old_faces(asset);
         let corners = faces.iter().map(|f| f.vertices.len()).sum();
         let (vertices, edges) = (asset.vertices.len(), asset.edges.len());
         check_counts(vertices, edges, faces.len(), corners)?;
 
-        let places: BTreeMap<&str, u32> =
-            asset.vertices.keys().map(String::as_str).zip(0..).collect();
-        let place = |id: &String| places[id.as_str()];
+        let vertex_ids: Vec<&str> = asset.vertices.keys().map(String::as_str).collect();
+        let place = |id: &String| {
+            vertex_ids
+                .binary_search(&id.as_str())
+                .expect("the asset was validated") as u32
+        };
         let mesh = Self::connect(
             asset.vertices.values().copied().collect(),
             asset
@@ -163,7 +176,8 @@ impl Mesh {
         check_counts(vertices, all_edges, faces.len(), corners)?;
 
         let polygons = asset.polygons.len();
-        let renamed = |i: usize| i >= polygons && asset.polygons.contains_key(faces[i].id);
+        let renamed =
+            |i: usize| polygons > 0 && i >= polygons && asset.polygons.contains_key(faces[i].id);
         let ids = [
             Ids::from_texts(
                 Domain::Vertex,
@@ -187,10 +201,13 @@ impl Mesh {
         }
 
         let mut target = Target(mesh);
-        let uv_names: BTreeSet<&str> = faces.iter().flat_map(|f| f.uvs.keys().copied()).collect();
-        for name in uv_names {
-            let layer = format!("uv:{name}");
-            target.optional(&layer, &faces, Column::Vec2, |f| f.uvs.get(name).copied())?;
+        if faces.iter().any(|f| !f.uvs.is_empty()) {
+            let uv_names: BTreeSet<&str> =
+                faces.iter().flat_map(|f| f.uvs.keys().copied()).collect();
+            for name in uv_names {
+                let layer = format!("uv:{name}");
+                target.optional(&layer, &faces, Column::Vec2, |f| f.uvs.get(name).copied())?;
+            }
         }
         target.optional("normal", &faces, Column::Vec3, |f| f.normals)?;
         target.optional("color", &faces, Column::Vec4, |f| f.colors)?;
@@ -209,20 +226,28 @@ impl Mesh {
                 .0
                 .insert_layer("material_slot", Domain::Face, slots)?;
         }
-        let smooth = faces.iter().map(|f| f.smooth).collect();
-        target.flags("smooth", Domain::Face, smooth)?;
-        let triangle = (0..faces.len()).map(|i| i >= polygons).collect();
-        target.flags("triangle", Domain::Face, triangle)?;
-        let implied = (0..all_edges).map(|i| i >= edges).collect();
-        target.flags("implied", Domain::Edge, implied)?;
-        let mut seams: Vec<_> = asset
-            .edges
-            .keys()
-            .map(|e| asset.edge_seams.contains(e))
-            .collect();
-        seams.resize(all_edges, false);
-        target.flags("seam", Domain::Edge, seams)?;
-        if (0..faces.len()).any(renamed) {
+        if faces.iter().any(|f| f.smooth) {
+            let smooth = faces.iter().map(|f| f.smooth).collect();
+            target.flags("smooth", Domain::Face, smooth)?;
+        }
+        if polygons < faces.len() {
+            let triangle = (0..faces.len()).map(|i| i >= polygons).collect();
+            target.flags("triangle", Domain::Face, triangle)?;
+        }
+        if all_edges > edges {
+            let implied = (0..all_edges).map(|i| i >= edges).collect();
+            target.flags("implied", Domain::Edge, implied)?;
+        }
+        if !asset.edge_seams.is_empty() {
+            let mut seams: Vec<_> = asset
+                .edges
+                .keys()
+                .map(|e| asset.edge_seams.contains(e))
+                .collect();
+            seams.resize(all_edges, false);
+            target.flags("seam", Domain::Edge, seams)?;
+        }
+        if polygons > 0 && (polygons..faces.len()).any(renamed) {
             let mut texts = Texts::new(faces.len());
             for i in (0..faces.len()).filter(|i| renamed(*i)) {
                 let number = texts.number(faces[i].id);
