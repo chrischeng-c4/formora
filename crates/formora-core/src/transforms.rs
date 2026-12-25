@@ -330,7 +330,7 @@ pub fn local_matrix(transform: &Transform) -> Result<DMat4> {
 /// Translation, rotation and scale that give `matrix`, if any do. A shear is lost, so compare
 /// the matrix of the result. A scale takes the sign that `like` has on its axis, unless the
 /// matrix needs a mirror that `like` does not have.
-pub(crate) fn decompose(matrix: DMat4, like: DVec3) -> (DVec3, DQuat, DVec3) {
+pub fn decompose(matrix: DMat4, like: DVec3) -> (DVec3, DQuat, DVec3) {
     let columns = [matrix.x_axis, matrix.y_axis, matrix.z_axis].map(|c| c.truncate());
     let like = like.to_array();
     let direction = |i: usize| columns[i] * if like[i] < 0.0 { -1.0 } else { 1.0 };

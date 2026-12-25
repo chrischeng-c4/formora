@@ -6,6 +6,7 @@ mod data;
 mod error;
 mod fields;
 mod joints;
+pub mod operations;
 mod query;
 mod snapshot;
 mod tree;
@@ -14,7 +15,7 @@ mod world;
 pub use data::*;
 pub use error::{Code, Error, Result};
 pub use query::{Filter, Hit, PointHit};
-pub use world::{BodyState, Contact, Event, EventKind, World};
+pub use world::{BodyState, Contact, Event, EventKind, Simulator, World};
 
 /// Compiles and runs the example of the page.
 #[cfg(doctest)]

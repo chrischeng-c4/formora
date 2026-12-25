@@ -998,7 +998,7 @@ const WARNINGS: [&str; 6] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 9] = [
+const NOT_RUN: [&str; 13] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -1017,6 +1017,11 @@ const NOT_RUN: [&str; 9] = [
     "mesh.invalid_edit",
     "mesh.invalid_encoding",
     "mesh.unsupported_version",
+    // Library-only physics codes (covered by crates/formora-physics/tests/).
+    "physics.body_exists",
+    "physics.snapshot_invalid",
+    "physics.snapshot_unsupported",
+    "physics.wrong_kind",
 ];
 
 #[derive(Default)]
@@ -1530,6 +1535,72 @@ fn model_failures(table: &mut Table) {
     }
 }
 
+/// The physics codes that operations return.
+fn physics_failures(table: &mut Table) {
+    let room = Workspace::room();
+    table.run(
+        "physics.entity_not_found",
+        &room,
+        "physics.body_set",
+        &json!({"entity": "ghost", "kind": "dynamic"}),
+    );
+    table.run(
+        "physics.body_not_found",
+        &room,
+        "physics.collider_set",
+        &json!({"entity": "floor", "shape": {"type": "sphere", "radius": 0.5}}),
+    );
+    table.run(
+        "physics.invalid_value",
+        &room,
+        "physics.body_set",
+        &json!({"entity": "floor", "kind": "dynamic", "mass": -1.0}),
+    );
+    table.run(
+        "physics.limit_exceeded",
+        &room,
+        "physics.simulate",
+        &json!({"frames": 100_001}),
+    );
+    table.run(
+        "physics.joint_not_found",
+        &room,
+        "physics.joint_set",
+        &json!({"id": "ghost", "remove": true}),
+    );
+    table.run(
+        "physics.field_not_found",
+        &room,
+        "physics.field_set",
+        &json!({"id": "ghost", "remove": true}),
+    );
+    room.call(
+        "physics.body_set",
+        &json!({"entity": "floor", "kind": "dynamic"}),
+        &[],
+        0,
+    );
+    table.run(
+        "physics.dynamic_trimesh",
+        &room,
+        "physics.collider_set",
+        &json!({
+            "entity": "floor",
+            "shape": {
+                "type": "trimesh",
+                "vertices": [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                "triangles": [[0, 1, 2]]
+            }
+        }),
+    );
+    table.run(
+        "physics.joint_invalid",
+        &room,
+        "physics.joint_set",
+        &json!({"id": "self", "type": "fixed", "a": "floor", "b": "floor"}),
+    );
+}
+
 /// The codes of the contract of a call.
 fn call_failures(table: &mut Table) {
     let room = Workspace::room();
@@ -1598,6 +1669,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     render_failures(&mut table);
     material_failures(&mut table);
     model_failures(&mut table);
+    physics_failures(&mut table);
     call_failures(&mut table);
     let mut covered = table.0;
     covered.extend(WARNINGS.iter().chain(&NOT_RUN).map(ToString::to_string));

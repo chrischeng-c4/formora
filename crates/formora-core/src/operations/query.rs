@@ -681,6 +681,13 @@ fn referred<'a>(scene: &'a Scene, of: KindOf, text: &str) -> Result<BTreeSet<&'a
             }
             Some(Referrer::Door(id))
         }
+        Some(("physics_joint", id)) if !id.is_empty() => {
+            if !scene.physics_joints.contains_key(id) {
+                let message = format!("there is no physics joint {}", quoted(id));
+                return Err(Error::new(Code::PhysicsJointNotFound, PATH, message));
+            }
+            Some(Referrer::PhysicsJoint(id))
+        }
         Some(("annotation", index)) => index
             .parse()
             .ok()
@@ -691,7 +698,7 @@ fn referred<'a>(scene: &'a Scene, of: KindOf, text: &str) -> Result<BTreeSet<&'a
     let Some(wanted) = wanted else {
         let message = format!("{} names no referrer", quoted(text));
         return Err(invalid(PATH, message).hint(
-            "use entity/ID, mesh/ID, collection/ID, door/ID, annotation/N or active_camera",
+            "use entity/ID, mesh/ID, collection/ID, door/ID, physics_joint/ID, annotation/N or active_camera",
         ));
     };
     let target = of.named();

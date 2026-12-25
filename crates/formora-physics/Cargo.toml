@@ -8,10 +8,15 @@ license.workspace = true
 description = "Rigid bodies, joints and spatial queries of Formora"
 
 [dependencies]
+formora-core.workspace = true
+formora-mesh.workspace = true
+glam.workspace = true
 libm.workspace = true
 rapier3d-f64.workspace = true
 rmp-serde.workspace = true
+schemars.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]

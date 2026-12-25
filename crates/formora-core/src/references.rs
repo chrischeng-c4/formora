@@ -12,6 +12,7 @@ pub(crate) enum Referrer<'a> {
     Mesh(&'a str),
     Collection(&'a str),
     Door(&'a str),
+    PhysicsJoint(&'a str),
     /// The position in `annotations`.
     Annotation(usize),
     ActiveCamera,
@@ -25,6 +26,7 @@ impl fmt::Display for Referrer<'_> {
             Self::Mesh(id) => write!(f, "mesh/{id}"),
             Self::Collection(id) => write!(f, "collection/{id}"),
             Self::Door(id) => write!(f, "door/{id}"),
+            Self::PhysicsJoint(id) => write!(f, "physics_joint/{id}"),
             Self::Annotation(index) => write!(f, "annotation/{index}"),
             Self::ActiveCamera => f.write_str("active_camera"),
         }
@@ -83,6 +85,10 @@ macro_rules! references {
         }
         for (id, door) in $scene.doors.$iter() {
             $visit(Referrer::Door(id), Named::Entity, & $($mutable)? door.entity);
+        }
+        for (id, joint) in $scene.physics_joints.$iter() {
+            $visit(Referrer::PhysicsJoint(id), Named::Entity, & $($mutable)? joint.a);
+            $visit(Referrer::PhysicsJoint(id), Named::Entity, & $($mutable)? joint.b);
         }
         for (index, annotation) in $scene.annotations.$iter().enumerate() {
             if let Some(entity) = & $($mutable)? annotation.entity {

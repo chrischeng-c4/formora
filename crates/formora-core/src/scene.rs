@@ -3,6 +3,7 @@ use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::json::pointer;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::operation;
+use crate::physics::{PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint};
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};
 use schemars::JsonSchema;
@@ -206,6 +207,30 @@ pub struct Scene {
     pub collections: BTreeMap<String, Collection>,
     #[serde(deserialize_with = "unique_map")]
     pub doors: BTreeMap<String, Door>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub physics_bodies: BTreeMap<String, PhysicsBody>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub physics_colliders: BTreeMap<String, PhysicsCollider>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub physics_joints: BTreeMap<String, PhysicsJoint>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub physics_fields: BTreeMap<String, PhysicsField>,
     pub active_camera: Option<String>,
     pub annotations: Vec<Annotation>,
     /// Editor state of the source program. Formora keeps it and does not use it.
@@ -291,6 +316,10 @@ impl Default for Scene {
             mesh_assets: BTreeMap::new(),
             collections: BTreeMap::new(),
             doors: BTreeMap::new(),
+            physics_bodies: BTreeMap::new(),
+            physics_colliders: BTreeMap::new(),
+            physics_joints: BTreeMap::new(),
+            physics_fields: BTreeMap::new(),
             active_camera: None,
             annotations: Vec::new(),
             authoring_context: None,
@@ -558,6 +587,7 @@ impl Scene {
                 return fail("invalid annotation");
             }
         }
+        crate::physics::validate(self)?;
         instances::check(self)
     }
 
@@ -834,6 +864,8 @@ pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
     for collection in scene.collections.values_mut() {
         collection.entities.remove(id);
     }
+    scene.physics_bodies.remove(id);
+    scene.physics_colliders.remove(id);
     forget_placement(&mut scene.object_context, id);
     true
 }
