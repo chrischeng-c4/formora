@@ -78,7 +78,9 @@ links the export fails with `usd.write_failed`; with `overwrite` it works there.
 The export writes the [evaluated scene](evaluated-scene.md). An instance is written as plain geometry: below the `Xform` of the
 instance is an `Xform` named `Instance`, which has one `Xform` for each copy, named after the member, with the placement of the member.
 A nested instance has its own `Instance`. No USD instancing is used. The counts count each copy as an entity.
-With `ids`, an instance is written with its copies, also if its collection has no selected entity.
+The `formora:id` of a copy is its ID in the evaluated scene, for example `copy/chair`, and its `formora:name` that of the member.
+With `ids`, an instance is written with its copies, also if its collection has no selected entity, and with the
+meshes and materials that they use.
 
 A [hidden](scene.md#visibility) entity has `token visibility = "invisible"` on its `Geometry`, `Camera` or `Light` prim, and not on its
 `Xform`, because USD would pass that on to the children. Collections themselves are not written: a scene with
@@ -108,7 +110,7 @@ to `float`, as the USD schemas require.
 ```
 
 A prim name is the ID itself if the ID is a valid USD identifier (a letter or `_`, then letters,
-digits and `_`), does not start with `id_`, and is not `Materials`, `Geometry`, `Camera` or `Light`.
+digits and `_`), does not start with `id_`, and is not `Materials`, `Geometry`, `Camera`, `Light` or `Instance`.
 Otherwise the name is `id_` and then the bytes of the ID in lowercase hexadecimal: `a-b` becomes
 `id_612d62`. Two IDs never give the same name.
 

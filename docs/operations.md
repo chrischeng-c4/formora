@@ -212,7 +212,7 @@ The reference lists those that work.
 |---|---|---|
 | `batch` | `batch.run` | now |
 | `undo`, `redo` | `history.undo`, `history.redo` | now |
-| `query` | `scene.query` | #128 |
+| `query` | `scene.query` | now |
 | `validate` | `validate.run` | #129 |
 | `serve` | `serve.run` | #131 |
 
@@ -289,11 +289,12 @@ The result of `scene.inspect` and `scene.diagnose` is the document that the [old
 | Field | Default | Meaning |
 |---|---|---|
 | `id` | required | 1 to 128 of `A-Z a-z 0-9 _ -` |
-| `kind` | required | `empty`, `cube`, `plane`, `mesh`, `camera` or `light` |
+| `kind` | required | `empty`, `cube`, `plane`, `mesh`, `camera`, `light` or `instance` |
 | `name` | the ID | Text for people |
 | `parent` | none | An entity ID. The placement is relative to it. |
 | `size` | 1 for each side | `cube`: x, y, z. `plane`: x, y. Metres, above 0. |
 | `mesh` | required for `mesh` | A mesh asset ID |
+| `collection` | required for `instance` | The [collection](scene.md#collections-and-instances) that the instance shows |
 | `material` | none | A material ID, for `cube`, `plane` and `mesh` |
 | `vertical_fov_degrees`, `near`, `far` | 60, 0.1, 1000 | For `camera`: degrees above 0 and below 180, and metres |
 | `color`, `intensity` | 1,1,1 and 100 | For `light`: linear RGB from 0, and the strength from 0 |

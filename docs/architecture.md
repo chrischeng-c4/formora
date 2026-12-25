@@ -108,6 +108,7 @@ Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib)
 | `command_line` | `formora` | The commands made from the registry. Only a frontend parses arguments. |
 | `files` | `formora-core` | Whether two paths are one file. Every writer of an output needs it. |
 | `json`, `transforms`, `scene_store` | `formora-core` | Every crate reads scenes, places entities and refuses duplicate keys. `json` also holds `Flag`, a JSON boolean with one permitted value. |
+| `evaluated` | `formora-core` | [The evaluated scene](evaluated-scene.md). Each crate registers its evaluators, and the renderer and the exporters read the result. |
 | `scene` | `formora-core` | The document, its validation, commands and undo |
 | `mesh`: `MeshAsset`, its parts, `mesh::editing`, validation | `formora-core` | A scene contains them. `mesh::editing` is stored selection data, not an algorithm. |
 | `mesh::topology`: `Mesh`, its edits, layers, encoding and conversion | `formora-core` | [Scenes will contain it](mesh.md). An edit must keep the private links between elements correct. |
