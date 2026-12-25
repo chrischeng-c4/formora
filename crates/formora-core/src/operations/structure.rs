@@ -336,6 +336,28 @@ pub(super) fn duplicate(cx: &mut EditContext, input: Duplicate) -> Result<Duplic
         let copies: Vec<_> = members.filter_map(|id| ids.get(id).cloned()).collect();
         collection.entities.extend(copies);
     }
+    let body_copies: Vec<_> = ids
+        .iter()
+        .filter_map(|(old, new)| {
+            scene
+                .physics_bodies
+                .get(old)
+                .cloned()
+                .map(|b| (new.clone(), b))
+        })
+        .collect();
+    scene.physics_bodies.extend(body_copies);
+    let collider_copies: Vec<_> = ids
+        .iter()
+        .filter_map(|(old, new)| {
+            scene
+                .physics_colliders
+                .get(old)
+                .cloned()
+                .map(|c| (new.clone(), c))
+        })
+        .collect();
+    scene.physics_colliders.extend(collider_copies);
     if let Some(states) = object_states(&mut scene.object_context) {
         for (old, new) in &ids {
             // State that was left over under the new ID would move the copy.

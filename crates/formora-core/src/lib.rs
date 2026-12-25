@@ -13,6 +13,7 @@ pub mod json;
 pub mod mesh;
 pub mod operation;
 pub mod operations;
+pub mod physics;
 pub mod project;
 mod references;
 pub mod scene;

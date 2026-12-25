@@ -139,20 +139,26 @@ fn add_box(
     restitution: f64,
 ) {
     ws.batch(json!([
-        step("scene.create", json!({
-            "id": id,
-            "kind": "cube",
-            "size": [half_extents[0] * 2.0, half_extents[1] * 2.0, half_extents[2] * 2.0],
-            "translation": pos,
-            "rotation": rot,
-        })),
+        step(
+            "scene.create",
+            json!({
+                "id": id,
+                "kind": "cube",
+                "size": [half_extents[0] * 2.0, half_extents[1] * 2.0, half_extents[2] * 2.0],
+                "translation": pos,
+                "rotation": rot,
+            })
+        ),
         step("physics.body_set", json!({"entity": id, "kind": kind})),
-        step("physics.collider_set", json!({
-            "entity": id,
-            "shape": {"type": "box", "half_extents": half_extents},
-            "friction": friction,
-            "restitution": restitution,
-        })),
+        step(
+            "physics.collider_set",
+            json!({
+                "entity": id,
+                "shape": {"type": "box", "half_extents": half_extents},
+                "friction": friction,
+                "restitution": restitution,
+            })
+        ),
     ]));
 }
 
@@ -202,9 +208,16 @@ fn criterion_1_free_fall_60_frames_matches_analytic() {
     let before = ws.project_bytes();
     let (code, res) = simulate_cli(&ws, &["--frames", "60", "--ids", "ball", "--seed", "1"]);
     assert_eq!(code, 0, "{res}");
-    assert_eq!(before, ws.project_bytes(), "simulate must not mutate project");
+    assert_eq!(
+        before,
+        ws.project_bytes(),
+        "simulate must not mutate project"
+    );
     let z = body_state(&res, "ball")["position"][2].as_f64().unwrap();
-    assert!((z - 5.095).abs() < 0.1, "free fall z={z}, expected 5.095+-0.1");
+    assert!(
+        (z - 5.095).abs() < 0.1,
+        "free fall z={z}, expected 5.095+-0.1"
+    );
 }
 
 #[test]
@@ -235,7 +248,9 @@ fn criterion_2_unit_cube_comes_to_rest_on_floor() {
     assert!((z - 0.5).abs() <= 0.005, "rest z={z}, expected 0.5+-0.005");
     assert!(speed < 0.01, "rest speed={speed}, expected < 0.01");
     assert!(
-        res["result"]["contacts"].as_array().is_some_and(|c| !c.is_empty()),
+        res["result"]["contacts"]
+            .as_array()
+            .is_some_and(|c| !c.is_empty()),
         "expected contacts when resting: {res}"
     );
 }
@@ -251,8 +266,26 @@ fn criterion_3_incline_friction_static_and_sliding() {
 
     let travel = |friction: f64| -> f64 {
         let ws = Workspace::new();
-        add_box(&ws, "ramp", ramp_pos, rot, "static", [10.0, 2.0, 0.5], friction, 0.0);
-        add_box(&ws, "sled", start, rot, "dynamic", [0.5, 0.5, 0.5], friction, 0.0);
+        add_box(
+            &ws,
+            "ramp",
+            ramp_pos,
+            rot,
+            "static",
+            [10.0, 2.0, 0.5],
+            friction,
+            0.0,
+        );
+        add_box(
+            &ws,
+            "sled",
+            start,
+            rot,
+            "dynamic",
+            [0.5, 0.5, 0.5],
+            friction,
+            0.0,
+        );
         let res = ws.op(
             "physics.simulate",
             json!({"frames": 120, "ids": ["sled"], "substeps": 4}),
@@ -281,18 +314,37 @@ fn criterion_4_pendulum_period_matches_analytic() {
     let angle = 5.0_f64.to_radians();
     let bob_pos = [angle.sin(), 0.0, -angle.cos()];
     ws.batch(json!([
-        step("scene.create", json!({"id": "pivot", "kind": "empty", "translation": [0.0, 0.0, 0.0]})),
-        step("physics.body_set", json!({"entity": "pivot", "kind": "static"})),
-        step("scene.create", json!({"id": "bob", "kind": "empty", "translation": bob_pos})),
-        step("physics.body_set", json!({"entity": "bob", "kind": "dynamic", "mass": 1.0, "can_sleep": false})),
-        step("physics.joint_set", json!({
-            "id": "rod",
-            "type": "hinge",
-            "a": "pivot",
-            "b": "bob",
-            "anchor": [0.0, 0.0, 0.0],
-            "axis": [0.0, 1.0, 0.0],
-        })),
+        step(
+            "scene.create",
+            json!({"id": "pivot", "kind": "empty", "translation": [0.0, 0.0, 0.0]})
+        ),
+        step(
+            "physics.body_set",
+            json!({"entity": "pivot", "kind": "static"})
+        ),
+        step(
+            "scene.create",
+            json!({"id": "bob", "kind": "empty", "translation": bob_pos})
+        ),
+        step(
+            "physics.body_set",
+            json!({"entity": "bob", "kind": "dynamic"})
+        ),
+        step(
+            "physics.collider_set",
+            json!({"entity": "bob", "shape": {"type": "sphere", "radius": 0.05}})
+        ),
+        step(
+            "physics.joint_set",
+            json!({
+                "id": "rod",
+                "type": "hinge",
+                "a": "pivot",
+                "b": "bob",
+                "anchor": [0.0, 0.0, 0.0],
+                "axis": [0.0, 1.0, 0.0],
+            })
+        ),
     ]));
     // Measure first full period by finding the first positive peak after crossing through negative x.
     // Step in fine increments by simulating increasing frame counts? Better: check at 120 Hz via substeps.
@@ -329,13 +381,22 @@ fn criterion_5_ball_restitution_0_8_bounce_height() {
     let ws = Workspace::new();
     add_floor(&ws, 0.5, 0.8);
     ws.batch(json!([
-        step("scene.create", json!({"id": "ball", "kind": "empty", "translation": [0.0, 0.0, 1.5]})),
-        step("physics.body_set", json!({"entity": "ball", "kind": "dynamic"})),
-        step("physics.collider_set", json!({
-            "entity": "ball",
-            "shape": {"type": "sphere", "radius": 0.5},
-            "restitution": 0.8,
-        })),
+        step(
+            "scene.create",
+            json!({"id": "ball", "kind": "empty", "translation": [0.0, 0.0, 1.5]})
+        ),
+        step(
+            "physics.body_set",
+            json!({"entity": "ball", "kind": "dynamic"})
+        ),
+        step(
+            "physics.collider_set",
+            json!({
+                "entity": "ball",
+                "shape": {"type": "sphere", "radius": 0.5},
+                "restitution": 0.8,
+            })
+        ),
     ]));
     // Ball drops 1 m (center 1.5 -> 0.5 in ~0.45 s), then bounces back up to ~1.14 m (height 0.64 m).
     let mut max_z = 0.0_f64;
@@ -393,18 +454,36 @@ fn criterion_6_raycast_unit_cube_exact_distance_and_normal() {
 fn criterion_7_two_hundred_boxes_bit_identical_across_two_processes() {
     let ws = Workspace::new();
     let mut ops = vec![
-        step("scene.create", json!({"id": "floor", "kind": "cube", "size": [40.0, 40.0, 1.0], "translation": [0.0, 0.0, -0.5]})),
-        step("physics.body_set", json!({"entity": "floor", "kind": "static"})),
-        step("physics.collider_set", json!({"entity": "floor", "shape": {"type": "box", "half_extents": [20.0, 20.0, 0.5]}})),
+        step(
+            "scene.create",
+            json!({"id": "floor", "kind": "cube", "size": [40.0, 40.0, 1.0], "translation": [0.0, 0.0, -0.5]}),
+        ),
+        step(
+            "physics.body_set",
+            json!({"entity": "floor", "kind": "static"}),
+        ),
+        step(
+            "physics.collider_set",
+            json!({"entity": "floor", "shape": {"type": "box", "half_extents": [20.0, 20.0, 0.5]}}),
+        ),
     ];
     for i in 0..200 {
         let id = format!("b{i:03}");
         let x = (i % 10) as f64 * 1.5 - 7.0;
         let y = ((i / 10) % 10) as f64 * 1.5 - 7.0;
         let z = (i / 100) as f64 * 2.0 + 1.5;
-        ops.push(step("scene.create", json!({"id": id, "kind": "cube", "translation": [x, y, z]})));
-        ops.push(step("physics.body_set", json!({"entity": id, "kind": "dynamic"})));
-        ops.push(step("physics.collider_set", json!({"entity": id, "shape": {"type": "box", "half_extents": [0.5, 0.5, 0.5]}})));
+        ops.push(step(
+            "scene.create",
+            json!({"id": id, "kind": "cube", "translation": [x, y, z]}),
+        ));
+        ops.push(step(
+            "physics.body_set",
+            json!({"entity": id, "kind": "dynamic"}),
+        ));
+        ops.push(step(
+            "physics.collider_set",
+            json!({"entity": id, "shape": {"type": "box", "half_extents": [0.5, 0.5, 0.5]}}),
+        ));
     }
     ws.batch(Value::Array(ops));
 
@@ -423,12 +502,20 @@ fn criterion_7_two_hundred_boxes_bit_identical_across_two_processes() {
             ])
             .output()
             .expect("spawn formora");
-        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         out.stdout
     };
     let a = run_once();
     let b = run_once();
-    assert_eq!(a, b, "two processes with identical seed must produce bit-identical output");
+    assert_eq!(
+        a, b,
+        "two processes with identical seed must produce bit-identical output"
+    );
 }
 
 #[test]
@@ -440,7 +527,10 @@ fn criterion_8_dynamic_trimesh_rejected_with_unchanged_revision() {
         "triangles": [[0, 1, 2]],
     });
     ws.op("scene.create", json!({"id": "tri", "kind": "empty"}));
-    ws.op("physics.body_set", json!({"entity": "tri", "kind": "dynamic"}));
+    ws.op(
+        "physics.body_set",
+        json!({"entity": "tri", "kind": "dynamic"}),
+    );
     let rev = ws.revision();
     ws.op_err(
         "physics.collider_set",
@@ -450,15 +540,25 @@ fn criterion_8_dynamic_trimesh_rejected_with_unchanged_revision() {
     assert_eq!(ws.revision(), rev, "revision must not change");
 
     // Also reject switching a static trimesh body to dynamic.
-    ws.op("physics.body_set", json!({"entity": "tri", "kind": "static"}));
-    ws.op("physics.collider_set", json!({"entity": "tri", "shape": trimesh}));
+    ws.op(
+        "physics.body_set",
+        json!({"entity": "tri", "kind": "static"}),
+    );
+    ws.op(
+        "physics.collider_set",
+        json!({"entity": "tri", "shape": trimesh}),
+    );
     let rev2 = ws.revision();
     ws.op_err(
         "physics.body_set",
         json!({"entity": "tri", "kind": "dynamic"}),
         "physics.dynamic_trimesh",
     );
-    assert_eq!(ws.revision(), rev2, "revision must not change when switching to dynamic");
+    assert_eq!(
+        ws.revision(),
+        rev2,
+        "revision must not change when switching to dynamic"
+    );
 }
 
 #[test]
@@ -483,6 +583,10 @@ fn spatial_queries_fields_joints_and_references_work() {
         [0.5, 0.5, 0.5],
         0.5,
         0.0,
+    );
+    ws.op(
+        "physics.body_set",
+        json!({"entity": "b", "kind": "dynamic", "mass": 1.0}),
     );
     ws.op(
         "physics.collider_set",

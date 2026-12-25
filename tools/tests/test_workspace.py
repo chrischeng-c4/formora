@@ -13,7 +13,7 @@ ALLOWED = {
     'formora-mesh': {'formora-core'},
     'formora-render': {'formora-core', 'formora-mesh'},
     'formora-physics': {'formora-core', 'formora-mesh'},
-    'formora': {'formora-core', 'formora-mesh', 'formora-render'},
+    'formora': {'formora-core', 'formora-mesh', 'formora-physics', 'formora-render'},
 }
 WINDOW_AND_GPU = {'wgpu', 'winit', 'pollster', 'arboard'}
 

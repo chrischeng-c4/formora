@@ -1034,3 +1034,35 @@ impl World {
         contacts
     }
 }
+
+/// Unified fixed-step simulation interface shared by offline caches (#172) and the game loop (#175).
+pub trait Simulator: Sized {
+    /// Initialize a simulator from a world description.
+    fn init(desc: &WorldDesc) -> Result<Self>;
+    /// Advance the simulation by one fixed step and return step events sorted by ID.
+    fn step_frame(&mut self) -> Result<Vec<Event>>;
+    /// Output all body states sorted by ID.
+    fn output_states(&self) -> Vec<(String, BodyState)>;
+    /// Output contacts from the last step sorted by ID and position.
+    fn output_contacts(&self) -> Vec<Contact>;
+}
+
+impl Simulator for World {
+    fn init(desc: &WorldDesc) -> Result<Self> {
+        Self::new(desc)
+    }
+
+    fn step_frame(&mut self) -> Result<Vec<Event>> {
+        self.step()
+    }
+
+    fn output_states(&self) -> Vec<(String, BodyState)> {
+        self.states()
+            .map(|(id, state)| (id.to_owned(), state))
+            .collect()
+    }
+
+    fn output_contacts(&self) -> Vec<Contact> {
+        self.contacts()
+    }
+}

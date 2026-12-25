@@ -659,6 +659,7 @@ dependencies = [
  "bytemuck",
  "formora-core",
  "formora-mesh",
+ "formora-physics",
  "formora-render",
  "fs2",
  "glam",
@@ -702,11 +703,16 @@ dependencies = [
 name = "formora-physics"
 version = "0.0.0"
 dependencies = [
+ "formora-core",
+ "formora-mesh",
+ "glam",
  "libm",
  "rapier3d-f64",
  "rmp-serde",
  "rmpv",
+ "schemars",
  "serde",
+ "serde_json",
  "sha2",
 ]
 

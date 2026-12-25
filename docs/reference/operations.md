@@ -44,6 +44,14 @@
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
 | [`ops.list`](#opslist) | query | List or search the operations |
+| [`physics.body_set`](#physicsbody_set) | edit | Set or remove a rigid body on an entity |
+| [`physics.collider_set`](#physicscollider_set) | edit | Set or remove a collider shape, layers and material on an entity body |
+| [`physics.field_set`](#physicsfield_set) | edit | Create, update or remove a uniform, point, vortex, turbulence or drag force field |
+| [`physics.joint_set`](#physicsjoint_set) | edit | Create, update or remove a fixed, point, hinge, slider or spring joint |
+| [`physics.overlap`](#physicsoverlap) | query | List sorted IDs of physics bodies overlapping a non-trimesh shape |
+| [`physics.raycast`](#physicsraycast) | query | Cast a ray against physics colliders in the evaluated scene |
+| [`physics.shapecast`](#physicsshapecast) | query | Sweep a non-trimesh shape against physics colliders in the evaluated scene |
+| [`physics.simulate`](#physicssimulate) | query | Simulate N fixed frames without modifying the project and return body states |
 | [`project.info`](#projectinfo) | query | Show the version, revision and sizes of a project, also of a damaged one |
 | [`project.init`](#projectinit) | edit | Make a new project without entities |
 | [`project.migrate`](#projectmigrate) | edit | Make a new project from a scene file of version 1, which stays as it is |
@@ -898,6 +906,237 @@ Effect: query. Works without a project.
 formora ops run ops.list --input '{"domain":"scene","search":"parent"}'
 ```
 
+### physics.body_set
+
+Set or remove a rigid body on an entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `angular_velocity` | list of 3 numbers | - | Initial angular velocity in rad/s (dynamic bodies only, default [0,0,0]). |
+| `asleep` | boolean | - | Start the body asleep (default false). |
+| `can_sleep` | boolean | - | Allow the body to sleep when at rest (default true). |
+| `ccd` | boolean | - | Enable continuous collision detection (default false). |
+| `density` | number | - | Default collider density in kg/m^3 (1e-6 to 1e9, default 1000). |
+| `enabled` | boolean | - | Enable or disable the body (default true). |
+| `entity` | string | required | Entity ID to attach, update or remove a rigid body on. |
+| `kind` | "static" or "dynamic" or "kinematic" | - | Body kind: static, dynamic or kinematic. Required when adding a new body. |
+| `linear_velocity` | list of 3 numbers | - | Initial linear velocity in m/s (dynamic bodies only, default [0,0,0]). |
+| `mass` | number | - | Optional explicit mass in kg overriding collider density (1e-6 to 1e9). |
+| `remove` | boolean | `false` | True removes the rigid body and its collider from the entity. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The ID of the entity, joint or field modified. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"ball","kind":"cube","translation":[0,0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"density":1000,"entity":"ball","kind":"dynamic"}'
+```
+
+### physics.collider_set
+
+Set or remove a collider shape, layers and material on an entity body.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `density` | number | - | Optional density override in kg/m^3 (1e-6 to 1e9). |
+| `entity` | string | required | Entity ID whose rigid body receives or loses this collider. |
+| `friction` | number | - | Surface friction coefficient, >= 0 (default 0.5). |
+| `layers` | integer | - | Collision membership bitmask (default 1). |
+| `mask` | integer | - | Collision filter bitmask (default u32::MAX). |
+| `position` | list of 3 numbers | - | Local offset in metres (default [0,0,0]). |
+| `remove` | boolean | `false` | True removes the collider from the entity. |
+| `restitution` | number | - | Restitution (bounciness), 0 to 1 (default 0.0). |
+| `rotation` | list of 4 numbers | - | Local unit quaternion [x,y,z,w] (default [0,0,0,1]). |
+| `sensor` | boolean | - | True marks this collider as a non-solid sensor/trigger (default false). |
+| `shape` | object | - | Collider shape in local space. Required when remove is false. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The ID of the entity, joint or field modified. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"ball","kind":"cube","translation":[0,0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"ball","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"ball","friction":0.5,"restitution":0.8,"shape":{"radius":0.5,"type":"sphere"}}'
+```
+
+### physics.field_set
+
+Create, update or remove a uniform, point, vortex, turbulence or drag force field.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `axis` | list of 3 numbers | - | Direction axis for vortex fields. |
+| `coefficient` | number | - | Linear drag coefficient in N*s/m (>= 0) for drag fields. |
+| `force` | list of 3 numbers | - | Force vector in newtons for uniform fields. |
+| `id` | string | required | Field ID: 1 to 128 of A-Z a-z 0-9 _ -. |
+| `period` | number | - | Temporal period in seconds for turbulence fields (1e-6 to 1e9). |
+| `position` | list of 3 numbers | - | Origin in metres for point and vortex fields. |
+| `radius` | number | - | Optional maximum effective distance in metres for point and vortex fields. |
+| `remove` | boolean | `false` | True removes the force field. |
+| `size` | number | - | Spatial scale in metres for turbulence fields (1e-6 to 1e9). |
+| `strength` | number | - | Strength in newtons for point, vortex and turbulence fields. |
+| `type` | "uniform" or "point" or "vortex" or "turbulence" or "drag" | - | Field type: uniform, point, vortex, turbulence or drag. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The ID of the entity, joint or field modified. |
+
+```sh
+formora ops run physics.field_set --project room.formora --input '{"force":[3,0,0],"id":"wind","type":"uniform"}'
+```
+
+### physics.joint_set
+
+Create, update or remove a fixed, point, hinge, slider or spring joint.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `a` | string | - | First entity ID (must have a rigid body). |
+| `anchor` | list of 3 numbers | - | Optional world-space anchor point in metres (defaults to b's position). |
+| `anchor_a` | list of 3 numbers | - | Optional world-space anchor on body a in metres for spring joints. |
+| `axis` | list of 3 numbers | - | World-space direction axis for hinge or slider joints. |
+| `b` | string | - | Second entity ID (must have a rigid body; at least one of a/b must be dynamic). |
+| `damping` | number | - | Spring damping in N*s/m (>= 0). |
+| `id` | string | required | Joint ID: 1 to 128 of A-Z a-z 0-9 _ -. |
+| `limits` | list of 2 numbers | - | Slider translation limits `[min, max]` in metres. |
+| `limits_degrees` | list of 2 numbers | - | Hinge angle limits `[min, max]` in degrees within -180..=180, span <= 270. |
+| `remove` | boolean | `false` | True removes the joint. |
+| `rest_length` | number | - | Spring rest length in metres (>= 0). |
+| `stiffness` | number | - | Spring stiffness in N/m (>= 0). |
+| `type` | "fixed" or "point" or "hinge" or "slider" or "spring" | - | Joint type: fixed, point, hinge, slider or spring. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The ID of the entity, joint or field modified. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"frame","kind":"cube","translation":[0,0,0.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"frame","kind":"static"}'
+formora ops run scene.create --project room.formora --input '{"id":"door","kind":"cube","translation":[0,0,1.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"door","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"door","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run physics.joint_set --project room.formora --input '{"a":"frame","axis":[0,0,1],"b":"door","id":"h1","limits_degrees":[0,90],"type":"hinge"}'
+```
+
+### physics.overlap
+
+List sorted IDs of physics bodies overlapping a non-trimesh shape.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `exclude` | list of strings | `[]` | Body IDs to ignore. |
+| `mask` | integer | `4294967295` | Collision layer mask (default u32::MAX). |
+| `position` | list of 3 numbers | required | Query center position in metres. |
+| `rotation` | list of 4 numbers | `[0.0,0.0,0.0,1.0]` | Unit quaternion [x,y,z,w] (default [0,0,0,1]). |
+| `sensors` | boolean | `false` | Include sensor colliders (default false). |
+| `shape` | object | required | Query shape (trimesh is not supported for queries). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `ids` | list of strings |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"block","kind":"cube","translation":[0,0,0.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"block","kind":"static"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"block","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run physics.overlap --project room.formora --input '{"position":[0,0,0],"shape":{"half_extents":[1,1,1],"type":"box"}}'
+```
+
+### physics.raycast
+
+Cast a ray against physics colliders in the evaluated scene.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `direction` | list of 3 numbers | required | Nonzero ray direction vector. |
+| `exclude` | list of strings | `[]` | Body IDs to ignore. |
+| `mask` | integer | `4294967295` | Collision layer mask (default u32::MAX). |
+| `max_distance` | number | `1000.0` | Maximum ray distance in metres (1e-6 to 1e9, default 1000). |
+| `origin` | list of 3 numbers | required | Ray origin in metres. |
+| `sensors` | boolean | `false` | Include sensor colliders (default false). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `hit` | object |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"block","kind":"cube","translation":[0,0,0.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"block","kind":"static"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"block","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run physics.raycast --project room.formora --input '{"direction":[0,0,-1],"max_distance":100,"origin":[0,0,5]}'
+```
+
+### physics.shapecast
+
+Sweep a non-trimesh shape against physics colliders in the evaluated scene.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `exclude` | list of strings | `[]` | Body IDs to ignore. |
+| `from` | list of 3 numbers | required | Start position in metres. |
+| `mask` | integer | `4294967295` | Collision layer mask (default u32::MAX). |
+| `rotation` | list of 4 numbers | `[0.0,0.0,0.0,1.0]` | Unit quaternion [x,y,z,w] (default [0,0,0,1]). |
+| `sensors` | boolean | `false` | Include sensor colliders (default false). |
+| `shape` | object | required | Query shape (trimesh is not supported for queries). |
+| `to` | list of 3 numbers | required | End position in metres. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `hit` | object |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"block","kind":"cube","translation":[0,0,0.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"block","kind":"static"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"block","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run physics.shapecast --project room.formora --input '{"from":[0,0,5],"shape":{"radius":0.2,"type":"sphere"},"to":[0,0,-5]}'
+```
+
+### physics.simulate
+
+Simulate N fixed frames without modifying the project and return body states.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `contacts` | boolean | `false` | Include contact points from the final simulated frame (default false). |
+| `fps` | number | `60.0` | Simulation frames per second (1 to 1000, default 60). |
+| `frames` | integer | required | Number of fixed frames to simulate (0 to 100000). |
+| `gravity` | list of 3 numbers | - | Gravity vector in m/s^2 (default [0,0,-9.81]). |
+| `ids` | list of strings | - | Optional entity IDs to return. Defaults to all bodies sorted by ID. |
+| `seed` | integer | `0` | Deterministic RNG seed used by turbulence fields (default 0). |
+| `substeps` | integer | `1` | Substeps per frame (1 to 32, default 1). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bodies` | list of objects |  |
+| `contacts` | list of objects |  |
+| `frames` | integer |  |
+| `time_seconds` | number |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"ball","kind":"cube","translation":[0,0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"ball","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"ball","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run physics.simulate --project room.formora --input '{"frames":60,"ids":["ball"],"seed":1}'
+```
+
 ### project.info
 
 Show the version, revision and sizes of a project, also of a damaged one.
@@ -1548,6 +1787,18 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `model.unsupported_schema` | The schema version is not supported. |
 | `model.unsupported_units` | The units or axes are not supported. |
 | `op.not_found` | No operation has this name. |
+| `physics.body_exists` | A rigid body already has this ID. |
+| `physics.body_not_found` | No rigid body has this ID. |
+| `physics.dynamic_trimesh` | A dynamic body cannot have a trimesh collider. |
+| `physics.entity_not_found` | No entity has this ID for a physics operation. |
+| `physics.field_not_found` | No force field has this ID. |
+| `physics.invalid_value` | A physics value is not finite, too large or out of range, or an ID is invalid. |
+| `physics.joint_invalid` | A joint names an unknown body or the same body twice, has no dynamic body, or is invalid. |
+| `physics.joint_not_found` | No joint has this ID. |
+| `physics.limit_exceeded` | A physics count or size is over its limit. |
+| `physics.snapshot_invalid` | A physics snapshot is damaged or too large, or the world state is damaged. |
+| `physics.snapshot_unsupported` | A physics snapshot has another version. |
+| `physics.wrong_kind` | The change does not apply to a body of this kind. |
 | `project.corrupt` | The project document is not a scene, or an asset is damaged. |
 | `project.exists` | Something is already at the path of the new project. |
 | `project.io` | The file system refused to read or save the project. |

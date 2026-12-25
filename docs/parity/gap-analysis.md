@@ -31,12 +31,12 @@ A test keeps this table equal to the data.
 | 0.2 Modeling | 2 | 6 | 22 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
-| 0.5 Physics and effects | 0 | 10 | 17 | 27 | 5 |
+| 0.5 Physics and effects | 7 | 3 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 0 | 5 | 23 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 22 | 44 | 169 | 235 | 42 |
+| All | 29 | 37 | 169 | 235 | 42 |
 
 ## What works today
 
@@ -67,10 +67,10 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   A four-pixel reference check covers the material renderer (`quality.image-regression`).
 - **Animation, from Rust only.** Joint hierarchy and matrices (`rig.skeleton`, `rig.skinning`), poses and their
   blending (`rig.pose_fk`, `anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
-- **Physics and effects, from Rust only.** The crate `formora-physics` has rigid bodies with gravity and force fields
+- **Physics and effects.** The crate `formora-physics` and the eight physics operations author and simulate rigid bodies with gravity and force fields
   in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
   materials (`physics.colliders`), joints without motors (`physics.joints`), ray, sweep and overlap queries
-  (`physics.queries`) and contacts and states to read (`physics.debug_record`). The runtime also has a door hinge
+  (`physics.queries`) and contacts and states to read (`physics.debug_record`). From Rust only, the runtime also has a door hinge
   and disc sliding on a plane (`character.controller`). Skin matrices exist but there is no ragdoll physics (`character.ragdoll`). Emitter profiles exist but there is
   no particle simulation (`particle.emitter`).
 - **Games, from Rust only.** Camera clipping (`camera.follow`), sliding and ray hits (`game.collision-trigger`),
