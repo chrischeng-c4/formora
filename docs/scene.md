@@ -273,7 +273,7 @@ A query returns selected fields of the authored entities that pass every filter.
 | `kind` | `empty`, `mesh` (also cubes and planes), `camera`, `light` or `instance` |
 | `name` | whose whole name matches. `*` is any text, also none, `?` is one character. Case counts. At most 256 characters. |
 | `collection` | that is a member of this collection |
-| `parent` | that is a direct child of this entity |
+| `parent` | that is a direct child of this entity, or a root if `null` |
 | `material` | that has this material, or has none of its own and has it in a slot of its mesh |
 | `bounds` | whose world bounds intersect the box `{"min": [x,y,z], "max": [x,y,z]}` in metres. Touching counts. |
 | `referenced_by` | that this [referrer](#references) refers to |

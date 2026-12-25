@@ -317,6 +317,8 @@ give `input.invalid` with the path of the field. So do the two rotations of `doo
 ### Images
 
 `render.image` draws the scene from its active camera. `width` and `height` are 16 to 4096 pixels, by default 1024.
+It draws at most 4000000 triangles across all visible elements and annotations, counted before any vertex is made; more gives
+`limit.exceeded`.
 `render.glb` draws a GLB file. Its sides are 1 to 8192 pixels, by default 1920 and 1080. Every number below is from -1e6 to 1e6.
 
 | Field of `render.glb` | Default | Meaning |
