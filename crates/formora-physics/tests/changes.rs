@@ -87,6 +87,23 @@ fn contacts_are_sorted_and_point_from_the_first_body_to_the_second() {
 }
 
 #[test]
+fn contacts_flip_the_normal_when_the_later_id_is_added_after_a_step() {
+    // Stepping first puts `floor` in the broad phase; adding `"z"` afterwards makes the library
+    // store the pair as `("z", "floor")`, so `contacts()` must swap the IDs and flip the normal.
+    let mut world = world(vec![floor()]);
+    run(&mut world, 1);
+    world.add_body(&ball("z", [0.0, 0.0, 0.499], 0.5)).unwrap();
+    run(&mut world, 1);
+    let contacts = world.contacts();
+    assert!(!contacts.is_empty());
+    for contact in &contacts {
+        assert_eq!((contact.a.as_str(), contact.b.as_str()), ("floor", "z"));
+        near3(contact.normal, [0.0, 0.0, 1.0], 1e-6);
+        near(contact.point[2], 0.0, 0.01);
+    }
+}
+
+#[test]
 fn a_body_that_passes_through_a_sensor_within_one_step_has_both_events() {
     let mut zone = body("zone", BodyKind::Static, [0.0; 3], cuboid(0.05, 1.0, 1.0));
     zone.colliders[0].sensor = true;
