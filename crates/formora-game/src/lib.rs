@@ -1,15 +1,21 @@
 //! Fixed-tick deterministic runtime, headless play, input logs, and replay verification.
 pub mod events;
+pub mod occluders;
 pub mod operations;
+pub mod planar;
 pub mod replay;
 pub mod rng;
 pub mod runtime;
 pub mod script;
+pub mod spatial;
+pub mod strike;
+pub mod template;
 
 pub use events::{EventFsmScriptSystem, GameEvent};
+pub use occluders::Occluders;
 pub use replay::{
     InputEvent, InputLog, Replay, ReplayCheckpoint, load_input_log, load_replay,
-    validate_input_order, write_replay,
+    validate_input_order, write_input_log, write_replay,
 };
 pub use rng::DeterministicRng;
 pub use runtime::{

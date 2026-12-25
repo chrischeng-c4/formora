@@ -20,10 +20,14 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
-| [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random) or rule (variable, end_condition) |
+| [`game.set_camera`](#gameset_camera) | edit | Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode |
+| [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition) |
+| [`game.set_trigger`](#gameset_trigger) | edit | Attach a box or sphere trigger volume emitting enter/exit events once per crossing |
+| [`game.template`](#gametemplate) | edit | Create a new project from a built-in playable game template (robot_course) |
 | [`history.list`](#historylist) | query | List the steps that can be undone or done again, the newest first |
 | [`history.redo`](#historyredo) | edit | Do edits again that were undone |
 | [`history.undo`](#historyundo) | edit | Undo the last edits. Each edit and each batch is one step |
+| [`input.set_map`](#inputset_map) | edit | Define logical action and axis mappings to keyboard, mouse, and gamepad codes |
 | [`material.import`](#materialimport) | external | Check a material project and copy it to a new folder |
 | [`material.inspect`](#materialinspect) | query | Check a material project and the hashes of its files |
 | [`material.sample`](#materialsample) | query | Read texture colors at UV points of a material project |
@@ -54,6 +58,7 @@
 | [`physics.shapecast`](#physicsshapecast) | query | Sweep a non-trimesh shape against physics colliders in the evaluated scene |
 | [`physics.simulate`](#physicssimulate) | query | Simulate N fixed frames without modifying the project and return body states |
 | [`play.events`](#playevents) | query | Run fixed ticks and list emitted events with optional name/entity filters and pagination |
+| [`play.query_sight`](#playquery_sight) | query | Query distance and line-of-sight visibility between two entities at a given tick using Occluders |
 | [`play.replay`](#playreplay) | query | Replay a recorded file and verify every 60-tick checkpoint hash |
 | [`play.run`](#playrun) | external | Run fixed ticks without modifying the project and optionally record a replay file |
 | [`play.state`](#playstate) | query | Query entities, game variables, and system snapshots at a given tick with filtering and pagination |
@@ -331,9 +336,46 @@ formora ops run door.create --project room.formora --input '{"closed_rotation":[
 formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
 ```
 
+### game.set_camera
+
+Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `camera` | string | required | Camera entity ID. |
+| `clip_radius` | number | `0.2` | Collision disc radius in metres for follow mode planar::clip. Default 0.2. |
+| `distance` | number | `4.0` | Follow horizontal distance in metres (> 0, <= 1000). Default 4.0. |
+| `eye_height` | number | `1.6` | Eye height above target position in metres for first_person mode. Default 1.6. |
+| `height` | number | `2.0` | Follow vertical height offset in metres (-1000..=1000). Default 2.0. |
+| `mode` | "follow" or "first_person" | `"follow"` | Camera mode: `follow` (default) or `first_person`. |
+| `pitch_degrees` | number | `0.0` | Initial pitch angle in degrees. Default 0.0. |
+| `pitch_max_degrees` | number | `89.0` | Maximum pitch angle in degrees (-89.9..=89.9). Default 89.0. |
+| `pitch_min_degrees` | number | `-89.0` | Minimum pitch angle in degrees (-89.9..=89.9). Default -89.0. |
+| `pitch_speed_degrees` | number | `90.0` | Pitch angular rate in degrees/second at look_pitch = 1.0. Default 90.0. |
+| `remove` | boolean | `false` | Remove the camera rig from the camera entity when true. |
+| `smoothing` | number | `0.15` | Fixed per-tick smoothing factor in (0.0, 1.0] for follow mode. Default 0.15. |
+| `target` | string | - | Target entity ID followed or inhabited by the camera. |
+| `yaw_degrees` | number | `0.0` | Initial yaw angle in degrees around +Z (0 faces +X). Default 0.0. |
+| `yaw_speed_degrees` | number | `90.0` | Yaw angular rate in degrees/second at look_yaw = 1.0. Default 90.0. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `camera` | string |  |
+| `mode` | "follow" or "first_person" |  |
+| `removed` | boolean |  |
+| `target` | string |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run scene.create --project room.formora --input '{"id":"main","kind":"camera"}'
+formora ops run game.set_camera --project room.formora --input '{"camera":"main","distance":4.0,"height":2.0,"mode":"follow","target":"crate"}'
+```
+
 ### game.set_component
 
-Set or remove an entity game component (velocity, random) or rule (variable, end_condition).
+Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition).
 
 Effect: edit. Needs `--project`.
 
@@ -355,6 +397,61 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
 formora ops run game.set_component --project room.formora --input '{"component":"velocity","entity":"crate","value":{"linear":[1.5,0.0,0.0]}}'
+```
+
+### game.set_trigger
+
+Attach a box or sphere trigger volume emitting enter/exit events once per crossing.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `emit` | string | - | Event shorthand (`"goal"` -> `goal.enter` / `goal.exit`; `"goal.reached"` -> `on_enter = goal.reached`). |
+| `entity` | string | required | Entity ID that carries the trigger volume. |
+| `on_enter` | string | - | Explicit event name emitted on entry (boundary-inclusive). |
+| `on_exit` | string | - | Explicit event name emitted on exit. |
+| `radius` | number | - | Sphere radius in metres (required for `sphere`). |
+| `remove` | boolean | `false` | Remove the trigger component when true. |
+| `shape` | string | - | Shape kind: `box` or `sphere`. |
+| `size` | list of 3 numbers | - | Box extents `[x, y, z]` in metres (required for `box`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `on_enter` | string |  |
+| `on_exit` | string |  |
+| `removed` | boolean |  |
+| `shape` | string |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run game.set_trigger --project room.formora --input '{"emit":"goal.reached","entity":"crate","shape":"box","size":[1.0,1.0,2.0]}'
+```
+
+### game.template
+
+Create a new project from a built-in playable game template (robot_course).
+
+Effect: edit. Makes the folder that `--project` names.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `input_log` | string | - | Optional path outside the project to write the bundled winning input log JSON file. |
+| `name` | string | required | Built-in template name (currently: `robot_course`). |
+| `overwrite` | boolean | `false` | Allow overwriting an existing input log file. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entities` | integer |  |
+| `input_log_path` | string |  |
+| `name` | string |  |
+| `recommended_ticks` | integer |  |
+| `schema_version` | integer |  |
+| `winning_input_log` | object |  |
+
+```sh
+formora ops run game.template --project room.formora --input '{"name":"robot_course"}'
 ```
 
 ### history.list
@@ -419,6 +516,28 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run history.undo --project room.formora --input '{}'
+```
+
+### input.set_map
+
+Define logical action and axis mappings to keyboard, mouse, and gamepad codes.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `actions` | object | `{}` | Discrete actions mapped to keyboard, mouse, and gamepad codes. |
+| `axes` | object | `{}` | Continuous axes mapped to keyboard, mouse, and gamepad codes. |
+| `remove` | boolean | `false` | Remove the input map from the project when true. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `actions` | integer |  |
+| `axes` | integer |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run input.set_map --project room.formora --input '{"actions":{"attack":{"keyboard":["KeyJ"],"mouse":["MouseLeft"]}},"axes":{"move_forward":{"gamepad":["LeftStickY"],"keyboard":["KeyW","KeyS"]}}}'
 ```
 
 ### material.import
@@ -1204,6 +1323,38 @@ formora ops run scene.create --project room.formora --input '{"id":"crate","kind
 formora ops run play.events --project room.formora --input '{"seed":7,"ticks":60}'
 ```
 
+### play.query_sight
+
+Query distance and line-of-sight visibility between two entities at a given tick using Occluders.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | `0` | Tick index to evaluate geometry at (0..=1,000,000). Defaults to 0. |
+| `eye_height` | number | `0.0` | Optional vertical eye offset in metres added to both endpoints. Defaults to 0.0. |
+| `from` | string | required | Observer entity ID. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `to` | string | required | Target entity ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `at_tick` | integer |  |
+| `distance` | number |  |
+| `end` | list of 3 numbers |  |
+| `from` | string |  |
+| `start` | list of 3 numbers |  |
+| `to` | string |  |
+| `visible` | boolean |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"guard","kind":"cube"}'
+formora ops run scene.create --project room.formora --input '{"id":"robot","kind":"cube","translation":[4.0,0.0,0.0]}'
+formora ops run play.query_sight --project room.formora --input '{"at_tick":0,"from":"guard","to":"robot"}'
+```
+
 ### play.replay
 
 Replay a recorded file and verify every 60-tick checkpoint hash.
@@ -1953,6 +2104,8 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | Code | Meaning |
 |---|---|
 | `camera.not_found` | No camera entity has this ID. |
+| `camera.target_not_found` | The camera target entity does not exist. |
+| `character.start_blocked` | The character starts overlapping a solid obstacle. |
 | `cli.usage` | The command line is wrong. |
 | `collection.exists` | A collection already has this ID. |
 | `collection.not_found` | No collection has this ID. |
@@ -1962,14 +2115,17 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `entity.not_found` | No entity has this ID. |
 | `event.cascade_limit` | Event processing exceeded the per-tick cascade limit of 64. |
 | `game.component_unknown` | No game component or rule has this name. |
+| `game.template_unknown` | No game template has this name. |
 | `history.empty` | There are not that many steps to undo or redo. |
 | `history.unavailable` | The requested revision is not in the project history. |
 | `image.invalid` | The image file cannot be read or is not a valid PNG. |
 | `image.size_mismatch` | The two images have different dimensions. |
 | `input.bad_reference` | A $ref in a batch leads to no earlier result. |
 | `input.invalid` | The input is not JSON, or a value has the wrong type or range. |
+| `input.unknown_action` | The input log uses an action or axis that is not in the input map. |
 | `input.unknown_field` | The input has a field that the operation does not know. |
 | `input.unsupported` | The operation cannot be used in this way. |
+| `input.value_out_of_range` | An input action or axis value is outside -1.0 to 1.0. |
 | `limit.exceeded` | The input is larger than a stated limit. |
 | `material.closure_mismatch` | The material project does not name exactly the files that it uses. |
 | `material.exists` | A material already has this ID. |
@@ -2079,6 +2235,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `serve.busy` | The server has reached its connection or in-flight request limit. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
+| `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |
 | `usd.invalid_request` | The list of entities is empty. |

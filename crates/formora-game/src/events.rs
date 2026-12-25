@@ -135,6 +135,8 @@ pub struct EventFsmScriptSystem {
     events_digest: [u8; 32],
     logs: Vec<ScriptLogEntry>,
     last_error: Option<Error>,
+    pending_external: Vec<(String, Option<String>, Value)>,
+    last_tick_events: Vec<(String, Option<String>)>,
 }
 
 impl EventFsmScriptSystem {
@@ -203,7 +205,23 @@ impl EventFsmScriptSystem {
             events_digest: [0u8; 32],
             logs: Vec::new(),
             last_error: None,
+            pending_external: Vec::new(),
+            last_tick_events: Vec::new(),
         })
+    }
+
+    /// Queues external events (e.g. trigger enter/exit, melee strike) to be processed
+    /// in FIFO order on the current tick.
+    pub fn queue_external_events(
+        &mut self,
+        events: impl IntoIterator<Item = (String, Option<String>, Value)>,
+    ) {
+        self.pending_external.extend(events);
+    }
+
+    /// Drains `(name, entity)` pairs for events processed during the most recent tick.
+    pub fn take_last_tick_events(&mut self) -> Vec<(String, Option<String>)> {
+        std::mem::take(&mut self.last_tick_events)
     }
 
     pub fn has_active_components(&self) -> bool {
@@ -231,6 +249,7 @@ impl EventFsmScriptSystem {
         inputs: &[InputEvent],
     ) -> Result<Vec<ReplayCheckpoint>> {
         validate_input_order(inputs, "/input_log")?;
+        validate_input_events_for_runtime(rt, inputs, "/input_log")?;
         if ticks > MAX_TICKS {
             return Err(Error::new(
                 Code::PlayTickLimit,
@@ -389,7 +408,9 @@ impl EventFsmScriptSystem {
     }
 
     fn execute_tick(&mut self, ctx: &mut TickContext<'_>) -> Result<()> {
-        let mut pending: VecDeque<(String, Option<String>, Value)> = VecDeque::new();
+        let mut pending: VecDeque<(String, Option<String>, Value)> =
+            self.pending_external.drain(..).collect();
+        self.last_tick_events.clear();
 
         // 1. Collect `emit_event` input actions scheduled for this tick in log order.
         for input in ctx.inputs {
@@ -504,7 +525,8 @@ impl EventFsmScriptSystem {
                     format!("event payload serialization failed: {e}"),
                 )
             })?;
-            self.record_event(ctx.tick, name.clone(), entity, payload)?;
+            self.record_event(ctx.tick, name.clone(), entity.clone(), payload)?;
+            self.last_tick_events.push((name.clone(), entity));
 
             // Dispatch to state machines (sorted by entity ID).
             for (entity_id, fsm) in &mut self.fsms {
@@ -594,6 +616,14 @@ impl RuntimeSystem for EventFsmScriptSystem {
         }
         Ok(())
     }
+}
+
+fn validate_input_events_for_runtime(
+    rt: &Runtime,
+    inputs: &[InputEvent],
+    path: &str,
+) -> Result<()> {
+    crate::spatial::validate_input_events(rt.input_map(), inputs, path)
 }
 
 fn hex_bytes(bytes: &[u8; 32]) -> String {

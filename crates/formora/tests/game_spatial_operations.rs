@@ -69,15 +69,7 @@ fn run_op(project: &Path, op: &str, input: &Value, expected_exit: i32) -> Value 
     let project_s = project.to_string_lossy();
     let tmp_s = tmp.to_string_lossy();
     let res = run_json(
-        &[
-            "ops",
-            "run",
-            op,
-            "--project",
-            &project_s,
-            "--input",
-            &tmp_s,
-        ],
+        &["ops", "run", op, "--project", &project_s, "--input", &tmp_s],
         expected_exit,
     );
     let _ = fs::remove_file(&tmp);
@@ -190,7 +182,10 @@ fn ac2_thin_wall_prevents_high_speed_tunneling() {
     let x = state["result"]["entities"]["robot"]["position"][0]
         .as_f64()
         .unwrap();
-    assert!(x <= 2.0 - 0.3 + 1e-6, "character tunneled through wall: x={x}");
+    assert!(
+        x <= 2.0 - 0.3 + 1e-6,
+        "character tunneled through wall: x={x}"
+    );
     assert!(
         (2.0 - x - 0.3).abs() <= 0.002,
         "expected stop just before wall face, got x={x}"
@@ -600,7 +595,10 @@ fn ac8_ac9_first_person_camera_eye_height_pitch_clamp_and_deterministic_replay()
     let pitch_up = s_up_1["result"]["systems"]["cameras"]["main"]["pitch_degrees"]
         .as_f64()
         .unwrap();
-    assert!((pitch_up - 75.0).abs() <= 1e-6, "expected clamp at +75.0, got {pitch_up}");
+    assert!(
+        (pitch_up - 75.0).abs() <= 1e-6,
+        "expected clamp at +75.0, got {pitch_up}"
+    );
 
     // Pitch down past lower limit clamps at -75.0.
     let s_dn = run_op(
@@ -612,7 +610,10 @@ fn ac8_ac9_first_person_camera_eye_height_pitch_clamp_and_deterministic_replay()
     let pitch_dn = s_dn["result"]["systems"]["cameras"]["main"]["pitch_degrees"]
         .as_f64()
         .unwrap();
-    assert!((pitch_dn - -75.0).abs() <= 1e-6, "expected clamp at -75.0, got {pitch_dn}");
+    assert!(
+        (pitch_dn - -75.0).abs() <= 1e-6,
+        "expected clamp at -75.0, got {pitch_dn}"
+    );
 }
 
 // Verify all 6 new error codes via real CLI.

@@ -390,3 +390,231 @@ fn validates_state_machines_and_scripts() {
     }
     assert!(s.validate().is_err());
 }
+
+#[test]
+fn validates_spatial_components_input_map_and_camera_rig_references() {
+    use formora_core::game::{
+        CameraMode, CameraRigComponent, CharacterComponent, InputBindingCodes, InputMap,
+        MAX_INPUT_BINDINGS, MAX_INPUT_CODES_PER_DEVICE, MeleeComponent, TriggerComponent,
+        TriggerShape,
+    };
+    use formora_core::operation::{Project, Registry};
+    use std::collections::BTreeMap;
+
+    // Exercise serde defaults on CameraRigComponent, CharacterComponent, MeleeComponent.
+    let rig: CameraRigComponent = serde_json::from_value(json!({"target": "crate"})).unwrap();
+    assert_eq!(rig.mode, CameraMode::Follow);
+    assert_eq!(rig.distance, 4.0);
+    assert_eq!(rig.height, 2.0);
+    assert_eq!(rig.smoothing, 0.15);
+    assert_eq!(rig.clip_radius, 0.2);
+    assert_eq!(rig.eye_height, 1.6);
+    assert_eq!(rig.pitch_min_degrees, -89.0);
+    assert_eq!(rig.pitch_max_degrees, 89.0);
+    assert_eq!(rig.pitch_speed_degrees, 90.0);
+    assert_eq!(rig.yaw_speed_degrees, 90.0);
+
+    let ch: CharacterComponent =
+        serde_json::from_value(json!({"radius": 0.3, "height": 1.8})).unwrap();
+    assert_eq!(ch.speed, 2.0);
+    let melee: MeleeComponent =
+        serde_json::from_value(json!({"reach": 1.0, "half_angle_degrees": 45.0})).unwrap();
+    assert_eq!(melee.height, 1.0);
+
+    // Character validation errors.
+    let mut s = scene_with_cube("crate");
+    s.game.components.insert(
+        "crate".into(),
+        EntityGameComponents {
+            character: Some(CharacterComponent {
+                radius: 0.0,
+                height: 1.8,
+                speed: 2.0,
+            }),
+            ..EntityGameComponents::default()
+        },
+    );
+    assert!(s.validate().is_err());
+
+    // Melee validation errors.
+    s.game.components.insert(
+        "crate".into(),
+        EntityGameComponents {
+            melee: Some(MeleeComponent {
+                reach: 1.0,
+                half_angle_degrees: 190.0,
+                height: 1.0,
+            }),
+            ..EntityGameComponents::default()
+        },
+    );
+    assert!(s.validate().is_err());
+
+    // Trigger validation (valid sphere + invalid box + empty on_exit).
+    s.game.components.insert(
+        "crate".into(),
+        EntityGameComponents {
+            trigger: Some(TriggerComponent {
+                shape: TriggerShape::Sphere { radius: 1.5 },
+                on_enter: "t.enter".into(),
+                on_exit: Some("t.exit".into()),
+                emit: None,
+            }),
+            ..EntityGameComponents::default()
+        },
+    );
+    assert!(s.validate().is_ok());
+
+    s.game.components.insert(
+        "crate".into(),
+        EntityGameComponents {
+            trigger: Some(TriggerComponent {
+                shape: TriggerShape::Box {
+                    size: [0.0, 1.0, 1.0],
+                },
+                on_enter: "t.enter".into(),
+                on_exit: None,
+                emit: None,
+            }),
+            ..EntityGameComponents::default()
+        },
+    );
+    assert!(s.validate().is_err());
+
+    s.game.components.insert(
+        "crate".into(),
+        EntityGameComponents {
+            trigger: Some(TriggerComponent {
+                shape: TriggerShape::Sphere { radius: 1.0 },
+                on_enter: "t.enter".into(),
+                on_exit: Some(" ".into()),
+                emit: None,
+            }),
+            ..EntityGameComponents::default()
+        },
+    );
+    assert!(s.validate().is_err());
+
+    // CameraRig validation (valid + bad target + bad smoothing + bad pitch bounds).
+    s.entities.insert(
+        "cam".into(),
+        Entity {
+            name: "cam".into(),
+            parent: None,
+            transform: Transform::default(),
+            content: EntityKind::Camera {
+                vertical_fov_degrees: 50.0,
+                near: 0.1,
+                far: 100.0,
+            },
+        },
+    );
+    s.game.components.clear();
+    let mut valid_rig = rig.clone();
+    valid_rig.target = "crate".into();
+    s.game.components.insert(
+        "cam".into(),
+        EntityGameComponents {
+            camera_rig: Some(valid_rig.clone()),
+            ..EntityGameComponents::default()
+        },
+    );
+    assert!(s.validate().is_ok());
+
+    // Query referenced_by camera_rig/cam and invalid camera_rig/ghost.
+    let mut reg = Registry::new();
+    formora_core::operations::register(&mut reg).unwrap();
+    let q = reg
+        .run(
+            "scene.query",
+            json!({"of": "entities", "where": {"referenced_by": "camera_rig/cam"}}),
+            Some(Project::of(&s)),
+        )
+        .unwrap();
+    assert_eq!(q.result["items"][0]["id"], "crate");
+    assert!(
+        reg.run(
+            "scene.query",
+            json!({"of": "entities", "where": {"referenced_by": "camera_rig/ghost"}}),
+            Some(Project::of(&s)),
+        )
+        .is_err()
+    );
+
+    // Invalid camera rigs.
+    let mut bad_rig = valid_rig.clone();
+    bad_rig.target = "ghost".into();
+    s.game.components.get_mut("cam").unwrap().camera_rig = Some(bad_rig);
+    assert!(s.validate().is_err());
+
+    let mut bad_rig = valid_rig.clone();
+    bad_rig.smoothing = 0.0;
+    s.game.components.get_mut("cam").unwrap().camera_rig = Some(bad_rig);
+    assert!(s.validate().is_err());
+
+    let mut bad_rig = valid_rig;
+    bad_rig.pitch_min_degrees = 10.0;
+    bad_rig.pitch_max_degrees = 5.0;
+    s.game.components.get_mut("cam").unwrap().camera_rig = Some(bad_rig);
+    assert!(s.validate().is_err());
+
+    // InputMap validation (empty, valid, too many bindings, bad name, too many codes, blank code).
+    let empty_map = InputMap::default();
+    assert!(empty_map.is_empty());
+    s.game.components.clear();
+    s.game.input_map = Some(InputMap {
+        actions: BTreeMap::from([(
+            "attack".into(),
+            InputBindingCodes {
+                keyboard: vec!["KeyJ".into()],
+                mouse: vec![],
+                gamepad: vec![],
+            },
+        )]),
+        axes: BTreeMap::new(),
+    });
+    assert!(!s.game.input_map.as_ref().unwrap().is_empty());
+    assert!(s.validate().is_ok());
+
+    let mut too_many = BTreeMap::new();
+    for i in 0..=MAX_INPUT_BINDINGS {
+        too_many.insert(format!("a{i}"), InputBindingCodes::default());
+    }
+    s.game.input_map = Some(InputMap {
+        actions: too_many,
+        axes: BTreeMap::new(),
+    });
+    assert!(s.validate().is_err());
+
+    s.game.input_map = Some(InputMap {
+        actions: BTreeMap::from([("bad id".into(), InputBindingCodes::default())]),
+        axes: BTreeMap::new(),
+    });
+    assert!(s.validate().is_err());
+
+    s.game.input_map = Some(InputMap {
+        actions: BTreeMap::from([(
+            "a".into(),
+            InputBindingCodes {
+                keyboard: vec!["k".into(); MAX_INPUT_CODES_PER_DEVICE + 1],
+                mouse: vec![],
+                gamepad: vec![],
+            },
+        )]),
+        axes: BTreeMap::new(),
+    });
+    assert!(s.validate().is_err());
+
+    s.game.input_map = Some(InputMap {
+        actions: BTreeMap::from([(
+            "a".into(),
+            InputBindingCodes {
+                keyboard: vec![" ".into()],
+                mouse: vec![],
+                gamepad: vec![],
+            },
+        )]),
+        axes: BTreeMap::new(),
+    });
+    assert!(s.validate().is_err());
+}
