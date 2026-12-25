@@ -30,13 +30,13 @@ A test keeps this table equal to the data.
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
 | 0.2 Modeling | 2 | 6 | 22 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
-| 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
+| 0.4 Animation and characters | 3 | 6 | 17 | 26 | 6 |
 | 0.5 Physics and effects | 7 | 3 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 39 | 34 | 162 | 235 | 42 |
+| All | 42 | 34 | 159 | 235 | 42 |
 
 ## What works today
 
@@ -53,7 +53,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   (`scene.query`), measured (`measure.geometry`), validated (`validate.data`) and compared across revisions
   or PNG images (`diff.revisions`). Headless rendering draws multiple views, contact sheets,
   and auxiliary passes (`color`, `depth`, `normal`, `object_id`, `wireframe`) on GPU or CPU (`render.views`, `render.aux-passes`).
-  The code is in five crates (`formora-core`, `formora-mesh`, `formora-render`, `formora-physics`, and `formora`) with checked dependencies (`core.modular`); the remaining domain crates described in [docs/architecture.md](../architecture.md) arrive in versions 0.2–0.9.
+  The code is in six crates (`formora-core`, `formora-mesh`, `formora-anim`, `formora-render`, `formora-physics`, and `formora`) with checked dependencies (`core.modular`); the remaining domain crates described in [docs/architecture.md](../architecture.md) arrive in versions 0.2–0.9.
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
   that the caller supplies (`mesh.normals`, `uv.unwrap`), vertex groups and weights as stored data
@@ -65,7 +65,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
   HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
   A four-pixel reference check covers the material renderer (`quality.image-regression`).
-- **Animation, from Rust only.** Joint hierarchy and matrices (`rig.skeleton`, `rig.skinning`), poses and their
+- **Animation.** Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), and safe expression drivers with cycle detection are available through the animation operations (`anim.keyframes`, `anim.curves`, `anim.drivers`). From Rust only: joint hierarchy and matrices (`rig.skeleton`, `rig.skinning`), poses and their
   blending (`rig.pose_fk`, `anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
 - **Physics and effects.** The crate `formora-physics` and the eight physics operations author and simulate rigid bodies with gravity and force fields
   in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
@@ -114,7 +114,7 @@ light (`light.environment`), none of these real-time effects (`realtime.gi-refle
 
 ### 0.4 Animation and characters
 
-Nothing can be keyed or saved as an animation (`anim.keyframes`, `anim.curves`, `anim.drivers`). No weighting tools,
+Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), and safe expression drivers with cycle detection are implemented in `formora-anim`. No weighting tools,
 IK or constraints (`rig.auto_weights`, `rig.weight_edit`, `rig.ik`, `rig.constraints`), no shape keys, action tracks,
 state machines or blend spaces (`anim.shape_keys`, `anim.nla`, `anim.state_machine`, `anim.blend_space`), no
 retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`, `io.gltf_animation`).

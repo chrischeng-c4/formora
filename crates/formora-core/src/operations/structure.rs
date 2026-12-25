@@ -1,5 +1,6 @@
 //! `scene.reparent`, `scene.duplicate` and `scene.delete`. See `docs/scene.md`.
 use super::{Target, invalid, require_entity, yes};
+use crate::anim;
 use crate::error::{Code, Error, quoted, shortened};
 use crate::operation::{EditContext, Result, scene_invalid};
 use crate::references::{self, Named, Referrer};
@@ -379,6 +380,7 @@ pub(super) fn duplicate(cx: &mut EditContext, input: Duplicate) -> Result<Duplic
             }
         }
     }
+    anim::duplicate_entity_targets(scene, &ids);
     Ok(Duplicated {
         id: new_id,
         entities: ids,
@@ -423,7 +425,7 @@ pub(super) fn delete(cx: &mut EditContext, input: Delete) -> Result<Target> {
             Referrer::Entity(from) => gone.contains(from),
             _ => false,
         };
-        if named == Named::Entity && !goes && gone.contains(name.as_str()) {
+        if named == Named::Entity && !goes && gone.contains(name) {
             users.insert(from.to_string());
         }
     });

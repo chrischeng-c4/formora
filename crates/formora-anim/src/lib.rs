@@ -1,0 +1,6 @@
+//! Deterministic keyframe curves, actions and expression-based property drivers.
+//! See `docs/animation.md`.
+pub mod curve;
+pub mod driver;
+pub mod eval;
+pub mod operations;

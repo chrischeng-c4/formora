@@ -144,7 +144,7 @@ pub(super) fn delete(cx: &mut EditContext, input: Delete) -> Result<Target> {
     require_collection(scene, "/id", &id)?;
     let mut users = BTreeSet::new();
     references::each(scene, |from, named, name| {
-        if named == Named::Collection && *name == id {
+        if named == Named::Collection && name == id {
             users.insert(from.to_string());
         }
     });

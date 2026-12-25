@@ -719,12 +719,26 @@ fn referred<'a>(scene: &'a Scene, of: KindOf, text: &str) -> Result<BTreeSet<&'a
             .ok()
             .filter(|index| *index < scene.annotations.len())
             .map(Referrer::Annotation),
+        Some(("action", id)) if !id.is_empty() => {
+            if !scene.actions.contains_key(id) {
+                let message = format!("there is no action {}", quoted(id));
+                return Err(Error::new(Code::AnimActionNotFound, PATH, message));
+            }
+            Some(Referrer::Action(id))
+        }
+        Some(("driver", target)) if !target.is_empty() => {
+            if !scene.drivers.contains_key(target) {
+                let message = format!("there is no driver on {}", quoted(target));
+                return Err(Error::new(Code::AnimTargetNotFound, PATH, message));
+            }
+            Some(Referrer::Driver(target))
+        }
         _ => None,
     };
     let Some(wanted) = wanted else {
         let message = format!("{} names no referrer", quoted(text));
         return Err(invalid(PATH, message).hint(
-            "use entity/ID, mesh/ID, collection/ID, door/ID, physics_joint/ID, game_end_condition/ID, state_machine/ID, camera_rig/ID, annotation/N or active_camera",
+            "use entity/ID, mesh/ID, collection/ID, door/ID, physics_joint/ID, game_end_condition/ID, state_machine/ID, camera_rig/ID, action/ID, driver/POINTER, annotation/N or active_camera",
         ));
     };
     let target = of.named();
@@ -740,7 +754,7 @@ fn referred<'a>(scene: &'a Scene, of: KindOf, text: &str) -> Result<BTreeSet<&'a
     }
     references::each(scene, |from, named, name| {
         if named == target && from == wanted {
-            found.insert(name.as_str());
+            found.insert(name);
         }
     });
     Ok(found)

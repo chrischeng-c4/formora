@@ -406,6 +406,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 name = "formora"
 version = "0.0.0"
 dependencies = [
+ "formora-anim",
  "formora-core",
  "formora-game",
  "formora-mesh",
@@ -416,6 +417,17 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "formora-anim"
+version = "0.0.0"
+dependencies = [
+ "formora-core",
+ "libm",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

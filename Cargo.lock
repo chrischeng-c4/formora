@@ -657,6 +657,7 @@ version = "0.0.0"
 dependencies = [
  "arboard",
  "bytemuck",
+ "formora-anim",
  "formora-core",
  "formora-game",
  "formora-mesh",
@@ -672,6 +673,17 @@ dependencies = [
  "serde_json",
  "sha2",
  "winit",
+]
+
+[[package]]
+name = "formora-anim"
+version = "0.0.0"
+dependencies = [
+ "formora-core",
+ "libm",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

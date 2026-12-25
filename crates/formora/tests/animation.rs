@@ -322,10 +322,11 @@ fn ac6_hundred_samples_exact_after_reopen() {
     let samples_before: Vec<u64> = (0..100)
         .map(|i| {
             let t = (i as f64) * 0.02;
-            let v = ws.ok("anim.sample", &p, &json!({"action": "wave", "time": t}))["result"]
-                ["values"]["/entities/cube/translation/2"]
-                .as_f64()
-                .unwrap();
+            let v =
+                ws.ok("anim.sample", &p, &json!({"action": "wave", "time": t}))["result"]["values"]
+                    ["/entities/cube/translation/2"]
+                    .as_f64()
+                    .unwrap();
             v.to_bits()
         })
         .collect();
@@ -452,10 +453,6 @@ fn rotation_mode_conflict_and_errors_and_references() {
             "to": 1.0
         }),
     );
-    let queried = ws.ok(
-        "anim.query",
-        &p,
-        &json!({"action": "spin", "limit": 100}),
-    );
+    let queried = ws.ok("anim.query", &p, &json!({"action": "spin", "limit": 100}));
     assert_eq!(queried["result"]["keys"].as_array().unwrap().len(), 0);
 }

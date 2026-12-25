@@ -1991,10 +1991,129 @@ fn call_failures(table: &mut Table) {
     );
 }
 
+fn anim_failures(table: &mut Table) {
+    let room = Workspace::room();
+    let act = step(
+        "anim.action_create",
+        json!({"action": "bob", "fps": 30, "start": 0, "end": 1, "loop": false}),
+    );
+    table.run(
+        "anim.action_not_found",
+        &room,
+        "anim.key_set",
+        &json!({
+            "action": "missing",
+            "target": "/entities/floor/translation/0",
+            "keys": [{"time": 0, "value": 0}]
+        }),
+    );
+    table.run(
+        "anim.target_not_found",
+        &room,
+        "anim.driver_set",
+        &json!({
+            "target": "/entities/ghost/translation/0",
+            "expression": "1",
+            "variables": {}
+        }),
+    );
+    table.run(
+        "anim.expression_invalid",
+        &room,
+        "anim.driver_set",
+        &json!({
+            "target": "/entities/floor/translation/0",
+            "expression": "1 + ",
+            "variables": {}
+        }),
+    );
+    let mut too_many = Vec::with_capacity(100_001);
+    for i in 0..100_001 {
+        too_many.push(json!({"time": i as f64 * 0.001, "value": 0.0}));
+    }
+    for (code, steps) in [
+        ("anim.action_exists", vec![act.clone(), act.clone()]),
+        (
+            "anim.rotation_mode_conflict",
+            vec![
+                act.clone(),
+                step(
+                    "anim.key_set",
+                    json!({
+                        "action": "bob",
+                        "target": "/entities/floor/rotation/3",
+                        "keys": [{"time": 0, "value": 1}]
+                    }),
+                ),
+                step(
+                    "anim.key_set",
+                    json!({
+                        "action": "bob",
+                        "target": "/entities/floor/rotation_euler_degrees/2",
+                        "keys": [{"time": 0, "value": 45}]
+                    }),
+                ),
+            ],
+        ),
+        (
+            "anim.driver_cycle",
+            vec![
+                step(
+                    "anim.driver_set",
+                    json!({
+                        "target": "/entities/floor/translation/1",
+                        "expression": "a + 1",
+                        "variables": {"a": "/entities/floor/translation/0"}
+                    }),
+                ),
+                step(
+                    "anim.driver_set",
+                    json!({
+                        "target": "/entities/floor/translation/0",
+                        "expression": "b + 1",
+                        "variables": {"b": "/entities/floor/translation/1"}
+                    }),
+                ),
+            ],
+        ),
+        (
+            "anim.value_not_finite",
+            vec![
+                step(
+                    "anim.driver_set",
+                    json!({
+                        "target": "/entities/floor/translation/0",
+                        "expression": "1 / 0",
+                        "variables": {}
+                    }),
+                ),
+                step("anim.sample", json!({"time": 0})),
+            ],
+        ),
+        (
+            "anim.limit_exceeded",
+            vec![
+                act,
+                step(
+                    "anim.key_set",
+                    json!({
+                        "action": "bob",
+                        "target": "/entities/floor/translation/0",
+                        "keys": too_many
+                    }),
+                ),
+            ],
+        ),
+    ] {
+        table.run(code, &room, "batch.run", &json!({"operations": steps}));
+    }
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
     scene_failures(&mut table);
+    anim_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

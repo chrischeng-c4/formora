@@ -13,6 +13,7 @@ license = "MIT"
 [workspace.dependencies]
 arboard = { version = "3.6", default-features = false }
 bytemuck = { version = "1", features = ["derive"] }
+formora-anim = { path = "crates/formora-anim" }
 formora-core = { path = "crates/formora-core" }
 formora-game = { path = "crates/formora-game" }
 formora-mesh = { path = "crates/formora-mesh" }

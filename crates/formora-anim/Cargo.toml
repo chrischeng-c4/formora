@@ -1,0 +1,18 @@
+[package]
+name = "formora-anim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Keyframe curves, actions and expression drivers for Formora"
+
+[dependencies]
+formora-core.workspace = true
+libm.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -33,6 +33,14 @@ macro_rules! codes {
 }
 
 codes! {
+    AnimActionExists "anim.action_exists" "An animation action already has this ID.",
+    AnimActionNotFound "anim.action_not_found" "No animation action has this ID.",
+    AnimDriverCycle "anim.driver_cycle" "Drivers form a circular dependency.",
+    AnimExpressionInvalid "anim.expression_invalid" "A driver expression is not valid.",
+    AnimLimitExceeded "anim.limit_exceeded" "An animation channel exceeded the keyframe limit.",
+    AnimRotationModeConflict "anim.rotation_mode_conflict" "An action mixes quaternion and Euler rotation channels on the same entity.",
+    AnimTargetNotFound "anim.target_not_found" "The target property pointer is invalid or missing.",
+    AnimValueNotFinite "anim.value_not_finite" "Animation evaluation produced division by zero or a non-finite value.",
     CameraNotFound "camera.not_found" "No camera entity has this ID.",
     CameraTargetNotFound "camera.target_not_found" "The camera target entity does not exist.",
     CharacterStartBlocked "character.start_blocked" "The character starts overlapping a solid obstacle.",

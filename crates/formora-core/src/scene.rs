@@ -1,4 +1,5 @@
 //! Versioned scene data and transactional authoring commands.
+use crate::anim::{Action, Driver};
 use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
 use crate::json::pointer;
@@ -255,6 +256,20 @@ pub struct Scene {
     /// project documents remain byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render_settings: Option<RenderSettings>,
+    /// Animation actions keyed by action ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub actions: BTreeMap<String, Action>,
+    /// Expression-based property drivers keyed by canonical target JSON Pointer. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub drivers: BTreeMap<String, Driver>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -329,6 +344,8 @@ impl Default for Scene {
             authoring_context: None,
             object_context: None,
             render_settings: None,
+            actions: BTreeMap::new(),
+            drivers: BTreeMap::new(),
         }
     }
 }
@@ -593,7 +610,8 @@ impl Scene {
         }
         crate::physics::validate(self)?;
         crate::game::validate(self)?;
-        instances::check(self)
+        instances::check(self)?;
+        crate::anim::validate(self)
     }
 
     pub fn load(path: &Path) -> Result<Self> {

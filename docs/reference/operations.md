@@ -9,6 +9,13 @@
 
 | Operation | Effect | Summary |
 |---|---|---|
+| [`anim.action_create`](#animaction_create) | edit | Create an animation action with fps, time range and loop flag |
+| [`anim.driver_remove`](#animdriver_remove) | edit | Remove a property driver by target pointer |
+| [`anim.driver_set`](#animdriver_set) | edit | Create or replace a safe expression driver on a numeric property |
+| [`anim.key_remove`](#animkey_remove) | edit | Remove keyframes in a time range from an action channel |
+| [`anim.key_set`](#animkey_set) | edit | Add or overwrite keyframes on an action channel |
+| [`anim.query`](#animquery) | query | List animation actions, channels, keyframes and drivers with paging |
+| [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
 | [`collection.create`](#collectioncreate) | edit | Make an empty collection |
@@ -105,6 +112,175 @@ A shorter command for an operation.
 | `validate` | `validate.run` |
 
 ## Operations
+
+### anim.action_create
+
+Create an animation action with fps, time range and loop flag.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | The new action ID: 1 to 128 of A-Z a-z 0-9 _ -. |
+| `end` | number | `1.0` | End time in seconds, at least start. The default is 1. |
+| `fps` | number | `30.0` | Frames per second for display, baking and export (1 to 240). The default is 30. |
+| `loop` | boolean | `false` | Whether playback loops from end back to start. The default is false. |
+| `start` | number | `0.0` | Start time in seconds. The default is 0. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string | The action ID. |
+
+```sh
+formora ops run anim.action_create --project room.formora --input '{"action":"bob","end":1,"fps":30,"loop":true,"start":0}'
+```
+
+### anim.driver_remove
+
+Remove a property driver by target pointer.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `target` | string | required | Target JSON Pointer of the driver to remove. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `target` | string | The canonical driven target pointer. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cube","kind":"cube"}'
+formora ops run scene.create --project room.formora --input '{"id":"target","kind":"cube"}'
+formora ops run anim.driver_set --project room.formora --input '{"expression":"clamp(a*2, 0, 5)","target":"/entities/target/translation/0","variables":{"a":"/entities/cube/translation/0"}}'
+formora ops run anim.driver_remove --project room.formora --input '{"target":"/entities/target/translation/0"}'
+```
+
+### anim.driver_set
+
+Create or replace a safe expression driver on a numeric property.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `expression` | string | required | Safe expression (max 1024 chars, depth 32): + - * / ( ) min max abs clamp sin cos. |
+| `target` | string | required | Canonical JSON Pointer of the driven numeric property. |
+| `variables` | object | `{}` | Named variable bindings mapping identifier to numeric property JSON Pointer. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `target` | string | The canonical driven target pointer. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cube","kind":"cube"}'
+formora ops run scene.create --project room.formora --input '{"id":"target","kind":"cube"}'
+formora ops run anim.driver_set --project room.formora --input '{"expression":"clamp(a*2, 0, 5)","target":"/entities/target/translation/0","variables":{"a":"/entities/cube/translation/0"}}'
+```
+
+### anim.key_remove
+
+Remove keyframes in a time range from an action channel.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Existing action ID. |
+| `from` | number | required | Inclusive range start time in seconds. |
+| `target` | string | required | Target JSON Pointer of the channel. |
+| `to` | number | required | Inclusive range end time in seconds (`>= from`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string | The action ID. |
+| `removed` | integer | Number of removed keyframes. |
+| `target` | string | The canonical target pointer. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cube","kind":"cube"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"bob","end":1,"fps":30,"loop":false,"start":0}'
+formora ops run anim.key_set --project room.formora --input '{"action":"bob","keys":[{"interpolation":"linear","time":0,"value":0},{"time":1,"value":10}],"target":"/entities/cube/translation/2"}'
+formora ops run anim.key_remove --project room.formora --input '{"action":"bob","from":0.5,"target":"/entities/cube/translation/2","to":1.0}'
+```
+
+### anim.key_set
+
+Add or overwrite keyframes on an action channel.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Existing action ID. |
+| `extrapolation` | "hold" or "cycle" or "cycle_offset" | - | Extrapolation mode outside the keyframe time range (hold, cycle, cycle_offset). |
+| `keys` | list of objects | required | One or more keyframes to add or overwrite at exact matching times. |
+| `target` | string | required | Canonical JSON Pointer to a numeric entity, light, camera or material property. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string | The action ID. |
+| `key_count` | integer | Total keyframes on the channel after the update. |
+| `target` | string | The canonical target pointer. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cube","kind":"cube"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"bob","end":1,"fps":30,"loop":false,"start":0}'
+formora ops run anim.key_set --project room.formora --input '{"action":"bob","keys":[{"interpolation":"linear","time":0,"value":0},{"time":1,"value":10}],"target":"/entities/cube/translation/2"}'
+```
+
+### anim.query
+
+List animation actions, channels, keyframes and drivers with paging.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | - | Filter to a single action ID. |
+| `cursor` | string | - | Cursor returned by a previous page (`REVISION:OFFSET`). Overrides offset. |
+| `limit` | integer | `100` | Maximum keyframe rows per page (1 to 1000). The default is 100. |
+| `offset` | integer | `0` | Zero-based keyframe offset when paginating. The default is 0. |
+| `target` | string | - | Filter to a single target JSON Pointer. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `actions` | list of objects | Matching actions and their channel summaries in deterministic ID order. |
+| `drivers` | list of objects | Matching drivers in deterministic target order. |
+| `keys` | list of objects | Keyframes for this page. |
+| `next_cursor` | string | Cursor for the next page, or null after the last page. |
+| `total` | integer | Total matching keyframes across all pages. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cube","kind":"cube"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"bob","end":1,"fps":30,"loop":false,"start":0}'
+formora ops run anim.key_set --project room.formora --input '{"action":"bob","keys":[{"interpolation":"linear","time":0,"value":0},{"time":1,"value":10}],"target":"/entities/cube/translation/2"}'
+formora ops run anim.query --project room.formora --input '{"action":"bob","limit":100}'
+```
+
+### anim.sample
+
+Evaluate action channels and drivers at a time in seconds without editing the project.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | - | Optional action ID to evaluate before drivers. |
+| `time` | number | required | Evaluation time in seconds (finite `f64`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string | The action evaluated, or null if only drivers ran. |
+| `time` | number | Evaluation time in seconds. |
+| `values` | object | Sampled property values keyed by canonical JSON Pointer. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cube","kind":"cube"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"bob","end":1,"fps":30,"loop":false,"start":0}'
+formora ops run anim.key_set --project room.formora --input '{"action":"bob","keys":[{"interpolation":"linear","time":0,"value":0},{"time":1,"value":10}],"target":"/entities/cube/translation/2"}'
+formora ops run anim.sample --project room.formora --input '{"action":"bob","time":0.25}'
+```
 
 ### annotation.add
 
@@ -2136,6 +2312,14 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 
 | Code | Meaning |
 |---|---|
+| `anim.action_exists` | An animation action already has this ID. |
+| `anim.action_not_found` | No animation action has this ID. |
+| `anim.driver_cycle` | Drivers form a circular dependency. |
+| `anim.expression_invalid` | A driver expression is not valid. |
+| `anim.limit_exceeded` | An animation channel exceeded the keyframe limit. |
+| `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
+| `anim.target_not_found` | The target property pointer is invalid or missing. |
+| `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
 | `camera.not_found` | No camera entity has this ID. |
 | `camera.target_not_found` | The camera target entity does not exist. |
 | `character.start_blocked` | The character starts overlapping a solid obstacle. |
