@@ -706,3 +706,261 @@ fn set_component_covers_all_branches_and_removals() {
         Code::GameComponentUnknown,
     );
 }
+
+#[test]
+fn review_regressions_hierarchy_overflow_validation_resume_and_checkpoints() {
+    // 1. Parent hierarchy and transform.delta must be applied in Runtime::from_scene.
+    let mut hier = Scene::default();
+    hier.entities.insert(
+        "parent".into(),
+        Entity {
+            name: "parent".into(),
+            parent: None,
+            transform: Transform {
+                translation: [10.0, 0.0, 0.0],
+                ..Transform::default()
+            },
+            content: EntityKind::Empty,
+        },
+    );
+    let mut child_tf = Transform {
+        translation: [1.0, 0.0, 0.0],
+        ..Transform::default()
+    };
+    child_tf.delta.translation = [0.5, 0.0, 0.0];
+    hier.entities.insert(
+        "child".into(),
+        Entity {
+            name: "child".into(),
+            parent: Some("parent".into()),
+            transform: child_tf,
+            content: EntityKind::Empty,
+        },
+    );
+    hier.game.rules.end_conditions.insert(
+        "at_world_x".into(),
+        EndCondition::EntityPosition {
+            entity: "child".into(),
+            axis: Axis::X,
+            op: CompareOp::Gte,
+            value: 11.4,
+            outcome: "reached".into(),
+        },
+    );
+    let mut hrt = Runtime::from_scene(&hier, 60, 1, 10).unwrap();
+    let _ = hrt.run(1, &[]).unwrap();
+    let hq = hrt.query_state(Some("child"), 0, 10);
+    assert!(
+        (hq.entities["child"].position[0] - 11.5).abs() <= 1e-9,
+        "expected world x = 11.5, got {}",
+        hq.entities["child"].position[0]
+    );
+    assert_eq!(hq.ended.unwrap().outcome, "reached");
+
+    // 2. Untrusted input payloads must never overflow velocity/variables/position to non-finite.
+    let mut ov_scene = scene_with_cube("crate");
+    ov_scene
+        .game
+        .rules
+        .variables
+        .insert("score".into(), GameValue::Float(9e8));
+    let mut ort = Runtime::from_scene(&ov_scene, 60, 1, 10).unwrap();
+    let bad_inputs = vec![
+        InputEvent {
+            tick: 0,
+            action: "set_velocity".into(),
+            entity: Some("crate".into()),
+            value: Some(json!([1e308, 0.0, 0.0])),
+        },
+        InputEvent {
+            tick: 1,
+            action: "set_velocity".into(),
+            entity: Some("crate".into()),
+            value: Some(json!([9e8, 0.0, 0.0])),
+        },
+        InputEvent {
+            tick: 2,
+            action: "add_velocity".into(),
+            entity: Some("crate".into()),
+            value: Some(json!([9e8, 0.0, 0.0])),
+        },
+        InputEvent {
+            tick: 3,
+            action: "add_variable".into(),
+            entity: None,
+            value: Some(json!({"name": "score", "delta": 9e8})),
+        },
+    ];
+    let _ = ort.run(5, &bad_inputs).unwrap();
+    let oq = ort.query_state(Some("crate"), 0, 10);
+    let vel = oq.entities["crate"].linear_velocity;
+    assert!(vel.iter().all(|v| v.is_finite() && v.abs() <= 1e9));
+    assert!(
+        (vel[0] - 9e8).abs() <= 1e-6,
+        "add_velocity overflowed: {vel:?}"
+    );
+    let score = oq.variables["score"].as_f64().unwrap();
+    assert!(score.is_finite() && score.abs() <= 1e9);
+    assert!(
+        (score - 9e8).abs() <= 1e-6,
+        "add_variable overflowed: {score}"
+    );
+
+    // 3. set_component validates bounds & limits directly (input.invalid / limit.exceeded, never scene.invalid).
+    let reg = game_registry();
+    let mut s = scene_with_cube("crate");
+    let run_err = |sc: &Scene, input: Value, code: Code| {
+        let err = reg
+            .call(
+                "game.set_component",
+                input,
+                Some(Project::of(sc)),
+                Options::default(),
+            )
+            .err()
+            .unwrap();
+        assert_eq!(err.code, code, "{err:?}");
+    };
+    run_err(
+        &s,
+        json!({"entity": "crate", "component": "velocity", "value": {"linear": [1e20, 0, 0]}}),
+        Code::InputInvalid,
+    );
+    run_err(
+        &s,
+        json!({"entity": "crate", "component": "velocity", "value": {"linear": [0, 0, 0], "angular": [1e20, 0, 0]}}),
+        Code::InputInvalid,
+    );
+    run_err(
+        &s,
+        json!({"entity": "crate", "component": "random", "value": {"stream_id": "s", "min": -1e20, "max": 1.0}}),
+        Code::InputInvalid,
+    );
+    run_err(
+        &s,
+        json!({"entity": "crate", "component": "random", "value": {"stream_id": "s", "variable": "bad id"}}),
+        Code::InputInvalid,
+    );
+    run_err(
+        &s,
+        json!({"component": "end_condition", "name": "c", "value": {"kind": "max_ticks", "ticks": MAX_TICKS + 1}}),
+        Code::InputInvalid,
+    );
+    run_err(
+        &s,
+        json!({"component": "end_condition", "name": "c", "value": {"kind": "max_ticks", "ticks": 5, "outcome": "   "}}),
+        Code::InputInvalid,
+    );
+    run_err(
+        &s,
+        json!({"component": "end_condition", "name": "c", "value": {"kind": "variable_equals", "variable": "bad id", "value": 1}}),
+        Code::InputInvalid,
+    );
+    run_err(
+        &s,
+        json!({"component": "end_condition", "name": "c", "value": {"kind": "variable_compare", "variable": "v", "op": "gt", "value": 1e20}}),
+        Code::InputInvalid,
+    );
+    run_err(
+        &s,
+        json!({"component": "end_condition", "name": "c", "value": {"kind": "entity_position", "entity": "crate", "axis": "x", "op": "gt", "value": 1e20}}),
+        Code::InputInvalid,
+    );
+    for i in 0..formora_core::game::MAX_GAME_VARIABLES {
+        s.game
+            .rules
+            .variables
+            .insert(format!("v{i}"), GameValue::Int(i as i64));
+    }
+    run_err(
+        &s,
+        json!({"component": "variable", "name": "overflow", "value": 1}),
+        Code::LimitExceeded,
+    );
+    // Updating an existing variable at the limit still succeeds.
+    assert!(
+        reg.call(
+            "game.set_component",
+            json!({"component": "variable", "name": "v0", "value": 99}),
+            Some(Project::of(&s)),
+            Options::default()
+        )
+        .is_ok()
+    );
+    for i in 0..formora_core::game::MAX_END_CONDITIONS {
+        s.game.rules.end_conditions.insert(
+            format!("c{i}"),
+            EndCondition::MaxTicks {
+                ticks: 10,
+                outcome: "done".into(),
+            },
+        );
+    }
+    run_err(
+        &s,
+        json!({"component": "end_condition", "name": "overflow", "value": {"kind": "max_ticks", "ticks": 10}}),
+        Code::LimitExceeded,
+    );
+
+    // 4a. Runtime::run resumed in two chunks matches a single contiguous run.
+    let rs = scene_with_cube("crate");
+    let resume_inputs = vec![
+        InputEvent {
+            tick: 5,
+            action: "set_variable".into(),
+            entity: None,
+            value: Some(json!({"name": "a", "value": 1})),
+        },
+        InputEvent {
+            tick: 35,
+            action: "set_variable".into(),
+            entity: None,
+            value: Some(json!({"name": "b", "value": 2})),
+        },
+    ];
+    let mut single = Runtime::from_scene(&rs, 60, 7, 60).unwrap();
+    let _ = single.run(60, &resume_inputs).unwrap();
+    let mut split = Runtime::from_scene(&rs, 60, 7, 60).unwrap();
+    let _ = split.run(30, &resume_inputs).unwrap();
+    let _ = split.run(30, &resume_inputs).unwrap();
+    assert_eq!(split.state_sha256(), single.state_sha256());
+
+    // 4b. load_replay rejects deleted or shifted 60-tick checkpoints.
+    let dir = temp_dir("cp_schedule");
+    let deleted = Replay {
+        schema_version: 1,
+        project_revision: 0,
+        tick_rate: 60,
+        ticks: 600,
+        seed: 7,
+        inputs: Vec::new(),
+        checkpoints: Vec::new(),
+        final_state_sha256: "00".repeat(32),
+    };
+    let deleted_path = dir.join("deleted.replay.json");
+    fs::write(&deleted_path, serde_json::to_vec(&deleted).unwrap()).unwrap();
+    assert_eq!(
+        load_replay(&deleted_path).err().unwrap().code,
+        Code::InputInvalid
+    );
+    let shifted = Replay {
+        schema_version: 1,
+        project_revision: 0,
+        tick_rate: 60,
+        ticks: 60,
+        seed: 7,
+        inputs: Vec::new(),
+        checkpoints: vec![ReplayCheckpoint {
+            tick: 59,
+            state_sha256: "00".repeat(32),
+        }],
+        final_state_sha256: "00".repeat(32),
+    };
+    let shifted_path = dir.join("shifted.replay.json");
+    fs::write(&shifted_path, serde_json::to_vec(&shifted).unwrap()).unwrap();
+    assert_eq!(
+        load_replay(&shifted_path).err().unwrap().code,
+        Code::InputInvalid
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
