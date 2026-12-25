@@ -63,7 +63,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
   (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
   rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
-  HDR format, `render.info`, `render.settings`, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
+  HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
   A four-pixel reference check covers the material renderer (`quality.image-regression`).
 - **Animation, from Rust only.** Joint hierarchy and matrices (`rig.skeleton`, `rig.skinning`), poses and their
   blending (`rig.pose_fk`, `anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
