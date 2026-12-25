@@ -2904,41 +2904,54 @@
    "version": "0.6",
    "title": "Events and timers",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Gameplay Timers",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-timers-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No event queue or timers.",
+   "today": "FIFO event queue with 4 KiB payload cap, 64-event per-tick cascade limit (event.cascade_limit), integer tick timers, and play.events filtering/pagination.",
+   "gap": "",
    "issue": 176,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "play.events"
+   ],
+   "tests": [
+    "crates/formora/tests/game_script_operations.rs::state_machine_closed_closing_open_timer_29_vs_30_ticks",
+    "crates/formora/tests/game_script_operations.rs::mutually_triggering_events_hit_cascade_limit_at_64",
+    "crates/formora-game/tests/events_fsm_wasm.rs::script_host_abi_variables_events_and_log"
+   ]
   },
   {
    "id": "game.state-machine",
    "version": "0.6",
    "title": "Declarative state machines",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "StateTree",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/state-tree-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No state machine.",
+   "today": "JSON state machines bound to entities with event, elapsed-tick timer, and variable comparison transitions (first match wins) integrated with scene references, rename, duplicate, and delete.",
+   "gap": "",
    "issue": 176,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "state_machine.set"
+   ],
+   "tests": [
+    "crates/formora/tests/game_script_operations.rs::state_machine_closed_closing_open_timer_29_vs_30_ticks",
+    "crates/formora/tests/game_script_operations.rs::state_machine_references_and_validation_errors",
+    "crates/formora-game/tests/events_fsm_wasm.rs::fsm_first_matching_transition_in_document_order_wins",
+    "crates/formora-game/tests/events_fsm_wasm.rs::fsm_all_comparison_operators_work"
+   ]
   },
   {
    "id": "script.sandbox",
    "version": "0.6",
    "title": "Sandboxed scripts",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Python Scripting",
     "url": "https://docs.blender.org/manual/en/5.2/advanced/scripting/introduction.html"
@@ -2947,11 +2960,22 @@
     "feature": "Blueprints Visual Scripting",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/blueprints-visual-scripting-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No script runtime.",
+   "today": "Sandboxed WASM/WAT scripting via wasmi 0.46.0 + wat 1.258.3 with formora-only host ABI, 4 MiB module cap, 16 MiB memory cap, 1,000,000 default fuel per call, NaN/OOB traps, deterministic RNG, and memory/global state hashing.",
+   "gap": "",
    "issue": 176,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "script.add",
+    "script.check"
+   ],
+   "tests": [
+    "crates/formora/tests/game_script_operations.rs::infinite_loop_script_returns_fuel_exhausted_under_5_seconds",
+    "crates/formora/tests/game_script_operations.rs::forbidden_wasi_import_check_exit_2_and_add_exit_1",
+    "crates/formora/tests/game_script_operations.rs::growing_memory_to_17_mib_returns_memory_limit",
+    "crates/formora/tests/game_script_operations.rs::script_with_rng_and_memory_is_deterministic_over_600_ticks",
+    "crates/formora-game/tests/events_fsm_wasm.rs::script_writing_nan_position_or_velocity_traps_with_entity_and_tick",
+    "crates/formora-game/tests/events_fsm_wasm.rs::script_memory_and_globals_participate_in_state_sha256",
+    "crates/formora-game/tests/events_fsm_wasm.rs::fuzz_1000_random_and_truncated_modules_never_panic"
+   ]
   },
   {
    "id": "input.mapping",

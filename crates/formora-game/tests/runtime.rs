@@ -171,6 +171,7 @@ fn runtime_motion_angular_inputs_random_and_extension_system() {
                 variable: Some("last_rng".into()),
             }),
             variables: BTreeMap::from([("hp".into(), GameValue::Int(100))]),
+            ..EntityGameComponents::default()
         },
     );
 

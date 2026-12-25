@@ -282,7 +282,16 @@ fn every_edit_is_one_step_that_undo_takes_back() {
                 folder.ok(&before.operation, before.input.clone());
             }
             let before = folder.content();
-            folder.ok(operation.name(), example.input.clone());
+            let mut input = example.input.clone();
+            if operation.name() == "script.add" {
+                if let Some(rel) = input.get("file").and_then(Value::as_str) {
+                    let abs = Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../tests/fixtures")
+                        .join(rel);
+                    input["file"] = json!(abs.to_string_lossy());
+                }
+            }
+            folder.ok(operation.name(), input);
             folder.ok("history.undo", json!({}));
             assert_eq!(folder.content(), before, "{}", operation.name());
         }

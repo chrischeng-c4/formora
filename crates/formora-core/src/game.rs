@@ -20,6 +20,27 @@ pub const MAX_END_CONDITIONS: usize = 256;
 pub const MAX_INPUT_EVENTS: usize = 1_000_000;
 pub const MAX_INPUT_LOG_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_REPLAY_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_EVENT_PAYLOAD_BYTES: usize = 4 * 1024;
+pub const MAX_EVENT_CASCADE: usize = 64;
+pub const MAX_SCRIPT_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_SCRIPT_MEMORY_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_SCRIPT_MEMORY_PAGES: u64 = (MAX_SCRIPT_MEMORY_BYTES / (64 * 1024)) as u64;
+pub const DEFAULT_SCRIPT_FUEL: u64 = 1_000_000;
+pub const MAX_SCRIPT_FUEL: u64 = 100_000_000;
+pub const MAX_SCRIPT_LOG_BYTES: usize = 1024;
+pub const MAX_SCRIPT_LOGS: usize = 1_024;
+pub const MAX_STATE_MACHINES: usize = 1_024;
+pub const MAX_FSM_STATES: usize = 256;
+pub const MAX_FSM_TRANSITIONS: usize = 1_024;
+pub const MAX_SCRIPTS: usize = 256;
+pub const MAX_EVENTS_HISTORY: usize = 10_000;
+
+/// Valid comparison operators for state machine variable conditions.
+pub const FSM_COMPARE_OPS: [&str; 6] = ["==", "!=", "<", "<=", ">", ">="];
+
+fn default_script_fuel() -> u64 {
+    DEFAULT_SCRIPT_FUEL
+}
 
 /// Normalizes negative zero to positive zero so canonical JSON and hashes stay identical.
 pub fn normalize_f64(value: f64) -> f64 {
@@ -228,6 +249,163 @@ pub enum EndCondition {
     },
 }
 
+/// Variable comparison condition used inside a [`StateTransition`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VariableCondition {
+    /// Global game variable name.
+    pub name: String,
+    /// Comparison operator: `==`, `!=`, `<`, `<=`, `>`, or `>=`.
+    pub op: String,
+    /// Target value to compare against.
+    pub value: GameValue,
+}
+
+impl VariableCondition {
+    /// Evaluates this condition against `actual` (or missing variable).
+    pub fn evaluate(&self, actual: Option<&GameValue>) -> bool {
+        let Some(actual) = actual else {
+            return match self.op.as_str() {
+                "!=" => true,
+                _ => false,
+            };
+        };
+        match self.op.as_str() {
+            "==" => values_equal(actual, &self.value),
+            "!=" => !values_equal(actual, &self.value),
+            "<" => compare_numeric(actual, &self.value, |a, b| a < b),
+            "<=" => compare_numeric(actual, &self.value, |a, b| a <= b),
+            ">" => compare_numeric(actual, &self.value, |a, b| a > b),
+            ">=" => compare_numeric(actual, &self.value, |a, b| a >= b),
+            _ => false,
+        }
+    }
+}
+
+fn values_equal(a: &GameValue, b: &GameValue) -> bool {
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => (x - y).abs() <= 1e-12,
+        _ => a == b,
+    }
+}
+
+fn compare_numeric(a: &GameValue, b: &GameValue, pred: impl FnOnce(f64, f64) -> bool) -> bool {
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => pred(x, y),
+        _ => false,
+    }
+}
+
+/// One state inside a [`StateMachine`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StateMachineState {
+    /// Unique state name within the state machine.
+    pub name: String,
+    /// Optional event emitted when entering this state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_enter_emit: Option<String>,
+    /// Optional JSON payload (<= 4 KiB) attached to `on_enter_emit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_enter_payload: Option<Value>,
+    /// Optional global variables written when entering this state.
+    #[serde(
+        default,
+        deserialize_with = "crate::scene::unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub on_enter_set_variables: BTreeMap<String, GameValue>,
+}
+
+impl StateMachineState {
+    pub fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            on_enter_emit: None,
+            on_enter_payload: None,
+            on_enter_set_variables: BTreeMap::new(),
+        }
+    }
+}
+
+/// One transition rule inside a [`StateMachine`]. First matching transition in order wins.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StateTransition {
+    /// Source state name.
+    pub from: String,
+    /// Destination state name.
+    pub to: String,
+    /// Optional event name that triggers this transition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    /// Optional elapsed ticks in `from` required for this transition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_ticks: Option<u64>,
+    /// Optional global variable comparison condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variable: Option<VariableCondition>,
+    /// Optional event emitted when this transition fires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emit: Option<String>,
+    /// Optional JSON payload (<= 4 KiB) attached to `emit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emit_payload: Option<Value>,
+    /// Optional global variables written when this transition fires.
+    #[serde(
+        default,
+        deserialize_with = "crate::scene::unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub set_variables: BTreeMap<String, GameValue>,
+}
+
+/// Declarative JSON state machine definition stored in `project.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StateMachine {
+    /// Optional bound entity ID participating in scene reference tracking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity: Option<String>,
+    /// Initial state name (must exist in `states`).
+    pub initial: String,
+    /// Ordered list of valid states.
+    pub states: Vec<StateMachineState>,
+    /// Ordered list of transitions (first matching transition wins).
+    #[serde(default)]
+    pub transitions: Vec<StateTransition>,
+}
+
+/// Authored WASM script reference stored in `project.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ScriptAsset {
+    /// Content-addressed asset ID (`assets/<sha256>`) holding validated WASM bytes.
+    pub asset: String,
+    /// Size of the stored WASM binary in bytes.
+    pub size_bytes: usize,
+    /// Original import format (`"wasm"` or `"wat"`).
+    pub source_format: String,
+    /// Per-call fuel limit (default 1,000,000).
+    #[serde(default = "default_script_fuel")]
+    pub fuel_limit: u64,
+}
+
+impl ScriptAsset {
+    pub fn new(
+        asset: impl Into<String>,
+        size_bytes: usize,
+        source_format: impl Into<String>,
+    ) -> Self {
+        Self {
+            asset: asset.into(),
+            size_bytes,
+            source_format: source_format.into(),
+            fuel_limit: DEFAULT_SCRIPT_FUEL,
+        }
+    }
+}
+
 /// Authored game components attached to one entity.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -236,6 +414,10 @@ pub struct EntityGameComponents {
     pub velocity: Option<VelocityComponent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub random: Option<RandomComponent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_machine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
     #[serde(
         default,
         deserialize_with = "crate::scene::unique_map",
@@ -246,7 +428,11 @@ pub struct EntityGameComponents {
 
 impl EntityGameComponents {
     pub fn is_empty(&self) -> bool {
-        self.velocity.is_none() && self.random.is_none() && self.variables.is_empty()
+        self.velocity.is_none()
+            && self.random.is_none()
+            && self.state_machine.is_none()
+            && self.script.is_none()
+            && self.variables.is_empty()
     }
 }
 
@@ -286,11 +472,26 @@ pub struct GameData {
     pub components: BTreeMap<String, EntityGameComponents>,
     #[serde(default, skip_serializing_if = "GameRules::is_empty")]
     pub rules: GameRules,
+    #[serde(
+        default,
+        deserialize_with = "crate::scene::unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub state_machines: BTreeMap<String, StateMachine>,
+    #[serde(
+        default,
+        deserialize_with = "crate::scene::unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub scripts: BTreeMap<String, ScriptAsset>,
 }
 
 impl GameData {
     pub fn is_empty(&self) -> bool {
-        self.components.is_empty() && self.rules.is_empty()
+        self.components.is_empty()
+            && self.rules.is_empty()
+            && self.state_machines.is_empty()
+            && self.scripts.is_empty()
     }
 }
 
@@ -397,6 +598,151 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
                     "invalid entity game variable {name} on {entity_id}"
                 ));
             }
+        }
+        if let Some(sm_id) = &comps.state_machine {
+            if !game.state_machines.contains_key(sm_id) {
+                return fail(format!(
+                    "entity {entity_id} references missing state machine: {sm_id}"
+                ));
+            }
+        }
+        if let Some(script_id) = &comps.script {
+            if !game.scripts.contains_key(script_id) {
+                return fail(format!(
+                    "entity {entity_id} references missing script: {script_id}"
+                ));
+            }
+        }
+    }
+    if game.state_machines.len() > MAX_STATE_MACHINES {
+        return fail(format!(
+            "too many state machines: {}, limit is {MAX_STATE_MACHINES}",
+            game.state_machines.len()
+        ));
+    }
+    for (id, sm) in &game.state_machines {
+        if !valid_id(id) {
+            return fail(format!("invalid state machine ID: {id}"));
+        }
+        if let Some(entity) = &sm.entity {
+            if !scene.entities.contains_key(entity) {
+                return fail(format!(
+                    "state machine {id} references missing entity: {entity}"
+                ));
+            }
+        }
+        if sm.states.is_empty() || sm.states.len() > MAX_FSM_STATES {
+            return fail(format!(
+                "state machine {id} must have 1..={MAX_FSM_STATES} states"
+            ));
+        }
+        if sm.transitions.len() > MAX_FSM_TRANSITIONS {
+            return fail(format!(
+                "state machine {id} has too many transitions: {}, limit is {MAX_FSM_TRANSITIONS}",
+                sm.transitions.len()
+            ));
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for st in &sm.states {
+            if st.name.trim().is_empty() || !names.insert(st.name.as_str()) {
+                return fail(format!(
+                    "state machine {id} has empty or duplicate state: {}",
+                    st.name
+                ));
+            }
+            if let Some(ev) = &st.on_enter_emit {
+                if ev.trim().is_empty() {
+                    return fail(format!(
+                        "state machine {id} state {} has empty on_enter_emit",
+                        st.name
+                    ));
+                }
+            }
+            if let Some(payload) = &st.on_enter_payload {
+                let len = serde_json::to_vec(payload).map_or(usize::MAX, |b| b.len());
+                if len > MAX_EVENT_PAYLOAD_BYTES {
+                    return fail(format!(
+                        "state machine {id} state {} on_enter_payload exceeds {MAX_EVENT_PAYLOAD_BYTES} bytes",
+                        st.name
+                    ));
+                }
+            }
+        }
+        if !names.contains(sm.initial.as_str()) {
+            return fail(format!(
+                "state machine {id} initial state {} does not exist",
+                sm.initial
+            ));
+        }
+        for tr in &sm.transitions {
+            if !names.contains(tr.from.as_str()) || !names.contains(tr.to.as_str()) {
+                return fail(format!(
+                    "state machine {id} transition references unknown state: {} -> {}",
+                    tr.from, tr.to
+                ));
+            }
+            if tr.event.is_none() && tr.after_ticks.is_none() && tr.variable.is_none() {
+                return fail(format!(
+                    "state machine {id} transition {} -> {} has no condition",
+                    tr.from, tr.to
+                ));
+            }
+            if let Some(ev) = &tr.event {
+                if ev.trim().is_empty() {
+                    return fail(format!("state machine {id} transition has empty event"));
+                }
+            }
+            if let Some(ticks) = tr.after_ticks {
+                if ticks > MAX_TICKS {
+                    return fail(format!(
+                        "state machine {id} transition after_ticks exceeds {MAX_TICKS}"
+                    ));
+                }
+            }
+            if let Some(cond) = &tr.variable {
+                if !valid_id(&cond.name)
+                    || !FSM_COMPARE_OPS.contains(&cond.op.as_str())
+                    || !cond.value.is_valid()
+                {
+                    return fail(format!(
+                        "state machine {id} has invalid variable condition on {}",
+                        cond.name
+                    ));
+                }
+                if matches!(cond.op.as_str(), "<" | "<=" | ">" | ">=")
+                    && cond.value.as_f64().is_none()
+                {
+                    return fail(format!(
+                        "state machine {id} ordered comparison {} requires numeric value",
+                        cond.op
+                    ));
+                }
+            }
+            if let Some(payload) = &tr.emit_payload {
+                let len = serde_json::to_vec(payload).map_or(usize::MAX, |b| b.len());
+                if len > MAX_EVENT_PAYLOAD_BYTES {
+                    return fail(format!(
+                        "state machine {id} transition emit_payload exceeds {MAX_EVENT_PAYLOAD_BYTES} bytes"
+                    ));
+                }
+            }
+        }
+    }
+    if game.scripts.len() > MAX_SCRIPTS {
+        return fail(format!(
+            "too many scripts: {}, limit is {MAX_SCRIPTS}",
+            game.scripts.len()
+        ));
+    }
+    for (id, script) in &game.scripts {
+        if !valid_id(id)
+            || script.asset.parse::<crate::project::AssetId>().is_err()
+            || script.size_bytes > MAX_SCRIPT_BYTES
+            || !matches!(script.source_format.as_str(), "wasm" | "wat")
+            || script.fuel_limit == 0
+            || script.fuel_limit > MAX_SCRIPT_FUEL
+        {
+            return fail(format!("invalid script definition: {id}"));
         }
     }
     Ok(())

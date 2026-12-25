@@ -191,3 +191,176 @@ fn validates_rules_and_components() {
     );
     assert!(s.validate().is_err());
 }
+
+#[test]
+fn validates_state_machines_and_scripts() {
+    use formora_core::game::{
+        MAX_EVENT_PAYLOAD_BYTES, MAX_SCRIPT_BYTES, MAX_TICKS, ScriptAsset, StateMachine,
+        StateMachineState, StateTransition, VariableCondition,
+    };
+    use std::collections::BTreeMap;
+
+    let mut s = scene_with_cube("crate");
+    // VariableCondition evaluation edge cases.
+    let ne = VariableCondition {
+        name: "x".into(),
+        op: "!=".into(),
+        value: GameValue::Bool(true),
+    };
+    assert!(ne.evaluate(None));
+    assert!(!ne.evaluate(Some(&GameValue::Bool(true))));
+    let eq = VariableCondition {
+        name: "x".into(),
+        op: "==".into(),
+        value: GameValue::Text("a".into()),
+    };
+    assert!(!eq.evaluate(None));
+    assert!(eq.evaluate(Some(&GameValue::Text("a".into()))));
+    let lt = VariableCondition {
+        name: "x".into(),
+        op: "<".into(),
+        value: GameValue::Int(5),
+    };
+    assert!(!lt.evaluate(Some(&GameValue::Bool(true))));
+    let bad_op = VariableCondition {
+        name: "x".into(),
+        op: "??".into(),
+        value: GameValue::Int(1),
+    };
+    assert!(!bad_op.evaluate(Some(&GameValue::Int(1))));
+
+    // Missing SM / script component references.
+    s.game.components.insert(
+        "crate".into(),
+        EntityGameComponents {
+            state_machine: Some("missing_sm".into()),
+            ..EntityGameComponents::default()
+        },
+    );
+    assert!(s.validate().is_err());
+    s.game.components.insert(
+        "crate".into(),
+        EntityGameComponents {
+            script: Some("missing_script".into()),
+            ..EntityGameComponents::default()
+        },
+    );
+    assert!(s.validate().is_err());
+    s.game.components.clear();
+
+    let valid_sm = || StateMachine {
+        entity: Some("crate".into()),
+        initial: "a".into(),
+        states: vec![StateMachineState::named("a"), StateMachineState::named("b")],
+        transitions: vec![StateTransition {
+            from: "a".into(),
+            to: "b".into(),
+            event: Some("go".into()),
+            after_ticks: None,
+            variable: None,
+            emit: None,
+            emit_payload: None,
+            set_variables: BTreeMap::new(),
+        }],
+    };
+    let check_bad_sm = |s: &mut Scene, id: &str, sm: StateMachine| {
+        s.game.state_machines.clear();
+        s.game.state_machines.insert(id.into(), sm);
+        assert!(s.validate().is_err(), "expected error for {id}");
+    };
+
+    check_bad_sm(&mut s, "bad id", valid_sm());
+    let mut sm = valid_sm();
+    sm.entity = Some("ghost".into());
+    check_bad_sm(&mut s, "ghost_ent", sm);
+    let mut sm = valid_sm();
+    sm.states.clear();
+    check_bad_sm(&mut s, "no_states", sm);
+    let mut sm = valid_sm();
+    sm.states[0].name = " ".into();
+    check_bad_sm(&mut s, "empty_state", sm);
+    let mut sm = valid_sm();
+    sm.states[1].name = "a".into();
+    check_bad_sm(&mut s, "dup_state", sm);
+    let mut sm = valid_sm();
+    sm.states[0].on_enter_emit = Some(" ".into());
+    check_bad_sm(&mut s, "empty_enter_emit", sm);
+    let mut sm = valid_sm();
+    sm.states[0].on_enter_payload = Some(json!("x".repeat(MAX_EVENT_PAYLOAD_BYTES + 1)));
+    check_bad_sm(&mut s, "big_enter_payload", sm);
+    let mut sm = valid_sm();
+    sm.initial = "nope".into();
+    check_bad_sm(&mut s, "bad_initial", sm);
+    let mut sm = valid_sm();
+    sm.transitions[0].to = "nope".into();
+    check_bad_sm(&mut s, "bad_to", sm);
+    let mut sm = valid_sm();
+    sm.transitions[0].event = None;
+    check_bad_sm(&mut s, "no_cond", sm);
+    let mut sm = valid_sm();
+    sm.transitions[0].event = Some("".into());
+    check_bad_sm(&mut s, "empty_event", sm);
+    let mut sm = valid_sm();
+    sm.transitions[0].after_ticks = Some(MAX_TICKS + 1);
+    check_bad_sm(&mut s, "big_after", sm);
+    let mut sm = valid_sm();
+    sm.transitions[0].variable = Some(VariableCondition {
+        name: "x".into(),
+        op: "~=".into(),
+        value: GameValue::Int(1),
+    });
+    check_bad_sm(&mut s, "bad_var_op", sm);
+    let mut sm = valid_sm();
+    sm.transitions[0].variable = Some(VariableCondition {
+        name: "x".into(),
+        op: "<".into(),
+        value: GameValue::Text("abc".into()),
+    });
+    check_bad_sm(&mut s, "ordered_text", sm);
+    let mut sm = valid_sm();
+    sm.transitions[0].emit_payload = Some(json!("x".repeat(MAX_EVENT_PAYLOAD_BYTES + 1)));
+    check_bad_sm(&mut s, "big_emit_payload", sm);
+    s.game.state_machines.clear();
+
+    // Script validation edge cases.
+    s.game
+        .scripts
+        .insert("s".into(), ScriptAsset::new("not-a-sha", 10, "wat"));
+    assert!(s.validate().is_err());
+    s.game.scripts.insert(
+        "s".into(),
+        ScriptAsset::new("0".repeat(64), MAX_SCRIPT_BYTES + 1, "wasm"),
+    );
+    assert!(s.validate().is_err());
+    s.game
+        .scripts
+        .insert("s".into(), ScriptAsset::new("0".repeat(64), 10, "js"));
+    assert!(s.validate().is_err());
+    let mut bad_fuel = ScriptAsset::new("0".repeat(64), 10, "wasm");
+    bad_fuel.fuel_limit = 0;
+    s.game.scripts.insert("s".into(), bad_fuel);
+    assert!(s.validate().is_err());
+    s.game.scripts.clear();
+
+    // Limit checks: MAX_STATE_MACHINES, MAX_FSM_TRANSITIONS, MAX_SCRIPTS.
+    for i in 0..=formora_core::game::MAX_STATE_MACHINES {
+        s.game.state_machines.insert(format!("sm{i}"), valid_sm());
+    }
+    assert!(s.validate().is_err());
+    s.game.state_machines.clear();
+
+    let mut many_tr = valid_sm();
+    many_tr.transitions =
+        vec![many_tr.transitions[0].clone(); formora_core::game::MAX_FSM_TRANSITIONS + 1];
+    s.game.state_machines.insert("many".into(), many_tr);
+    assert!(s.validate().is_err());
+    s.game.state_machines.clear();
+
+    for i in 0..=formora_core::game::MAX_SCRIPTS {
+        s.game.scripts.insert(
+            format!("sc{i}"),
+            ScriptAsset::new("0".repeat(64), 10, "wasm"),
+        );
+    }
+    assert!(s.validate().is_err());
+}

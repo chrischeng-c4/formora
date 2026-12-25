@@ -163,8 +163,7 @@ fn state_machine_closed_closing_open_timer_29_vs_30_ticks() {
     ]);
     assert_eq!(exit29, 0, "{s29}");
     assert_eq!(
-        s29["result"]["systems"]["state_machines"]["door"]["state"],
-        "closing",
+        s29["result"]["systems"]["state_machines"]["door"]["state"], "closing",
         "{s29}"
     );
 
@@ -181,8 +180,7 @@ fn state_machine_closed_closing_open_timer_29_vs_30_ticks() {
     ]);
     assert_eq!(exit30, 0, "{s30}");
     assert_eq!(
-        s30["result"]["systems"]["state_machines"]["door"]["state"],
-        "open",
+        s30["result"]["systems"]["state_machines"]["door"]["state"], "open",
         "{s30}"
     );
 
@@ -283,7 +281,9 @@ fn forbidden_wasi_import_check_exit_2_and_add_exit_1() {
     assert_eq!(chk["result"]["passed"], false, "{chk}");
     let problems = chk["result"]["problems"].as_array().expect("problems");
     assert!(
-        problems.iter().any(|p| p["code"] == "script.forbidden_import"),
+        problems
+            .iter()
+            .any(|p| p["code"] == "script.forbidden_import"),
         "{chk}"
     );
 
@@ -549,4 +549,167 @@ fn state_machine_references_and_validation_errors() {
         state["result"]["systems"]["state_machines"]["gate2"]["state"],
         "closed"
     );
+}
+
+#[test]
+fn operations_validation_error_branches_and_rebind() {
+    let ws = Workspace::new();
+    create_entity(&ws, "door");
+    create_entity(&ws, "door2");
+
+    // state_machine.set validation errors.
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "entity": "ghost", "initial": "a", "states": [{"name": "a"}], "transitions": []}),
+        "entity.not_found",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [], "transitions": []}),
+        "input.invalid",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": " "}], "transitions": []}),
+        "input.invalid",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a"}, {"name": "a"}], "transitions": []}),
+        "input.invalid",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a", "on_enter_emit": ""}], "transitions": []}),
+        "input.invalid",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a", "on_enter_payload": "x".repeat(5000)}], "transitions": []}),
+        "limit.exceeded",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "z", "to": "a", "event": "go"}]}),
+        "state_machine.unknown_state",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "z", "event": "go"}]}),
+        "state_machine.unknown_state",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a"}]}),
+        "state_machine.invalid_condition",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a", "event": ""}]}),
+        "state_machine.invalid_condition",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a", "after_ticks": 2_000_000}]}),
+        "state_machine.invalid_condition",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a", "variable": {"name": "bad name", "op": "==", "value": 1}}]}),
+        "state_machine.invalid_condition",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a", "variable": {"name": "x", "op": "<", "value": "str"}}]}),
+        "state_machine.invalid_condition",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a", "event": "go", "emit_payload": "x".repeat(5000)}]}),
+        "limit.exceeded",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a", "variable": {"name": "x", "op": "==", "value": 1e12}}]}),
+        "state_machine.invalid_condition",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({
+            "id": "sm",
+            "initial": "a",
+            "states": [{"name": "a"}],
+            "transitions": vec![json!({"from": "a", "to": "a", "event": "go"}); 1025]
+        }),
+        "limit.exceeded",
+    );
+    ws.write_file("bad.wasm", b"not wasm");
+    let (bc_exit, bc) = ws.run(&[
+        "script",
+        "check",
+        "--project",
+        "course.formora",
+        "--file",
+        "bad.wasm",
+    ]);
+    assert_eq!(bc_exit, 2, "{bc}");
+    assert_eq!(bc["result"]["problems"][0]["code"], "script.invalid_module");
+
+    // Rebinding a state machine from door -> door2 clears door's binding.
+    ws.op(
+        "state_machine.set",
+        json!({"id": "sm", "entity": "door", "initial": "a", "states": [{"name": "a"}], "transitions": []}),
+    );
+    ws.op(
+        "state_machine.set",
+        json!({"id": "sm", "entity": "door2", "initial": "a", "states": [{"name": "a"}], "transitions": []}),
+    );
+
+    // script.add and script.check validation errors.
+    ws.op_err(
+        "script.add",
+        json!({"id": "s", "file": "missing.wat", "fuel_limit": 0}),
+        "input.invalid",
+    );
+    ws.op_err(
+        "script.add",
+        json!({"id": "s", "file": "missing.wat", "entity": "ghost"}),
+        "entity.not_found",
+    );
+    ws.op_err(
+        "script.add",
+        json!({"id": "s", "file": "missing.wat"}),
+        "input.invalid",
+    );
+    ws.op_err("script.check", json!({}), "input.invalid");
+    ws.op_err("script.check", json!({"id": "nope"}), "input.invalid");
+
+    ws.write_file("big.wasm", vec![0u8; 4 * 1024 * 1024 + 1]);
+    let (chk_exit, chk) = ws.run(&[
+        "script",
+        "check",
+        "--project",
+        "course.formora",
+        "--file",
+        "big.wasm",
+    ]);
+    assert_eq!(chk_exit, 2, "{chk}");
+    assert_eq!(chk["result"]["problems"][0]["code"], "script.too_large");
+
+    // play.events with name & entity filter + pagination.
+    ws.write_json(
+        "ev.json",
+        &json!({
+            "schema_version": 1,
+            "events": [
+                {"tick": 0, "action": "emit_event", "entity": "door", "value": {"name": "a"}},
+                {"tick": 0, "action": "emit_event", "entity": "door2", "value": {"name": "b"}}
+            ]
+        }),
+    );
+    let ev = ws.op(
+        "play.events",
+        json!({"ticks": 2, "input_log": "ev.json", "entity": "door", "name": "a", "limit": 10}),
+    );
+    assert_eq!(ev["result"]["total_events"], 1);
 }

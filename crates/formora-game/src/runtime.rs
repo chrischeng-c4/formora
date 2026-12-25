@@ -296,6 +296,7 @@ pub struct Runtime {
     input_count: u64,
     input_digest: [u8; 32],
     extensions: Vec<Box<dyn RuntimeSystem>>,
+    extra_snapshots: BTreeMap<String, Value>,
 }
 
 impl Runtime {
@@ -356,6 +357,7 @@ impl Runtime {
             input_count: 0,
             input_digest: [0_u8; 32],
             extensions: Vec::new(),
+            extra_snapshots: BTreeMap::new(),
         })
     }
 
@@ -451,6 +453,88 @@ impl Runtime {
         self.completed_ticks = completed;
     }
 
+    /// Executes one fixed tick including a borrowed [`crate::events::EventFsmScriptSystem`],
+    /// merging its deterministic snapshots into [`Self::extension_snapshots`] and `state_sha256`.
+    pub fn step_tick_with(
+        &mut self,
+        tick_inputs: &[InputEvent],
+        system: &mut crate::events::EventFsmScriptSystem,
+    ) {
+        if self.ended.is_some() {
+            return;
+        }
+        let tick = self.completed_ticks;
+        let tick_rate = self.tick_rate;
+        let seed = self.seed;
+
+        apply_inputs(
+            tick_inputs,
+            tick,
+            &mut self.entities,
+            &mut self.variables,
+            &mut self.input_count,
+            &mut self.input_digest,
+        );
+
+        for (entity_id, spec) in &self.random_specs {
+            let mut rng = DeterministicRng::for_tick(seed, &spec.stream_id, entity_id, tick);
+            let sample = normalize_f64(rng.next_range_f64(spec.min, spec.max));
+            if let Some(state) = self.entities.get_mut(entity_id) {
+                state.random_value = Some(sample);
+            }
+            if let Some(var) = &spec.variable {
+                self.variables.insert(var.clone(), GameValue::Float(sample));
+            }
+        }
+
+        let inv_rate = 1.0 / f64::from(tick_rate);
+        let completed = tick + 1;
+        for state in self.entities.values_mut() {
+            let elapsed_steps = (completed - state.base_tick) as f64;
+            for axis in 0..3 {
+                if state.linear_velocity[axis] != 0.0 {
+                    let disp = (state.linear_velocity[axis] * elapsed_steps) / f64::from(tick_rate);
+                    let next = state.base_position[axis] + disp;
+                    if disp.is_finite() && next.is_finite() {
+                        state.position[axis] = normalize_f64(next);
+                    }
+                }
+            }
+            if state.angular_velocity != [0.0, 0.0, 0.0] {
+                integrate_angular(&mut state.rotation, state.angular_velocity, inv_rate);
+            }
+        }
+
+        self.ended = evaluate_end_conditions(
+            &self.end_conditions,
+            &self.entities,
+            &self.variables,
+            completed,
+        );
+
+        {
+            let mut ctx = TickContext {
+                tick,
+                tick_rate,
+                seed,
+                entities: &mut self.entities,
+                variables: &mut self.variables,
+                inputs: tick_inputs,
+                end_conditions: &self.end_conditions,
+                ended: &mut self.ended,
+                input_count: &mut self.input_count,
+                input_digest: &mut self.input_digest,
+            };
+            system.tick(&mut ctx);
+            for ext in &mut self.extensions {
+                ext.tick(&mut ctx);
+            }
+        }
+
+        self.extra_snapshots = system.system_snapshots();
+        self.completed_ticks = completed;
+    }
+
     /// Runs up to `ticks` ticks applying ordered `inputs`, collecting checkpoints every 60 ticks.
     pub fn run(&mut self, ticks: u64, inputs: &[InputEvent]) -> Result<Vec<ReplayCheckpoint>> {
         validate_input_order(inputs, "/input_log")?;
@@ -490,6 +574,11 @@ impl Runtime {
     /// Returns the deterministic snapshots of all registered extension systems.
     pub fn extension_snapshots(&self) -> BTreeMap<String, Value> {
         let mut map = BTreeMap::new();
+        for (name, raw) in &self.extra_snapshots {
+            let mut snap = raw.clone();
+            normalize_json(&mut snap);
+            map.insert(name.clone(), snap);
+        }
         for system in &self.extensions {
             let mut snap = system.snapshot();
             normalize_json(&mut snap);
@@ -642,6 +731,15 @@ pub fn canonical_state_sha256(state: &Value) -> String {
 
 /// Replays `replay` against `scene` and verifies every checkpoint and final hash.
 pub fn verify_replay(scene: &Scene, replay: &Replay) -> Result<ReplayResult> {
+    verify_replay_with_assets(scene, replay, &BTreeMap::new())
+}
+
+/// Replays `replay` against `scene` with loaded WASM script bytes and verifies every checkpoint.
+pub fn verify_replay_with_assets(
+    scene: &Scene,
+    replay: &Replay,
+    script_assets: &BTreeMap<String, Vec<u8>>,
+) -> Result<ReplayResult> {
     if replay.project_revision != scene.revision {
         return Err(Error::new(
             Code::PlayRevisionMismatch,
@@ -655,6 +753,9 @@ pub fn verify_replay(scene: &Scene, replay: &Replay) -> Result<ReplayResult> {
     }
     validate_input_order(&replay.inputs, "/replay")?;
     let mut runtime = Runtime::from_scene(scene, replay.tick_rate, replay.seed, replay.ticks)?;
+    let mut sys = crate::events::EventFsmScriptSystem::from_scene(scene, script_assets)?;
+    let use_sys =
+        sys.has_active_components() || replay.inputs.iter().any(|ev| ev.action == "emit_event");
     let checkpoints_total = replay.checkpoints.len();
     let mut cp_idx = 0_usize;
     let mut input_idx = 0_usize;
@@ -667,7 +768,15 @@ pub fn verify_replay(scene: &Scene, replay: &Replay) -> Result<ReplayResult> {
         while input_idx < replay.inputs.len() && replay.inputs[input_idx].tick == tick {
             input_idx += 1;
         }
-        runtime.step_tick(&replay.inputs[start..input_idx]);
+        let slice = &replay.inputs[start..input_idx];
+        if use_sys {
+            runtime.step_tick_with(slice, &mut sys);
+            if let Some(err) = sys.take_error() {
+                return Err(err);
+            }
+        } else {
+            runtime.step_tick(slice);
+        }
 
         if cp_idx < checkpoints_total
             && runtime.completed_ticks() == replay.checkpoints[cp_idx].tick
