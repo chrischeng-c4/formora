@@ -92,7 +92,13 @@ fn moving_box_scene() -> Scene {
     scene
 }
 
-fn replay_headless(scene: &Scene, tick_rate: u32, seed: u64, ticks: u64, events: &[InputEvent]) -> String {
+fn replay_headless(
+    scene: &Scene,
+    tick_rate: u32,
+    seed: u64,
+    ticks: u64,
+    events: &[InputEvent],
+) -> String {
     let mut runtime = Runtime::from_scene(scene, tick_rate, seed, ticks).unwrap();
     let mut sys = EventFsmScriptSystem::from_scene(scene, &BTreeMap::new()).unwrap();
     let use_sys = sys.has_active_components()
@@ -143,7 +149,9 @@ fn recorded_input_log_replays_to_identical_state_hash() {
         session.poll_gamepad(&mut gamepad);
         match tick {
             1 => {
-                session.handle_event(DeviceEvent::KeyDown { code: "KeyW".into() });
+                session.handle_event(DeviceEvent::KeyDown {
+                    code: "KeyW".into(),
+                });
             }
             4 => {
                 session.handle_event(DeviceEvent::MouseMotion { dx: 10.0, dy: -4.0 });
@@ -159,11 +167,17 @@ fn recorded_input_log_replays_to_identical_state_hash() {
                 });
             }
             12 => {
-                session.handle_event(DeviceEvent::KeyUp { code: "KeyW".into() });
-                session.handle_event(DeviceEvent::KeyDown { code: "KeyS".into() });
+                session.handle_event(DeviceEvent::KeyUp {
+                    code: "KeyW".into(),
+                });
+                session.handle_event(DeviceEvent::KeyDown {
+                    code: "KeyS".into(),
+                });
             }
             18 => {
-                session.handle_event(DeviceEvent::KeyUp { code: "KeyS".into() });
+                session.handle_event(DeviceEvent::KeyUp {
+                    code: "KeyS".into(),
+                });
             }
             _ => {}
         }
@@ -190,11 +204,31 @@ fn recorded_input_log_replays_to_identical_state_hash() {
 fn frame_rates_30_60_144_produce_identical_state_hash() {
     let scene = robot_course_with_fp_camera();
     let stream = vec![
-        (0.0, DeviceEvent::KeyDown { code: "KeyW".into() }),
+        (
+            0.0,
+            DeviceEvent::KeyDown {
+                code: "KeyW".into(),
+            },
+        ),
         (0.25, DeviceEvent::MouseMotion { dx: 8.0, dy: -4.0 }),
-        (0.5, DeviceEvent::KeyDown { code: "KeyD".into() }),
-        (0.75, DeviceEvent::KeyUp { code: "KeyW".into() }),
-        (0.9, DeviceEvent::KeyUp { code: "KeyD".into() }),
+        (
+            0.5,
+            DeviceEvent::KeyDown {
+                code: "KeyD".into(),
+            },
+        ),
+        (
+            0.75,
+            DeviceEvent::KeyUp {
+                code: "KeyW".into(),
+            },
+        ),
+        (
+            0.9,
+            DeviceEvent::KeyUp {
+                code: "KeyD".into(),
+            },
+        ),
     ];
     let duration = 1.0_f64;
     let mut hashes = Vec::new();
@@ -317,7 +351,9 @@ fn focus_loss_releases_all_inputs_and_escape_only_releases_grab() {
     )
     .unwrap();
     session.set_cursor_grabbed(true);
-    session.handle_event(DeviceEvent::KeyDown { code: "KeyW".into() });
+    session.handle_event(DeviceEvent::KeyDown {
+        code: "KeyW".into(),
+    });
     session.handle_event(DeviceEvent::MouseButtonDown {
         code: "MouseLeft".into(),
     });
@@ -363,7 +399,10 @@ fn focus_loss_releases_all_inputs_and_escape_only_releases_grab() {
 
     session.step_one_tick().unwrap();
     for (name, val) in &session.runtime().spatial().axis_values {
-        assert_eq!(*val, 0.0, "axis/action {name} remained active after FocusLost");
+        assert_eq!(
+            *val, 0.0,
+            "axis/action {name} remained active after FocusLost"
+        );
     }
 
     // FocusGained restores focus flag; CloseRequested requests clean shutdown.
@@ -410,4 +449,55 @@ fn non_finite_inputs_are_ignored_and_replay_matches_on_legacy_scene() {
     assert_eq!(summary.completed_ticks, 10);
     assert_eq!(summary.final_state_sha256, session.state_sha256());
     let _ = json!(summary);
+}
+
+#[test]
+fn parented_entity_interpolation_and_edge_cases() {
+    let mut scene = moving_box_scene();
+    scene.entities.insert(
+        "child".into(),
+        Entity {
+            name: "Child".into(),
+            parent: Some("box".into()),
+            transform: Transform {
+                translation: [0.0, 2.0, 0.0],
+                ..Transform::default()
+            },
+            content: EntityKind::Empty,
+        },
+    );
+    let mut session = PlaySession::from_scene(
+        &scene,
+        &BTreeMap::new(),
+        PlayWindowConfig {
+            tick_rate: 60,
+            seed: 2,
+            mouse_sensitivity: f64::NAN,
+            max_frame_dt: -1.0,
+        },
+    )
+    .unwrap();
+    session.step_one_tick().unwrap();
+    let display = session.display_scene_at(0.5);
+    assert!(display.entities.contains_key("child"));
+    assert!(session.interpolated_entity("missing", 0.5).is_none());
+
+    // CloseRequested makes subsequent ticks and frames no-ops.
+    session.handle_event(DeviceEvent::CloseRequested);
+    assert!(session.step_one_tick().is_ok());
+    assert_eq!(session.advance_frame(0.1).unwrap(), 0);
+    assert_eq!(
+        session
+            .run_timestamped_frames(&[], 5, 1.0 / 60.0, 1.0)
+            .unwrap(),
+        0
+    );
+
+    // Zero duration is a no-op.
+    let mut s2 =
+        PlaySession::from_scene(&scene, &BTreeMap::new(), PlayWindowConfig::default()).unwrap();
+    assert_eq!(
+        s2.run_timestamped_frames(&[], 5, 1.0 / 60.0, 0.0).unwrap(),
+        0
+    );
 }

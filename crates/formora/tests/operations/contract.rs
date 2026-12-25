@@ -958,6 +958,7 @@ fn these_aliases_have_a_target() {
     let registry = registry().unwrap();
     let expected = [
         ("batch", "batch.run"),
+        ("play", "play.window"),
         ("query", "scene.query"),
         ("redo", "history.redo"),
         ("serve", "serve.run"),

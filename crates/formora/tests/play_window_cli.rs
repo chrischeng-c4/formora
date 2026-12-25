@@ -32,7 +32,14 @@ impl TempDir {
     }
 
     fn create_project(&self, name: &str) -> PathBuf {
-        let out = self.run(&["game", "template", "--name", "robot_course", "--project", name]);
+        let out = self.run(&[
+            "game",
+            "template",
+            "--name",
+            "robot_course",
+            "--project",
+            name,
+        ]);
         assert_eq!(
             out.status.code(),
             Some(0),
@@ -102,13 +109,7 @@ fn play_window_alias_and_error_paths_are_headless() {
     assert_eq!(false_json["error"]["code"], "input.invalid");
 
     // `--dry-run` on external `play.window` fails with input.unsupported.
-    let dry = dir.run(&[
-        "play",
-        "--project",
-        "game.formora",
-        "--window",
-        "--dry-run",
-    ]);
+    let dry = dir.run(&["play", "--project", "game.formora", "--window", "--dry-run"]);
     assert_eq!(dry.status.code(), Some(1));
     let dry_json = parse_json(&dry);
     assert_eq!(dry_json["operation"], "play.window");
@@ -165,10 +166,7 @@ fn play_window_alias_and_error_paths_are_headless() {
     let desc_json = parse_json(&desc);
     assert_eq!(desc_json["result"]["name"], "play.window");
     assert_eq!(desc_json["result"]["effect"], "external");
-    assert_eq!(
-        desc_json["result"]["input"]["required"],
-        json!(["window"])
-    );
+    assert_eq!(desc_json["result"]["input"]["required"], json!(["window"]));
 
     // Project file was never modified by any play.window call.
     let after = std::fs::read(project.join("project.json")).unwrap();

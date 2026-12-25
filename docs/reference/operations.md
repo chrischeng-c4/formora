@@ -62,6 +62,7 @@
 | [`play.replay`](#playreplay) | query | Replay a recorded file and verify every 60-tick checkpoint hash |
 | [`play.run`](#playrun) | external | Run fixed ticks without modifying the project and optionally record a replay file |
 | [`play.state`](#playstate) | query | Query entities, game variables, and system snapshots at a given tick with filtering and pagination |
+| [`play.window`](#playwindow) | external | Open a read-only play window reading keyboard, mouse, and gamepad input |
 | [`project.info`](#projectinfo) | query | Show the version, revision and sizes of a project, also of a damaged one |
 | [`project.init`](#projectinit) | edit | Make a new project without entities |
 | [`project.migrate`](#projectmigrate) | edit | Make a new project from a scene file of version 1, which stays as it is |
@@ -96,6 +97,7 @@ A shorter command for an operation.
 | Alias | Operation |
 |---|---|
 | `batch` | `batch.run` |
+| `play` | `play.window` |
 | `query` | `scene.query` |
 | `redo` | `history.redo` |
 | `serve` | `serve.run` |
@@ -1447,6 +1449,37 @@ Effect: query. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
 formora ops run play.state --project room.formora --input '{"at_tick":120,"entity":"crate","seed":7}'
+```
+
+### play.window
+
+Open a read-only play window reading keyboard, mouse, and gamepad input.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `overwrite` | boolean | `false` | Allow overwriting an existing recorded input log file. Defaults to false. |
+| `record` | string | - | Optional output path for the recorded input log JSON file (must be outside the project folder). |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed simulation tick rate in Hz (1..=240). Defaults to 60. |
+| `window` | true | required | Open the interactive play window (must be true; pass `--window`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `completed_ticks` | integer | Total fixed simulation ticks completed. |
+| `ended` | object | End condition outcome if the game ended before the window closed. |
+| `entity_count` | integer | Number of entities simulated. |
+| `final_state_sha256` | string | Lowercase hex SHA-256 of the canonical final runtime state. |
+| `input_count` | integer | Number of recorded input events emitted. |
+| `recorded_to` | string | Path where the input log file was written, if `--record` was specified. |
+| `seed` | integer | Explicit seed used for the run. |
+| `tick_rate` | integer | Fixed tick rate in Hz. |
+| `time_seconds` | number | Simulated time in seconds (`completed_ticks / tick_rate`). |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run play.window --project room.formora --input '{"window":true}'
 ```
 
 ### project.info

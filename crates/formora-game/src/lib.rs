@@ -3,6 +3,7 @@ pub mod events;
 pub mod occluders;
 pub mod operations;
 pub mod planar;
+pub mod play_window;
 pub mod replay;
 pub mod rng;
 pub mod runtime;
@@ -13,6 +14,10 @@ pub mod template;
 
 pub use events::{EventFsmScriptSystem, GameEvent};
 pub use occluders::Occluders;
+pub use play_window::{
+    DEFAULT_MOUSE_SENSITIVITY, DeviceEvent, GamepadSource, MAX_FRAME_DT, NullGamepadSource,
+    PlaySession, PlayWindowConfig, PlayWindowSummary,
+};
 pub use replay::{
     InputEvent, InputLog, Replay, ReplayCheckpoint, load_input_log, load_replay,
     validate_input_order, write_input_log, write_replay,
