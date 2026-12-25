@@ -301,12 +301,12 @@ Mac, one thread. They are not promises.
 
 | Case | Time |
 |---|---|
-| One step, 250 / 500 / 1,000 / 2,000 / 4,000 awake boxes in piles of ten | 1.5 / 3.1 / 6.2 / 13 / 29 ms |
+| One step, 250 / 500 / 1,000 / 2,000 / 4,000 awake boxes in piles of ten | 1.4 / 2.9 / 6.0 / 13 / 27 ms |
 | One step, 9,999 sleeping bodies | under 0.01 ms |
 | 100 additions and removals, among 100 or among 9,999 bodies | 0.3 to 0.4 ms |
-| 10,000 raycasts against a trimesh of 100,352 triangles | 8 ms |
+| 10,000 raycasts against a trimesh of 100,352 triangles | 7.3 ms |
 
-A budget of 4 ms for each step ends at about 600 awake boxes in piles.
+A budget of 4 ms for each step ends at about 650 awake boxes in piles.
 One fast body with `ccd` costs time in proportion to all colliders of the world, because the library builds a
 structure of them in each step: about 1.6 ms with 10,000 bodies.
 
