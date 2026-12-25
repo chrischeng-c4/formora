@@ -578,7 +578,7 @@ fn plan_render(arguments: Value) -> Result<(&'static str, RenderPlan), (&'static
 fn render_with_scene(
     registry: &Registry,
     scene: &Scene,
-    plan: RenderPlan,
+    plan: &RenderPlan,
 ) -> Result<RenderedBytes, Error> {
     match plan {
         RenderPlan::Image(req) => render_image_bytes(
@@ -648,10 +648,8 @@ pub fn render_mcp_with_limit(
         Ok(p) => p,
         Err((op, err)) => return tool_err(op, err),
     };
-    let mut plan = Some(plan);
     match project::read(project_path, |scene| {
-        let current = plan.take().expect("render plan runs once");
-        render_with_scene(registry, scene, current)
+        render_with_scene(registry, scene, &plan)
     }) {
         Ok((revision, rendered)) => finish_render(op_name, revision, rendered, max_png_bytes),
         Err(err) => tool_err(op_name, err),
@@ -847,16 +845,17 @@ impl McpServer {
                     })
                 }
                 "render" => match plan_render(arguments) {
-                    Ok((op_name, plan)) => match render_with_scene(registry, session.scene(), plan)
-                    {
-                        Ok(rendered) => finish_render(
-                            op_name,
-                            session.scene().revision,
-                            rendered,
-                            MAX_MCP_PNG_BYTES,
-                        ),
-                        Err(err) => tool_err(op_name, err),
-                    },
+                    Ok((op_name, plan)) => {
+                        match render_with_scene(registry, session.scene(), &plan) {
+                            Ok(rendered) => finish_render(
+                                op_name,
+                                session.scene().revision,
+                                rendered,
+                                MAX_MCP_PNG_BYTES,
+                            ),
+                            Err(err) => tool_err(op_name, err),
+                        }
+                    }
                     Err((op_name, err)) => tool_err(op_name, err),
                 },
                 _ => unreachable!("tool name was validated"),
@@ -1017,4 +1016,32 @@ fn mcp_loop(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_plan_is_reusable_across_retries() {
+        let registry = crate::operations::registry().unwrap();
+        let outcome = registry
+            .run(
+                "scene.create",
+                json!({"id": "cube", "kind": "cube"}),
+                Some(Project::of(&Scene::default())),
+            )
+            .unwrap();
+        let scene = outcome.scene.unwrap();
+
+        for args in [
+            json!({"view": "front", "width": 32, "height": 32, "engine": "cpu"}),
+            json!({"views": ["front", "iso"], "cell_size": 32, "engine": "cpu"}),
+        ] {
+            let (_, plan) = plan_render(args).unwrap();
+            let first = render_with_scene(&registry, &scene, &plan).unwrap();
+            let second = render_with_scene(&registry, &scene, &plan).unwrap();
+            assert_eq!(first.png, second.png);
+        }
+    }
 }

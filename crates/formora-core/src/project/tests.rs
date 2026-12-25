@@ -613,3 +613,45 @@ fn revision_document_covers_undo_redo_branch_and_errors() {
     let err = opened.unreadable(&std::io::Error::new(std::io::ErrorKind::Other, "disk"));
     assert_eq!(err.code, crate::error::Code::ProjectIo);
 }
+
+#[test]
+fn read_retries_when_project_is_replaced_and_errors_after_max_reads() {
+    let folder = Temporary::new();
+    folder.ok("project.init", json!({}));
+    let path = folder.project();
+
+    // Succeeds on the 2nd attempt after a simulated concurrent replace.
+    let calls = std::cell::Cell::new(0usize);
+    let (rev, value) = super::read_with(
+        &path,
+        |scene| {
+            let n = calls.get() + 1;
+            calls.set(n);
+            Ok(scene.revision + n as u64)
+        },
+        |_f| calls.get() == 1,
+    )
+    .unwrap();
+    assert_eq!(rev, 0);
+    assert_eq!(calls.get(), 2);
+    assert_eq!(value, 2);
+
+    // Exhausts MAX_READS and returns ProjectLocked.
+    let mut attempts = 0usize;
+    let err = super::read_with(
+        &path,
+        |_| {
+            attempts += 1;
+            Ok(())
+        },
+        |_| true,
+    )
+    .unwrap_err();
+    assert_eq!(attempts, super::MAX_READS);
+    assert_eq!(err.code.as_str(), "project.locked");
+
+    let opened = super::Folder::open(&path, false).unwrap();
+    let io_err = opened.unreadable(&std::io::Error::other("disk failure"));
+    assert_eq!(io_err.code.as_str(), "project.io");
+    assert!(io_err.message.contains("disk failure"));
+}

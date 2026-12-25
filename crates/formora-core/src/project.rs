@@ -121,11 +121,19 @@ pub fn call(
 /// Reads the latest revision of a project without taking a lock.
 ///
 /// Retries if another process replaces the project during the read.
-pub fn read<T>(path: &Path, mut f: impl FnMut(&Scene) -> Result<T>) -> Result<(u64, T)> {
+pub fn read<T>(path: &Path, f: impl FnMut(&Scene) -> Result<T>) -> Result<(u64, T)> {
+    read_with(path, f, |folder| folder.is_replaced.get())
+}
+
+fn read_with<T>(
+    path: &Path,
+    mut f: impl FnMut(&Scene) -> Result<T>,
+    mut replaced: impl FnMut(&Folder) -> bool,
+) -> Result<(u64, T)> {
     for _ in 0..MAX_READS {
         let folder = Folder::open(path, false)?;
         let value = f(folder.scene());
-        if !folder.is_replaced.get() {
+        if !replaced(&folder) {
             return value.map(|v| (folder.scene().revision, v));
         }
     }

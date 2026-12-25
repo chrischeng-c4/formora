@@ -1131,6 +1131,30 @@ fn mcp_unit_protocol_edge_cases_are_handled_cleanly() {
         "--preview",
     ]);
     assert_eq!(both.status.code(), Some(64));
+
+    // Cover depth (near/far) and object_id passes for both single-view and contact-sheet summaries.
+    let depth = handle(call(
+        41,
+        "render",
+        json!({"view":"front","passes":["depth"],"width":64,"height":64,"engine":"cpu"}),
+    ))
+    .unwrap();
+    assert_eq!(depth["result"]["isError"], false, "{depth}");
+    assert!(depth["result"]["structuredContent"]["result"]["near"].is_number());
+    assert!(depth["result"]["structuredContent"]["result"]["far"].is_number());
+
+    let sheet_id = handle(call(
+        42,
+        "render",
+        json!({"views":["front","right"],"passes":["object_id"],"cell_size":64,"engine":"cpu"}),
+    ))
+    .unwrap();
+    assert_eq!(sheet_id["result"]["isError"], false, "{sheet_id}");
+    assert!(
+        sheet_id["result"]["structuredContent"]["result"]["object_ids"]
+            .as_object()
+            .is_some_and(|m| m.len() == 1)
+    );
 }
 
 #[test]

@@ -386,7 +386,7 @@ pub struct ContactSheetBytesRequest {
 pub fn render_image_bytes(
     registry: &Registry,
     scene: &formora_core::scene::Scene,
-    req: ImageBytesRequest,
+    req: &ImageBytesRequest,
     default_side: u32,
     max_side: u32,
 ) -> Result<RenderedBytes> {
@@ -430,7 +430,7 @@ pub fn render_image_bytes(
 pub fn render_contact_sheet_bytes(
     registry: &Registry,
     scene: &formora_core::scene::Scene,
-    req: ContactSheetBytesRequest,
+    req: &ContactSheetBytesRequest,
     default_max_side: u32,
     max_side: u32,
 ) -> Result<RenderedBytes> {

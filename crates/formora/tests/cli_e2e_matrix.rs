@@ -279,6 +279,15 @@ fn matrix_every_registered_operation_describe_help_ops_run_and_cli_flags() {
             };
 
             let (ops_out, ops_proj) = run_once("ops", false);
+            if name == "serve.run" {
+                assert_eq!(
+                    ops_out.status.code(),
+                    Some(0),
+                    "serve.run should exit 0 on EOF"
+                );
+                ran_examples += 1;
+                continue;
+            }
             let ops_json = json_out(&ops_out);
             ran_examples += 1;
 
