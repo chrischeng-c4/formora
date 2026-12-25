@@ -595,3 +595,61 @@ fn open_shapes_and_issue_cli_commands() {
     assert_eq!(rendered["ok"], true);
     assert!(png.exists());
 }
+
+// ---- Regression: O(1) topology limit pre-checks before allocating ----
+#[test]
+fn limit_exceeded_rejected_before_large_allocation() {
+    let ws = Workspace::init();
+    ws.op_error(
+        "mesh.primitive_plane",
+        &json!({"mesh": "huge_plane", "cuts": [2000, 2000]}),
+        "mesh.limit_exceeded",
+        "/mesh",
+    );
+    ws.op_error(
+        "mesh.primitive_uv_sphere",
+        &json!({"mesh": "huge_uv", "segments": 4096, "rings": 4096}),
+        "mesh.limit_exceeded",
+        "/mesh",
+    );
+    ws.op_error(
+        "mesh.primitive_torus",
+        &json!({"mesh": "huge_torus", "major_segments": 4096, "minor_segments": 4096}),
+        "mesh.limit_exceeded",
+        "/mesh",
+    );
+}
+
+// ---- Regression: icosphere subdivision avoids overflow/underflow at extreme radii ----
+#[test]
+fn ico_sphere_extreme_radius_preserves_unit_direction() {
+    let ws = Workspace::init();
+    for (id, r) in [("ico_huge", 1e200_f64), ("ico_tiny", 1e-200_f64)] {
+        let res = ws.op_ok(
+            "mesh.primitive_ico_sphere",
+            &json!({"mesh": id, "radius": r, "level": 2}),
+        );
+        assert_eq!(res["result"]["vertices"], 42);
+        assert_eq!(res["result"]["faces"], 80);
+        ws.with_scene(|scene| {
+            let (mesh, _) = scene.mesh_assets[id].topology().unwrap();
+            for v in mesh.vertices() {
+                let p = mesh.position(v);
+                assert!(
+                    p[0].is_finite() && p[1].is_finite() && p[2].is_finite(),
+                    "{id} vertex {} non-finite: {p:?}",
+                    mesh.id(v)
+                );
+                let scaled = [p[0] / r, p[1] / r, p[2] / r];
+                let unit_len =
+                    (scaled[0] * scaled[0] + scaled[1] * scaled[1] + scaled[2] * scaled[2]).sqrt();
+                assert!(
+                    (unit_len - 1.0).abs() < 1e-12,
+                    "{id} vertex {} unit length {unit_len} != 1.0 (pos={p:?})",
+                    mesh.id(v)
+                );
+            }
+            Ok(())
+        });
+    }
+}
