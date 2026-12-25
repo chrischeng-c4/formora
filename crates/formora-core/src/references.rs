@@ -100,10 +100,15 @@ pub(crate) fn of_entities(scene: &Scene) -> BTreeMap<&str, BTreeSet<String>> {
     found
 }
 
-/// Refuses a reference that names nothing.
+/// Refuses a reference that names nothing, except a parent: the walk of the parents has
+/// found a missing one before.
 pub(crate) fn check(scene: &Scene) -> Result<()> {
     let mut missing = None;
     each(scene, |from, named, name| {
+        // Looking up every parent again would cost each edit of a large scene some time.
+        if named == Named::Entity && matches!(from, Referrer::Entity(_)) {
+            return;
+        }
         let (kind, exists) = match named {
             Named::Entity => ("entity", scene.entities.contains_key(name)),
             Named::Collection => ("collection", scene.collections.contains_key(name)),
