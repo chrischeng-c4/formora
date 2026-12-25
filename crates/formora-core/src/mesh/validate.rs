@@ -358,3 +358,107 @@ impl Editing {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mesh::{Triangle, UvLayout};
+
+    fn base_asset() -> MeshAsset {
+        MeshAsset {
+            vertices: BTreeMap::from([
+                ("v0".into(), [0.0, 0.0, 0.0]),
+                ("v1".into(), [1.0, 0.0, 0.0]),
+                ("v2".into(), [0.0, 1.0, 0.0]),
+            ]),
+            ..MeshAsset::default()
+        }
+    }
+
+    fn triangle_with(vertices: [&str; 3]) -> Triangle {
+        Triangle {
+            vertices: vertices.map(String::from),
+            uv_layers: BTreeMap::new(),
+            corner_normals: None,
+            corner_colors: None,
+            material_slot: None,
+        }
+    }
+
+    #[test]
+    fn triangle_vertex_checks_preserve_exact_error_order_and_text() {
+        for (vertices, expected) in [
+            (
+                ["v_missing", "v0", "v0"],
+                "triangle t0: unknown vertex v_missing",
+            ),
+            (
+                ["v0", "v0", "v_missing"],
+                "triangle t0: vertex v0 is used more than once",
+            ),
+            (
+                ["v0", "v_missing", "v0"],
+                "triangle t0: unknown vertex v_missing",
+            ),
+            (
+                ["v0", "v1", "v_missing"],
+                "triangle t0: unknown vertex v_missing",
+            ),
+            (
+                ["v0", "v1", "v0"],
+                "triangle t0: vertex v0 is used more than once",
+            ),
+            (
+                ["v0", "v1", "v1"],
+                "triangle t0: vertex v1 is used more than once",
+            ),
+        ] {
+            let mut asset = base_asset();
+            asset
+                .triangles
+                .insert("t0".into(), triangle_with(vertices));
+            let error = asset.validate().unwrap_err();
+            assert_eq!(error.0, expected, "vertices={vertices:?}");
+        }
+    }
+
+    #[test]
+    fn uv_layout_checks_empty_and_mismatched_layers() {
+        let mut empty = base_asset();
+        empty.uv_layout = Some(UvLayout {
+            layers: Vec::new(),
+            active: None,
+        });
+        empty
+            .triangles
+            .insert("t0".into(), triangle_with(["v0", "v1", "v2"]));
+        assert!(empty.validate().is_ok());
+
+        let mut extra_on_face = base_asset();
+        extra_on_face.uv_layout = Some(UvLayout {
+            layers: Vec::new(),
+            active: None,
+        });
+        let mut tri = triangle_with(["v0", "v1", "v2"]);
+        tri.uv_layers
+            .insert("uv0".into(), [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+        extra_on_face.triangles.insert("t0".into(), tri);
+        assert_eq!(
+            extra_on_face.validate().unwrap_err().0,
+            "triangle t0: UV layer uv0 must be in both the face and uv_layout"
+        );
+
+        let mut missing_on_face = base_asset();
+        missing_on_face.uv_layout = Some(UvLayout {
+            layers: vec!["uv0".into()],
+            active: None,
+        });
+        missing_on_face
+            .triangles
+            .insert("t0".into(), triangle_with(["v0", "v1", "v2"]));
+        assert_eq!(
+            missing_on_face.validate().unwrap_err().0,
+            "triangle t0: UV layer uv0 must be in both the face and uv_layout"
+        );
+    }
+}
