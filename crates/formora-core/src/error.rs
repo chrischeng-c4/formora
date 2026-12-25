@@ -33,6 +33,7 @@ macro_rules! codes {
 }
 
 codes! {
+    CameraNotFound "camera.not_found" "No camera entity has this ID.",
     CliUsage "cli.usage" "The command line is wrong.",
     CollectionExists "collection.exists" "A collection already has this ID.",
     CollectionNotFound "collection.not_found" "No collection has this ID.",

@@ -61,9 +61,10 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   and vertex moves (`mesh.transform`), and import of one static model package profile (`io.d25-package`).
 - **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
   (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
-  (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). Projects cannot
-  use it yet: they have simple point-light shading and a material renderer. These are three separate GPU pipelines
-  (`render.unified-core`). A four-pixel reference check covers the material renderer (`quality.image-regression`).
+  (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
+  rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
+  HDR format, `render.info`, `render.settings`, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
+  A four-pixel reference check covers the material renderer (`quality.image-regression`).
 - **Animation, from Rust only.** Joint hierarchy and matrices (`rig.skeleton`, `rig.skinning`), poses and their
   blending (`rig.pose_fk`, `anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
 - **Physics and effects, from Rust only.** The crate `formora-physics` has rigid bodies with gravity and force fields

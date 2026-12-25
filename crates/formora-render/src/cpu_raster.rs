@@ -18,17 +18,18 @@ pub const MAX_RENDER_TRIANGLES: usize = 2_000_000;
 
 /// Minimum and maximum image side in pixels.
 pub const MIN_IMAGE_SIDE: u32 = 16;
-pub const MAX_IMAGE_SIDE: u32 = 4096;
+pub const MAX_IMAGE_SIDE: u32 = 8192;
 
 /// Maximum views in a contact sheet.
 pub const MAX_CONTACT_SHEET_VIEWS: usize = 16;
 
-/// Single render pass supported in version 0.1 (`color`, `depth`, `normal`, `object_id`, `wireframe`).
+/// Single render pass (`color`, `unlit`, `depth`, `normal`, `object_id`, `wireframe`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RenderPass {
     #[default]
     Color,
+    Unlit,
     Depth,
     Normal,
     ObjectId,
@@ -361,7 +362,7 @@ pub struct RenderCamera {
 }
 
 /// Right-handed DirectX [0, 1] orthographic projection matrix.
-fn ortho_rh_dx(half_w: f64, half_h: f64, near: f64, far: f64) -> DMat4 {
+pub(crate) fn ortho_rh_dx(half_w: f64, half_h: f64, near: f64, far: f64) -> DMat4 {
     let inv_depth = 1.0 / (far - near);
     DMat4::from_cols(
         DVec4::new(1.0 / half_w, 0.0, 0.0, 0.0),
@@ -384,7 +385,7 @@ pub fn build_camera(
     if let ViewSpec::Camera(id) = view_spec {
         let Some(element) = evaluated.elements.get(id) else {
             return Err(Error::new(
-                Code::EntityNotFound,
+                Code::CameraNotFound,
                 path,
                 format!("camera entity {} does not exist", quoted(id)),
             ));
@@ -525,7 +526,7 @@ impl RasterBuffer {
                 height,
                 data: vec![u16::MAX; count],
             },
-            RenderPass::Color => {
+            RenderPass::Color | RenderPass::Unlit => {
                 let mut data = vec![0u8; count * 4];
                 for px in data.chunks_exact_mut(4) {
                     px.copy_from_slice(&[30, 34, 42, 255]);
@@ -956,7 +957,7 @@ pub fn rasterize_cpu(
                                 data[off + 3] = 255;
                             }
                         }
-                        RenderPass::Color => {
+                        RenderPass::Color | RenderPass::Unlit => {
                             let (p0, p1, p2) = if camera.is_ortho {
                                 (b0, b1, b2)
                             } else {
@@ -966,15 +967,6 @@ pub fn rasterize_cpu(
                                 let inv = 1.0 / (q0 + q1 + q2);
                                 (q0 * inv, q1 * inv, q2 * inv)
                             };
-                            let mut n =
-                                va.world_normal * p0 + vb.world_normal * p1 + vc.world_normal * p2;
-                            let len = libm::sqrt(n.length_squared());
-                            if len > 1e-12 {
-                                n /= len;
-                            }
-                            if !front_facing {
-                                n = -n;
-                            }
                             let p0f = p0 as f32;
                             let p1f = p1 as f32;
                             let p2f = p2 as f32;
@@ -984,26 +976,42 @@ pub fn rasterize_cpu(
                                 va.color[2] * p0f + vb.color[2] * p1f + vc.color[2] * p2f,
                             ];
 
-                            let rgb = if scene.lights.is_empty() {
-                                let ndl = n.dot(fixed_light).max(0.0) as f32;
-                                let shade = 0.25 + 0.75 * ndl;
-                                [base[0] * shade, base[1] * shade, base[2] * shade]
+                            let rgb = if pass == RenderPass::Unlit {
+                                // Unlit: linear base color encoded to sRGB once with no lighting or tone mapping.
+                                base
                             } else {
-                                let world_pos =
-                                    va.world_pos * p0 + vb.world_pos * p1 + vc.world_pos * p2;
-                                let mut acc = [base[0] * 0.18, base[1] * 0.18, base[2] * 0.18];
-                                for light in &scene.lights {
-                                    let to_l = light.position - world_pos;
-                                    let dist_sq = to_l.length_squared();
-                                    let dist = libm::sqrt(dist_sq).max(1e-6);
-                                    let l_dir = to_l / dist;
-                                    let ndl = n.dot(l_dir).max(0.0) as f32;
-                                    let atten = light.intensity / (1.0 + 0.02 * (dist_sq as f32));
-                                    for c in 0..3 {
-                                        acc[c] += base[c] * ndl * light.color[c] * atten;
-                                    }
+                                let mut n = va.world_normal * p0
+                                    + vb.world_normal * p1
+                                    + vc.world_normal * p2;
+                                let len = libm::sqrt(n.length_squared());
+                                if len > 1e-12 {
+                                    n /= len;
                                 }
-                                acc
+                                if !front_facing {
+                                    n = -n;
+                                }
+                                if scene.lights.is_empty() {
+                                    let ndl = n.dot(fixed_light).max(0.0) as f32;
+                                    let shade = 0.25 + 0.75 * ndl;
+                                    [base[0] * shade, base[1] * shade, base[2] * shade]
+                                } else {
+                                    let world_pos =
+                                        va.world_pos * p0 + vb.world_pos * p1 + vc.world_pos * p2;
+                                    let mut acc = [base[0] * 0.18, base[1] * 0.18, base[2] * 0.18];
+                                    for light in &scene.lights {
+                                        let to_l = light.position - world_pos;
+                                        let dist_sq = to_l.length_squared();
+                                        let dist = libm::sqrt(dist_sq).max(1e-6);
+                                        let l_dir = to_l / dist;
+                                        let ndl = n.dot(l_dir).max(0.0) as f32;
+                                        let atten =
+                                            light.intensity / (1.0 + 0.02 * (dist_sq as f32));
+                                        for c in 0..3 {
+                                            acc[c] += base[c] * ndl * light.color[c] * atten;
+                                        }
+                                    }
+                                    acc
+                                }
                             };
 
                             if let RasterBuffer::Rgba8 { data, .. } = &mut buffer {
@@ -1457,7 +1465,7 @@ mod tests {
             )
             .unwrap_err()
             .code,
-            Code::EntityNotFound
+            Code::CameraNotFound
         );
         assert_eq!(
             build_camera(
