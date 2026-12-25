@@ -1,8 +1,9 @@
 //! End-to-end CLI tests for the eight `physics.*` operations and all acceptance criteria of #166.
 use serde_json::{Value, json};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_formora");
@@ -30,11 +31,27 @@ impl Workspace {
     }
 
     fn run(&self, args: &[&str]) -> (i32, Value) {
-        let out = Command::new(BIN)
+        self.run_with_stdin(args, None)
+    }
+
+    fn run_with_stdin(&self, args: &[&str], stdin: Option<&[u8]>) -> (i32, Value) {
+        let mut child = Command::new(BIN)
             .current_dir(&self.0)
             .args(args)
-            .output()
+            .stdin(if stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .expect("run formora");
+        if let Some(bytes) = stdin {
+            let mut pipe = child.stdin.take().expect("piped stdin");
+            pipe.write_all(bytes).expect("write stdin");
+        }
+        let out = child.wait_with_output().expect("wait formora");
         let code = out.status.code().unwrap_or(-1);
         let stdout = String::from_utf8(out.stdout).expect("utf8 stdout");
         let json: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| {
@@ -48,15 +65,18 @@ impl Workspace {
 
     fn op(&self, name: &str, input: Value) -> Value {
         let s = input.to_string();
-        let (code, value) = self.run(&[
-            "ops",
-            "run",
-            name,
-            "--project",
-            "scene.formora",
-            "--input",
-            &s,
-        ]);
+        let (code, value) = self.run_with_stdin(
+            &[
+                "ops",
+                "run",
+                name,
+                "--project",
+                "scene.formora",
+                "--input",
+                "-",
+            ],
+            Some(s.as_bytes()),
+        );
         assert_eq!(code, 0, "{name} failed: {value}");
         assert_eq!(value["ok"], true, "{name}: {value}");
         value
@@ -64,15 +84,18 @@ impl Workspace {
 
     fn op_err(&self, name: &str, input: Value, expected_code: &str) -> Value {
         let s = input.to_string();
-        let (code, value) = self.run(&[
-            "ops",
-            "run",
-            name,
-            "--project",
-            "scene.formora",
-            "--input",
-            &s,
-        ]);
+        let (code, value) = self.run_with_stdin(
+            &[
+                "ops",
+                "run",
+                name,
+                "--project",
+                "scene.formora",
+                "--input",
+                "-",
+            ],
+            Some(s.as_bytes()),
+        );
         assert_eq!(code, 1, "{name} expected exit 1, got {code}: {value}");
         assert_eq!(value["ok"], false, "{name}: {value}");
         assert_eq!(
