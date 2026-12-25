@@ -150,6 +150,54 @@ fn play_window_alias_and_error_paths_are_headless() {
     assert_eq!(exists_json["error"]["code"], "input.invalid");
     assert_eq!(exists_json["error"]["path"], "/record");
 
+    // Regression #189-2: existing directory (even with --overwrite), root path, and dangling symlink
+    // without --overwrite are rejected upfront with input.invalid at /record.
+    std::fs::create_dir_all(dir.path("record_dir")).unwrap();
+    let dir_out = dir.run(&[
+        "play",
+        "--project",
+        "game.formora",
+        "--window",
+        "--record",
+        "record_dir",
+        "--overwrite",
+    ]);
+    assert_eq!(dir_out.status.code(), Some(1));
+    let dir_json = parse_json(&dir_out);
+    assert_eq!(dir_json["error"]["code"], "input.invalid");
+    assert_eq!(dir_json["error"]["path"], "/record");
+
+    let root_out = dir.run(&[
+        "play",
+        "--project",
+        "game.formora",
+        "--window",
+        "--record",
+        "/",
+    ]);
+    assert_eq!(root_out.status.code(), Some(1));
+    let root_json = parse_json(&root_out);
+    assert_eq!(root_json["error"]["code"], "input.invalid");
+    assert_eq!(root_json["error"]["path"], "/record");
+
+    #[cfg(unix)]
+    {
+        let link = dir.path("dangling.inputs.json");
+        std::os::unix::fs::symlink(dir.path("does-not-exist.json"), &link).unwrap();
+        let link_out = dir.run(&[
+            "play",
+            "--project",
+            "game.formora",
+            "--window",
+            "--record",
+            "dangling.inputs.json",
+        ]);
+        assert_eq!(link_out.status.code(), Some(1));
+        let link_json = parse_json(&link_out);
+        assert_eq!(link_json["error"]["code"], "input.invalid");
+        assert_eq!(link_json["error"]["path"], "/record");
+    }
+
     // Without `--features preview`, `play.window` returns `render.unavailable` (exit 1).
     // With `--features preview`, an invalid `--tick-rate` fails before opening any OS window.
     if !cfg!(feature = "preview") {
@@ -186,4 +234,39 @@ fn play_window_alias_and_error_paths_are_headless() {
     // Project file was never modified by any play.window call.
     let after = std::fs::read(project.join("project.json")).unwrap();
     assert_eq!(before, after, "play.window modified project.json");
+}
+
+#[test]
+fn finish_session_propagates_failure_writes_log_and_remaps_record_path() {
+    use formora::play_window::{finish_session, validate_record_path};
+    use formora_core::error::{Code, Error};
+    use formora_game::play_window::{PlaySession, PlayWindowConfig};
+    use formora_game::template::build_template;
+    use std::collections::BTreeMap;
+
+    let dir = TempDir::new();
+    let scene = build_template("robot_course").unwrap().scene;
+    let session =
+        PlaySession::from_scene(&scene, &BTreeMap::new(), PlayWindowConfig::default()).unwrap();
+
+    // Empty path is rejected.
+    let empty_err = validate_record_path(std::path::Path::new(""), false, true).unwrap_err();
+    assert_eq!(empty_err.code, Code::InputInvalid);
+    assert_eq!(empty_err.path, "/record");
+
+    // Existing failure takes priority.
+    let fail = Error::new(Code::RenderNoAdapter, "", "no gpu");
+    let err = finish_session(&session, Some(fail), None, false).unwrap_err();
+    assert_eq!(err.code, Code::RenderNoAdapter);
+
+    // Valid record write succeeds.
+    let out = dir.path("recorded.inputs.json");
+    let summary = finish_session(&session, None, Some(&out), false).unwrap();
+    assert_eq!(summary.recorded_to.as_deref(), out.to_str());
+    assert!(out.exists());
+
+    // Write failure (existing file without overwrite) remaps error path to "/record".
+    let write_err = finish_session(&session, None, Some(&out), false).unwrap_err();
+    assert_eq!(write_err.code, Code::InputInvalid);
+    assert_eq!(write_err.path, "/record");
 }

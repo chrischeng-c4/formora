@@ -501,3 +501,111 @@ fn parented_entity_interpolation_and_edge_cases() {
         0
     );
 }
+
+// Regression #189-1: Tick-0 state hash on FSM/script scenes must include systems.state_machines
+// and match headless play.run --ticks 0 identically.
+#[test]
+fn tick_zero_state_hash_matches_headless_play_run_on_fsm_scene() {
+    let scene = robot_course_with_fp_camera();
+    let session = PlaySession::from_scene(
+        &scene,
+        &BTreeMap::new(),
+        PlayWindowConfig {
+            tick_rate: 60,
+            seed: 0,
+            ..PlayWindowConfig::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(session.completed_ticks(), 0);
+    let expected = replay_headless(&scene, 60, 0, 0, &[]);
+    assert_eq!(session.state_sha256(), expected);
+    assert_eq!(session.summary(None).final_state_sha256, expected);
+}
+
+// Regression #189-3a: display_scene_at must preserve world positions for parented entities
+// under parent scale and delta scale.
+#[test]
+fn display_scene_preserves_scaled_parent_and_delta_scale_world_positions() {
+    use formora_core::transforms::world_matrices_validated;
+    let mut scene = Scene::default();
+    scene.entities.insert(
+        "parent".into(),
+        Entity {
+            name: "Parent".into(),
+            parent: None,
+            transform: Transform {
+                translation: [0.0, 0.0, 0.0],
+                scale: [2.0, 2.0, 2.0],
+                ..Transform::default()
+            },
+            content: EntityKind::Empty,
+        },
+    );
+    scene.entities.insert(
+        "child".into(),
+        Entity {
+            name: "Child".into(),
+            parent: Some("parent".into()),
+            transform: Transform {
+                translation: [0.0, 1.0, 0.0],
+                ..Transform::default()
+            },
+            content: EntityKind::Mesh {
+                geometry: Geometry::Cube {
+                    size: [1.0, 1.0, 1.0],
+                },
+                material: None,
+            },
+        },
+    );
+    let mut delta_box = Entity {
+        name: "DeltaBox".into(),
+        parent: None,
+        transform: Transform {
+            translation: [3.0, 0.0, 0.0],
+            scale: [1.0, 1.0, 1.0],
+            ..Transform::default()
+        },
+        content: EntityKind::Mesh {
+            geometry: Geometry::Cube {
+                size: [1.0, 1.0, 1.0],
+            },
+            material: None,
+        },
+    };
+    delta_box.transform.delta.scale = [2.0, 1.0, 3.0];
+    scene.entities.insert("delta_box".into(), delta_box);
+
+    let session =
+        PlaySession::from_scene(&scene, &BTreeMap::new(), PlayWindowConfig::default()).unwrap();
+    let display = session.display_scene_at(0.0);
+    let mats = world_matrices_validated(&display).unwrap();
+    let child_world = mats["child"].w_axis;
+    assert!(
+        (child_world.x - 0.0).abs() < 1e-9
+            && (child_world.y - 2.0).abs() < 1e-9
+            && (child_world.z - 0.0).abs() < 1e-9,
+        "expected child world [0, 2, 0], got [{}, {}, {}]",
+        child_world.x,
+        child_world.y,
+        child_world.z
+    );
+    let delta_x_len = mats["delta_box"].x_axis.truncate().length();
+    let delta_z_len = mats["delta_box"].z_axis.truncate().length();
+    assert!(
+        (delta_x_len - 2.0).abs() < 1e-9 && (delta_z_len - 3.0).abs() < 1e-9,
+        "expected delta_box scale [2, 1, 3], got x={delta_x_len}, z={delta_z_len}"
+    );
+}
+
+// Regression #189-3b: check_tick_limit enforces MAX_TICKS with play.tick_limit.
+#[test]
+fn tick_limit_rejects_stepping_past_max_ticks() {
+    use formora_core::error::Code;
+    use formora_core::game::MAX_TICKS;
+    use formora_game::play_window::check_tick_limit;
+    assert!(check_tick_limit(MAX_TICKS - 1).is_ok());
+    let err = check_tick_limit(MAX_TICKS).unwrap_err();
+    assert_eq!(err.code, Code::PlayTickLimit);
+}
