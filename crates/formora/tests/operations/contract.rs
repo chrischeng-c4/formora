@@ -763,8 +763,8 @@ fn an_error_of_a_step_names_the_step() {
         // The path of the single call is empty.
         (
             step("scene.delete", json!({"id": "camera"})),
-            "scene.invalid",
-            "/operations/1",
+            "scene.in_use",
+            "/operations/1/input/id",
         ),
         // The step itself is wrong.
         (
@@ -793,8 +793,8 @@ fn an_error_of_a_step_names_the_step() {
             step("scene.delete", json!({"id": "camera"})),
             step("scene.set_active_camera", json!({}))
         ]),
-        "scene.invalid",
-        "/operations/0",
+        "scene.in_use",
+        "/operations/0/input/id",
     );
 }
 
@@ -958,6 +958,7 @@ fn these_aliases_have_a_target() {
     let registry = registry().unwrap();
     let expected = [
         ("batch", "batch.run"),
+        ("query", "scene.query"),
         ("redo", "history.redo"),
         ("undo", "history.undo"),
     ];
@@ -968,8 +969,6 @@ fn these_aliases_have_a_target() {
         let line = format!("| `{alias}` | `{target}` |");
         assert!(aliases.contains(&line), "{aliases}");
     }
-    // #128 adds the target of this one.
-    assert!(!aliases.contains("scene.query"), "{aliases}");
 }
 
 #[test]

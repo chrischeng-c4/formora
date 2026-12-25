@@ -73,6 +73,17 @@ target as it was, and leaves no temporary file. Without `overwrite`, the file is
 hard link, so that a target made in the meantime is not replaced. On a file system without hard
 links the export fails with `usd.write_failed`; with `overwrite` it works there.
 
+## Instances and visibility
+
+The export writes the [evaluated scene](evaluated-scene.md). An instance is written as plain geometry: below the `Xform` of the
+instance is an `Xform` named `Instance`, which has one `Xform` for each copy, named after the member, with the placement of the member.
+A nested instance has its own `Instance`. No USD instancing is used. The counts count each copy as an entity.
+With `ids`, an instance is written with its copies, also if its collection has no selected entity.
+
+A [hidden](scene.md#visibility) entity has `token visibility = "invisible"` on its `Geometry`, `Camera` or `Light` prim, and not on its
+`Xform`, because USD would pass that on to the children. Collections themselves are not written: a scene with
+collections gives the warning `usd.ignored` with the path `/collections`. Too many copies give `limit.exceeded`.
+
 ## Profile
 
 Units are metres (`metersPerUnit = 1`), the up axis is Z (`upAxis = "Z"`), and the space is

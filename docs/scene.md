@@ -91,6 +91,215 @@ Mesh entities can use `{"kind":"asset","id":"asset_id"}` geometry.
 See [the mesh asset contract](mesh-assets.md) for stable IDs, face-corner data, shared edits
 and material bindings, and [polygon assets](polygon-assets.md) for polygons and edges.
 
+## Structure operations
+
+These rules belong to the operations `scene.*` and `collection.*`. [Operations](operations.md) says how to call one,
+and [the reference](reference/operations.md) lists every field.
+Lengths are metres, Z is up, the axes are right-handed, a quaternion is x, y, z, w, and a field with degrees ends in `_degrees`.
+
+An ID is the only way to refer to something. It is 1 to 128 of `A-Z a-z 0-9 _ -`. Names can repeat.
+Entities, collections, meshes, materials and doors each have their own IDs, so a collection and an entity can share one.
+
+### Collections and instances
+
+A collection is a set of entities. It is stored in `collections`:
+
+```json
+{"collections": {"chairs": {"entities": ["chair", "cushion"], "visible": true}}}
+```
+
+`entities` is written sorted by bytes, and `visible` is always written. `collections` is left out while there is no collection,
+so a project without one has the same bytes as before. `schema_version` does not change.
+An entity can be in any number of collections. A collection does not contain collections.
+
+A collection instance is an entity with the content `{"kind": "instance", "collection": "chairs"}`.
+It shows a copy of each member of the collection:
+
+- world matrix of a copy = world matrix of the instance x world matrix of the member.
+  So the origin of the world is the origin of the collection.
+- Only members are copied. A child of a member appears only if it is a member too. A member keeps the placement
+  that its parents give it, also parents that are not members.
+- A member that is itself an instance expands again. The copy of the member `cushion` of the instance `copy` has the ID
+  `copy/cushion`, and one level deeper `house/copy/cushion`. `/` is not allowed in an ID, so no authored entity can have such an ID.
+
+A collection must not contain an instance of itself, directly or through other instances: `scene.instance_cycle`.
+Instances nest at most 32 deep: an instance of a collection without instances has depth 1. Deeper gives `limit.exceeded`.
+The number of copies is limited when the scene is [evaluated](evaluated-scene.md#limits), not when it is edited.
+
+### Visibility
+
+`visible: false` hides authored entities. An entity is hidden if any collection that holds it is hidden.
+It is not passed on to children.
+An instance shows every member of its collection, whatever the flag of any collection says. So a hidden collection can hold
+the originals of visible copies. The copies are hidden only if the instance itself is hidden, or an instance above it.
+
+A hidden entity is not drawn by `render.image`, is not part of the geometry of `scene.diagnose`, and is
+[invisible in USD](usd-export.md#instances-and-visibility). `scene.query` still returns it.
+
+### Operations
+
+| Operation | Fields (default) | Result |
+|---|---|---|
+| `scene.create` | `kind` can also be `instance`, with `collection` | `id` |
+| `scene.set_transform` | `relative` (`false`) | `id` |
+| `scene.rename` | `id`; `new_id` and `name`, at least one | `id`, the new one |
+| `scene.reparent` | `id`; `parent` (none: the entity becomes a root); `keep_world` (`true`) | `id` |
+| `scene.duplicate` | `id`; `new_id`; `linked` (`false`); `offset` (0, 0, 0 metres) | `id`; `entities`: each copied ID with the ID of its copy |
+| `scene.delete` | `id`; `recursive` (`false`) | `id` |
+| `collection.create` | `id`; `visible` (`true`) | `id` |
+| `collection.link` | `id`; `add` and `remove`, lists of entity IDs, at least one | `id` |
+| `collection.set_visible` | `id`; `visible` | `id` |
+| `collection.delete` | `id`. Its members stay. | `id` |
+| `scene.query` | [below](#scenequery) | |
+
+`entity.not_found` has a `hint` with the closest entity IDs, if one is close.
+An operation with several IDs changes all or nothing and names the bad one by its place, for example `/add/1`.
+
+#### Relative transforms
+
+With `relative: true`, `scene.set_transform` changes the stored values in place of replacing them:
+`translation` is added, the rotation is applied after the stored one about the axes of the parent (new = given x stored, stored as a quaternion),
+and each factor of `scale` is multiplied. `delta` channels stay. `transform` together with `relative` gives `input.invalid` at `/transform`.
+
+#### Rename
+
+`new_id` moves every reference: `parent` of children, members of collections, the entity of doors and annotations,
+`active_camera`, and `object_context.states`. `authoring_context` is opaque and stays.
+`new_id` that another entity has gives `entity.exists`. The own ID changes nothing. Without `new_id` and `name`: `input.invalid`.
+
+#### Reparent
+
+`parent` that is the entity or a descendant of it gives `scene.parent_cycle`. The present parent changes nothing.
+
+With `keep_world: true` the world matrix stays. The new local placement is stored as `translation`, a quaternion and `scale`;
+`delta` and other rotation channels are folded into them, and `precision` stays. A zero or negative scale is permitted.
+
+A translation, rotation and scale cannot express shear, and nothing can undo a parent with a scale of 0.
+If an element of the new world matrix would differ from the old one by more than 1e-9 times the largest of 1 and the
+absolute values of the old matrix, the call fails with `scene.unrepresentable_transform` and changes nothing.
+
+With `keep_world: false` the stored transform stays, so the entity moves.
+Both forms remove the `parent_inverse` of the entity, which belongs to the old parent.
+
+A door sets the rotation of its entity. If `keep_world` would need another rotation, the call gives `scene.in_use` and names the door.
+
+#### Duplicate
+
+The entity and all its descendants are copied. The copy of the root gets `new_id`, and the copy of each descendant gets
+`NEWID_OLDID`, for example `chair2_leg`. The root copy has the same parent, and `offset` is added to its translation.
+The copies are members of the same collections. Doors, annotations and the active camera are not copied.
+`parent_inverse` is copied.
+
+With `linked: true` the copies use the same meshes and materials.
+With `linked: false` each mesh asset and material that the copies use is copied once, as `NEWID_ID`, and the copied
+meshes use the copied materials in their slots. Assets are stored by content, so an unchanged mesh needs no new file.
+
+A new ID that is taken gives `entity.exists`, or `input.invalid` for a mesh or material, and one that is longer than 128
+gives `input.invalid`, both at `/new_id`.
+
+#### Delete
+
+`scene.delete` of an entity with children and `recursive: false` gives `scene.has_children`; `details.children` lists them by ID.
+With `recursive: true` the whole subtree goes.
+
+A door, an annotation and the active camera block the deletion of the entity that they refer to, also inside a subtree:
+`scene.in_use`, with `details.referenced_by`. Membership in a collection does not block; the entity leaves its collections.
+`collection.delete` of a collection that has an instance gives `scene.in_use` too.
+
+#### References
+
+`details.referenced_by`, the field `referenced_by` of a query and the filter of that name write a referrer as:
+
+| Referrer | Refers to |
+|---|---|
+| `entity/ID` | its parent, or the collection that it instances |
+| `collection/ID` | its members |
+| `door/ID` | its entity |
+| `annotation/N` | its entity; `N` is the position in `annotations` |
+| `active_camera` | the camera |
+
+The list is sorted by bytes.
+
+#### Errors
+
+| Code | `path` | Cause |
+|---|---|---|
+| `entity.not_found` | the field | No entity has this ID |
+| `entity.exists` | `/id` or `/new_id` | The ID is taken |
+| `collection.not_found` | `/id`, `/collection` or `/where/collection` | No collection has this ID |
+| `collection.exists` | `/id` | The ID is taken |
+| `scene.parent_cycle` | `/parent` | The new parent is the entity or below it |
+| `scene.instance_cycle` | `/add/N` | The collection would contain itself |
+| `limit.exceeded` | `/add/N` or `/collection` | An instance would nest more than 32 deep |
+| `scene.has_children` | `/id` | Children, and `recursive` is `false` |
+| `scene.in_use` | `/id`, or `/parent` from `scene.reparent` | Something refers to it, or a door sets its rotation |
+| `scene.unrepresentable_transform` | `/parent` | The world placement cannot be kept |
+
+A project that already breaks one of these rules, for example after an edit by hand, gives `scene.invalid`.
+
+### scene.query
+
+A query returns selected fields of the authored entities that pass every filter.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `where` | no filter | An object with the filters below |
+| `fields` | `id`, `name`, `kind`, `parent` | What each item has. `id` is always there. |
+| `limit` | 100 | The most items, 1 to 1000 |
+| `cursor` | none | `next_cursor` of the page before |
+
+| Filter | Keeps an entity |
+|---|---|
+| `kind` | `empty`, `mesh` (also cubes and planes), `camera`, `light` or `instance` |
+| `name` | whose whole name matches. `*` is any text, `?` is one character. Case counts. |
+| `collection` | that is a member of this collection |
+| `parent` | that is a direct child of this entity |
+| `material` | that has this material, or has none of its own and has it in a slot of its mesh |
+| `bounds` | whose world bounds intersect the box `{"min": [x,y,z], "max": [x,y,z]}` in metres. Touching counts. |
+| `referenced_by` | that this [referrer](#references) refers to |
+
+| Item field | Value |
+|---|---|
+| `id`, `name` | Text |
+| `kind` | As the filter |
+| `parent` | An entity ID or `null` |
+| `collections` | The IDs of its collections |
+| `referenced_by` | Its referrers |
+| `material` | `{"id", "base_color", "roughness", "metallic"}` of its own material, or `null` |
+| `transform` | The stored transform |
+| `world_matrix` | Four rows; metres |
+| `world_bounds` | `{"min", "max"}` of the vertices of its geometry in world space, of all copies for an instance, or `null` without geometry |
+
+The result is `{"items": [...], "total": N, "next_cursor": TEXT or null}`. `total` counts all matches.
+Items are sorted by the bytes of their IDs, so `Z` comes before `a`, on every platform.
+
+A cursor belongs to one revision. After an edit it gives `revision.conflict` at `/cursor`: start again without it.
+A text that is not a cursor gives `input.invalid` at `/cursor`.
+
+Meshes are read only for `world_bounds`, the filter `bounds` and the filter `material`.
+An unknown filter gives `input.unknown_field` and an unknown item field `input.invalid`; the error names the known ones.
+A filter that names a missing entity, collection or material gives its `not_found` code, and `min` above `max` gives `input.invalid`.
+
+### Example
+
+Two chairs from one original:
+
+```sh
+formora project init --project room.formora
+formora scene create --project room.formora --id chair --kind cube --size 0.5,0.5,0.9
+formora collection create --project room.formora --id chairs
+formora collection link --project room.formora --id chairs --add chair
+formora scene create --project room.formora --id copy --kind instance --collection chairs --translation 2,0,0
+formora scene query --project room.formora --where '{"kind":"instance"}' --fields id,world_bounds
+```
+
+```json
+{"ok": true, "operation": "scene.query", "revision": 4, "changes": {},
+ "result": {"items": [{"id": "copy", "world_bounds": {"min": [1.75, -0.25, -0.45], "max": [2.25, 0.25, 0.45]}}],
+   "total": 1, "next_cursor": null},
+ "warnings": []}
+```
+
 ## Transforms
 
 `crates/formora-core/src/transforms.rs` is the only implementation of entity placement. The runtime, the preview,

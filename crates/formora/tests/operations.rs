@@ -897,15 +897,19 @@ fn an_unknown_target_names_its_field() {
             "material.not_found",
             "/material",
         ),
-        // The scene format refuses these: a missing active camera, a missing parent,
-        // and a camera that is not one.
-        ("scene.delete", json!({"id": "camera"}), "scene.invalid", ""),
+        (
+            "scene.delete",
+            json!({"id": "camera"}),
+            "scene.in_use",
+            "/id",
+        ),
         (
             "scene.delete",
             json!({"id": "door_hinge"}),
-            "scene.invalid",
-            "",
+            "scene.has_children",
+            "/id",
         ),
+        // The scene format refuses a camera that is not one.
         (
             "scene.set_active_camera",
             json!({"id": "floor"}),
