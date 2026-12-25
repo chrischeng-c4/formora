@@ -1,8 +1,8 @@
 //! Input logs and replay files for deterministic headless play.
 use formora_core::error::{Code, Error};
 use formora_core::game::{
-    INPUT_LOG_SCHEMA_VERSION, MAX_INPUT_EVENTS, MAX_INPUT_LOG_BYTES, MAX_REPLAY_BYTES,
-    REPLAY_SCHEMA_VERSION,
+    CHECKPOINT_INTERVAL, INPUT_LOG_SCHEMA_VERSION, MAX_INPUT_EVENTS, MAX_INPUT_LOG_BYTES,
+    MAX_REPLAY_BYTES, REPLAY_SCHEMA_VERSION,
 };
 use formora_core::json::value_from_slice;
 use formora_core::operation::Result;
@@ -195,19 +195,30 @@ pub fn load_replay(path: &Path) -> Result<Replay> {
         ));
     }
     validate_input_order(&replay.inputs, "/replay")?;
-    let mut prev_cp = 0_u64;
-    for cp in &replay.checkpoints {
-        if cp.tick == 0 || cp.tick <= prev_cp || cp.tick > replay.ticks {
+    let expected_checkpoints = (replay.ticks / CHECKPOINT_INTERVAL) as usize;
+    if replay.checkpoints.len() != expected_checkpoints {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/replay",
+            format!(
+                "expected {expected_checkpoints} checkpoints for {} ticks, got {}",
+                replay.ticks,
+                replay.checkpoints.len()
+            ),
+        ));
+    }
+    for (idx, cp) in replay.checkpoints.iter().enumerate() {
+        let expected_tick = (idx as u64 + 1) * CHECKPOINT_INTERVAL;
+        if cp.tick != expected_tick {
             return Err(Error::new(
                 Code::InputInvalid,
                 "/replay",
                 format!(
-                    "invalid checkpoint tick {} (previous {prev_cp}, total ticks {})",
-                    cp.tick, replay.ticks
+                    "checkpoint {idx} has tick {}, expected {expected_tick}",
+                    cp.tick
                 ),
             ));
         }
-        prev_cp = cp.tick;
     }
     Ok(replay)
 }

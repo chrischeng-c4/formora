@@ -3,7 +3,8 @@ use crate::replay::{load_input_log, load_replay, write_replay};
 use crate::runtime::{ReplayResult, RunSummary, Runtime, StateQueryResult, verify_replay};
 use formora_core::error::{Code, Error, quoted};
 use formora_core::game::{
-    DEFAULT_TICK_RATE, EndCondition, GameValue, RandomComponent, VelocityComponent,
+    DEFAULT_TICK_RATE, EndCondition, GameValue, MAX_END_CONDITIONS, MAX_GAME_VARIABLES, MAX_TICKS,
+    MAX_VALUE, RandomComponent, VelocityComponent,
 };
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
@@ -144,6 +145,18 @@ fn set_component(cx: &mut EditContext, input: SetComponentInput) -> Result<SetCo
                         format!("invalid velocity component: {e}"),
                     )
                 })?;
+                if !vel
+                    .linear
+                    .iter()
+                    .chain(&vel.angular)
+                    .all(|c| c.is_finite() && c.abs() <= MAX_VALUE)
+                {
+                    return Err(Error::new(
+                        Code::InputInvalid,
+                        "/value",
+                        format!("velocity components must be finite and within +-{MAX_VALUE}"),
+                    ));
+                }
                 vel.normalize();
                 cx.scene_mut()
                     .game
@@ -176,12 +189,20 @@ fn set_component(cx: &mut EditContext, input: SetComponentInput) -> Result<SetCo
                     )
                 })?;
                 check_new_id("/value/stream_id", &rng.stream_id)?;
-                if !rng.min.is_finite() || !rng.max.is_finite() || rng.min > rng.max {
+                if !rng.min.is_finite()
+                    || !rng.max.is_finite()
+                    || rng.min.abs() > MAX_VALUE
+                    || rng.max.abs() > MAX_VALUE
+                    || rng.min > rng.max
+                {
                     return Err(Error::new(
                         Code::InputInvalid,
                         "/value",
-                        "random component requires finite min <= max",
+                        format!("random component requires finite min <= max within +-{MAX_VALUE}"),
                     ));
+                }
+                if let Some(var) = &rng.variable {
+                    check_new_id("/value/variable", var)?;
                 }
                 cx.scene_mut()
                     .game
@@ -252,6 +273,25 @@ fn set_component(cx: &mut EditContext, input: SetComponentInput) -> Result<SetCo
             check_new_id("/name", &var_name)?;
             match (&entity_id, var_val) {
                 (Some(eid), Some(val)) => {
+                    let exists = cx
+                        .scene()
+                        .game
+                        .components
+                        .get(eid)
+                        .is_some_and(|c| c.variables.contains_key(&var_name));
+                    let count = cx
+                        .scene()
+                        .game
+                        .components
+                        .get(eid)
+                        .map_or(0, |c| c.variables.len());
+                    if !exists && count >= MAX_GAME_VARIABLES {
+                        return Err(Error::new(
+                            Code::LimitExceeded,
+                            "/name",
+                            format!("entity has at most {MAX_GAME_VARIABLES} game variables"),
+                        ));
+                    }
                     cx.scene_mut()
                         .game
                         .components
@@ -267,6 +307,14 @@ fn set_component(cx: &mut EditContext, input: SetComponentInput) -> Result<SetCo
                     cleanup_entity_components(cx, eid);
                 }
                 (None, Some(val)) => {
+                    let vars = &cx.scene().game.rules.variables;
+                    if !vars.contains_key(&var_name) && vars.len() >= MAX_GAME_VARIABLES {
+                        return Err(Error::new(
+                            Code::LimitExceeded,
+                            "/name",
+                            format!("at most {MAX_GAME_VARIABLES} global game variables allowed"),
+                        ));
+                    }
                     cx.scene_mut()
                         .game
                         .rules
@@ -333,19 +381,19 @@ fn set_component(cx: &mut EditContext, input: SetComponentInput) -> Result<SetCo
                         format!("invalid end_condition: {e}"),
                     )
                 })?;
-                if let EndCondition::EntityPosition { entity, .. } = &cond {
-                    if !cx.scene().entities.contains_key(entity) {
-                        return Err(Error::new(
-                            Code::EntityNotFound,
-                            "/value/entity",
-                            format!("entity {} does not exist", quoted(entity)),
-                        ));
-                    }
-                }
+                validate_end_condition(cx, &cond)?;
                 (id, Some(cond))
             };
             check_new_id("/name", &cond_id)?;
             if let Some(cond) = cond {
+                let conds = &cx.scene().game.rules.end_conditions;
+                if !conds.contains_key(&cond_id) && conds.len() >= MAX_END_CONDITIONS {
+                    return Err(Error::new(
+                        Code::LimitExceeded,
+                        "/name",
+                        format!("at most {MAX_END_CONDITIONS} game end conditions allowed"),
+                    ));
+                }
                 cx.scene_mut()
                     .game
                     .rules
@@ -367,6 +415,78 @@ fn set_component(cx: &mut EditContext, input: SetComponentInput) -> Result<SetCo
             format!("unknown game component {}", quoted(other)),
         )
         .hint("use velocity, random, variable, or end_condition")),
+    }
+}
+
+fn validate_end_condition(cx: &EditContext, cond: &EndCondition) -> Result<()> {
+    let bad = |path, msg: String| Err(Error::new(Code::InputInvalid, path, msg));
+    let check_outcome = |outcome: &str| {
+        if outcome.trim().is_empty() {
+            bad("/value/outcome", "outcome must not be empty".into())
+        } else {
+            Ok(())
+        }
+    };
+    let check_threshold = |value: f64| {
+        if !value.is_finite() || value.abs() > MAX_VALUE {
+            bad(
+                "/value/value",
+                format!("threshold must be finite and within +-{MAX_VALUE}"),
+            )
+        } else {
+            Ok(())
+        }
+    };
+    match cond {
+        EndCondition::MaxTicks { ticks, outcome } => {
+            if *ticks > MAX_TICKS {
+                return bad(
+                    "/value/ticks",
+                    format!("ticks {ticks} exceeds limit of {MAX_TICKS}"),
+                );
+            }
+            check_outcome(outcome)
+        }
+        EndCondition::VariableEquals {
+            variable,
+            value,
+            outcome,
+        } => {
+            check_new_id("/value/variable", variable)?;
+            if !value.is_valid() {
+                return bad(
+                    "/value/value",
+                    format!("value must be finite and within +-{MAX_VALUE}"),
+                );
+            }
+            check_outcome(outcome)
+        }
+        EndCondition::VariableCompare {
+            variable,
+            value,
+            outcome,
+            ..
+        } => {
+            check_new_id("/value/variable", variable)?;
+            check_threshold(*value)?;
+            check_outcome(outcome)
+        }
+        EndCondition::EntityPosition {
+            entity,
+            value,
+            outcome,
+            ..
+        } => {
+            if !cx.scene().entities.contains_key(entity) {
+                return Err(Error::new(
+                    Code::EntityNotFound,
+                    "/value/entity",
+                    format!("entity {} does not exist", quoted(entity)),
+                ));
+            }
+            check_threshold(*value)?;
+            check_outcome(outcome)
+        }
     }
 }
 

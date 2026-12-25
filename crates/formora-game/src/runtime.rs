@@ -4,11 +4,12 @@ use crate::rng::DeterministicRng;
 use formora_core::error::{Code, Error};
 use formora_core::game::{
     CHECKPOINT_INTERVAL, EndCondition, GameValue, MAX_ENTITIES, MAX_TICK_RATE, MAX_TICKS,
-    MIN_TICK_RATE, REPLAY_SCHEMA_VERSION, normalize_f64,
+    MAX_VALUE, MIN_TICK_RATE, REPLAY_SCHEMA_VERSION, normalize_f64,
 };
 use formora_core::operation::Result;
 use formora_core::scene::Scene;
-use glam::DQuat;
+use formora_core::transforms::{decompose, world_matrices_validated};
+use glam::{DQuat, DVec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -301,6 +302,8 @@ impl Runtime {
     /// Builds a runtime initialized from `scene`, enforcing runtime limits.
     pub fn from_scene(scene: &Scene, tick_rate: u32, seed: u64, max_ticks: u64) -> Result<Self> {
         validate_limits(scene, tick_rate, max_ticks)?;
+        let world =
+            world_matrices_validated(scene).map_err(|e| Error::new(Code::SceneInvalid, "", e.0))?;
         let mut entities = BTreeMap::new();
         let mut random_specs = BTreeMap::new();
         for (id, entity) in &scene.entities {
@@ -319,12 +322,14 @@ impl Runtime {
             if let Some(rng) = comps.and_then(|c| c.random.as_ref()) {
                 random_specs.insert(id.clone(), rng.clone());
             }
-            let rot = entity.transform.rotation.quaternion().to_array();
+            let scale_hint = DVec3::from_array(entity.transform.scale)
+                * DVec3::from_array(entity.transform.delta.scale);
+            let (world_pos, world_rot, _) = decompose(world[id], scale_hint);
             entities.insert(
                 id.clone(),
                 EntityRuntimeState::from_scene_entity(
-                    entity.transform.translation,
-                    rot,
+                    world_pos.to_array(),
+                    world_rot.to_array(),
                     lin,
                     ang,
                     vars,
@@ -407,7 +412,10 @@ impl Runtime {
             for axis in 0..3 {
                 if state.linear_velocity[axis] != 0.0 {
                     let disp = (state.linear_velocity[axis] * elapsed_steps) / f64::from(tick_rate);
-                    state.position[axis] = normalize_f64(state.base_position[axis] + disp);
+                    let next = state.base_position[axis] + disp;
+                    if disp.is_finite() && next.is_finite() {
+                        state.position[axis] = normalize_f64(next);
+                    }
                 }
             }
             if state.angular_velocity != [0.0, 0.0, 0.0] {
@@ -455,15 +463,18 @@ impl Runtime {
         }
         let mut cursor = 0_usize;
         let mut checkpoints = Vec::new();
-        for tick in 0..ticks {
+        for _ in 0..ticks {
             if self.ended.is_some() {
                 break;
             }
-            let start = cursor;
-            while cursor < inputs.len() && inputs[cursor].tick == tick {
+            let current_tick = self.completed_ticks;
+            while cursor < inputs.len() && inputs[cursor].tick < current_tick {
                 cursor += 1;
             }
-            // Skip events before `tick` if the caller reused a runtime that started later.
+            let start = cursor;
+            while cursor < inputs.len() && inputs[cursor].tick == current_tick {
+                cursor += 1;
+            }
             let slice = &inputs[start..cursor];
             self.step_tick(slice);
             if self.completed_ticks % CHECKPOINT_INTERVAL == 0 {
@@ -743,7 +754,10 @@ fn parse_vec3(value: &Value) -> Option<[f64; 3]> {
     let x = arr[0].as_f64()?;
     let y = arr[1].as_f64()?;
     let z = arr[2].as_f64()?;
-    if x.is_finite() && y.is_finite() && z.is_finite() {
+    if [x, y, z]
+        .iter()
+        .all(|c| c.is_finite() && c.abs() <= MAX_VALUE)
+    {
         Some([x, y, z])
     } else {
         None
@@ -794,7 +808,9 @@ fn apply_inputs(
                             state.linear_velocity[1] + delta[1],
                             state.linear_velocity[2] + delta[2],
                         ];
-                        state.set_linear_velocity(next, tick);
+                        if next.iter().all(|c| c.is_finite() && c.abs() <= MAX_VALUE) {
+                            state.set_linear_velocity(next, tick);
+                        }
                     }
                 }
             }
@@ -821,7 +837,7 @@ fn apply_inputs(
                         obj.get("name").and_then(Value::as_str),
                         obj.get("delta").and_then(Value::as_f64),
                     ) {
-                        if delta.is_finite() {
+                        if delta.is_finite() && delta.abs() <= MAX_VALUE {
                             let target = if let Some(entity_id) = &event.entity {
                                 entities.get_mut(entity_id).map(|s| &mut s.variables)
                             } else {
@@ -829,10 +845,13 @@ fn apply_inputs(
                             };
                             if let Some(map) = target {
                                 let cur = map.get(name).and_then(GameValue::as_f64).unwrap_or(0.0);
-                                map.insert(
-                                    name.to_owned(),
-                                    GameValue::Float(normalize_f64(cur + delta)),
-                                );
+                                let next = cur + delta;
+                                if next.is_finite() && next.abs() <= MAX_VALUE {
+                                    map.insert(
+                                        name.to_owned(),
+                                        GameValue::Float(normalize_f64(next)),
+                                    );
+                                }
                             }
                         }
                     }
