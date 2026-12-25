@@ -804,12 +804,18 @@ fn validate_and_storage_cover_remaining_rejection_paths() {
         )),
         Ok(_) => panic!(),
     }
-    // Non-directory project parent triggers IoError (ENOTDIR) in read_file
+    // Non-directory project parent triggers ENOTDIR (IoError) on Unix and
+    // ERROR_PATH_NOT_FOUND (ProjectMissing) on Windows.
     match load(&InspectRequest {
         project: dir.join("file_not_dir/project.json"),
         expected_project_sha256: "0".repeat(64),
     }) {
-        Err(e) => assert_eq!(e.code, ErrorCode::IoError),
+        Err(e) => {
+            #[cfg(unix)]
+            assert_eq!(e.code, ErrorCode::IoError);
+            #[cfg(not(unix))]
+            assert_eq!(e.code, ErrorCode::ProjectMissing);
+        }
         Ok(_) => panic!(),
     }
     #[cfg(unix)]
