@@ -1691,3 +1691,252 @@ fn diff_revisions_across_undo_and_redo() {
         json!(["a", "b"])
     );
 }
+
+#[test]
+fn diff_revisions_after_undo_from_single_edit_and_post_undo_branch() {
+    let dir = TestDir::new();
+
+    // Case 1: rev 0 -> rev 1 (create box) -> undo (rev 2; undo=[], redo=[step(rev=1)], current=rev 0)
+    dir.init_project("single.formora");
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "single.formora",
+            "--id",
+            "box",
+            "--kind",
+            "cube",
+        ])
+        .0,
+        0
+    );
+    assert_eq!(dir.run(&["undo", "--project", "single.formora"]).0, 0);
+    let (code, diff) = dir.run(&[
+        "diff",
+        "revisions",
+        "--project",
+        "single.formora",
+        "--from",
+        "0",
+        "--to",
+        "1",
+    ]);
+    assert_eq!(code, 2, "{diff}");
+    assert_eq!(diff["result"]["passed"], false);
+    assert_eq!(
+        diff["result"]["changes"]["entities"]["added"],
+        json!(["box"])
+    );
+
+    // Case 2: rev 0 -> rev 1 -> rev 2 -> undo (rev 3, state=rev 1) -> create b (rev 4)
+    dir.init_project("branch.formora");
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "branch.formora",
+            "--id",
+            "a",
+            "--kind",
+            "cube",
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "branch.formora",
+            "--id",
+            "tmp",
+            "--kind",
+            "cube",
+        ])
+        .0,
+        0
+    );
+    assert_eq!(dir.run(&["undo", "--project", "branch.formora"]).0, 0);
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "branch.formora",
+            "--id",
+            "b",
+            "--kind",
+            "cube",
+        ])
+        .0,
+        0
+    );
+    let (code, diff) = dir.run(&[
+        "diff",
+        "revisions",
+        "--project",
+        "branch.formora",
+        "--from",
+        "3",
+        "--to",
+        "4",
+    ]);
+    assert_eq!(code, 2, "{diff}");
+    assert_eq!(diff["result"]["passed"], false);
+    assert_eq!(diff["result"]["changes"]["entities"]["added"], json!(["b"]));
+}
+
+#[test]
+fn validate_uv_overlap_sets_truncated_when_over_1000() {
+    let dir = TestDir::new();
+    dir.init_project("uvtrunc.formora");
+    // 46 identically-overlapping UV triangles produce 46 * 45 / 2 = 1035 UV overlap warnings.
+    let mut verts = BTreeMap::new();
+    let mut tris = BTreeMap::new();
+    for i in 0..46 {
+        let a = format!("a{i:02}");
+        let b = format!("b{i:02}");
+        let c = format!("c{i:02}");
+        let z = i as f64;
+        verts.insert(a.clone(), [0.0, 0.0, z]);
+        verts.insert(b.clone(), [1.0, 0.0, z]);
+        verts.insert(c.clone(), [0.0, 1.0, z]);
+        tris.insert(
+            format!("t{i:02}"),
+            json!({
+                "vertices": [a, b, c],
+                "uv_layers": {"uv0": [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]},
+                "corner_normals": null,
+                "material_slot": null
+            }),
+        );
+    }
+    let input = json!({
+        "mesh": "uv_many",
+        "asset": {
+            "vertices": verts,
+            "triangles": tris,
+            "uv_layout": {"layers": ["uv0"], "active": "uv0"},
+            "material_slots": []
+        }
+    })
+    .to_string();
+    let (c, d) = dir.run(&[
+        "ops",
+        "run",
+        "mesh.set_asset",
+        "--project",
+        "uvtrunc.formora",
+        "--input",
+        &input,
+    ]);
+    assert_eq!(c, 0, "{d}");
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "uvtrunc.formora",
+            "--id",
+            "e",
+            "--kind",
+            "mesh",
+            "--mesh",
+            "uv_many",
+        ])
+        .0,
+        0
+    );
+    let (code, doc) = dir.run(&["validate", "--project", "uvtrunc.formora"]);
+    assert_eq!(code, 2, "{doc}");
+    assert_eq!(doc["result"]["problems"].as_array().unwrap().len(), 1000);
+    assert!(
+        doc["result"]["total"].as_u64().unwrap() > 1000,
+        "expected total > 1000: {doc}"
+    );
+    assert_eq!(doc["result"]["truncated"], true, "{doc}");
+}
+
+#[test]
+fn validate_checks_mesh_and_budget_even_with_broken_reference() {
+    let dir = TestDir::new();
+    dir.init_project("both.formora");
+    // Inverted-normal closed tetrahedron (negative signed volume) + a cube (12 tris) + broken active_camera
+    let inv_asset = json!({
+        "mesh": "inv",
+        "asset": {
+            "vertices": {"v0": [0, 0, 0], "v1": [1, 0, 0], "v2": [0, 1, 0], "v3": [0, 0, 1]},
+            "triangles": {
+                "t0": {"vertices": ["v0", "v1", "v2"], "uv_layers": {}, "corner_normals": null, "material_slot": null},
+                "t1": {"vertices": ["v0", "v3", "v1"], "uv_layers": {}, "corner_normals": null, "material_slot": null},
+                "t2": {"vertices": ["v1", "v3", "v2"], "uv_layers": {}, "corner_normals": null, "material_slot": null},
+                "t3": {"vertices": ["v2", "v3", "v0"], "uv_layers": {}, "corner_normals": null, "material_slot": null}
+            },
+            "material_slots": []
+        }
+    })
+    .to_string();
+    assert_eq!(
+        dir.run(&[
+            "ops",
+            "run",
+            "mesh.set_asset",
+            "--project",
+            "both.formora",
+            "--input",
+            &inv_asset,
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "both.formora",
+            "--id",
+            "m",
+            "--kind",
+            "mesh",
+            "--mesh",
+            "inv",
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "both.formora",
+            "--id",
+            "box",
+            "--kind",
+            "cube",
+        ])
+        .0,
+        0
+    );
+    let doc_path = dir.path("both.formora/project.json");
+    let mut raw: Value = serde_json::from_slice(&std::fs::read(&doc_path).unwrap()).unwrap();
+    raw["active_camera"] = json!("missing_cam");
+    std::fs::write(&doc_path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+
+    let (code, doc) = dir.run(&["validate", "--project", "both.formora", "--max-triangles", "5"]);
+    assert_eq!(code, 2, "{doc}");
+    let codes: Vec<&str> = doc["result"]["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["code"].as_str().unwrap())
+        .collect();
+    assert!(codes.contains(&"broken_reference"), "{doc}");
+    assert!(codes.contains(&"inverted_normals"), "{doc}");
+    assert!(codes.contains(&"budget_exceeded"), "{doc}");
+}
