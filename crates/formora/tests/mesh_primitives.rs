@@ -402,10 +402,22 @@ fn ac7_invalid_parameters_and_existing_ids() {
         "/radius",
     );
     ws.op_error(
+        "mesh.primitive_cube",
+        &json!({"mesh": "bad", "translation": [0.0, 0.0, "nan"]}),
+        "input.invalid",
+        "/translation/2",
+    );
+    ws.op_error(
         "mesh.primitive_cone",
         &json!({"mesh": "bad", "height": 0.0}),
         "mesh.invalid_parameter",
         "/height",
+    );
+    ws.op_error(
+        "mesh.primitive_cone",
+        &json!({"mesh": "bad", "top_radius": -0.5}),
+        "mesh.invalid_parameter",
+        "/top_radius",
     );
     ws.op_error(
         "mesh.primitive_torus",
@@ -464,10 +476,15 @@ fn ac8_cube_translation_and_measure_bounds() {
         "--translation",
         "0,0,1.5",
     ]);
-    let bounds = ws.op_ok("measure.bounds", &json!({"ids": ["lifted"]}));
-    let center = bounds["result"]["entities"][0]["center"]
-        .as_array()
-        .expect("center array");
+    let bounds = ws.ok(&[
+        "measure",
+        "bounds",
+        "--project",
+        PROJECT,
+        "--ids",
+        "lifted",
+    ]);
+    let center = bounds["result"]["center"].as_array().expect("center array");
     let [cx, cy, cz] = [
         center[0].as_f64().unwrap(),
         center[1].as_f64().unwrap(),
