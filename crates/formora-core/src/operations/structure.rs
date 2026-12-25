@@ -1,11 +1,11 @@
-//! `scene.rename`, `scene.reparent`, `scene.duplicate` and `scene.delete`. See `docs/scene.md`.
+//! `scene.reparent`, `scene.duplicate` and `scene.delete`. See `docs/scene.md`.
 use super::{Target, invalid, require_entity, yes};
 use crate::error::{Code, Error, quoted, shortened};
 use crate::operation::{EditContext, Result, scene_invalid};
 use crate::references::{self, Named, Referrer};
 use crate::scene::{
     EntityKind, Geometry, Scene, Transform, check_new_id, forget_placement, object_states,
-    remove_entity, unknown_entity,
+    remove_entity,
 };
 use crate::transforms::{
     Delta, TransformRotation, decompose, local_matrix, world_matrices_validated,
@@ -51,62 +51,6 @@ fn subtree<'a>(scene: &'a Scene, id: &'a str) -> BTreeSet<&'a str> {
         open.extend(children.get(id).into_iter().flatten());
     }
     found
-}
-
-// ---- rename ----
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Rename {
-    /// The entity.
-    id: String,
-    /// Its new ID: 1 to 128 of A-Z a-z 0-9 _ -. Every reference follows it.
-    #[schemars(length(min = 1, max = 128))]
-    new_id: Option<String>,
-    /// Its new name, a text for people.
-    name: Option<String>,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub(super) struct Renamed {
-    /// The ID that the entity has now.
-    id: String,
-}
-
-pub(super) fn rename(cx: &mut EditContext, input: Rename) -> Result<Renamed> {
-    let Rename { id, new_id, name } = input;
-    if new_id.is_none() && name.is_none() {
-        return Err(invalid("", "give new_id, name or both"));
-    }
-    let scene = cx.scene_mut();
-    require_entity(scene, "/id", &id)?;
-    let new_id = new_id.unwrap_or_else(|| id.clone());
-    check_new_id("/new_id", &new_id)?;
-    if new_id != id && scene.entities.contains_key(&new_id) {
-        return Err(entity_exists("/new_id", &new_id));
-    }
-    let Some(mut entity) = scene.entities.remove(&id) else {
-        return Err(unknown_entity(scene, "/id", &id));
-    };
-    if let Some(name) = name {
-        entity.name = name;
-    }
-    scene.entities.insert(new_id.clone(), entity);
-    if new_id != id {
-        references::each_mut(scene, |_, named, reference| {
-            if named == Named::Entity && *reference == id {
-                reference.clone_from(&new_id);
-            }
-        });
-        if let Some(states) = object_states(&mut scene.object_context) {
-            // State that was left over under the new ID would move the entity.
-            states.remove(&new_id);
-            if let Some(state) = states.remove(&id) {
-                states.insert(new_id.clone(), state);
-            }
-        }
-    }
-    Ok(Renamed { id: new_id })
 }
 
 // ---- reparent ----

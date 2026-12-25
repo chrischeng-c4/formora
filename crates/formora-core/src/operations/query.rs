@@ -3,9 +3,11 @@ use super::{invalid, require_collection, require_entity, require_material};
 use crate::error::{Code, Error, quoted};
 use crate::evaluated::{Rows, rows};
 use crate::json::pointer;
-use crate::operation::{QueryContext, Result, scene_invalid};
+use crate::operation::{QueryContext, Registry, Result, scene_invalid};
 use crate::references::{self, Named, Referrer};
-use crate::scene::{Entity, EntityKind, Geometry, Material, Scene, Transform, valid_id};
+use crate::scene::{
+    Entity, EntityKind, Geometry, Material, Scene, Transform, unknown_mesh, valid_id,
+};
 use crate::transforms::world_matrices_validated;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -13,16 +15,50 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 const DEFAULT_LIMIT: usize = 100;
-const FILTERS: &str = "the filters are kind, name, collection, parent, material, bounds \
-                       and referenced_by";
+const FILTERS: &str = "the filters are kind, name, collection, parent, material, mesh, \
+                       instance_of, bounds and referenced_by";
+
+/// What kind of scene item to operate on.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum KindOf {
+    #[default]
+    Entities,
+    Meshes,
+    Materials,
+    Collections,
+}
+
+impl KindOf {
+    pub(super) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Entities => "entities",
+            Self::Meshes => "meshes",
+            Self::Materials => "materials",
+            Self::Collections => "collections",
+        }
+    }
+
+    const fn named(self) -> Named {
+        match self {
+            Self::Entities => Named::Entity,
+            Self::Meshes => Named::Mesh,
+            Self::Materials => Named::Material,
+            Self::Collections => Named::Collection,
+        }
+    }
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Query {
-    /// Filters. An entity is found if it passes all of them. Without them all are found.
+    /// What to query: entities (default), meshes, materials or collections.
+    #[serde(default)]
+    of: KindOf,
+    /// Filters. An item is found if it passes all of them. Without them all are found.
     #[serde(rename = "where")]
     filters: Option<Filters>,
-    /// What each item has. The default is id, name, kind and parent. id is always there.
+    /// What each item has. Default depends on of. id is always there.
     fields: Option<Vec<Field>>,
     /// The most items of one page. The default is 100.
     #[schemars(range(min = 1, max = 1000))]
@@ -40,22 +76,26 @@ where
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
-struct Filters {
-    /// Entities of this kind. Cubes and planes are of the kind mesh.
+pub(super) struct Filters {
+    /// Entities of this kind. Cubes and planes are of the kind mesh. Only for entities.
     kind: Option<KindName>,
-    /// The whole name: * is any text, also none, and ? is one character. Case counts.
+    /// The whole name (entities) or ID (meshes, materials, collections): * is any text, ? is one character. Case counts.
     #[schemars(length(max = 256))]
     name: Option<String>,
-    /// Members of this collection.
+    /// Members of this collection. Only for entities.
     collection: Option<String>,
-    /// Direct children of this entity, or null for roots.
+    /// Direct children of this entity, or null for roots. Only for entities.
     #[serde(default, deserialize_with = "present")]
     parent: Option<Option<String>>,
-    /// Entities with this material, or with none of their own and it in a slot of their mesh.
+    /// Entities with this material (or in a slot of their mesh), or meshes with it in a slot.
     material: Option<String>,
-    /// Entities whose world bounds intersect this box. Touching counts.
+    /// Entities that use this mesh asset. Only for entities.
+    mesh: Option<String>,
+    /// Collection-instance entities showing this collection (not its members). Only for entities.
+    instance_of: Option<String>,
+    /// Entities whose world bounds intersect this box. Touching counts. Only for entities.
     bounds: Option<Bounds>,
-    /// What this refers to: entity/ID, collection/ID, door/ID, annotation/N or active_camera.
+    /// What this refers to: entity/ID, mesh/ID, collection/ID, door/ID, annotation/N or active_camera.
     referenced_by: Option<String>,
     /// Refused by the operation, with the names of the filters. The schema cannot list them.
     #[serde(flatten)]
@@ -85,6 +125,60 @@ enum Field {
     Transform,
     WorldMatrix,
     WorldBounds,
+    Visible,
+    Entities,
+}
+
+impl Field {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Id => "id",
+            Self::Name => "name",
+            Self::Kind => "kind",
+            Self::Parent => "parent",
+            Self::Collections => "collections",
+            Self::ReferencedBy => "referenced_by",
+            Self::Material => "material",
+            Self::Transform => "transform",
+            Self::WorldMatrix => "world_matrix",
+            Self::WorldBounds => "world_bounds",
+            Self::Visible => "visible",
+            Self::Entities => "entities",
+        }
+    }
+
+    const fn allowed_for(self, of: KindOf) -> bool {
+        match of {
+            KindOf::Entities => !matches!(self, Self::Visible | Self::Entities),
+            KindOf::Meshes => matches!(self, Self::Id | Self::ReferencedBy),
+            KindOf::Materials => matches!(self, Self::Id | Self::ReferencedBy | Self::Material),
+            KindOf::Collections => {
+                matches!(
+                    self,
+                    Self::Id | Self::ReferencedBy | Self::Visible | Self::Entities
+                )
+            }
+        }
+    }
+}
+
+fn default_fields(of: KindOf) -> Vec<Field> {
+    match of {
+        KindOf::Entities => vec![Field::Name, Field::Kind, Field::Parent],
+        KindOf::Meshes | KindOf::Materials => vec![Field::ReferencedBy],
+        KindOf::Collections => vec![Field::Visible, Field::ReferencedBy],
+    }
+}
+
+fn allowed_fields_hint(of: KindOf) -> &'static str {
+    match of {
+        KindOf::Entities => {
+            "entities support id, name, kind, parent, collections, referenced_by, material, transform, world_matrix and world_bounds"
+        }
+        KindOf::Meshes => "meshes support id and referenced_by",
+        KindOf::Materials => "materials support id, referenced_by and material",
+        KindOf::Collections => "collections support id, referenced_by, visible and entities",
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -116,7 +210,7 @@ struct OwnMaterial {
     material: Material,
 }
 
-/// One entity with the fields that the call asked for.
+/// One item with the fields that the call asked for.
 #[derive(Serialize, JsonSchema)]
 struct Item {
     id: String,
@@ -133,7 +227,7 @@ struct Item {
     /// What refers to it.
     #[serde(skip_serializing_if = "Option::is_none")]
     referenced_by: Option<Vec<String>>,
-    /// Its own material, or null.
+    /// Its own material (or null for an entity), or the material itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     material: Option<Option<OwnMaterial>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -144,11 +238,36 @@ struct Item {
     /// Around the vertices of its geometry, of all copies for an instance. Null without any.
     #[serde(skip_serializing_if = "Option::is_none")]
     world_bounds: Option<Option<Bounds>>,
+    /// Whether the collection is visible.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    visible: Option<bool>,
+    /// The member entity IDs of the collection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    entities: Option<Vec<String>>,
+}
+
+impl Item {
+    fn bare(id: String) -> Self {
+        Self {
+            id,
+            name: None,
+            kind: None,
+            parent: None,
+            collections: None,
+            referenced_by: None,
+            material: None,
+            transform: None,
+            world_matrix: None,
+            world_bounds: None,
+            visible: None,
+            entities: None,
+        }
+    }
 }
 
 #[derive(Serialize, JsonSchema)]
 pub(super) struct Found {
-    /// The entities of this page, in the order of the bytes of their IDs.
+    /// The items of this page, in the order of the bytes of their IDs.
     items: Vec<Item>,
     /// The number of all matches, also those of other pages.
     total: usize,
@@ -158,39 +277,76 @@ pub(super) struct Found {
 
 pub(super) fn query(cx: &mut QueryContext, input: Query) -> Result<Found> {
     let scene = cx.scene()?;
+    let of = input.of;
     let filters = input.filters.unwrap_or_default();
-    check_filters(scene, &filters)?;
+    check_filters(scene, of, &filters)?;
     let after = input
         .cursor
         .as_deref()
         .map(|cursor| after_cursor(cursor, scene.revision))
         .transpose()?;
-    let fields = input.fields.unwrap_or_else(|| {
-        let default = [Field::Name, Field::Kind, Field::Parent];
-        default.into()
-    });
-    let asked = |field| fields.contains(&field);
-    // Meshes are read only for what needs them.
-    let evaluated = (filters.bounds.is_some() || asked(Field::WorldBounds))
-        .then(|| cx.registry().evaluate(scene))
-        .transpose()?;
+    let fields = match input.fields {
+        Some(fields) => {
+            check_fields(of, &fields)?;
+            fields
+        }
+        None => default_fields(of),
+    };
+    let limit = input.limit.unwrap_or(DEFAULT_LIMIT);
+    match of {
+        KindOf::Entities => query_entities(scene, cx.registry(), &filters, &fields, after, limit),
+        KindOf::Meshes | KindOf::Materials | KindOf::Collections => {
+            query_other(scene, of, &filters, &fields, after, limit)
+        }
+    }
+}
+
+/// Returns all IDs of `of` matching `filters`, sorted by bytes. Used by `scene.rename_many`.
+pub(super) fn matching_ids(
+    scene: &Scene,
+    registry: &Registry,
+    of: KindOf,
+    filters: &Filters,
+) -> Result<Vec<String>> {
+    check_filters(scene, of, filters)?;
+    match of {
+        KindOf::Entities => {
+            let evaluated = filters
+                .bounds
+                .is_some()
+                .then(|| registry.evaluate(scene))
+                .transpose()?;
+            let found = filter_entities(scene, filters, evaluated.as_ref())?;
+            Ok(found.into_iter().map(|(id, _, _)| id.clone()).collect())
+        }
+        KindOf::Meshes | KindOf::Materials | KindOf::Collections => {
+            let found = filter_other(scene, of, filters)?;
+            Ok(found.into_iter().map(str::to_owned).collect())
+        }
+    }
+}
+
+fn filter_entities<'a>(
+    scene: &'a Scene,
+    filters: &Filters,
+    evaluated: Option<&crate::evaluated::EvaluatedScene>,
+) -> Result<Vec<(&'a String, &'a Entity, Option<Bounds>)>> {
     let bounds_of = |id: &str| -> Result<Option<Bounds>> {
-        let found = evaluated.as_ref().map(|scene| scene.world_bounds(id));
+        let found = evaluated.map(|scene| scene.world_bounds(id));
         let found = found.transpose()?.flatten();
         Ok(found.map(|[min, max]| Bounds { min, max }))
     };
-
     let referred = filters
         .referenced_by
         .as_deref()
-        .map(|referrer| referred(scene, referrer))
+        .map(|referrer| referred(scene, KindOf::Entities, referrer))
         .transpose()?;
     let pattern: Option<Vec<char>> = filters.name.as_deref().map(|name| name.chars().collect());
     let members = filters
         .collection
         .as_deref()
         .map(|id| &scene.collections[id].entities);
-    let mut found: Vec<(&String, &Entity, Option<Bounds>)> = Vec::new();
+    let mut found = Vec::new();
     for (id, entity) in &scene.entities {
         let passes = filters
             .kind
@@ -203,6 +359,21 @@ pub(super) fn query(cx: &mut QueryContext, input: Query) -> Result<Found> {
                 .parent
                 .as_ref()
                 .is_none_or(|parent| entity.parent == *parent)
+            && filters.mesh.as_deref().is_none_or(|wanted| {
+                matches!(
+                    &entity.content,
+                    EntityKind::Mesh {
+                        geometry: Geometry::Asset { id },
+                        ..
+                    } if id == wanted
+                )
+            })
+            && filters.instance_of.as_deref().is_none_or(|wanted| {
+                matches!(
+                    &entity.content,
+                    EntityKind::Instance { collection } if collection == wanted
+                )
+            })
             && referred
                 .as_ref()
                 .is_none_or(|referred| referred.contains(id.as_str()));
@@ -228,12 +399,69 @@ pub(super) fn query(cx: &mut QueryContext, input: Query) -> Result<Found> {
         };
         found.push((id, entity, bounds));
     }
+    Ok(found)
+}
 
+fn filter_other<'a>(scene: &'a Scene, of: KindOf, filters: &Filters) -> Result<Vec<&'a str>> {
+    let referred = filters
+        .referenced_by
+        .as_deref()
+        .map(|referrer| referred(scene, of, referrer))
+        .transpose()?;
+    let pattern: Option<Vec<char>> = filters.name.as_deref().map(|name| name.chars().collect());
+    let keys: Vec<&'a str> = match of {
+        KindOf::Meshes => scene.mesh_assets.keys().map(String::as_str).collect(),
+        KindOf::Materials => scene.materials.keys().map(String::as_str).collect(),
+        KindOf::Collections => scene.collections.keys().map(String::as_str).collect(),
+        KindOf::Entities => unreachable!(),
+    };
+    let mut found = Vec::new();
+    for id in keys {
+        let passes = pattern
+            .as_ref()
+            .is_none_or(|pattern| matches_name(pattern, id))
+            && referred
+                .as_ref()
+                .is_none_or(|referred| referred.contains(id));
+        if !passes {
+            continue;
+        }
+        if of == KindOf::Meshes {
+            if let Some(material) = &filters.material {
+                let mut slots = scene.mesh(id)?.material_slots.iter().flatten();
+                if !slots.any(|slot| slot == material) {
+                    continue;
+                }
+            }
+        }
+        found.push(id);
+    }
+    Ok(found)
+}
+
+fn query_entities(
+    scene: &Scene,
+    registry: &Registry,
+    filters: &Filters,
+    fields: &[Field],
+    after: Option<&str>,
+    limit: usize,
+) -> Result<Found> {
+    let asked = |field| fields.contains(&field);
+    // Meshes are read only for what needs them.
+    let evaluated = (filters.bounds.is_some() || asked(Field::WorldBounds))
+        .then(|| registry.evaluate(scene))
+        .transpose()?;
+    let bounds_of = |id: &str| -> Result<Option<Bounds>> {
+        let found = evaluated.as_ref().map(|scene| scene.world_bounds(id));
+        let found = found.transpose()?.flatten();
+        Ok(found.map(|[min, max]| Bounds { min, max }))
+    };
+    let found = filter_entities(scene, filters, evaluated.as_ref())?;
     let total = found.len();
     let start = after.map_or(0, |after| {
         found.partition_point(|(id, _, _)| id.as_str() <= after)
     });
-    let limit = input.limit.unwrap_or(DEFAULT_LIMIT);
     let page = &found[start..start + limit.min(total - start)];
     let next_cursor = page
         .last()
@@ -244,7 +472,8 @@ pub(super) fn query(cx: &mut QueryContext, input: Query) -> Result<Found> {
         .then(|| world_matrices_validated(scene))
         .transpose()
         .map_err(scene_invalid)?;
-    let mut referrers = asked(Field::ReferencedBy).then(|| references::of_entities(scene));
+    let mut referrers =
+        asked(Field::ReferencedBy).then(|| references::of_kind(scene, Named::Entity));
     let mut items = Vec::with_capacity(page.len());
     for (id, entity, cached_bounds) in page {
         let material = match &entity.content {
@@ -260,28 +489,27 @@ pub(super) fn query(cx: &mut QueryContext, input: Query) -> Result<Found> {
             let found = referrers.remove(id.as_str()).unwrap_or_default();
             found.into_iter().collect()
         });
-        items.push(Item {
-            id: (*id).clone(),
-            name: asked(Field::Name).then(|| entity.name.clone()),
-            kind: asked(Field::Kind).then(|| KindName::of(&entity.content)),
-            parent: asked(Field::Parent).then(|| entity.parent.clone()),
-            collections: asked(Field::Collections).then(collections),
-            referenced_by,
-            material: asked(Field::Material).then(|| {
-                material.map(|id| OwnMaterial {
-                    id: id.clone(),
-                    material: scene.materials[id].clone(),
-                })
-            }),
-            transform: asked(Field::Transform).then(|| entity.transform.clone()),
-            world_matrix: world.as_ref().map(|world| rows(world[*id])),
-            world_bounds: asked(Field::WorldBounds)
-                .then(|| match cached_bounds {
-                    Some(bounds) => Ok(Some(*bounds)),
-                    None => bounds_of(id),
-                })
-                .transpose()?,
+        let mut item = Item::bare((*id).clone());
+        item.name = asked(Field::Name).then(|| entity.name.clone());
+        item.kind = asked(Field::Kind).then(|| KindName::of(&entity.content));
+        item.parent = asked(Field::Parent).then(|| entity.parent.clone());
+        item.collections = asked(Field::Collections).then(collections);
+        item.referenced_by = referenced_by;
+        item.material = asked(Field::Material).then(|| {
+            material.map(|id| OwnMaterial {
+                id: id.clone(),
+                material: scene.materials[id].clone(),
+            })
         });
+        item.transform = asked(Field::Transform).then(|| entity.transform.clone());
+        item.world_matrix = world.as_ref().map(|world| rows(world[*id]));
+        item.world_bounds = asked(Field::WorldBounds)
+            .then(|| match cached_bounds {
+                Some(bounds) => Ok(Some(*bounds)),
+                None => bounds_of(id),
+            })
+            .transpose()?;
+        items.push(item);
     }
     Ok(Found {
         items,
@@ -290,21 +518,116 @@ pub(super) fn query(cx: &mut QueryContext, input: Query) -> Result<Found> {
     })
 }
 
-/// Refuses a filter that is unknown or names something that is not there.
-fn check_filters(scene: &Scene, filters: &Filters) -> Result<()> {
+fn query_other(
+    scene: &Scene,
+    of: KindOf,
+    filters: &Filters,
+    fields: &[Field],
+    after: Option<&str>,
+    limit: usize,
+) -> Result<Found> {
+    let asked = |field| fields.contains(&field);
+    let found = filter_other(scene, of, filters)?;
+    let total = found.len();
+    let start = after.map_or(0, |after| found.partition_point(|id| *id <= after));
+    let page = &found[start..start + limit.min(total - start)];
+    let next_cursor = page
+        .last()
+        .filter(|_| start + page.len() < total)
+        .map(|id| format!("{}:{id}", scene.revision));
+
+    let mut referrers = if asked(Field::ReferencedBy) {
+        Some(match of {
+            KindOf::Materials => references::of_materials(scene)?,
+            KindOf::Meshes | KindOf::Collections => references::of_kind(scene, of.named()),
+            KindOf::Entities => unreachable!(),
+        })
+    } else {
+        None
+    };
+
+    let mut items = Vec::with_capacity(page.len());
+    for &id in page {
+        let mut item = Item::bare(id.to_owned());
+        item.referenced_by = referrers.as_mut().map(|referrers| {
+            let found = referrers.remove(id).unwrap_or_default();
+            found.into_iter().collect()
+        });
+        if of == KindOf::Materials && asked(Field::Material) {
+            item.material = Some(Some(OwnMaterial {
+                id: id.to_owned(),
+                material: scene.materials[id].clone(),
+            }));
+        }
+        if of == KindOf::Collections {
+            let collection = &scene.collections[id];
+            item.visible = asked(Field::Visible).then_some(collection.visible);
+            item.entities =
+                asked(Field::Entities).then(|| collection.entities.iter().cloned().collect());
+        }
+        items.push(item);
+    }
+    Ok(Found {
+        items,
+        total,
+        next_cursor,
+    })
+}
+
+fn check_fields(of: KindOf, fields: &[Field]) -> Result<()> {
+    for (i, &field) in fields.iter().enumerate() {
+        if !field.allowed_for(of) {
+            let message = format!(
+                "the field {} does not apply to {}",
+                field.as_str(),
+                of.as_str()
+            );
+            return Err(invalid(&format!("/fields/{i}"), message).hint(allowed_fields_hint(of)));
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a filter that is unknown, inapplicable to `of`, or names something that is not there.
+pub(super) fn check_filters(scene: &Scene, of: KindOf, filters: &Filters) -> Result<()> {
     if let Some(name) = filters.unknown.keys().next() {
         let message = format!("there is no filter {}", quoted(name));
         let path = pointer("/where", name);
         return Err(Error::new(Code::InputUnknownField, path, message).hint(FILTERS));
     }
+    let only_entities = |present: bool, name: &str| -> Result<()> {
+        if present && of != KindOf::Entities {
+            let message = format!("the filter {name} is only for entities");
+            return Err(invalid(&format!("/where/{name}"), message));
+        }
+        Ok(())
+    };
+    only_entities(filters.kind.is_some(), "kind")?;
+    only_entities(filters.collection.is_some(), "collection")?;
+    only_entities(filters.parent.is_some(), "parent")?;
+    only_entities(filters.mesh.is_some(), "mesh")?;
+    only_entities(filters.instance_of.is_some(), "instance_of")?;
+    only_entities(filters.bounds.is_some(), "bounds")?;
+    if filters.material.is_some() && !matches!(of, KindOf::Entities | KindOf::Meshes) {
+        let message = "the filter material is only for entities and meshes";
+        return Err(invalid("/where/material", message));
+    }
     if let Some(id) = &filters.collection {
         require_collection(scene, "/where/collection", id)?;
+    }
+    if let Some(id) = &filters.instance_of {
+        require_collection(scene, "/where/instance_of", id)?;
     }
     if let Some(Some(id)) = &filters.parent {
         require_entity(scene, "/where/parent", id)?;
     }
     if let Some(id) = &filters.material {
         require_material(scene, "/where/material", id)?;
+    }
+    if let Some(id) = &filters.mesh {
+        if !scene.mesh_assets.contains_key(id) {
+            return Err(unknown_mesh("/where/mesh", id));
+        }
     }
     if let Some(Bounds { min, max }) = filters.bounds {
         if (0..3).any(|i| min[i] > max[i]) {
@@ -332,14 +655,20 @@ fn after_cursor(cursor: &str, revision: u64) -> Result<&str> {
     Ok(id)
 }
 
-/// The entities that the referrer `text` refers to.
-fn referred<'a>(scene: &'a Scene, text: &str) -> Result<BTreeSet<&'a str>> {
+/// The items of `of` that the referrer `text` refers to.
+fn referred<'a>(scene: &'a Scene, of: KindOf, text: &str) -> Result<BTreeSet<&'a str>> {
     const PATH: &str = "/where/referenced_by";
     let wanted = match text.split_once('/') {
         None if text == "active_camera" => Some(Referrer::ActiveCamera),
         Some(("entity", id)) if !id.is_empty() => {
             require_entity(scene, PATH, id)?;
             Some(Referrer::Entity(id))
+        }
+        Some(("mesh", id)) if !id.is_empty() => {
+            if !scene.mesh_assets.contains_key(id) {
+                return Err(unknown_mesh(PATH, id));
+            }
+            Some(Referrer::Mesh(id))
         }
         Some(("collection", id)) if !id.is_empty() => {
             require_collection(scene, PATH, id)?;
@@ -361,12 +690,23 @@ fn referred<'a>(scene: &'a Scene, text: &str) -> Result<BTreeSet<&'a str>> {
     };
     let Some(wanted) = wanted else {
         let message = format!("{} names no referrer", quoted(text));
-        return Err(invalid(PATH, message)
-            .hint("use entity/ID, collection/ID, door/ID, annotation/N or active_camera"));
+        return Err(invalid(PATH, message).hint(
+            "use entity/ID, mesh/ID, collection/ID, door/ID, annotation/N or active_camera",
+        ));
     };
+    let target = of.named();
     let mut found = BTreeSet::new();
+    if let Referrer::Mesh(mesh_id) = wanted {
+        if target == Named::Material {
+            let mesh = scene.mesh(mesh_id)?;
+            for material in mesh.material_slots.iter().flatten() {
+                found.insert(material.as_str());
+            }
+        }
+        return Ok(found);
+    }
     references::each(scene, |from, named, name| {
-        if named == Named::Entity && from == wanted {
+        if named == target && from == wanted {
             found.insert(name.as_str());
         }
     });

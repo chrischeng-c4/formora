@@ -260,7 +260,10 @@ fn rename_mesh_material_and_collection_updates_all_references() {
             json!({"id": "stool", "kind": "mesh", "mesh": "mesh_old"}),
         ),
         step("collection.create", json!({"id": "col_old"})),
-        step("collection.link", json!({"id": "col_old", "add": ["chair"]})),
+        step(
+            "collection.link",
+            json!({"id": "col_old", "add": ["chair"]}),
+        ),
         step(
             "scene.create",
             json!({"id": "inst", "kind": "instance", "collection": "col_old"}),
@@ -426,7 +429,10 @@ fn rename_many_chain_a_to_b_and_b_to_c_is_order_independent() {
     // Entities: n_1 (parent: None), n_2 (parent: n_1), child (parent: n_2)
     // Rename n_1 -> n_2, n_2 -> n_3 in one batch using numbering start=2!
     let folder = Folder::with([
-        step("scene.create", json!({"id": "n_1", "kind": "cube", "name": "Node"})),
+        step(
+            "scene.create",
+            json!({"id": "n_1", "kind": "cube", "name": "Node"}),
+        ),
         step(
             "scene.create",
             json!({"id": "n_2", "kind": "cube", "name": "Node", "parent": "n_1"}),
@@ -436,9 +442,18 @@ fn rename_many_chain_a_to_b_and_b_to_c_is_order_independent() {
             json!({"id": "leaf", "kind": "empty", "name": "Leaf", "parent": "n_2"}),
         ),
         step("collection.create", json!({"id": "grp"})),
-        step("collection.link", json!({"id": "grp", "add": ["n_1", "n_2"]})),
-        step("annotation.add", json!({"text": "on n1", "entity": "n_1", "position": [0, 0, 0]})),
-        step("annotation.add", json!({"text": "on n2", "entity": "n_2", "position": [0, 0, 0]})),
+        step(
+            "collection.link",
+            json!({"id": "grp", "add": ["n_1", "n_2"]}),
+        ),
+        step(
+            "annotation.add",
+            json!({"text": "on n1", "entity": "n_1", "position": [0, 0, 0]}),
+        ),
+        step(
+            "annotation.add",
+            json!({"text": "on n2", "entity": "n_2", "position": [0, 0, 0]}),
+        ),
     ]);
 
     // Matched in sorted ID order: n_1 -> n_2, n_2 -> n_3
@@ -468,7 +483,10 @@ fn rename_many_chain_a_to_b_and_b_to_c_is_order_independent() {
     let _ = renamed;
 
     let chain = Folder::with([
-        step("scene.create", json!({"id": "a", "kind": "cube", "name": "Chain"})),
+        step(
+            "scene.create",
+            json!({"id": "a", "kind": "cube", "name": "Chain"}),
+        ),
         step(
             "scene.create",
             json!({"id": "aa", "kind": "cube", "name": "Chain", "parent": "a"}),
@@ -542,7 +560,10 @@ fn rename_many_chain_a_to_b_and_b_to_c_is_order_independent() {
         "scene.rename_many",
         json!({"of": "meshes", "field": "id", "prefix": "g"}),
     );
-    assert_eq!(mat_chain.ok("scene.diagnose", json!({})).result["passed"], true);
+    assert_eq!(
+        mat_chain.ok("scene.diagnose", json!({})).result["passed"],
+        true
+    );
     let q_e = mat_chain.ok(
         "scene.query",
         json!({"of": "entities", "where": {"mesh": "gg"}}),
@@ -632,10 +653,7 @@ fn query_instance_of_returns_only_instances_not_members() {
     assert_eq!(ids(&q.result), ["room_a", "room_b"]);
 
     // Contrast with `collection`, which returns members (`chair`, `table`)
-    let members = folder.ok(
-        "scene.query",
-        json!({"where": {"collection": "furniture"}}),
-    );
+    let members = folder.ok("scene.query", json!({"where": {"collection": "furniture"}}));
     assert_eq!(ids(&members.result), ["chair", "table"]);
 }
 
@@ -643,10 +661,7 @@ fn query_instance_of_returns_only_instances_not_members() {
 
 #[test]
 fn rename_many_dry_run_matches_real_run_and_leaves_files_byte_identical() {
-    let folder = Folder::with([
-        cube("box_1", "Box 1"),
-        cube("box_2", "Box 2"),
-    ]);
+    let folder = Folder::with([cube("box_1", "Box 1"), cube("box_2", "Box 2")]);
     let before = tree_bytes(&folder.project());
     let input = json!({
         "of": "entities",
@@ -828,4 +843,270 @@ fn cli_commands_from_issue_212_work() {
         r#"formora ops run scene.rename_many --project room.formora --input '{"of":"entities","where":{"name":"Cube*"},"field":"name","find":"Cube","replace":"Brick"}'"#,
     );
     assert_eq!(batch_ren["result"]["count"], 2);
+}
+
+#[test]
+fn query_other_kinds_fields_filters_and_pagination() {
+    let folder = Folder::with([
+        material("m1", 0.1),
+        material("m2", 0.2),
+        material("m3", 0.3),
+        step(
+            "mesh.set_asset",
+            json!({"mesh": "mesh_a", "asset": triangle_with_slot(Some("m1"))}),
+        ),
+        step(
+            "mesh.set_asset",
+            json!({"mesh": "mesh_b", "asset": triangle_with_slot(Some("m2"))}),
+        ),
+        step(
+            "mesh.set_asset",
+            json!({"mesh": "mesh_c", "asset": triangle_with_slot(None)}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "e1", "kind": "mesh", "mesh": "mesh_a", "material": "m3"}),
+        ),
+        step(
+            "collection.create",
+            json!({"id": "col_a", "visible": false}),
+        ),
+        step("collection.link", json!({"id": "col_a", "add": ["e1"]})),
+        step(
+            "scene.create",
+            json!({"id": "inst_a", "kind": "instance", "collection": "col_a"}),
+        ),
+    ]);
+
+    // Default fields for meshes, materials, collections
+    let dm = folder.ok("scene.query", json!({"of": "meshes", "limit": 2}));
+    assert_eq!(dm.result["total"], 3);
+    assert_eq!(ids(&dm.result), ["mesh_a", "mesh_b"]);
+    let cursor = dm.result["next_cursor"].as_str().unwrap().to_owned();
+    let dm2 = folder.ok(
+        "scene.query",
+        json!({"of": "meshes", "limit": 2, "cursor": cursor}),
+    );
+    assert_eq!(ids(&dm2.result), ["mesh_c"]);
+    assert!(dm2.result["next_cursor"].is_null());
+
+    // Filter meshes by material and referenced_by
+    let by_mat = folder.ok(
+        "scene.query",
+        json!({"of": "meshes", "where": {"material": "m1"}}),
+    );
+    assert_eq!(ids(&by_mat.result), ["mesh_a"]);
+
+    let by_ref = folder.ok(
+        "scene.query",
+        json!({"of": "meshes", "where": {"referenced_by": "entity/e1"}}),
+    );
+    assert_eq!(ids(&by_ref.result), ["mesh_a"]);
+
+    // Query materials with `material` field and `referenced_by: mesh/...`
+    let q_mat = folder.ok(
+        "scene.query",
+        json!({
+            "of": "materials",
+            "where": {"referenced_by": "mesh/mesh_a"},
+            "fields": ["id", "material", "referenced_by"]
+        }),
+    );
+    assert_eq!(ids(&q_mat.result), ["m1"]);
+    assert_eq!(q_mat.result["items"][0]["material"]["id"], "m1");
+    assert_eq!(
+        q_mat.result["items"][0]["referenced_by"],
+        json!(["mesh/mesh_a"])
+    );
+
+    // Missing mesh in referenced_by -> mesh.not_found
+    folder.fails(
+        "scene.query",
+        json!({"of": "materials", "where": {"referenced_by": "mesh/nope"}}),
+        "mesh.not_found",
+        "/where/referenced_by",
+    );
+
+    // Query collections with visible, entities, referenced_by, and default fields
+    let q_col_default = folder.ok("scene.query", json!({"of": "collections"}));
+    assert_eq!(
+        q_col_default.result["items"],
+        json!([{"id": "col_a", "visible": false, "referenced_by": ["entity/inst_a"]}])
+    );
+    let q_col_full = folder.ok(
+        "scene.query",
+        json!({
+            "of": "collections",
+            "where": {"referenced_by": "entity/inst_a"},
+            "fields": ["id", "visible", "entities", "referenced_by"]
+        }),
+    );
+    assert_eq!(
+        q_col_full.result["items"],
+        json!([{"id": "col_a", "visible": false, "entities": ["e1"], "referenced_by": ["entity/inst_a"]}])
+    );
+
+    // Query materials with default fields (no fields passed)
+    let q_mat_default = folder.ok("scene.query", json!({"of": "materials"}));
+    assert_eq!(q_mat_default.result["total"], 3);
+}
+
+#[test]
+fn rename_and_rename_many_validation_and_edge_cases() {
+    let folder = Folder::with([
+        material("m1", 0.1),
+        material("m2", 0.2),
+        step(
+            "mesh.set_asset",
+            json!({"mesh": "g1", "asset": triangle_with_slot(Some("m1"))}),
+        ),
+        step(
+            "mesh.set_asset",
+            json!({"mesh": "g2", "asset": triangle_with_slot(None)}),
+        ),
+        step("collection.create", json!({"id": "c1"})),
+        step("collection.create", json!({"id": "c2"})),
+        step(
+            "scene.create",
+            json!({"id": "e1", "kind": "cube", "name": "E1", "translation": [0, 0, 0]}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "e2", "kind": "cube", "name": "E2", "translation": [10, 0, 0]}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "inst", "kind": "instance", "collection": "c1"}),
+        ),
+    ]);
+
+    // scene.rename validation for non-entities
+    folder.fails(
+        "scene.rename",
+        json!({"of": "meshes", "id": "g1", "name": "G1"}),
+        "input.invalid",
+        "/name",
+    );
+    folder.fails(
+        "scene.rename",
+        json!({"of": "materials", "id": "m1"}),
+        "input.invalid",
+        "/new_id",
+    );
+    folder.fails(
+        "scene.rename",
+        json!({"of": "meshes", "id": "g99", "new_id": "g3"}),
+        "mesh.not_found",
+        "/id",
+    );
+    folder.fails(
+        "scene.rename",
+        json!({"of": "materials", "id": "m99", "new_id": "m3"}),
+        "material.not_found",
+        "/id",
+    );
+    folder.fails(
+        "scene.rename",
+        json!({"of": "collections", "id": "c99", "new_id": "c3"}),
+        "collection.not_found",
+        "/id",
+    );
+    folder.fails(
+        "scene.rename",
+        json!({"of": "meshes", "id": "g1", "new_id": "g2"}),
+        "mesh.exists",
+        "/new_id",
+    );
+    folder.fails(
+        "scene.rename",
+        json!({"of": "materials", "id": "m1", "new_id": "m2"}),
+        "material.exists",
+        "/new_id",
+    );
+    folder.fails(
+        "scene.rename",
+        json!({"of": "collections", "id": "c1", "new_id": "c2"}),
+        "collection.exists",
+        "/new_id",
+    );
+    // Same ID is a no-op
+    let noop = folder.ok(
+        "scene.rename",
+        json!({"of": "meshes", "id": "g1", "new_id": "g1"}),
+    );
+    assert_eq!(noop.result["id"], "g1");
+
+    // scene.rename_many validation
+    folder.fails(
+        "scene.rename_many",
+        json!({"of": "meshes", "field": "name", "prefix": "x_"}),
+        "input.invalid",
+        "/field",
+    );
+    folder.fails(
+        "scene.rename_many",
+        json!({"of": "entities", "field": "name"}),
+        "input.invalid",
+        "",
+    );
+    folder.fails(
+        "scene.rename_many",
+        json!({"of": "entities", "field": "name", "find": "", "replace": "x"}),
+        "input.invalid",
+        "/find",
+    );
+    folder.fails(
+        "scene.rename_many",
+        json!({"of": "entities", "field": "name", "find": "E"}),
+        "input.invalid",
+        "/replace",
+    );
+    folder.fails(
+        "scene.rename_many",
+        json!({"of": "entities", "field": "name", "replace": "x"}),
+        "input.invalid",
+        "/replace",
+    );
+    folder.fails(
+        "scene.rename_many",
+        json!({"of": "entities", "field": "name", "number": {"start": u64::MAX, "digits": 1}}),
+        "input.invalid",
+        "/number/start",
+    );
+
+    // Batch rename collections (updates instance ref) and bounds-filtered entities
+    let col_batch = folder.ok(
+        "scene.rename_many",
+        json!({"of": "collections", "field": "id", "prefix": "grp_"}),
+    );
+    assert_eq!(col_batch.result["count"], 2);
+    let q_inst = folder.ok("scene.query", json!({"where": {"instance_of": "grp_c1"}}));
+    assert_eq!(ids(&q_inst.result), ["inst"]);
+
+    // Bounds filter in rename_many
+    let bounded = folder.ok(
+        "scene.rename_many",
+        json!({
+            "of": "entities",
+            "where": {"bounds": {"min": [-1, -1, -1], "max": [1, 1, 1]}},
+            "field": "name",
+            "suffix": "_near"
+        }),
+    );
+    assert_eq!(
+        bounded.result["items"],
+        json!([{"id": "e1", "old": "E1", "new": "E1_near"}])
+    );
+
+    // Zero matches succeeds cleanly
+    let empty = folder.ok(
+        "scene.rename_many",
+        json!({
+            "of": "entities",
+            "where": {"name": "no_such_*"},
+            "field": "id",
+            "prefix": "x_"
+        }),
+    );
+    assert_eq!(empty.result, json!({"items": [], "count": 0}));
 }

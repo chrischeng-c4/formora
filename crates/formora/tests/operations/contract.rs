@@ -1104,6 +1104,11 @@ fn scene_failures(table: &mut Table) {
         ("input.invalid", "scene.advance", json!({"seconds": -1})),
         ("input.unknown_field", "scene.advance", json!({"second": 1})),
         (
+            "material.exists",
+            "scene.rename",
+            json!({"of": "materials", "id": "floor_material", "new_id": "wall_material"}),
+        ),
+        (
             "material.not_found",
             "scene.create",
             json!({"id": "a", "kind": "cube", "material": "ghost"}),
@@ -1144,6 +1149,23 @@ fn scene_failures(table: &mut Table) {
         (
             "collection.exists",
             vec![collection.clone(), collection.clone()],
+        ),
+        (
+            "mesh.exists",
+            vec![
+                step(
+                    "mesh.set_asset",
+                    json!({"mesh": "m1", "asset": {"vertices": {"a": [0, 0, 0]}, "triangles": {}, "material_slots": []}}),
+                ),
+                step(
+                    "mesh.set_asset",
+                    json!({"mesh": "m2", "asset": {"vertices": {"a": [0, 0, 0]}, "triangles": {}, "material_slots": []}}),
+                ),
+                step(
+                    "scene.rename",
+                    json!({"of": "meshes", "id": "m1", "new_id": "m2"}),
+                ),
+            ],
         ),
         (
             "scene.instance_cycle",

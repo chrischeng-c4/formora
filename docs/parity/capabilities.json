@@ -289,7 +289,7 @@
    "version": "0.1",
    "title": "Rename and batch rename",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Batch Rename",
     "url": "https://docs.blender.org/manual/en/5.2/files/blend/rename.html#bpy-ops-wm-batch-rename"
@@ -298,15 +298,21 @@
     "feature": "Redirectors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-redirectors-in-unreal-engine?application_version=5.8"
    },
-   "today": "scene.rename changes the ID or the name of an entity, and every reference follows a new ID. A batch renames many entities as one step, each by its ID.",
-   "gap": "No rename of many entities by a pattern or by find and replace, and no rename of meshes, materials or collections.",
+   "today": "scene.rename renames entities, meshes, materials or collections and updates every reference atomically. scene.rename_many batch-renames names or IDs matching where with literal find/replace, prefix, suffix and numbering, cycle-safe ID moves, dry-run, single revision and single undo.",
+   "gap": "",
    "issue": 212,
    "operations": [
-    "scene.rename"
+    "scene.rename",
+    "scene.rename_many"
    ],
    "tests": [
     "crates/formora/tests/scene_operations.rs::rename_moves_every_reference",
-    "crates/formora/tests/scene_operations.rs::rename_checks_its_input"
+    "crates/formora/tests/scene_operations.rs::rename_checks_its_input",
+    "crates/formora/tests/batch_rename_query.rs::rename_many_300_entities_is_one_revision_and_one_undo",
+    "crates/formora/tests/batch_rename_query.rs::rename_mesh_material_and_collection_updates_all_references",
+    "crates/formora/tests/batch_rename_query.rs::rename_many_duplicate_or_invalid_id_fails_atomically",
+    "crates/formora/tests/batch_rename_query.rs::rename_many_chain_a_to_b_and_b_to_c_is_order_independent",
+    "crates/formora/tests/batch_rename_query.rs::rename_many_dry_run_matches_real_run_and_leaves_files_byte_identical"
    ]
   },
   {
@@ -372,7 +378,7 @@
    "version": "0.1",
    "title": "Search, filter and dependency queries",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Outliner Search",
     "url": "https://docs.blender.org/manual/en/5.2/editors/outliner/interface.html#bpy-types-spaceoutliner-filter-text"
@@ -381,8 +387,8 @@
     "feature": "Asset Registry",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-registry-in-unreal-engine?application_version=5.8"
    },
-   "today": "scene.query filters entities by kind, name pattern, collection, parent, material, world bounds and what refers to them, returns chosen fields, also what refers to each one, and pages through the result.",
-   "gap": "Only entities are found. What uses a mesh cannot be asked, and there is no filter for the collection that an instance shows.",
+   "today": "scene.query filters entities, meshes, materials and collections by name pattern, kind, collection, parent, material, mesh, instance_of, world bounds and referrers, returns chosen fields including referenced_by, and pages through the result.",
+   "gap": "",
    "issue": 212,
    "operations": [
     "scene.query"
@@ -391,7 +397,10 @@
     "crates/formora/tests/scene_operations.rs::pages_of_250_entities_are_100_100_and_50_in_byte_order",
     "crates/formora/tests/scene_operations.rs::query_filters_combine",
     "crates/formora/tests/scene_operations.rs::the_material_of_a_slot_and_the_box_of_bounds_are_filters",
-    "crates/formora/tests/scene_operations.rs::a_cursor_belongs_to_one_revision"
+    "crates/formora/tests/scene_operations.rs::a_cursor_belongs_to_one_revision",
+    "crates/formora/tests/batch_rename_query.rs::query_mesh_referenced_by_returns_exact_three_entities",
+    "crates/formora/tests/batch_rename_query.rs::query_instance_of_returns_only_instances_not_members",
+    "crates/formora/tests/batch_rename_query.rs::query_rejects_inapplicable_filters_and_fields_with_input_invalid"
    ]
   },
   {
