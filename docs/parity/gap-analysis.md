@@ -24,12 +24,12 @@ A test keeps this table equal to the data.
 | 0.2 Modeling | 0 | 8 | 22 | 30 | 1 |
 | 0.3 Materials and rendering | 0 | 7 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
-| 0.5 Physics and effects | 0 | 6 | 21 | 27 | 5 |
+| 0.5 Physics and effects | 0 | 10 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 0 | 5 | 23 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 6 | 50 | 179 | 235 | 42 |
+| All | 6 | 54 | 175 | 235 | 42 |
 
 ## What works today
 
@@ -55,9 +55,11 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   (`render.unified-core`). A four-pixel reference check covers the material renderer (`quality.image-regression`).
 - **Animation, from Rust only.** Joint hierarchy and matrices (`rig.skeleton`, `rig.skinning`), poses and their
   blending (`rig.pose_fk`, `anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
-- **Physics and effects, from Rust only.** Static triangle colliders and ray casts (`physics.colliders`,
-  `physics.queries`), a door hinge and disc sliding on a plane (`physics.joints`, `character.controller`).
-  Skin matrices exist but there is no ragdoll physics (`character.ragdoll`). Emitter profiles exist but there is
+- **Physics and effects, from Rust only.** The crate `formora-physics` has rigid bodies with gravity and force fields
+  in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
+  materials (`physics.colliders`), joints without motors (`physics.joints`), ray, sweep and overlap queries
+  (`physics.queries`) and contacts and states to read (`physics.debug_record`). The runtime also has a door hinge
+  and disc sliding on a plane (`character.controller`). Skin matrices exist but there is no ragdoll physics (`character.ragdoll`). Emitter profiles exist but there is
   no particle simulation (`particle.emitter`).
 - **Games, from Rust only.** Camera clipping (`camera.follow`), sliding and ray hits (`game.collision-trigger`),
   a melee arc (`game.melee`), path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line of sight
@@ -105,10 +107,10 @@ retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`,
 
 ### 0.5 Physics and effects
 
-There is no simulation: no rigid bodies, forces or time step (`physics.rigid_body`, `physics.force_fields`,
-`physics.substep`, `physics.debug_record`), cloth or soft bodies (`cloth.simulation`, `cloth.pressure_wind`,
-`softbody.simulation`), particles (`particle.graph`, `particle.collision_events`, `particle.gpu`), smoke, liquid or
-fracture (`gas.smoke_fire`, `liquid.flip`, `fracture.voronoi`, `fracture.damage`), or caches (`sim.cache`, `sim.export`).
+Rigid bodies have no operation or scene data yet. Missing are cloth and soft bodies
+(`cloth.simulation`, `cloth.pressure_wind`, `softbody.simulation`), particles (`particle.graph`,
+`particle.collision_events`, `particle.gpu`), smoke, liquid or fracture (`gas.smoke_fire`, `liquid.flip`,
+`fracture.voronoi`, `fracture.damage`), and caches (`sim.cache`, `sim.export`).
 
 ### 0.6 Games and multiplayer
 

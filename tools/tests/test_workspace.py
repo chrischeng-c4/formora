@@ -12,6 +12,7 @@ ALLOWED = {
     'formora-core': set(),
     'formora-mesh': {'formora-core'},
     'formora-render': {'formora-core', 'formora-mesh'},
+    'formora-physics': {'formora-core', 'formora-mesh'},
     'formora': {'formora-core', 'formora-mesh', 'formora-render'},
 }
 WINDOW_AND_GPU = {'wgpu', 'winit', 'pollster', 'arboard'}
@@ -45,6 +46,24 @@ def reached(data, name):
 
 def toml(path):
     return tomllib.loads(path.read_text(encoding='utf-8'))
+
+
+def public_signatures(text):
+    """Each `pub` line, with the whole of a function signature and of an enum."""
+    lines = text.splitlines()
+    for start, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped.startswith('pub ') or stripped.startswith(('pub use ', 'pub mod ')):
+            continue
+        end = start
+        if re.match(r'pub (const )?fn ', stripped):
+            while not lines[end].rstrip().endswith(('{', ';')):
+                end += 1
+        elif stripped.startswith('pub enum '):
+            closing = line[:len(line) - len(line.lstrip())] + '}'
+            while lines[end] != closing:
+                end += 1
+        yield ' '.join(part.strip() for part in lines[start:end + 1])
 
 
 class Crates(unittest.TestCase):
@@ -91,6 +110,38 @@ class Crates(unittest.TestCase):
     def test_mesh_reaches_no_window_or_gpu(self):
         self.crate('formora-mesh')
         self.assertEqual(reached(self.data, 'formora-mesh') & WINDOW_AND_GPU, set())
+
+    def test_physics_reaches_no_window_or_gpu(self):
+        self.crate('formora-physics')
+        self.assertEqual(reached(self.data, 'formora-physics') & WINDOW_AND_GPU, set())
+
+    def test_physics_uses_the_deterministic_math_of_its_library(self):
+        names = {p['id']: p['name'] for p in self.data['packages']}
+        features = {names[node['id']]: node['features'] for node in self.data['resolve']['nodes']}
+        for name in ['rapier3d-f64', 'parry3d-f64']:
+            with self.subTest(name):
+                self.assertIn(name, reached(self.data, 'formora-physics'))
+                self.assertIn('enhanced-determinism', features[name])
+
+    def test_physics_calls_no_system_trigonometry(self):
+        # The system sine differs between platforms, and saved values must not.
+        for path, text in self.sources('formora-physics').items():
+            with self.subTest(path):
+                self.assertIsNone(re.search(r'(\.|f64::)(sin|cos|sin_cos|tan|asin|acos|atan2?|powf|exp|ln)\(', text))
+
+    def test_public_physics_types_do_not_name_the_library(self):
+        # So that the library can be replaced.
+        for path, text in self.sources('formora-physics').items():
+            imports = re.findall(r'^\s*use\s+(?:rapier3d_f64|parry3d_f64|nalgebra)\b([^;]*);', text, re.M)
+            with self.subTest(path=path):
+                # A glob hides which names come from the library.
+                self.assertNotIn('*', ''.join(imports))
+            # Types have capitals. `Result` of this crate is not one of the library.
+            names = set(re.findall(r'\b[A-Z]\w*', ''.join(imports))) - {'Result'}
+            library = '|'.join(['rapier', 'parry', 'nalgebra', 'na::', *(rf'\b{name}\b' for name in names)])
+            for signature in public_signatures(text):
+                with self.subTest(path=path, signature=signature):
+                    self.assertIsNone(re.search(library, signature))
 
     def test_all_features_reach_the_window_and_the_gpu(self):
         # Without this, a wrong walk over the graph would pass the tests above.
@@ -164,7 +215,8 @@ class Paths(unittest.TestCase):
         self.assertRegex(script, r'all_lanes=\([^)]*\bfeatures\b')
         lane = script[script.index('lane_features()'):].split('\n}')[0]
         for option in ['--no-default-features', '--features render', '--features preview',
-                       'formora-core', 'formora-mesh', 'formora-render']:
+                       'formora-core', 'formora-mesh', 'formora-render',
+                       'formora-physics']:
             with self.subTest(option):
                 self.assertIn(option, lane)
 
