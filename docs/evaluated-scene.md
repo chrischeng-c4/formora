@@ -6,6 +6,9 @@ It is made in memory and never saved, so it does not change `project.json`.
 Lengths are metres, Z is up, the axes are right-handed, matrices act on column vectors and are written as four rows.
 
 The Rust types are in `formora_core::evaluated`. `Registry::evaluate` makes one from a scene, at its `time_seconds`.
+A scene that breaks a rule of the format gives `scene.invalid`.
+`render.image`, `usd.export`, the geometry of `scene.diagnose` and the bounds of `scene.query` read it, with every
+registered evaluator applied.
 
 ## Content
 
@@ -51,10 +54,11 @@ The same scene and the same evaluators give the same bytes.
 ## Limits
 
 Instances make at most 100000 elements together (copies, not authored entities), and nest at most 32 deep.
-The copies are counted before any of them is made, so a scene that describes billions of them fails at once with `limit.exceeded`.
+The copies are counted before any of them is made, so a scene that describes billions of them fails at once with `limit.exceeded`,
+also if the number does not fit 64 bits.
 Edits do not expand instances and stay possible, so that the scene can be repaired.
 
-`render.image`, `usd.export` and a `scene.query` that needs the bounds of an instance give `limit.exceeded`.
+`render.image`, `usd.export` and a `scene.query` that needs bounds give `limit.exceeded`.
 `scene.diagnose` with `geometry` reports it as `diagnose.geometry_limit`.
 
 ## Example

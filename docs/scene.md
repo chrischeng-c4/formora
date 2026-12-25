@@ -111,6 +111,9 @@ A collection is a set of entities. It is stored in `collections`:
 `entities` is written sorted by bytes, and `visible` is always written. `collections` is left out while there is no collection,
 so a project without one has the same bytes as before. `schema_version` does not change.
 An entity can be in any number of collections. A collection does not contain collections.
+A collection in a file has both fields and no other; a repeated member is `project.corrupt`.
+A scene file of version 1 can have collections and instances too, and `project.migrate` keeps them.
+The old command `delete_entity` also takes the entity out of its collections.
 
 A collection instance is an entity with the content `{"kind": "instance", "collection": "chairs"}`.
 It shows a copy of each member of the collection:
@@ -144,42 +147,54 @@ A hidden entity is not drawn by `render.image`, is not part of the geometry of `
 | `scene.set_transform` | `relative` (`false`) | `id` |
 | `scene.rename` | `id`; `new_id` and `name`, at least one | `id`, the new one |
 | `scene.reparent` | `id`; `parent` (none: the entity becomes a root); `keep_world` (`true`) | `id` |
-| `scene.duplicate` | `id`; `new_id`; `linked` (`false`); `offset` (0, 0, 0 metres) | `id`; `entities`: each copied ID with the ID of its copy |
+| `scene.duplicate` | `id`; `new_id`, required; `linked` (`false`); `offset` (0, 0, 0 metres) | `id`; `entities`: each copied ID with the ID of its copy |
 | `scene.delete` | `id`; `recursive` (`false`) | `id` |
 | `collection.create` | `id`; `visible` (`true`) | `id` |
-| `collection.link` | `id`; `add` and `remove`, lists of entity IDs, at least one | `id` |
+| `collection.link` | `id`; `add` and `remove`, lists of entity IDs with at least one ID between them | `id` |
 | `collection.set_visible` | `id`; `visible` | `id` |
 | `collection.delete` | `id`. Its members stay. | `id` |
 | `scene.query` | [below](#scenequery) | |
 
-`entity.not_found` has a `hint` with the closest entity IDs, if one is close.
+`entity.not_found` of a `scene.*`, `collection.*`, `door.*` or `annotation.*` operation has a `hint` with the closest entity IDs,
+if one is close.
 An operation with several IDs changes all or nothing and names the bad one by its place, for example `/add/1`.
+In `collection.link`, linking a member again or removing an entity that is no member changes nothing,
+and an ID in both `add` and `remove` gives `input.invalid` at its place in `remove`.
 
 #### Relative transforms
 
 With `relative: true`, `scene.set_transform` changes the stored values in place of replacing them:
-`translation` is added, the rotation is applied after the stored one about the axes of the parent (new = given x stored, stored as a quaternion),
-and each factor of `scale` is multiplied. `delta` channels stay. `transform` together with `relative` gives `input.invalid` at `/transform`.
+`translation` is added, the rotation is applied after the present one about the axes of the parent, and each factor of `scale`
+is multiplied. The delta translation and delta scale stay. A given rotation takes in the delta rotation:
+the stored quaternion is given x delta x stored, and the delta rotation is then none.
+`transform` together with `relative` gives `input.invalid` at `/transform`.
 
 #### Rename
 
 `new_id` moves every reference: `parent` of children, members of collections, the entity of doors and annotations,
 `active_camera`, and `object_context.states`. `authoring_context` is opaque and stays.
+An entry of `object_context.states` that was left over under `new_id` is removed, so that it cannot move the entity.
 `new_id` that another entity has gives `entity.exists`. The own ID changes nothing. Without `new_id` and `name`: `input.invalid`.
 
 #### Reparent
 
-`parent` that is the entity or a descendant of it gives `scene.parent_cycle`. The present parent changes nothing.
+`parent` that is the entity or a descendant of it gives `scene.parent_cycle`. The present parent changes nothing,
+not even the stored form of the transform.
 
 With `keep_world: true` the world matrix stays. The new local placement is stored as `translation`, a quaternion and `scale`;
 `delta` and other rotation channels are folded into them, and `precision` stays. A zero or negative scale is permitted.
 
-A translation, rotation and scale cannot express shear, and nothing can undo a parent with a scale of 0.
-If an element of the new world matrix would differ from the old one by more than 1e-9 times the largest of 1 and the
-absolute values of the old matrix, the call fails with `scene.unrepresentable_transform` and changes nothing.
+A translation, rotation and scale cannot express shear, and a parent with a scale of 0 cannot be undone.
+The call then fails with `scene.unrepresentable_transform` at `/parent`, also without a new parent, and changes nothing.
+The test compares the new world matrix with the old one, in two parts:
+
+- each element of the 3 x 3 part may differ by 1e-9 times the largest of 1 and the absolute values of that part;
+- each element of the translation may differ by 1e-9 m times the largest of 1 and the absolute values of the translation.
+
+So a large distance from the origin does not permit more shear.
 
 With `keep_world: false` the stored transform stays, so the entity moves.
-Both forms remove the `parent_inverse` of the entity, which belongs to the old parent.
+Both forms remove the `parent_inverse` of the entity, which belongs to the old parent. Its other object state stays.
 
 A door sets the rotation of its entity. If `keep_world` would need another rotation, the call gives `scene.in_use` and names the door.
 
@@ -188,7 +203,8 @@ A door sets the rotation of its entity. If `keep_world` would need another rotat
 The entity and all its descendants are copied. The copy of the root gets `new_id`, and the copy of each descendant gets
 `NEWID_OLDID`, for example `chair2_leg`. The root copy has the same parent, and `offset` is added to its translation.
 The copies are members of the same collections. Doors, annotations and the active camera are not copied.
-`parent_inverse` is copied.
+The object state of each entity, with `parent_inverse`, is copied, and replaces any entry that was left over under the new ID.
+A copy of an instance shows the same collection: collections are not copied, also with `linked: false`.
 
 With `linked: true` the copies use the same meshes and materials.
 With `linked: false` each mesh asset and material that the copies use is copied once, as `NEWID_ID`, and the copied
@@ -200,7 +216,7 @@ gives `input.invalid`, both at `/new_id`.
 #### Delete
 
 `scene.delete` of an entity with children and `recursive: false` gives `scene.has_children`; `details.children` lists them by ID.
-With `recursive: true` the whole subtree goes.
+This is checked first. With `recursive: true` the whole subtree goes.
 
 A door, an annotation and the active camera block the deletion of the entity that they refer to, also inside a subtree:
 `scene.in_use`, with `details.referenced_by`. Membership in a collection does not block; the entity leaves its collections.
@@ -228,6 +244,10 @@ The list is sorted by bytes.
 | `entity.exists` | `/id` or `/new_id` | The ID is taken |
 | `collection.not_found` | `/id`, `/collection` or `/where/collection` | No collection has this ID |
 | `collection.exists` | `/id` | The ID is taken |
+| `door.not_found` | `/where/referenced_by` | No door has this ID |
+| `material.not_found` | `/material` or `/where/material` | No material has this ID |
+| `input.invalid` | the field, or empty | A value is wrong: see the operations above |
+| `revision.conflict` | `/cursor` | The cursor is of another revision |
 | `scene.parent_cycle` | `/parent` | The new parent is the entity or below it |
 | `scene.instance_cycle` | `/add/N` | The collection would contain itself |
 | `limit.exceeded` | `/add/N` or `/collection` | An instance would nest more than 32 deep |
@@ -251,12 +271,15 @@ A query returns selected fields of the authored entities that pass every filter.
 | Filter | Keeps an entity |
 |---|---|
 | `kind` | `empty`, `mesh` (also cubes and planes), `camera`, `light` or `instance` |
-| `name` | whose whole name matches. `*` is any text, `?` is one character. Case counts. |
+| `name` | whose whole name matches. `*` is any text, also none, `?` is one character. Case counts. At most 256 characters. |
 | `collection` | that is a member of this collection |
 | `parent` | that is a direct child of this entity |
 | `material` | that has this material, or has none of its own and has it in a slot of its mesh |
 | `bounds` | whose world bounds intersect the box `{"min": [x,y,z], "max": [x,y,z]}` in metres. Touching counts. |
 | `referenced_by` | that this [referrer](#references) refers to |
+
+Characters are Unicode code points, so `?` matches one Chinese character. The time of a match grows with the length of
+the name times the length of the pattern at most.
 
 | Item field | Value |
 |---|---|
@@ -276,9 +299,11 @@ Items are sorted by the bytes of their IDs, so `Z` comes before `a`, on every pl
 A cursor belongs to one revision. After an edit it gives `revision.conflict` at `/cursor`: start again without it.
 A text that is not a cursor gives `input.invalid` at `/cursor`.
 
-Meshes are read only for `world_bounds`, the filter `bounds` and the filter `material`.
+`world_bounds` and the filter `bounds` read the [evaluated scene](evaluated-scene.md), so they can give `limit.exceeded`.
+Meshes are read only for them and for the filter `material`.
 An unknown filter gives `input.unknown_field` and an unknown item field `input.invalid`; the error names the known ones.
-A filter that names a missing entity, collection or material gives its `not_found` code, and `min` above `max` gives `input.invalid`.
+A filter that names a missing entity, collection, material or door gives its `not_found` code. A referrer in another form
+than [these](#references), an annotation that does not exist and `min` above `max` give `input.invalid`.
 
 ### Example
 
