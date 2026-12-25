@@ -109,8 +109,13 @@ impl MeshHandle {
         let data = self.0.topology.get_or_init(|| {
             if let Some(mesh) = self.0.mesh.get() {
                 let asset = mesh.as_ref().map_err(Clone::clone)?;
-                let (topo, rest) = Mesh::from_asset(asset)
-                    .map_err(|error| Error::new(error.code.as_code(), "", error.message))?;
+                let result = if matches!(self.0.valid.get(), Some(Ok(()))) {
+                    Mesh::from_validated_asset(asset)
+                } else {
+                    Mesh::from_asset(asset)
+                };
+                let (topo, rest) =
+                    result.map_err(|error| Error::new(error.code.as_code(), "", error.message))?;
                 let rest = (rest != AssetRest::default()).then_some(rest);
                 return Ok((topo, rest));
             }
@@ -131,6 +136,11 @@ impl MeshHandle {
         if let Some(topology) = self.0.topology.get() {
             let (mesh, rest) = topology.as_ref().map_err(Clone::clone)?;
             return Ok(encode_topology(mesh, rest.as_ref()));
+        }
+        if matches!(self.0.valid.get(), Some(Ok(()))) {
+            if let Ok((mesh, rest)) = self.topology() {
+                return Ok(encode_topology(mesh, rest.as_ref()));
+            }
         }
         Ok(to_bytes(self.get()?))
     }
@@ -172,6 +182,11 @@ impl MeshHandle {
         *self.0.id.get_or_init(|| {
             if let Some(Ok((mesh, rest))) = self.0.topology.get() {
                 return AssetId::of(&encode_topology(mesh, rest.as_ref()));
+            }
+            if matches!(self.0.valid.get(), Some(Ok(()))) {
+                if let Ok((mesh, rest)) = self.topology() {
+                    return AssetId::of(&encode_topology(mesh, rest.as_ref()));
+                }
             }
             let mesh = self.loaded().expect("a mesh without a name is in memory");
             AssetId::of(&to_bytes(mesh))
@@ -262,5 +277,33 @@ mod tests {
         let error = stored.clone().make_mut().unwrap_err();
         assert_eq!(error.code, Code::ProjectCorrupt);
         assert_eq!(error.path, assets::place(&first.id()));
+    }
+
+    #[test]
+    fn id_and_to_bytes_reuse_validated_topology_and_preserve_invalid_fallback() {
+        let valid = mesh(1.0);
+        valid.validate().unwrap();
+        let expected_id = AssetId::of(&to_bytes(valid.get().unwrap()));
+        assert_eq!(valid.id(), expected_id);
+        assert!(valid.0.topology.get().is_some());
+        assert_eq!(valid.to_bytes().unwrap(), to_bytes(valid.get().unwrap()));
+
+        // `to_bytes` on a fresh validated handle also populates topology cache.
+        let valid2 = mesh(2.0);
+        valid2.validate().unwrap();
+        let bytes2 = valid2.to_bytes().unwrap();
+        assert!(valid2.0.topology.get().is_some());
+        assert_eq!(bytes2, to_bytes(valid2.get().unwrap()));
+
+        // An invalid mesh falls back cleanly without panicking.
+        let mut invalid = mesh(1.0);
+        invalid
+            .make_mut()
+            .unwrap()
+            .vertices
+            .insert("a".into(), [f64::NAN, 0.0, 0.0]);
+        assert!(invalid.validate().is_err());
+        assert_ne!(invalid.id(), expected_id);
+        assert!(invalid.0.topology.get().is_none());
     }
 }

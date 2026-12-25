@@ -72,7 +72,7 @@ impl Ids {
         for text in texts {
             match text.map(|t| (t, parse_number(domain, t))) {
                 Some((_, Some(number))) => ids.add_numbers(number, 1),
-                Some((name, None)) => ids.add_name(name),
+                Some((name, None)) => ids.push_name(name),
                 None if ids.next > MAX_NUMBER => return Err("no ID number is left"),
                 None => {
                     ids.add_numbers(ids.next, 1);
@@ -89,9 +89,11 @@ impl Ids {
         self.add(first, count);
     }
 
-    fn add_name(&mut self, name: &str) {
-        self.reserve_names(1);
-        self.set_name(self.names() - 1, name);
+    fn push_name(&mut self, name: &str) {
+        let index = self.names.len() as u64;
+        let slot = self.slots;
+        self.names.push((name.into(), slot));
+        self.add(NAME + index, 1);
     }
 
     /// Elements whose names follow with [`Ids::set_name`].
@@ -130,13 +132,18 @@ impl Ids {
             .sort_unstable_by_key(|r| runs[*r as usize].first);
         let names = &self.names;
         self.by_name = (0..names.len() as u32).collect();
-        self.by_name.sort_unstable_by_key(|n| &names[*n as usize].0);
+        let already_sorted = names.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        if !already_sorted {
+            self.by_name.sort_unstable_by_key(|n| &names[*n as usize].0);
+        }
         let meet = |pair: &[u32]| {
             let [a, b] = [pair[0], pair[1]].map(|r| runs[r as usize]);
             a.first + u64::from(self.end(pair[0]) - a.slot) > b.first
         };
         let same = |pair: &[u32]| names[pair[0] as usize].0 == names[pair[1] as usize].0;
-        if self.by_number.windows(2).any(meet) || self.by_name.windows(2).any(same) {
+        if self.by_number.windows(2).any(meet)
+            || (!already_sorted && self.by_name.windows(2).any(same))
+        {
             return Err("two elements have the same ID");
         }
         Ok(())
@@ -199,4 +206,33 @@ impl Ids {
 /// A name that is not the text of a number.
 pub fn is_name(domain: Domain, text: &str) -> bool {
     valid_id(text) && parse_number(domain, text).is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn from_texts_handles_sorted_unsorted_and_duplicate_names() {
+        let sorted = Ids::from_texts(
+            Domain::Vertex,
+            ["alpha", "beta", "gamma"].into_iter().map(Some),
+        )
+        .unwrap();
+        assert_eq!(sorted.find(Domain::Vertex, "beta"), Some(1));
+
+        let unsorted = Ids::from_texts(
+            Domain::Vertex,
+            ["gamma", "alpha", "beta"].into_iter().map(Some),
+        )
+        .unwrap();
+        assert_eq!(unsorted.find(Domain::Vertex, "alpha"), Some(1));
+        assert_eq!(unsorted.find(Domain::Vertex, "gamma"), Some(0));
+
+        let dup = Ids::from_texts(
+            Domain::Vertex,
+            ["alpha", "beta", "alpha"].into_iter().map(Some),
+        );
+        assert_eq!(dup.unwrap_err(), "two elements have the same ID");
+    }
 }
