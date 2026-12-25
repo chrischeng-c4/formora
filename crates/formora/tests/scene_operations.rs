@@ -1,9 +1,11 @@
 //! Structure operations, collections, instances and `scene.query`, as docs/scene.md describes them.
 use formora::call::{Completed, Options};
 use formora::error::Error;
+use formora::evaluated::{EvaluatedScene, Evaluator, Stage};
 use formora::operation::{Effect, ProjectUse, Registry};
 use formora::operations::registry;
 use formora::project::call;
+use formora::scene::{Editor, Scene};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -358,9 +360,12 @@ fn each_structure_edit_is_undone_exactly() {
         let folder = furnished();
         let before = folder.content();
         folder.ok(name, input);
-        assert_ne!(folder.content(), before, "{name}");
+        let after = folder.content();
+        assert_ne!(after, before, "{name}");
         folder.ok("history.undo", json!({}));
         assert_eq!(folder.content(), before, "{name}");
+        folder.ok("history.redo", json!({}));
+        assert_eq!(folder.content(), after, "{name}");
     }
     let folder = furnished();
     folder.ok("scene.delete", json!({"id": "copy"}));
@@ -448,7 +453,13 @@ fn a_wrong_collection_call_names_the_bad_item_and_changes_nothing() {
         "input.invalid",
         "/remove/0",
     );
-    folder.fails("collection.link", json!({"id": "set"}), "input.invalid", "");
+    for nothing in [
+        json!({"id": "set"}),
+        json!({"id": "set", "add": []}),
+        json!({"id": "set", "add": [], "remove": []}),
+    ] {
+        folder.fails("collection.link", nothing, "input.invalid", "");
+    }
     folder.fails(
         "collection.link",
         add(json!("chair")),
@@ -594,6 +605,96 @@ fn a_project_that_already_has_a_cycle_or_a_dangling_reference_is_invalid() {
     bad["entities"]["of_a"]["content"]["collection"] = json!("ghost");
     folder.write(&bad);
     folder.fails("scene.query", json!({}), "scene.invalid", "");
+}
+
+#[test]
+fn a_collection_in_a_file_has_its_two_fields_and_no_member_twice() {
+    let folder = Folder::with([empty("x")]);
+    folder.ok("collection.create", json!({"id": "a"}));
+    let good = folder.document();
+    for collection in [
+        json!({"entities": ["x", "x"], "visible": true}),
+        json!({"entities": [], "visible": true, "color": 1}),
+        json!({"entities": []}),
+    ] {
+        let mut bad = good.clone();
+        bad["collections"]["a"] = collection;
+        folder.write(&bad);
+        folder.fails("scene.query", json!({}), "project.corrupt", "");
+    }
+}
+
+#[test]
+fn a_file_with_instances_nested_too_deep_is_invalid() {
+    let folder = Folder::with([empty("seed")]);
+    let chain = |levels: usize| {
+        let mut document = folder.document();
+        let template = document["entities"]["seed"].clone();
+        let mut collections = serde_json::Map::new();
+        let holds = |id: &str| json!({"entities": [id], "visible": true});
+        collections.insert("c00".into(), holds("seed"));
+        for level in 1..=levels {
+            let id = format!("i{level:02}");
+            let mut entity = template.clone();
+            entity["content"] =
+                json!({"kind": "instance", "collection": format!("c{:02}", level - 1)});
+            collections.insert(format!("c{level:02}"), holds(&id));
+            document["entities"][id] = entity;
+        }
+        document["collections"] = collections.into();
+        document
+    };
+    let (deepest, deeper) = (chain(32), chain(33));
+    folder.write(&deepest);
+    folder.ok("scene.query", json!({}));
+    folder.write(&deeper);
+    folder.fails("scene.query", json!({}), "scene.invalid", "");
+}
+
+/// A scene file of version 1 with a hidden collection and an instance of it.
+fn version_1() -> Value {
+    let entity = |name: &str, content: Value| {
+        let transform =
+            json!({"translation": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]});
+        json!({"name": name, "parent": null, "transform": transform, "content": content})
+    };
+    let cube = json!({"kind": "mesh", "geometry": {"kind": "cube", "size": [1, 1, 1]},
+        "material": null});
+    json!({"schema_version": 1, "revision": 0, "time_seconds": 0,
+        "entities": {
+            "chair": entity("chair", cube),
+            "copy": entity("copy", json!({"kind": "instance", "collection": "set"}))},
+        "materials": {}, "doors": {}, "active_camera": null, "annotations": [],
+        "collections": {"set": {"entities": ["chair"], "visible": false}}})
+}
+
+#[test]
+fn migrate_keeps_collections_and_the_old_delete_leaves_them() {
+    let folder = Folder::new();
+    let file = folder.0.join("old.json");
+    fs::write(&file, version_1().to_string()).unwrap();
+    let project = folder.0.join("m.formora");
+    let input = json!({ "file": file });
+    let options = Options::default();
+    call(
+        operations(),
+        "project.migrate",
+        input,
+        Some(&project),
+        options,
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let document: Value =
+        serde_json::from_slice(&fs::read(project.join("project.json")).unwrap()).unwrap();
+    assert_eq!(document["collections"], version_1()["collections"]);
+    assert_eq!(document["entities"]["copy"]["content"]["collection"], "set");
+
+    let scene: Scene = serde_json::from_value(version_1()).unwrap();
+    let mut editor = Editor::new(scene).unwrap();
+    let delete = formora::scene::Command::DeleteEntity { id: "chair".into() };
+    editor.apply(&[delete], None).unwrap();
+    let after = serde_json::to_value(editor.scene()).unwrap();
+    assert_eq!(after["collections"]["set"]["entities"], json!([]));
 }
 
 #[test]
@@ -806,18 +907,137 @@ fn reparent_drops_the_parent_inverse_of_the_old_parent() {
     ]);
     let mut document = folder.document();
     let inverse = json!([[1, 0, 0, 9], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]);
-    document["object_context"] = json!({"states": {"b": {"parent_inverse": inverse}}});
+    document["object_context"] =
+        json!({"states": {"b": {"parent_inverse": inverse, "locked": true}}});
     folder.write(&document);
     let before = folder.world("b");
     folder.ok("scene.rename", json!({"id": "b", "new_id": "moved"}));
     same_matrix(&before, &folder.world("moved"));
     folder.ok("scene.reparent", json!({"id": "moved"}));
     same_matrix(&before, &folder.world("moved"));
-    assert!(
-        folder.document()["object_context"]["states"]
-            .get("moved")
-            .is_none()
+    assert_eq!(
+        folder.document()["object_context"]["states"],
+        json!({"moved": {"locked": true}})
     );
+}
+
+/// `a` with the child `b`, whose `parent_inverse` moves it 9 m along X.
+fn with_parent_inverse() -> Folder {
+    let folder = Folder::with([
+        empty("a"),
+        step(
+            "scene.create",
+            json!({"id": "b", "kind": "empty", "parent": "a"}),
+        ),
+    ]);
+    let mut document = folder.document();
+    let inverse = json!([[1, 0, 0, 9], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]);
+    let state = json!({ "parent_inverse": inverse });
+    document["object_context"] = json!({"states": {"b": state, "c": state, "d": state}});
+    folder.write(&document);
+    folder
+}
+
+#[test]
+fn rename_and_duplicate_ignore_state_that_was_left_over() {
+    let folder = with_parent_inverse();
+    let before = folder.world("b");
+    folder.ok("scene.rename", json!({"id": "b", "new_id": "c"}));
+    same_matrix(&before, &folder.world("c"));
+    let mut document = folder.document();
+    document["object_context"]["states"]["d"] = json!({"parent_inverse":
+        [[1, 0, 0, 0], [0, 1, 0, 5], [0, 0, 1, 0], [0, 0, 0, 1]]});
+    folder.write(&document);
+    folder.ok("scene.duplicate", json!({"id": "c", "new_id": "d"}));
+    same_matrix(&before, &folder.world("d"));
+}
+
+#[test]
+fn duplicate_copies_parent_inverse_and_adds_the_offset_below_it() {
+    let folder = with_parent_inverse();
+    folder.ok(
+        "scene.duplicate",
+        json!({"id": "b", "new_id": "two", "offset": [0, 1, 0]}),
+    );
+    let expected = [
+        1.0, 0.0, 0.0, 9.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    same_matrix(&expected, &folder.world("two"));
+}
+
+#[test]
+fn a_distant_entity_is_held_to_the_same_shear() {
+    let far = |degrees: f64| {
+        let folder = table_and_chair([2.0, 1.0, 1.0], [0.0, 0.0, degrees]);
+        folder.ok(
+            "scene.set_transform",
+            json!({"id": "chair", "translation": [1_000_000, 0, 0]}),
+        );
+        folder
+    };
+    far(30.0001).fails(
+        "scene.reparent",
+        json!({"id": "chair", "parent": "table"}),
+        "scene.unrepresentable_transform",
+        "/parent",
+    );
+    far(30.0).ok("scene.reparent", json!({"id": "chair", "parent": "table"}));
+}
+
+#[test]
+fn a_sheared_world_cannot_become_a_root() {
+    let folder = table_and_chair([2.0, 1.0, 1.0], [0.0, 0.0, 75.0]);
+    folder.ok(
+        "scene.reparent",
+        json!({"id": "chair", "parent": "table", "keep_world": false}),
+    );
+    folder.fails(
+        "scene.reparent",
+        json!({"id": "chair"}),
+        "scene.unrepresentable_transform",
+        "/parent",
+    );
+}
+
+#[test]
+fn reparent_folds_every_channel_and_leaves_the_children_where_they_are() {
+    let channels = json!({
+        "translation": [4, -1, 2],
+        "rotation": {"kind": "euler", "angles": [0.1, 0.2, 0.3], "order": "zyx"},
+        "scale": [1, 2, 3], "precision": "f32",
+        "delta": {"translation": [1, 0, 0], "euler": [0, 0.4, 0],
+            "quaternion_wxyz": [1, 0, 0, 0], "scale": [2, 1, 1]}
+    });
+    let folder = Folder::with([
+        step(
+            "scene.create",
+            json!({"id": "table", "kind": "empty", "translation": [1, 2, 3],
+                "rotation_euler_degrees": [0, 0, 30], "scale": [2, 2, 2]}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "chair", "kind": "empty", "transform": channels}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "leg", "kind": "empty", "parent": "chair", "translation": [0, 0, 1]}),
+        ),
+    ]);
+    let (chair, leg) = (folder.world("chair"), folder.world("leg"));
+    folder.ok("scene.reparent", json!({"id": "chair", "parent": "table"}));
+    same_matrix(&chair, &folder.world("chair"));
+    same_matrix(&leg, &folder.world("leg"));
+    let transform = folder.document()["entities"]["chair"]["transform"].clone();
+    assert_eq!(
+        transform["rotation"].as_array().map(Vec::len),
+        Some(4),
+        "{transform}"
+    );
+    assert_eq!(transform["precision"], "f32");
+    assert!(transform.get("delta").is_none(), "{transform}");
+    // From one parent to another.
+    folder.ok("scene.reparent", json!({"id": "leg", "parent": "table"}));
+    same_matrix(&leg, &folder.world("leg"));
 }
 
 #[test]
@@ -874,6 +1094,106 @@ fn a_relative_transform_adds_turns_and_multiplies() {
     );
 }
 
+#[test]
+fn a_relative_turn_is_about_the_axes_of_the_parent_also_with_a_delta() {
+    let transform = json!({
+        "translation": [1, 2, 3],
+        "rotation": {"kind": "euler", "angles": [0.3, 0, 0], "order": "xyz"},
+        "scale": [1, 2, 3],
+        "delta": {"translation": [0, 0, 1], "euler": [0, 0.5, 0],
+            "quaternion_wxyz": [1, 0, 0, 0], "scale": [1, 1, 2]}
+    });
+    let folder = Folder::with([step(
+        "scene.create",
+        json!({"id": "a", "kind": "empty", "transform": transform}),
+    )]);
+    let before = folder.world("a");
+    folder.ok(
+        "scene.set_transform",
+        json!({"id": "a", "relative": true, "rotation_euler_degrees": [0, 0, 90]}),
+    );
+    // A quarter turn about Z: the new row x is the old row y with the other sign,
+    // and the new row y is the old row x. The position stays.
+    let mut expected = before.clone();
+    for column in 0..3 {
+        expected[column] = -before[4 + column];
+        expected[4 + column] = before[column];
+    }
+    same_matrix(&expected, &folder.world("a"));
+    let delta = &folder.document()["entities"]["a"]["transform"]["delta"];
+    close(&delta["translation"], &[0.0, 0.0, 1.0]);
+    close(&delta["scale"], &[1.0, 1.0, 2.0]);
+}
+
+#[test]
+fn an_unknown_entity_gets_the_closest_id_as_a_hint() {
+    let folder = Folder::with([
+        empty("chair"),
+        empty("table"),
+        step("scene.create", json!({"id": "eye", "kind": "camera"})),
+    ]);
+    let turn = json!([0, 0, 0, 1]);
+    let door = json!({"id": "d", "entity": "tabel", "closed_rotation": turn,
+        "open_rotation": turn, "duration_seconds": 1});
+    for (name, input, path, meant) in [
+        (
+            "scene.set_transform",
+            json!({"id": "chiar"}),
+            "/id",
+            "chair",
+        ),
+        ("scene.delete", json!({"id": "chiar"}), "/id", "chair"),
+        (
+            "scene.duplicate",
+            json!({"id": "chiar", "new_id": "x"}),
+            "/id",
+            "chair",
+        ),
+        ("scene.reparent", json!({"id": "chiar"}), "/id", "chair"),
+        (
+            "scene.reparent",
+            json!({"id": "chair", "parent": "tabel"}),
+            "/parent",
+            "table",
+        ),
+        (
+            "scene.create",
+            json!({"id": "x", "kind": "empty", "parent": "tabel"}),
+            "/parent",
+            "table",
+        ),
+        (
+            "scene.set_active_camera",
+            json!({"id": "eya"}),
+            "/id",
+            "eye",
+        ),
+        ("scene.inspect", json!({"id": "chiar"}), "/id", "chair"),
+        (
+            "scene.query",
+            json!({"where": {"parent": "tabel"}}),
+            "/where/parent",
+            "table",
+        ),
+        (
+            "scene.query",
+            json!({"where": {"referenced_by": "entity/chiar"}}),
+            "/where/referenced_by",
+            "chair",
+        ),
+        ("door.create", door, "/entity", "table"),
+        (
+            "annotation.add",
+            json!({"text": "a", "entity": "chiar"}),
+            "/entity",
+            "chair",
+        ),
+    ] {
+        let error = folder.fails(name, input, "entity.not_found", path);
+        assert!(error.hint.contains(meant), "{name}: {:?}", error.hint);
+    }
+}
+
 // ---- rename ----
 
 #[test]
@@ -893,7 +1213,7 @@ fn rename_moves_every_reference() {
     assert_eq!(document["doors"]["d"]["entity"], "desk");
     assert_eq!(document["annotations"][0]["entity"], "stool");
     assert_eq!(document["active_camera"], "lens");
-    // An entity that keeps its ID keeps its name, and the new ID does not change it.
+    // The name was the old ID. A new ID does not change it.
     assert_eq!(document["entities"]["stool"]["name"], "chair");
     assert_eq!(folder.diagnose()["passed"], true);
     let error = folder.fails(
@@ -1075,12 +1395,81 @@ fn duplicate_refuses_ids_that_are_taken_or_too_long() {
     folder.ok("scene.duplicate", input("chair", &"a".repeat(124)));
 }
 
+#[test]
+fn duplicate_leaves_doors_notes_and_the_camera_and_joins_the_collections() {
+    let folder = furnished();
+    folder.fails(
+        "scene.duplicate",
+        json!({"id": "table"}),
+        "input.invalid",
+        "/new_id",
+    );
+    folder.ok(
+        "scene.duplicate",
+        json!({"id": "table", "new_id": "desk", "linked": true}),
+    );
+    let document = folder.document();
+    assert_eq!(document["doors"].as_object().unwrap().len(), 1);
+    assert_eq!(document["doors"]["d"]["entity"], "table");
+    assert_eq!(document["annotations"].as_array().unwrap().len(), 1);
+    assert_eq!(document["entities"]["desk_leg"]["parent"], "desk_chair");
+    assert_eq!(
+        document["collections"]["set"]["entities"],
+        json!(["chair", "desk_chair", "desk_leg", "leg"])
+    );
+    folder.ok("scene.duplicate", json!({"id": "eye", "new_id": "lens"}));
+    assert_eq!(folder.document()["active_camera"], "eye");
+    // A copy of an instance shows the same collection, also when the data is not linked.
+    folder.ok("scene.duplicate", json!({"id": "copy", "new_id": "other"}));
+    let document = folder.document();
+    assert_eq!(
+        document["entities"]["other"]["content"],
+        json!({"kind": "instance", "collection": "set"})
+    );
+    assert_eq!(document["collections"].as_object().unwrap().len(), 1);
+}
+
+#[test]
+fn an_unlinked_copy_needs_free_ids_for_its_data() {
+    for taken in [
+        material("two_paint", 0.1),
+        step(
+            "mesh.set_asset",
+            json!({"mesh": "two_seat", "asset": triangle()}),
+        ),
+    ] {
+        let folder = Folder::with([
+            material("paint", 0.25),
+            step(
+                "mesh.set_asset",
+                json!({"mesh": "seat", "asset": triangle()}),
+            ),
+            step(
+                "scene.create",
+                json!({"id": "chair", "kind": "mesh", "mesh": "seat", "material": "paint"}),
+            ),
+            taken,
+        ]);
+        folder.fails(
+            "scene.duplicate",
+            json!({"id": "chair", "new_id": "two"}),
+            "input.invalid",
+            "/new_id",
+        );
+        folder.ok(
+            "scene.duplicate",
+            json!({"id": "chair", "new_id": "two", "linked": true}),
+        );
+    }
+}
+
 // ---- delete ----
 
 #[test]
 fn delete_of_a_parent_needs_recursive() {
     let folder = furnished();
     folder.ok("scene.delete", json!({"id": "copy"}));
+    // The note also refers to `chair`. Its child is reported first.
     let error = folder.fails(
         "scene.delete",
         json!({"id": "chair"}),
@@ -1135,8 +1524,13 @@ fn delete_names_every_referrer_also_of_a_subtree() {
             json!({"id": "c", "kind": "empty", "parent": "b"}),
         ),
     ]);
+    folder.batch(collection("set", &["a", "c"]));
     folder.ok("scene.delete", json!({"id": "a", "recursive": true}));
     assert_eq!(folder.document()["entities"], json!({}));
+    assert_eq!(
+        folder.document()["collections"]["set"]["entities"],
+        json!([])
+    );
 }
 
 // ---- query ----
@@ -1260,6 +1654,8 @@ fn query_filters_combine() {
         result["items"],
         json!([{"id": "table", "name": "table", "kind": "empty", "parent": null}])
     );
+    let only_id = folder.query(json!({"where": {"name": "table"}, "fields": []}));
+    assert_eq!(only_id["items"], json!([{"id": "table"}]));
     let item = folder.item("table", &["world_bounds", "transform", "world_matrix"]);
     assert_eq!(item["world_bounds"], Value::Null);
     assert_eq!(
@@ -1387,8 +1783,97 @@ fn a_wrong_query_names_what_it_knows() {
 }
 
 #[test]
+fn a_name_pattern_counts_characters_and_stays_fast() {
+    let long = "a".repeat(5000);
+    let named = |id: &str, name: &str| {
+        let input = json!({"id": id, "kind": "empty", "name": name});
+        step("scene.create", input)
+    };
+    let folder = Folder::with([
+        named("cn", "椅子"),
+        named("long", &long),
+        named("stool", "oak stool"),
+    ]);
+    for (pattern, expected) in [
+        ("??", vec!["cn"]),
+        ("?子", vec!["cn"]),
+        ("oak*", vec!["stool"]),
+        ("oak stool*", vec!["stool"]),
+        ("*o*t*l", vec!["stool"]),
+        ("*", vec!["cn", "long", "stool"]),
+    ] {
+        assert_eq!(
+            folder.found(json!({ "name": pattern })),
+            expected,
+            "{pattern}"
+        );
+    }
+    // 100 stars: to try every way of sharing the text between them would never end.
+    let started = Instant::now();
+    let pattern = format!("{}b", "*a".repeat(100));
+    assert_eq!(
+        folder.found(json!({ "name": pattern })),
+        Vec::<String>::new()
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    folder.found(json!({"name": "?".repeat(256)}));
+    folder.fails(
+        "scene.query",
+        json!({"where": {"name": "?".repeat(257)}}),
+        "input.invalid",
+        "/where/name",
+    );
+}
+
+#[test]
+fn a_referrer_that_does_not_exist_is_refused() {
+    let folder = furnished();
+    for (referrer, code) in [
+        ("entity/ghost", "entity.not_found"),
+        ("collection/ghost", "collection.not_found"),
+        ("door/ghost", "door.not_found"),
+        ("annotation/1", "input.invalid"),
+        ("annotation/x", "input.invalid"),
+        ("entity/", "input.invalid"),
+        ("active_camera/eye", "input.invalid"),
+    ] {
+        folder.fails(
+            "scene.query",
+            json!({"where": {"referenced_by": referrer}}),
+            code,
+            "/where/referenced_by",
+        );
+    }
+    folder.ok("scene.set_active_camera", json!({}));
+    assert_eq!(
+        folder.found(json!({"referenced_by": "active_camera"})),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn an_instance_without_geometry_has_no_bounds() {
+    let folder = Folder::with([empty("point")]);
+    folder.ok("collection.create", json!({"id": "none"}));
+    folder.batch(collection("points", &["point"]));
+    folder.batch([
+        instance("of_none", "none", [0.0; 3]),
+        instance("of_points", "points", [0.0; 3]),
+    ]);
+    for id in ["of_none", "of_points"] {
+        let item = folder.item(id, &["world_bounds"]);
+        assert_eq!(item["world_bounds"], Value::Null, "{item}");
+    }
+}
+
+#[test]
 fn query_reads_an_asset_only_when_it_needs_it() {
     let folder = Folder::with([
+        material("paint", 0.5),
         step(
             "mesh.set_asset",
             json!({"mesh": "seat", "asset": triangle()}),
@@ -1408,6 +1893,7 @@ fn query_reads_an_asset_only_when_it_needs_it() {
     for input in [
         json!({"fields": ["world_bounds"]}),
         json!({"where": {"bounds": {"min": [0, 0, 0], "max": [1, 1, 1]}}}),
+        json!({"where": {"material": "paint"}}),
     ] {
         let error = folder.try_run("scene.query", input).unwrap_err();
         assert_eq!(error.code.as_str(), "project.corrupt", "{error}");
@@ -1517,85 +2003,206 @@ fn an_image_shows_copies_and_leaves_out_hidden_entities() {
     assert!(render(&plain, "plain.png").unwrap() == copy_only);
 }
 
+#[test]
+fn usd_writes_what_the_copies_use_also_for_the_instance_alone() {
+    let folder = Folder::with([
+        material("paint", 0.25),
+        step(
+            "mesh.set_asset",
+            json!({"mesh": "seat", "asset": triangle()}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "chair", "kind": "mesh", "mesh": "seat", "material": "paint"}),
+        ),
+    ]);
+    folder.batch(collection("set", &["chair"]));
+    folder.batch([
+        instance("copy", "set", [5.0, 0.0, 0.0]),
+        // A child with the name of the prim that holds the copies.
+        step(
+            "scene.create",
+            json!({"id": "Instance", "kind": "empty", "parent": "copy"}),
+        ),
+    ]);
+    let output = folder.0.join("one.usda");
+    let done = folder.ok("usd.export", json!({"output": output, "ids": ["copy"]}));
+    let text = fs::read_to_string(output).unwrap();
+    assert_eq!(done.result["entities"], 3, "{}", done.result);
+    assert_eq!(done.result["meshes"], 1, "{}", done.result);
+    assert_eq!(done.result["materials"], 1, "{}", done.result);
+    assert!(
+        text.contains("custom string formora:id = \"copy/chair\""),
+        "{text}"
+    );
+    assert_eq!(text.matches("def Xform \"Instance\"").count(), 1, "{text}");
+    assert!(text.contains("def Xform \"id_496e7374616e6365\""), "{text}");
+}
+
+#[test]
+fn usd_writes_nested_instances_and_only_the_hidden_copies_invisible() {
+    let folder = Folder::with([cube("chair", [0.0; 3])]);
+    folder.batch(collection("room", &["chair"]));
+    folder.batch([instance("copy", "room", [0.0, 2.0, 0.0])]);
+    folder.batch(collection("house", &["copy"]));
+    folder.batch([instance("house1", "house", [0.0, 0.0, 3.0])]);
+    let (done, text) = folder.export("a.usda");
+    assert_eq!(done.result["entities"], 6, "{}", done.result);
+    assert_eq!(done.result["meshes"], 3, "{}", done.result);
+    assert!(!text.contains("invisible"), "{text}");
+    // `chair` and `copy` are hidden. The copy of `copy` inside `house1` is not.
+    folder.ok(
+        "collection.set_visible",
+        json!({"id": "room", "visible": false}),
+    );
+    folder.ok("collection.create", json!({"id": "off", "visible": false}));
+    folder.ok("collection.link", json!({"id": "off", "add": ["copy"]}));
+    let (_, text) = folder.export("b.usda");
+    assert_eq!(
+        text.matches("token visibility = \"invisible\"").count(),
+        2,
+        "{text}"
+    );
+}
+
+fn hide_box(_: &Scene, evaluated: &mut EvaluatedScene) -> formora::operation::Result<()> {
+    if let Some(element) = evaluated.elements.get_mut("box") {
+        element.visible = false;
+    }
+    Ok(())
+}
+
+#[test]
+fn drawing_and_export_read_what_the_evaluators_made() {
+    let mut with_evaluator = registry().unwrap();
+    with_evaluator
+        .add_evaluator(Evaluator {
+            stage: Stage::Modifier,
+            name: "hide_box",
+            run: hide_box,
+        })
+        .unwrap();
+    let folder = Folder::with([
+        cube("box", [0.0; 3]),
+        step(
+            "scene.create",
+            json!({"id": "eye", "kind": "camera", "translation": [0, 0, 6]}),
+        ),
+        step("scene.set_active_camera", json!({"id": "eye"})),
+    ]);
+    let before = folder.bytes();
+    let path = folder.project();
+    let run = |registry: &Registry, name: &str, input: Value| {
+        call(registry, name, input, Some(&path), Options::default())
+    };
+    let output = folder.0.join("hidden.usda");
+    run(&with_evaluator, "usd.export", json!({"output": output})).unwrap();
+    let text = fs::read_to_string(output).unwrap();
+    assert!(text.contains("token visibility = \"invisible\""), "{text}");
+    let input = json!({"geometry": true});
+    let report = run(&with_evaluator, "scene.diagnose", input).unwrap();
+    assert_eq!(report.result["geometry"]["triangles"], 0);
+    assert_eq!(folder.diagnose()["geometry"]["triangles"], 12);
+    assert!(folder.bytes() == before);
+
+    let render = |registry: &Registry, name: &str| -> Option<Vec<u8>> {
+        let output = folder.0.join(name);
+        let input = json!({"output": output, "width": 64, "height": 64});
+        match run(registry, "render.image", input) {
+            Ok(_) => Some(fs::read(output).unwrap()),
+            Err(error)
+                if ["render.no_adapter", "render.unavailable"].contains(&error.code.as_str()) =>
+            {
+                eprintln!("skipped: {error}");
+                None
+            }
+            Err(error) => panic!("{error}"),
+        }
+    };
+    let Some(shown) = render(operations(), "shown.png") else {
+        return;
+    };
+    let hidden = render(&with_evaluator, "hidden.png").unwrap();
+    folder.ok("scene.delete", json!({"id": "box"}));
+    assert!(shown != hidden);
+    assert!(render(operations(), "gone.png").unwrap() == hidden);
+}
+
 // ---- the command line ----
+
+/// The words of a shell command. A quoted word has single quotes around all of it.
+fn words(line: &str) -> Vec<&str> {
+    let parts = line.split('\'').enumerate();
+    parts
+        .flat_map(|(i, part)| match i % 2 {
+            0 => part.split_whitespace().collect(),
+            _ => vec![part],
+        })
+        .collect()
+}
+
+impl Folder {
+    /// The answer of one command of the binary, which has to succeed. It runs in this folder.
+    #[track_caller]
+    fn command(&self, line: &str) -> Value {
+        let words = words(line);
+        assert_eq!(words[0], "formora", "{line}");
+        let output = Command::new(env!("CARGO_BIN_EXE_formora"))
+            .args(&words[1..])
+            .current_dir(&self.0)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{line}: {output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+}
 
 #[test]
 fn the_commands_of_the_issue_run() {
     let folder = Folder::new();
-    let run = |arguments: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_formora"))
-            .args(arguments)
-            .arg("--project")
-            .arg(Path::new("p.formora"))
-            .current_dir(&folder.0)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(0), "{arguments:?}: {output:?}");
+    for line in [
+        "formora project init --project room.formora",
+        "formora scene create --project room.formora --id floor --kind cube --size 4,3,0.1 --translation 0,0,-0.05",
+        "formora scene set-transform --project room.formora --id floor --translation 0,0,-0.05 --rotation-euler-degrees 0,0,90",
+        "formora scene rename --project room.formora --id floor --new-id ground",
+        "formora scene create --project room.formora --id table --kind empty",
+        "formora scene create --project room.formora --id chair --kind cube",
+        "formora scene reparent --project room.formora --id chair --parent table",
+        "formora scene duplicate --project room.formora --id chair --new-id chair2 --linked true --offset 1,0,0",
+        "formora scene delete --project room.formora --id table --recursive true",
+        "formora scene create --project room.formora --id wall_north --kind cube",
+        "formora scene create --project room.formora --id wall_south --kind cube",
+        "formora collection create --project room.formora --id walls",
+        "formora collection link --project room.formora --id walls --add wall_north,wall_south",
+    ] {
+        folder.command(line);
+    }
+    let answer = folder.command(
+        r#"formora scene query --project room.formora --where '{"kind":"mesh","collection":"walls"}' --fields id,world_bounds --limit 50"#,
+    );
+    assert_eq!(ids(&answer["result"]), ["wall_north", "wall_south"]);
+    let alias = folder.command("formora query --project room.formora --limit 1");
+    assert_eq!(alias["operation"], "scene.query");
+    folder.command("formora collection delete --project room.formora --id walls");
+    let left = folder.command("formora query --project room.formora");
+    assert_eq!(ids(&left["result"]), ["ground", "wall_north", "wall_south"]);
+}
+
+#[test]
+fn the_example_of_the_scene_page_gives_the_answer_that_it_shows() {
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/scene.md");
+    let page = fs::read_to_string(page).unwrap();
+    let (_, example) = page.split_once("\n### Example\n").expect("a section");
+    let block = |language: &str| {
+        let fence = format!("```{language}\n");
+        let (_, rest) = example.split_once(&fence).expect("a block");
+        rest.split_once("```").expect("an end").0
     };
-    run(&[
-        "scene",
-        "create",
-        "--id",
-        "wall_north",
-        "--kind",
-        "cube",
-        "--size",
-        "4,3,0.1",
-        "--translation",
-        "0,0,-0.05",
-    ]);
-    run(&["scene", "create", "--id", "wall_south", "--kind", "cube"]);
-    run(&["collection", "create", "--id", "walls"]);
-    run(&[
-        "collection",
-        "link",
-        "--id",
-        "walls",
-        "--add",
-        "wall_north,wall_south",
-    ]);
-    run(&[
-        "scene",
-        "set-transform",
-        "--id",
-        "wall_north",
-        "--relative",
-        "true",
-        "--translation",
-        "0,1,0",
-    ]);
-    run(&["scene", "rename", "--id", "wall_south", "--new-id", "south"]);
-    run(&[
-        "scene",
-        "reparent",
-        "--id",
-        "south",
-        "--parent",
-        "wall_north",
-    ]);
-    run(&[
-        "scene",
-        "duplicate",
-        "--id",
-        "wall_north",
-        "--new-id",
-        "two",
-        "--linked",
-        "true",
-        "--offset",
-        "1,0,0",
-    ]);
-    run(&[
-        "scene",
-        "query",
-        "--where",
-        r#"{"kind":"mesh","collection":"walls"}"#,
-        "--fields",
-        "id,world_bounds",
-        "--limit",
-        "50",
-    ]);
-    run(&["query", "--limit", "1"]);
-    run(&["scene", "delete", "--id", "two", "--recursive", "true"]);
-    run(&["collection", "delete", "--id", "walls"]);
+    let folder = Folder::new();
+    let mut last = Value::Null;
+    for line in block("sh").lines() {
+        last = folder.command(line);
+    }
+    let shown: Value = serde_json::from_str(block("json")).unwrap();
+    assert_eq!(last, shown);
 }

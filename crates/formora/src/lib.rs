@@ -16,7 +16,7 @@ pub mod usd;
 
 use formora_core::json;
 pub use formora_core::{
-    call, changes, error, operation, project, scene, scene_store, schema, transforms,
+    call, changes, error, evaluated, operation, project, scene, scene_store, schema, transforms,
 };
 #[cfg(feature = "render")]
 pub use formora_render::material_renderer;

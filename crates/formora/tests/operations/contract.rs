@@ -1114,9 +1114,65 @@ fn scene_failures(table: &mut Table) {
             json!({"mesh": "ghost"}),
         ),
         ("op.not_found", "no.such", json!({})),
-        ("scene.invalid", "scene.delete", json!({"id": "camera"})),
+        (
+            "scene.invalid",
+            "scene.set_active_camera",
+            json!({"id": "floor"}),
+        ),
+        ("scene.in_use", "scene.delete", json!({"id": "camera"})),
+        (
+            "scene.has_children",
+            "scene.delete",
+            json!({"id": "door_hinge"}),
+        ),
+        (
+            "scene.parent_cycle",
+            "scene.reparent",
+            json!({"id": "door_hinge", "parent": "door_panel"}),
+        ),
+        (
+            "collection.not_found",
+            "collection.delete",
+            json!({"id": "ghost"}),
+        ),
     ] {
         table.run(code, &room, name, &input);
+    }
+    // These need something that the room does not have, so a batch makes it first.
+    let collection = step("collection.create", json!({"id": "a"}));
+    for (code, steps) in [
+        (
+            "collection.exists",
+            vec![collection.clone(), collection.clone()],
+        ),
+        (
+            "scene.instance_cycle",
+            vec![
+                collection,
+                step(
+                    "scene.create",
+                    json!({"id": "of_a", "kind": "instance", "collection": "a"}),
+                ),
+                step("collection.link", json!({"id": "a", "add": ["of_a"]})),
+            ],
+        ),
+        (
+            "scene.unrepresentable_transform",
+            vec![
+                step(
+                    "scene.create",
+                    json!({"id": "wide", "kind": "empty", "scale": [2, 1, 1]}),
+                ),
+                step(
+                    "scene.create",
+                    json!({"id": "turned", "kind": "empty", "rotation_euler_degrees": [0, 0, 45]}),
+                ),
+                step("scene.reparent", json!({"id": "turned", "parent": "wide"})),
+            ],
+        ),
+    ] {
+        let input = json!({ "operations": steps });
+        table.run(code, &room, "batch.run", &input);
     }
 }
 
