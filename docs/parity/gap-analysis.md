@@ -84,7 +84,7 @@ In the order of the roadmap. Each version builds on the ones before it.
 
 ### 0.1 Operation core
 
-The base for every later version. The MCP tools are still written by hand (`core.mcp`).
+The base for every later version. The MCP tools are still written by hand.
 
 ### 0.2 Modeling
 
