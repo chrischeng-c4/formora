@@ -1218,7 +1218,7 @@
    "version": "0.2",
    "title": "glTF, OBJ, STL and PLY import and export",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Importing & Exporting Files",
     "url": "https://docs.blender.org/manual/en/5.2/files/import_export/index.html"
@@ -1227,11 +1227,24 @@
     "feature": "Interchange Framework",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/interchange-framework-in-unreal-engine?application_version=5.8"
    },
-   "today": "render-glb reads GLB files only to draw them.",
-   "gap": "No import to an editable mesh and no export.",
+   "today": "crates/formora-io provides pure safe Rust import, export and inspection for glTF 2.0 (.gltf/.glb), OBJ+MTL, STL (ASCII/binary LE) and PLY (ASCII/binary LE) with Z-up/Y-up conversion, 1 GiB limit, unchecked-allocation guards, external URI containment, overwrite protection, deterministic output and loss reports via io.import, io.export and io.inspect.",
+   "gap": "",
    "issue": 146,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "io.export",
+    "io.import",
+    "io.inspect"
+   ],
+   "tests": [
+    "crates/formora-io/tests/io_acceptance.rs::ac1_cube_glb_round_trip_preserves_triangles_volume_and_bounds",
+    "crates/formora-io/tests/io_acceptance.rs::ac2_obj_round_trip_preserves_quads_and_uvs",
+    "crates/formora-io/tests/io_acceptance.rs::ac3_binary_stl_cube_is_exact_684_bytes_and_reimports",
+    "crates/formora-io/tests/io_acceptance.rs::ac4_ply_vertex_colors_round_trip_within_one_byte_step",
+    "crates/formora-io/tests/io_acceptance.rs::ac5_z_up_point_001_written_as_010_in_glb",
+    "crates/formora-io/tests/io_acceptance.rs::ac6_truncated_glb_and_hostile_stl_return_io_invalid_file",
+    "crates/formora-io/tests/io_acceptance.rs::ac7_gltf_with_parent_traversal_uri_returns_io_path_escape",
+    "crates/formora-io/tests/io_acceptance.rs::ac8_every_format_export_is_byte_identical_across_runs"
+   ]
   },
   {
    "id": "io.d25-package",

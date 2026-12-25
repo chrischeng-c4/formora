@@ -1,5 +1,8 @@
 //! Registered operations for `formora-io`: `io.import`, `io.export`, `io.inspect`.
-use crate::{ExportResult, FormatArg, ImportResult, InspectResult, UpAxisArg};
+use crate::{
+    ExportResult, FormatArg, ImportResult, InspectResult, UpAxisArg, export_from_scene,
+    import_into_scene, inspect_file,
+};
 use formora_core::error::{Code, Error};
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
@@ -7,6 +10,7 @@ use formora_core::operation::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
+use std::path::Path;
 
 fn default_scale() -> f64 {
     1.0
@@ -76,28 +80,46 @@ struct InspectInput {
     scale: f64,
 }
 
-fn import_op(_cx: &mut EditContext, _input: ImportInput) -> Result<ImportResult> {
-    Err(Error::new(
-        Code::IoUnsupportedFeature,
-        "/file",
-        "io.import is not implemented yet",
-    ))
+fn import_op(cx: &mut EditContext, input: ImportInput) -> Result<ImportResult> {
+    import_into_scene(
+        cx.scene_mut(),
+        Path::new(&input.file),
+        input.format,
+        input.up_axis,
+        input.scale,
+        input.prefix.as_deref(),
+    )
 }
 
-fn export_op(_cx: &mut ExternalContext, _input: ExportInput) -> Result<ExportResult> {
-    Err(Error::new(
-        Code::IoUnsupportedFeature,
-        "/output",
-        "io.export is not implemented yet",
-    ))
+fn export_op(cx: &mut ExternalContext, input: ExportInput) -> Result<ExportResult> {
+    let out_path = Path::new(&input.output);
+    if cx.is_in_project(out_path) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/output",
+            "cannot export inside the project folder",
+        )
+        .hint("choose an output path outside the project folder"));
+    }
+    export_from_scene(
+        cx.scene()?,
+        out_path,
+        input.format,
+        input.ids.as_deref(),
+        input.up_axis,
+        input.scale,
+        input.ascii,
+        input.overwrite,
+    )
 }
 
-fn inspect_op(_cx: &mut QueryContext, _input: InspectInput) -> Result<InspectResult> {
-    Err(Error::new(
-        Code::IoUnsupportedFeature,
-        "/file",
-        "io.inspect is not implemented yet",
-    ))
+fn inspect_op(_cx: &mut QueryContext, input: InspectInput) -> Result<InspectResult> {
+    inspect_file(
+        Path::new(&input.file),
+        input.format,
+        input.up_axis,
+        input.scale,
+    )
 }
 
 /// Registers `io.import`, `io.export`, and `io.inspect`.

@@ -95,7 +95,7 @@ GPU images are compared with a tolerance. The CPU rasterizer and the path tracer
 | `formora` (CLI) | Binary, MCP server, preview window, composition of all crates | all |
 
 A crate registers its own operations in a function that `formora` calls by name. No crate below the CLI parses command lines or opens a window.
-A crate exists only when it has code. Today these are core, mesh, render, [physics](physics.md), [anim](animation.md) and the CLI, each in `crates/<name>/`.
+A crate exists only when it has code. Today these are core, mesh, [io](io.md), render, [physics](physics.md), [anim](animation.md), game and the CLI, each in `crates/<name>/`.
 Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib) for GPU access, physics, codecs and file formats.
 
 ### Where the code is today

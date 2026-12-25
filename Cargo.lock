@@ -660,6 +660,7 @@ dependencies = [
  "formora-anim",
  "formora-core",
  "formora-game",
+ "formora-io",
  "formora-mesh",
  "formora-physics",
  "formora-render",
