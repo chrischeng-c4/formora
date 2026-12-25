@@ -3,10 +3,8 @@
 //! The minimal `winit` event-loop adapter lives in `play_window/winit_shell.rs`.
 use formora_core::error::{Code, Error};
 use formora_core::operation::Result;
-use formora_core::scene::Scene;
-use formora_game::play_window::{PlaySession, PlayWindowConfig, PlayWindowSummary};
+use formora_game::play_window::{PlaySession, PlayWindowSummary};
 use formora_game::replay::write_input_log;
-use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Validates `record` path constraints before opening any window.
@@ -72,9 +70,9 @@ pub fn finish_session(
 /// Runs the interactive play window and optionally writes the recorded input log on close.
 #[cfg(not(feature = "preview"))]
 pub fn run_window(
-    _scene: &Scene,
-    _script_assets: &BTreeMap<String, Vec<u8>>,
-    _config: PlayWindowConfig,
+    _scene: &formora_core::scene::Scene,
+    _script_assets: &std::collections::BTreeMap<String, Vec<u8>>,
+    _config: formora_game::play_window::PlayWindowConfig,
     _record: Option<&Path>,
     _overwrite: bool,
 ) -> Result<PlayWindowSummary> {
@@ -93,6 +91,7 @@ pub use winit_shell::run_window;
 #[cfg(feature = "preview")]
 pub(crate) mod controller {
     use super::*;
+    use formora_core::scene::Scene;
     use formora_game::play_window::{DeviceEvent, NullGamepadSource};
     use std::time::Instant;
     use winit::event::{DeviceEvent as WinitDeviceEvent, ElementState, MouseButton, WindowEvent};
@@ -250,6 +249,8 @@ pub(crate) mod controller {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use formora_game::play_window::PlayWindowConfig;
+        use std::collections::BTreeMap;
         use winit::dpi::PhysicalSize;
         use winit::event::DeviceId;
         use winit::keyboard::{KeyCode, NativeKeyCode};
