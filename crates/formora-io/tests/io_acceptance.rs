@@ -1146,3 +1146,176 @@ fn rich_multi_attribute_mesh_round_trips_through_all_formats() {
             .any(|l| l["kind"] == "instance_omitted")
     );
 }
+
+// Regression #1 (review #268): PLY zero-byte rows, huge unknown element count, and negative/fractional list counts.
+#[test]
+fn review_268_ply_rejects_zero_byte_rows_huge_unknown_element_and_bad_list_lengths() {
+    let dir = TempDir::new("rev268_ply");
+    let registry = test_registry();
+
+    let zero_row_verts = dir.path("zero_row.ply");
+    fs::write(
+        &zero_row_verts,
+        "ply\nformat binary_little_endian 1.0\nelement vertex 8000000\nend_header\n",
+    )
+    .unwrap();
+    let err = registry
+        .run("io.inspect", json!({"file": zero_row_verts.to_str().unwrap()}), None)
+        .unwrap_err();
+    assert_eq!(err.code, Code::IoInvalidFile);
+
+    let bogus_elem = dir.path("bogus.ply");
+    fs::write(
+        &bogus_elem,
+        "ply\nformat binary_little_endian 1.0\nelement bogus 1000000000\nend_header\n",
+    )
+    .unwrap();
+    let err = registry
+        .run("io.inspect", json!({"file": bogus_elem.to_str().unwrap()}), None)
+        .unwrap_err();
+    assert_eq!(err.code, Code::IoInvalidFile);
+
+    let neg_list = dir.path("neg_list.ply");
+    let mut bytes = b"ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list float int vertex_indices\nend_header\n".to_vec();
+    bytes.extend_from_slice(&[0u8; 36]);
+    bytes.extend_from_slice(&(-1.0f32).to_le_bytes());
+    fs::write(&neg_list, bytes).unwrap();
+    let err = registry
+        .run("io.inspect", json!({"file": neg_list.to_str().unwrap()}), None)
+        .unwrap_err();
+    assert_eq!(err.code, Code::IoInvalidFile);
+}
+
+// Regression #2 (review #268): Singular glTF node matrix must return io.invalid_file without panicking,
+// and bufferView cannot read trailing bytes past buffer.byteLength.
+#[test]
+fn review_268_gltf_rejects_singular_matrix_and_truncates_buffer_to_declared_len() {
+    let dir = TempDir::new("rev268_gltf");
+    let registry = test_registry();
+
+    let singular = dir.path("singular.gltf");
+    fs::write(
+        &singular,
+        json!({
+            "asset": {"version": "2.0"},
+            "nodes": [{"name": "flat", "matrix": [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1]}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let err = registry
+        .run("io.inspect", json!({"file": singular.to_str().unwrap()}), None)
+        .unwrap_err();
+    assert_eq!(err.code, Code::IoInvalidFile);
+
+    let trailing = dir.path("trailing.glb");
+    let doc = json!({
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": 12}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}]
+    });
+    let mut jb = serde_json::to_vec(&doc).unwrap();
+    while jb.len() % 4 != 0 {
+        jb.push(b' ');
+    }
+    let bin = [0u8; 36];
+    let total = 12 + 8 + jb.len() + 8 + bin.len();
+    let mut glb = Vec::with_capacity(total);
+    glb.extend_from_slice(&0x4654_6C67u32.to_le_bytes());
+    glb.extend_from_slice(&2u32.to_le_bytes());
+    glb.extend_from_slice(&(total as u32).to_le_bytes());
+    glb.extend_from_slice(&(jb.len() as u32).to_le_bytes());
+    glb.extend_from_slice(&0x4E4F_534Au32.to_le_bytes());
+    glb.extend_from_slice(&jb);
+    glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+    glb.extend_from_slice(&0x004E_4942u32.to_le_bytes());
+    glb.extend_from_slice(&bin);
+    fs::write(&trailing, glb).unwrap();
+    let err = registry
+        .run("io.inspect", json!({"file": trailing.to_str().unwrap()}), None)
+        .unwrap_err();
+    assert_eq!(err.code, Code::IoInvalidFile);
+}
+
+// Regression #3 (review #268): Export must include bare "uv" corner layer and fold Transform.delta.
+#[test]
+fn review_268_export_preserves_bare_uv_layer_and_transform_delta() {
+    let dir = TempDir::new("rev268_uv_delta");
+    let registry = test_registry();
+    let scene = Scene::default();
+    let (scene, _) = run_edit(
+        &registry,
+        &scene,
+        "mesh.create",
+        json!({
+            "mesh": "tri",
+            "positions": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            "faces": [[0, 1, 2]]
+        }),
+    );
+    let (scene, _) = run_edit(
+        &registry,
+        &scene,
+        "mesh.attribute_set",
+        json!({
+            "mesh": "tri",
+            "name": "uv",
+            "domain": "corner",
+            "type": "vec2",
+            "values": {"c0": [0.1, 0.2], "c1": [0.8, 0.2], "c2": [0.1, 0.9]}
+        }),
+    );
+    let (mut scene, _) = run_edit(
+        &registry,
+        &scene,
+        "scene.create",
+        json!({"id": "tri_obj", "kind": "mesh", "mesh": "tri", "translation": [1.0, 0.0, 0.0]}),
+    );
+    scene.entities.get_mut("tri_obj").unwrap().transform.delta.translation = [0.0, 5.0, 0.0];
+
+    let obj = dir.path("bare_uv.obj");
+    run_external(
+        &registry,
+        &scene,
+        "io.export",
+        json!({"output": obj.to_str().unwrap(), "format": "obj"}),
+    );
+    let text = fs::read_to_string(&obj).unwrap();
+    assert!(text.contains("vt 0.1 0.2"), "expected bare uv exported: {text}");
+    assert!(text.contains("v 1 5 0"), "expected transform delta folded: {text}");
+}
+
+// Regression #4 (review #268): ensure_writable must reject dangling symlinks and directories.
+#[test]
+fn review_268_export_rejects_dangling_symlink_and_directory() {
+    let dir = TempDir::new("rev268_writable");
+    let registry = test_registry();
+    let scene = make_unit_cube_scene(&registry);
+
+    let sub = dir.path("existing_dir.glb");
+    fs::create_dir(&sub).unwrap();
+    let err = registry
+        .run(
+            "io.export",
+            json!({"output": sub.to_str().unwrap(), "overwrite": true}),
+            Some(Project::of(&scene)),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, Code::IoInvalidFile);
+
+    #[cfg(unix)]
+    {
+        let dangling = dir.path("dangling.glb");
+        std::os::unix::fs::symlink(dir.path("does_not_exist.glb"), &dangling).unwrap();
+        let err = registry
+            .run(
+                "io.export",
+                json!({"output": dangling.to_str().unwrap(), "overwrite": false}),
+                Some(Project::of(&scene)),
+            )
+            .unwrap_err();
+        assert_eq!(err.code, Code::IoOutputExists);
+    }
+}
