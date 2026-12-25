@@ -961,6 +961,26 @@ fn a_message_never_repeats_a_long_name() {
         ),
         ("annotation.add", json!({"text": "a", "entity": long})),
         ("usd.export", json!({"output": "a.usda", "ids": [long]})),
+        ("scene.reparent", json!({"id": long})),
+        ("scene.rename", json!({"id": long, "name": "a"})),
+        ("scene.duplicate", json!({"id": long, "new_id": "a"})),
+        (
+            "scene.create",
+            json!({"id": "a", "kind": "instance", "collection": long}),
+        ),
+        ("collection.delete", json!({"id": long})),
+        (
+            "collection.set_visible",
+            json!({"id": long, "visible": true}),
+        ),
+        ("collection.link", json!({"id": long, "add": ["floor"]})),
+        ("scene.query", json!({"where": {"collection": long}})),
+        ("scene.query", json!({"where": {"parent": long}})),
+        ("scene.query", json!({"where": {"material": long}})),
+        (
+            "scene.query",
+            json!({"where": {"referenced_by": format!("entity/{long}")}}),
+        ),
     ] {
         let arguments = ["ops", "run", name, "--project", ROOM, "--input", "-"];
         let error = workspace.error(&arguments, input.to_string().as_bytes());

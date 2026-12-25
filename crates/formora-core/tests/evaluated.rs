@@ -156,6 +156,39 @@ fn the_limit_counts_copies_before_it_makes_them() {
     assert!(started.elapsed() < Duration::from_secs(2));
 }
 
+/// Five instances of the level below on each of 31 levels: more than 5^31 copies, which 64 bits
+/// do not hold.
+#[test]
+fn a_count_that_does_not_fit_64_bits_is_still_over_the_limit() {
+    let registry = registry();
+    let mut scene = Scene::default();
+    let mut steps = vec![create("seed", "empty", json!({}))];
+    steps.extend(collection("c00", &["seed".into()]));
+    for level in 1..32 {
+        let below = format!("c{:02}", level - 1);
+        let ids: Vec<_> = (0..5).map(|i| format!("i{level:02}_{i}")).collect();
+        steps.extend(ids.iter().map(|id| instance(id, &below)));
+        steps.extend(collection(&format!("c{level:02}"), &ids));
+    }
+    steps.push(instance("top", "c31"));
+    batch(&registry, &mut scene, steps);
+    let started = Instant::now();
+    let error = registry.evaluate(&scene).unwrap_err();
+    assert_eq!(error.code, Code::LimitExceeded, "{error}");
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn a_broken_scene_is_refused_and_not_followed() {
+    let registry = registry();
+    let mut document = serde_json::to_value(nested(&registry)).unwrap();
+    // `house` gets the instance of itself.
+    document["collections"]["house"]["entities"] = json!(["copy", "house1"]);
+    let broken: Scene = serde_json::from_value(document).unwrap();
+    let error = registry.evaluate(&broken).unwrap_err();
+    assert_eq!(error.code, Code::SceneInvalid, "{error}");
+}
+
 #[test]
 fn without_an_evaluator_the_evaluated_scene_shares_the_authored_data() {
     let registry = registry();
@@ -258,6 +291,44 @@ fn the_order_of_registration_does_not_change_a_byte() {
     }
 }
 
+fn third(_: &Scene, evaluated: &mut formora_core::evaluated::EvaluatedScene) -> Result<()> {
+    mark(evaluated, 3);
+    Ok(())
+}
+
+fn fourth(_: &Scene, evaluated: &mut formora_core::evaluated::EvaluatedScene) -> Result<()> {
+    mark(evaluated, 4);
+    Ok(())
+}
+
+fn fifth(_: &Scene, evaluated: &mut formora_core::evaluated::EvaluatedScene) -> Result<()> {
+    mark(evaluated, 5);
+    Ok(())
+}
+
+#[test]
+fn the_five_stages_run_in_their_order() {
+    type Run = fn(&Scene, &mut formora_core::evaluated::EvaluatedScene) -> Result<()>;
+    let last_first: [(Stage, Run); 5] = [
+        (Stage::Streaming, fifth),
+        (Stage::SimulationCache, fourth),
+        (Stage::Skinning, third),
+        (Stage::ShapeKey, second),
+        (Stage::Modifier, first),
+    ];
+    let mut registry = registry();
+    for (stage, run) in last_first {
+        registry.add_evaluator(evaluator(stage, "a", run)).unwrap();
+    }
+    let evaluated = registry.evaluate(&Scene::default()).unwrap();
+    let marks: Vec<_> = evaluated.particles["log"]
+        .positions
+        .iter()
+        .map(|p| p[0])
+        .collect();
+    assert_eq!(marks, [1.0, 2.0, 3.0, 4.0, 5.0]);
+}
+
 #[test]
 fn a_stage_and_a_name_register_once_and_an_error_arrives() {
     let mut registry = registry();
@@ -292,9 +363,12 @@ fn evaluation_does_not_change_the_project() {
             .unwrap_or_else(|error| panic!("{name}: {error}"))
     };
     run("project.init", json!({}));
-    run("scene.create", json!({"id": "box", "kind": "cube"}));
+    let mut steps = vec![create("box", "cube", json!({}))];
+    steps.extend(collection("set", &["box".into()]));
+    steps.push(instance("copy", "set"));
+    let made = run("batch.run", json!({ "operations": steps }));
+    let scene = made.scene.expect("an edit");
     let before = fs::read(project.join("project.json")).unwrap();
-    let scene = nested(&registry);
     let authored = scene.clone();
     registry.evaluate(&scene).unwrap();
     run("scene.query", json!({"fields": ["world_bounds"]}));
