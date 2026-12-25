@@ -116,9 +116,11 @@ Crates may use permissively licensed libraries (MIT, Apache-2.0, BSD, ISC, Zlib)
 | `mesh`: `Tessellate`, `Tessellation` and its parts | `formora-mesh` | Triangulation is an algorithm. Later editing goes here too. |
 | `surfaces`: the triangles of any scene geometry | `formora-mesh` | Drawing and ray casts both start from them |
 | `geometry`, `headless` | `formora-render` | CPU vertices, camera, picking and their diagnostics |
-| `preview`: `Renderer`, prepared snapshots, `render_png` | `formora-render` | Offscreen drawing, or drawing to a window that the caller owns |
-| `pbr_renderer` without `window_glb` | `formora-render` | GLB loading and drawing |
-| `material_renderer` | `formora-render` | Drawing in the render pass of a caller |
+| `core`: `extract`, `gpu`, `unified.wgsl`, `unlit.wgsl` | `formora-render` | Unified 3-layer rendering core (CPU extraction, GPU resources & batch splitting, `Rgba16Float` HDR pass graph, centralized `create_render_pipeline`) |
+| `glb` | `formora-render` | GLB binary import/conversion into scene data, kept outside the renderer core |
+| `preview`: `Renderer`, prepared snapshots, `render_png` | `formora-render` | Offscreen drawing, or drawing to a window that the caller owns, using `core` shaders and pipelines |
+| `pbr_renderer` without `window_glb` | `formora-render` | PBR drawing and camera utilities (re-exports `glb`) |
+| `material_renderer` | `formora-render` | Drawing in the render pass of a caller, using `core/unlit.wgsl` and centralized pipeline creation |
 | `material_project` with `render_data` | `formora-render` | `material_renderer` draws a checked project, so the check cannot be above it |
 | `preview`: `Playback`, `run`; `pbr_renderer`: `window_glb`, `preview_glb` | `formora` | They serve the preview windows |
 | `main`, `agent`, `parity`, `baseline` | `formora` | Command line, MCP and repository checks |

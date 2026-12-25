@@ -1358,6 +1358,8 @@ fn render_failures(table: &mut Table) {
     table.run("render.failed", &room, "render.image", &folder);
     let multi = json!({"output": "a.png", "passes": ["color", "depth"]});
     table.run("render.pass_unsupported", &room, "render.image", &multi);
+    let missing_cam = json!({"output": "a.png", "view": "camera:missing", "engine": "cpu"});
+    table.run("camera.not_found", &room, "render.image", &missing_cam);
     let empty = Workspace::new();
     empty.ok(&["project", "init", "--project", "empty.formora"]);
     let empty_input = json!({"output": "empty.png", "engine": "cpu"});

@@ -8,8 +8,9 @@ use crate::image_diff::{self, DiffImages, ImageDiff};
 use crate::material_project::{self as project, Failure, Query, Receipt, Success};
 use formora_core::error::{Code, Error};
 use formora_core::operation::{
-    ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
+    EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
+use formora_core::scene::{RenderQuality, RenderSettings};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -47,6 +48,19 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             [("scene.create", json!({"id": "box", "kind": "cube"}))],
             json!({"output": "sheet.png", "views": ["front", "right", "top", "iso"], "cell_size": 128, "engine": "cpu"}),
         ),
+        Operation::query(
+            "render.info",
+            "Report available GPU adapters, device limits, HDR format, and supported passes",
+            render_info,
+        )
+        .without_project()
+        .example(json!({})),
+        Operation::edit(
+            "render.settings",
+            "Store real-time render settings in the project",
+            render_settings,
+        )
+        .example(json!({"quality": "high", "exposure": -0.5, "ssao": true, "shadows": true})),
         Operation::external(
             "render.glb",
             "Render a GLB file with sun, sky and shadows to a PNG file",
@@ -222,7 +236,7 @@ fn check_output_folder(cx: &ExternalContext, output: &Path, overwrite: bool) -> 
 enum ResolvedBackend {
     Cpu,
     #[cfg(feature = "preview")]
-    Gpu(crate::gpu_raster::GpuPassRenderer),
+    Gpu(crate::core::gpu::UnifiedRenderer),
 }
 
 impl ResolvedBackend {
@@ -232,7 +246,7 @@ impl ResolvedBackend {
             RenderEngine::Gpu => {
                 #[cfg(feature = "preview")]
                 {
-                    Ok(Self::Gpu(crate::gpu_raster::GpuPassRenderer::new()?))
+                    Ok(Self::Gpu(crate::core::gpu::UnifiedRenderer::new()?))
                 }
                 #[cfg(not(feature = "preview"))]
                 {
@@ -247,7 +261,7 @@ impl ResolvedBackend {
             RenderEngine::Auto => {
                 #[cfg(feature = "preview")]
                 {
-                    match crate::gpu_raster::GpuPassRenderer::new() {
+                    match crate::core::gpu::UnifiedRenderer::new() {
                         Ok(gpu) => Ok(Self::Gpu(gpu)),
                         Err(_) => Ok(Self::Cpu),
                     }
@@ -301,16 +315,16 @@ struct RenderImage {
     /// Replace an existing output. Nothing in the project folder is ever replaced.
     #[serde(default)]
     overwrite: bool,
-    /// Pixels, from 16 to 4096.
+    /// Pixels, from 16 to 8192.
     #[serde(default = "image_side")]
     width: u32,
-    /// Pixels, from 16 to 4096.
+    /// Pixels, from 16 to 8192.
     #[serde(default = "image_side")]
     height: u32,
     /// Viewpoint: front, back, left, right, top, bottom, iso, or camera:<id>. Defaults to active camera or front.
     #[serde(default)]
     view: Option<String>,
-    /// Render passes to output. Version 0.1 supports one pass per call.
+    /// Render passes to output. Writes one pass per call.
     #[serde(default = "default_passes")]
     passes: Vec<RenderPass>,
     /// Rendering backend: auto (GPU if available, else CPU), cpu, or gpu.
@@ -679,10 +693,10 @@ struct RenderContactSheet {
     /// 1 to 16 views: front, back, left, right, top, bottom, iso, or camera:<id>.
     #[serde(default = "default_contact_views")]
     views: Vec<String>,
-    /// Width and height of each cell in pixels, from 16 to 4096 (default 512).
+    /// Width and height of each cell in pixels, from 16 to 8192 (default 512).
     #[serde(default = "default_cell_size")]
     cell_size: u32,
-    /// Render pass to output. Version 0.1 supports one pass per call.
+    /// Render pass to output. Writes one pass per call.
     #[serde(default = "default_passes")]
     passes: Vec<RenderPass>,
     /// Rendering backend: auto (GPU if available, else CPU), cpu, or gpu.
@@ -945,6 +959,94 @@ fn draw_glb(input: RenderGlb) -> Result<GlbImage> {
 #[cfg(not(feature = "preview"))]
 fn draw_glb(_: RenderGlb) -> Result<GlbImage> {
     unavailable()
+}
+
+// ---- render.info & render.settings ----
+
+#[derive(Serialize, JsonSchema)]
+struct InfoReport {
+    adapters: Vec<Value>,
+    default_engine: String,
+    max_image_side: u32,
+    hdr_format: String,
+    passes: Vec<String>,
+}
+
+fn render_info(_: &mut QueryContext, _: Nothing) -> Result<InfoReport> {
+    #[cfg(feature = "render")]
+    {
+        let report = crate::core::gpu::inspect_adapters();
+        let adapters = report
+            .adapters
+            .into_iter()
+            .map(|a| serde_json::to_value(a).expect("adapter report serializes"))
+            .collect();
+        Ok(InfoReport {
+            adapters,
+            default_engine: report.default_engine,
+            max_image_side: report.max_image_side,
+            hdr_format: report.hdr_format,
+            passes: report.passes,
+        })
+    }
+    #[cfg(not(feature = "render"))]
+    {
+        Ok(InfoReport {
+            adapters: Vec::new(),
+            default_engine: "cpu".into(),
+            max_image_side: MAX_IMAGE_SIDE,
+            hdr_format: crate::core::INTERNAL_HDR_FORMAT_NAME.into(),
+            passes: crate::core::SUPPORTED_PASSES
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+        })
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RenderSettingsInput {
+    /// Quality preset: low, medium, high, or ultra.
+    #[serde(default)]
+    quality: Option<RenderQuality>,
+    /// Exposure offset in EV stops (-20.0 to 20.0).
+    #[serde(default)]
+    exposure: Option<f64>,
+    /// Enable screen-space ambient occlusion when supported.
+    #[serde(default)]
+    ssao: Option<bool>,
+    /// Enable directional shadows when supported.
+    #[serde(default)]
+    shadows: Option<bool>,
+}
+
+fn render_settings(cx: &mut EditContext, input: RenderSettingsInput) -> Result<RenderSettings> {
+    if let Some(exposure) = input.exposure {
+        if !exposure.is_finite() || !(-20.0..=20.0).contains(&exposure) {
+            return Err(Error::new(
+                Code::InputInvalid,
+                "/exposure",
+                format!("exposure must be finite and between -20 and 20, not {exposure}"),
+            ));
+        }
+    }
+    let scene = cx.scene_mut();
+    let mut settings = scene.render_settings.clone().unwrap_or_default();
+    if let Some(q) = input.quality {
+        settings.quality = q;
+    }
+    if let Some(e) = input.exposure {
+        settings.exposure = e;
+    }
+    if let Some(s) = input.ssao {
+        settings.ssao = s;
+    }
+    if let Some(sh) = input.shadows {
+        settings.shadows = sh;
+    }
+    scene.render_settings = Some(settings.clone());
+    Ok(settings)
 }
 
 // ---- material projects ----

@@ -223,6 +223,61 @@ pub struct Scene {
         skip_serializing_if = "Option::is_none"
     )]
     pub object_context: Option<Value>,
+    /// Real-time render settings stored by `render.settings`. Omitted when unset so older
+    /// project documents remain byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_settings: Option<RenderSettings>,
+}
+
+/// Quality preset for the unified real-time renderer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RenderQuality {
+    Low,
+    #[default]
+    Medium,
+    High,
+    Ultra,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Real-time renderer settings stored on a scene. Later 0.3 issues extend this struct.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenderSettings {
+    #[serde(default)]
+    pub quality: RenderQuality,
+    /// Exposure offset in EV stops (`-20.0..=20.0`).
+    #[serde(default)]
+    pub exposure: f64,
+    #[serde(default = "default_true")]
+    pub ssao: bool,
+    #[serde(default = "default_true")]
+    pub shadows: bool,
+}
+
+impl Default for RenderSettings {
+    fn default() -> Self {
+        Self {
+            quality: RenderQuality::Medium,
+            exposure: 0.0,
+            ssao: true,
+            shadows: true,
+        }
+    }
+}
+
+impl RenderSettings {
+    /// Validate exposure bounds (`-20.0..=20.0`, finite).
+    pub fn validate(&self) -> Result<()> {
+        if !self.exposure.is_finite() || !(-20.0..=20.0).contains(&self.exposure) {
+            return fail("render_settings.exposure must be finite and between -20 and 20");
+        }
+        Ok(())
+    }
 }
 
 impl Default for Scene {
@@ -240,6 +295,7 @@ impl Default for Scene {
             annotations: Vec::new(),
             authoring_context: None,
             object_context: None,
+            render_settings: None,
         }
     }
 }
@@ -392,6 +448,9 @@ impl Scene {
         }
         if !self.time_seconds.is_finite() || self.time_seconds < 0.0 {
             return fail("scene time must be finite and nonnegative");
+        }
+        if let Some(settings) = &self.render_settings {
+            settings.validate()?;
         }
         for (id, asset) in &self.mesh_assets {
             if !valid_id(id) {

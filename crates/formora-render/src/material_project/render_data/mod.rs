@@ -109,7 +109,7 @@ impl<'a> RenderScene<'a> {
             include_bytes!("geometry.rs").as_slice(),
             include_bytes!("reference.rs").as_slice(),
             include_bytes!("../../material_renderer/mod.rs").as_slice(),
-            include_bytes!("../../material_renderer/shader.wgsl").as_slice(),
+            include_bytes!("../../core/unlit.wgsl").as_slice(),
             PROTOCOL.as_bytes(),
         ] {
             digest.update((bytes.len() as u64).to_le_bytes());

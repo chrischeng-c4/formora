@@ -484,7 +484,7 @@ fn ac6_ac7_gpu_and_auto_engine_behavior() {
     );
 }
 
-/// AC8: Empty scene -> render.empty_scene, width 5000 -> render.size_limit; both exit 1 and create no file.
+/// AC8: Empty scene -> render.empty_scene, width 9000 -> render.size_limit; both exit 1 and create no file.
 #[test]
 fn ac8_empty_scene_and_size_limit_fail_without_creating_files() {
     let dir = TempDir::new("ac8");
@@ -516,7 +516,7 @@ fn ac8_empty_scene_and_size_limit_fail_without_creating_files() {
             "--engine",
             "cpu",
             "--width",
-            "5000",
+            "9000",
             "--output",
             big_out.to_str().unwrap(),
         ],
@@ -597,7 +597,7 @@ fn epic_room_object_ids_and_pass_and_view_validation() {
     assert_eq!((w, h), (128, 128));
     assert!(rgba.chunks_exact(4).any(|p| p[0] > 200));
 
-    // Missing camera -> entity.not_found; non-camera -> input.invalid.
+    // Missing camera -> camera.not_found; non-camera -> input.invalid.
     let cam_out = dir.path("cam.png");
     run_err(
         &[
@@ -612,7 +612,7 @@ fn epic_room_object_ids_and_pass_and_view_validation() {
             "--output",
             cam_out.to_str().unwrap(),
         ],
-        "entity.not_found",
+        "camera.not_found",
     );
     run_err(
         &[
@@ -700,7 +700,7 @@ fn epic_room_object_ids_and_pass_and_view_validation() {
         "limit.exceeded",
     );
 
-    // 4. Contact sheet total size > 4096 -> render.size_limit.
+    // 4. Contact sheet total size > 8192 -> render.size_limit.
     run_err(
         &[
             "render",
@@ -710,7 +710,7 @@ fn epic_room_object_ids_and_pass_and_view_validation() {
             "--views",
             "front,right,top,iso",
             "--cell-size",
-            "2049",
+            "4097",
             "--engine",
             "cpu",
             "--output",

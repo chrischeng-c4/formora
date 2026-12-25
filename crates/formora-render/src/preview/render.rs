@@ -12,13 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Uniform {
-    view_projection: [[f32; 4]; 4],
-    eye: [f32; 4],
-    light_meta: [u32; 4],
-}
+use crate::core::gpu::UnifiedUniforms as Uniform;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -201,8 +195,8 @@ impl Renderer {
             .as_ref()
             .map_or(wgpu::TextureFormat::Rgba8UnormSrgb, |c| c.format);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Formora basic material"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+            label: Some("Formora unified shader"),
+            source: wgpu::ShaderSource::Wgsl(crate::core::UNIFIED_SHADER.into()),
         });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Preview camera"),
@@ -210,15 +204,47 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let pipeline=device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label:Some("Formora scene"),layout:None,
-            vertex:wgpu::VertexState {module:&shader,entry_point:Some("vs"),compilation_options:Default::default(),buffers:&[wgpu::VertexBufferLayout {array_stride:std::mem::size_of::<Vertex>() as u64,step_mode:wgpu::VertexStepMode::Vertex,attributes:&wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4,3=>Float32x2]}]},
-            primitive:wgpu::PrimitiveState {cull_mode:None,..Default::default()},
-            depth_stencil:Some(wgpu::DepthStencilState {format:wgpu::TextureFormat::Depth32Float,depth_write_enabled:true,depth_compare:wgpu::CompareFunction::Less,stencil:Default::default(),bias:Default::default()}),
-            multisample:Default::default(),
-            fragment:Some(wgpu::FragmentState {module:&shader,entry_point:Some("fs"),compilation_options:Default::default(),targets:&[Some(wgpu::ColorTargetState {format,blend:Some(wgpu::BlendState::ALPHA_BLENDING),write_mask:wgpu::ColorWrites::ALL})]}),
-            multiview:None,cache:None,
-        });
+        let pipeline = crate::core::gpu::create_render_pipeline(
+            &device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("Formora scene"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_preview"),
+                    compilation_options: Default::default(),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<Vertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4,3=>Float32x2],
+                    }],
+                },
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: true,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_preview"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview: None,
+                cache: None,
+            },
+        );
         let depth = Self::depth(&device, width, height);
         let vertex_buffer_chunk_limit = device.limits().max_buffer_size;
         Ok(Self {
@@ -486,8 +512,10 @@ impl Renderer {
         let eye = camera.position.as_vec3();
         let uniform = Uniform {
             view_projection: camera.view_projection.as_mat4().to_cols_array_2d(),
+            view: glam::Mat4::IDENTITY.to_cols_array_2d(),
             eye: [eye.x, eye.y, eye.z, 1.0],
-            light_meta: [lighting.count, 0, 0, 0],
+            params: [0.0, 1.0, 0.0, lighting.count as f32],
+            light_dir: [0.4, -0.6, 0.7, 0.0],
         };
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));

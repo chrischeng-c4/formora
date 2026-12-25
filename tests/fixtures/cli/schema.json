@@ -375,9 +375,10 @@
           "type": "string"
         },
         "RenderPass": {
-          "description": "Single render pass supported in version 0.1 (`color`, `depth`, `normal`, `object_id`, `wireframe`).",
+          "description": "Single render pass (`color`, `unlit`, `depth`, `normal`, `object_id`, `wireframe`).",
           "enum": [
             "color",
+            "unlit",
             "depth",
             "normal",
             "object_id",
@@ -412,7 +413,7 @@
           "default": [
             "color"
           ],
-          "description": "Render pass to output. Version 0.1 supports one pass per call.",
+          "description": "Render pass to output. Writes one pass per call.",
           "items": {
             "$ref": "#/$defs/RenderPass"
           },

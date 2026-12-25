@@ -29,14 +29,14 @@ A test keeps this table equal to the data.
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
 | 0.2 Modeling | 2 | 6 | 22 | 30 | 1 |
-| 0.3 Materials and rendering | 0 | 7 | 21 | 28 | 5 |
+| 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
 | 0.5 Physics and effects | 0 | 10 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 0 | 5 | 23 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 21 | 45 | 169 | 235 | 42 |
+| All | 22 | 44 | 169 | 235 | 42 |
 
 ## What works today
 
@@ -61,9 +61,10 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   and vertex moves (`mesh.transform`), and import of one static model package profile (`io.d25-package`).
 - **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
   (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
-  (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). Projects cannot
-  use it yet: they have simple point-light shading and a material renderer. These are three separate GPU pipelines
-  (`render.unified-core`). A four-pixel reference check covers the material renderer (`quality.image-regression`).
+  (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
+  rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
+  HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
+  A four-pixel reference check covers the material renderer (`quality.image-regression`).
 - **Animation, from Rust only.** Joint hierarchy and matrices (`rig.skeleton`, `rig.skinning`), poses and their
   blending (`rig.pose_fk`, `anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
 - **Physics and effects, from Rust only.** The crate `formora-physics` has rigid bodies with gravity and force fields

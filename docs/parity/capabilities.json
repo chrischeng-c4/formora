@@ -1238,17 +1238,30 @@
    "version": "0.3",
    "title": "One rendering core with offscreen output",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "EEVEE",
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/index.html"
    },
    "unreal": null,
-   "today": "Three separate wgpu pipelines: crates/formora-render/src/preview, crates/formora-render/src/material_renderer and crates/formora-render/src/pbr_renderer.",
-   "gap": "Merge them into one scene extraction, device, pipeline set and readback in formora-render.",
+   "today": "One three-layer rendering core in crates/formora-render/src/core/ (CPU extraction, GPU resources with automatic triangle-aligned batching, and Rgba16Float HDR pass graph), with legacy preview/shader.wgsl and material_renderer/shader.wgsl removed, GLB parsing moved to crates/formora-render/src/glb.rs, centralized create_render_pipeline, render.info, render.settings, unlit pass, camera.not_found, and 8192 px limit.",
+   "gap": "",
    "issue": 147,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.image",
+    "render.contact_sheet",
+    "render.info",
+    "render.settings"
+   ],
+   "tests": [
+    "crates/formora/tests/unified_renderer.rs::ac2_only_formora_render_creates_pipelines_and_old_shaders_are_deleted",
+    "crates/formora/tests/unified_renderer.rs::ac5_same_adapter_renders_byte_identical_rgba8_png",
+    "crates/formora/tests/unified_renderer.rs::ac6_width_9000_fails_with_render_size_limit_without_output_file",
+    "crates/formora/tests/unified_renderer.rs::missing_camera_returns_camera_not_found",
+    "crates/formora/tests/unified_renderer.rs::render_info_works_without_project",
+    "crates/formora/tests/unified_renderer.rs::render_settings_persists_supports_dry_run_and_undo",
+    "crates/formora/tests/unified_renderer.rs::unlit_pass_renders_flat_linear_to_srgb_color"
+   ]
   },
   {
    "id": "material.node-graph",

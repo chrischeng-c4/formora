@@ -10,7 +10,7 @@
 //! - AgX filmic tone mapping -> sRGB output
 
 pub mod camera;
-pub mod glb;
+pub use crate::glb;
 pub mod gpu;
 
 #[cfg(test)]

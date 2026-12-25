@@ -3,10 +3,11 @@
 //! Only `formora` opens windows. A renderer here can draw to a window that its caller owns.
 use formora_core::{json, mesh, scene, scene_store, transforms};
 
+pub mod core;
 pub mod cpu_raster;
 pub mod geometry;
 #[cfg(feature = "preview")]
-pub(crate) mod gpu_raster;
+pub mod glb;
 pub mod headless;
 pub mod image_diff;
 pub mod material_project;

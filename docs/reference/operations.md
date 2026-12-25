@@ -50,6 +50,8 @@
 | [`render.contact_sheet`](#rendercontact_sheet) | external | Render multiple views of the scene into a grid PNG contact sheet |
 | [`render.glb`](#renderglb) | external | Render a GLB file with sun, sky and shadows to a PNG file |
 | [`render.image`](#renderimage) | external | Render one view and pass of the scene to a PNG file |
+| [`render.info`](#renderinfo) | query | Report available GPU adapters, device limits, HDR format, and supported passes |
+| [`render.settings`](#rendersettings) | edit | Store real-time render settings in the project |
 | [`scene.advance`](#sceneadvance) | edit | Advance the scene time and move the doors |
 | [`scene.create`](#scenecreate) | edit | Create an entity: empty, cube, plane, mesh, camera, light or collection instance |
 | [`scene.delete`](#scenedelete) | edit | Delete an entity, with recursive also its descendants |
@@ -967,11 +969,11 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `cell_size` | integer | `512` | Width and height of each cell in pixels, from 16 to 4096 (default 512). |
+| `cell_size` | integer | `512` | Width and height of each cell in pixels, from 16 to 8192 (default 512). |
 | `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
 | `output` | string | required | The PNG file to write. |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
-| `passes` | list of "color" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render pass to output. Version 0.1 supports one pass per call. |
+| `passes` | list of "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render pass to output. Writes one pass per call. |
 | `views` | list of strings | `["front","right","top","iso"]` | 1 to 16 views: front, back, left, right, top, bottom, iso, or camera:<id>. |
 
 | Result | Type | Meaning |
@@ -983,7 +985,7 @@ Effect: external. Needs `--project`.
 | `height` | integer | Total sheet height in pixels. |
 | `object_ids` | object | Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass). |
 | `output` | string | The PNG file. |
-| `pass` | "color" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
+| `pass` | "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
 | `rows` | integer | Number of rows in the grid. |
 | `views` | list of strings | Resolved views in grid order (row-major). |
 | `width` | integer | Total sheet width in pixels. |
@@ -1046,12 +1048,12 @@ Effect: external. Needs `--project`.
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
-| `height` | integer | `1024` | Pixels, from 16 to 4096. |
+| `height` | integer | `1024` | Pixels, from 16 to 8192. |
 | `output` | string | required | The PNG file to write. |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
-| `passes` | list of "color" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render passes to output. Version 0.1 supports one pass per call. |
+| `passes` | list of "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render passes to output. Writes one pass per call. |
 | `view` | string | - | Viewpoint: front, back, left, right, top, bottom, iso, or camera:<id>. Defaults to active camera or front. |
-| `width` | integer | `1024` | Pixels, from 16 to 4096. |
+| `width` | integer | `1024` | Pixels, from 16 to 8192. |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -1062,13 +1064,57 @@ Effect: external. Needs `--project`.
 | `near` | number | Camera near distance in metres (present for depth pass). |
 | `object_ids` | object | Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass). |
 | `output` | string | The PNG file. |
-| `pass` | "color" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
+| `pass` | "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
 | `view` | string | Resolved view name. |
 | `width` | integer | Pixels. |
 
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run render.image --project room.formora --input '{"engine":"cpu","height":256,"output":"box.png","view":"front","width":256}'
+```
+
+### render.info
+
+Report available GPU adapters, device limits, HDR format, and supported passes.
+
+Effect: query. Works without a project.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `adapters` | list of any JSON |  |
+| `default_engine` | string |  |
+| `hdr_format` | string |  |
+| `max_image_side` | integer |  |
+| `passes` | list of strings |  |
+
+```sh
+formora ops run render.info --input '{}'
+```
+
+### render.settings
+
+Store real-time render settings in the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `exposure` | number | - | Exposure offset in EV stops (-20.0 to 20.0). |
+| `quality` | "low" or "medium" or "high" or "ultra" | - | Quality preset: low, medium, high, or ultra. |
+| `shadows` | boolean | - | Enable directional shadows when supported. |
+| `ssao` | boolean | - | Enable screen-space ambient occlusion when supported. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `exposure` | number | Exposure offset in EV stops (`-20.0..=20.0`). |
+| `quality` | "low" or "medium" or "high" or "ultra" |  |
+| `shadows` | boolean |  |
+| `ssao` | boolean |  |
+
+```sh
+formora ops run render.settings --project room.formora --input '{"exposure":-0.5,"quality":"high","shadows":true,"ssao":true}'
 ```
 
 ### scene.advance
@@ -1427,6 +1473,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 
 | Code | Meaning |
 |---|---|
+| `camera.not_found` | No camera entity has this ID. |
 | `cli.usage` | The command line is wrong. |
 | `collection.exists` | A collection already has this ID. |
 | `collection.not_found` | No collection has this ID. |
