@@ -55,6 +55,7 @@ inspect state at any tick, and verify replays against recorded SHA-256 checkpoin
 | `play.events` | `query` | `formora play events` | Run `ticks` fixed ticks and list emitted events (filterable by name and entity, paginated) |
 | `play.query_sight` | `query` | `formora play query-sight` | Query distance and line-of-sight visibility between two entities at a given tick using `Occluders` |
 | `play.replay` | `query` | `formora play replay` | Replay a recorded replay file and verify every 60-tick checkpoint and final state hash |
+| `play.window` | `external` | `formora play --window` | Open a read-only interactive play window reading keyboard, mouse, and gamepad input, optionally recording an input log |
 
 Examples:
 
@@ -72,6 +73,7 @@ formora play state --project course.formora --at-tick 120 --seed 7 --entity crat
 formora play events --project course.formora --ticks 600 --seed 7 --name door.opened
 formora play query-sight --project course.formora --from guard --to robot --at-tick 0
 formora play replay --project course.formora --replay run.replay.json
+formora play --project course.formora --window --record run.inputs.json
 ```
 
 ### `game.set_component`
@@ -141,6 +143,19 @@ Attaches a trigger volume centered on an entity (`game.components.<entity>.trigg
 ### `play.query_sight`
 
 Queries exact `f64` distance and `visible: bool` between entities `from` and `to` at tick `at_tick` (default `0`). Builds an `Occluders` bounding tree from all non-trigger mesh entities (excluding `from` and `to`) using their world-space geometry at `at_tick`, including hinged door angles. Optional `eye_height` adds a vertical offset in metres to both endpoints (default `0.0`).
+
+### `play.window`
+
+Opens a read-only play window for interactive testing with keyboard, mouse, and gamepad input mapped through `game.input_map`. The CLI alias `play` routes `formora play --project ... --window [--record ...]` to `play.window`, while subcommands (`formora play run`, `state`, `events`, `query-sight`, `replay`) continue to route to their respective `play.*` operations.
+
+- **Required flag**: `window: true` (`--window`). Passing `false` or omitting it fails with `input.invalid`.
+- **Optional `--record <path>`**: writes a canonical `schema_version: 1` `InputLog` JSON file atomically outside the project folder when the window closes (`input.invalid` if inside the project folder or if the file already exists without `overwrite: true`). Replaying that file with headless `play.run` produces the exact same `final_state_sha256`.
+- **Fixed-tick simulation & interpolation**: all simulation logic lives in `crates/formora-game` (`PlaySession`). Frame deltas accumulate into fixed ticks (`1 / tick_rate` seconds, with `dt` clamped to `[0.0, 0.25]` s). Between ticks, the display scene interpolates entity translations (linear) and rotations (shortest-arc slerp) by `alpha in [0.0, 1.0)` for rendering only; simulation state and `project.json` are never altered.
+- **Mouse delta accumulation**: sub-tick `MouseMotion { dx, dy }` deltas accumulate within each tick, scale by `DEFAULT_MOUSE_SENSITIVITY` (`1 / 20` per unit, clamped to `-1.0..=1.0`, default `-0.0` normalized to `0.0`), and reset to `0.0` when the tick consumes them.
+- **Gamepad abstraction**: pure safe Rust `GamepadSource` trait (`NullGamepadSource` by default, zero C/sys dependencies, `unsafe_code = "forbid"`).
+- **Focus loss & Escape**: `FocusLost` immediately releases all held keyboard keys, mouse buttons, gamepad buttons/axes, clears pending mouse delta, and sets `cursor_grabbed = false`. `Escape` releases cursor grab without closing the session. Only `CloseRequested` stops the loop.
+- **Read-only project**: the window is not an editor and never modifies `project.json` or project assets.
+- **Build features & error handling**: window creation and `wgpu` rendering live behind `--features preview`. Without it, `play.window` returns `render.unavailable` (exit 1). If no GPU adapter is found, it returns `render.no_adapter` (exit 1). If window creation, event loop startup, or rendering fails, it returns `render.failed` (exit 1) as JSON without panicking.
 
 ### `game.template`
 
@@ -339,6 +354,9 @@ an input at `tick: 300` does not affect checkpoint `300` and is first detected a
 | `play.input_unordered` | 1 | Input log events are not in non-decreasing tick order. |
 | `play.revision_mismatch` | 1 | Replay `project_revision` differs from the project's revision. |
 | `play.replay_mismatch` | 2 | Check result (`ok: true`, `result.passed: false`, `result.code: "play.replay_mismatch"`, `result.tick: <first mismatch>`). |
+| `render.unavailable` | 1 | `play.window` was built without the `preview` feature. |
+| `render.no_adapter` | 1 | No GPU adapter is available to open the `play.window` renderer. |
+| `render.failed` | 1 | Opening the `play.window` event loop, window, or drawing a frame failed. |
 | `event.cascade_limit` | 1 | More than 64 events were triggered in a single tick (64 events processed before aborting). |
 | `state_machine.unknown_state` | 1 | A state machine `initial`, `from`, or `to` references a state not in `states`. |
 | `state_machine.invalid_condition` | 1 | A state machine transition condition is invalid (bad operator, empty event, missing condition, or incompatible value). |
