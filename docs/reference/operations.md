@@ -15,6 +15,8 @@
 | [`collection.delete`](#collectiondelete) | edit | Delete a collection; its entities stay |
 | [`collection.link`](#collectionlink) | edit | Add entities to a collection or take them out |
 | [`collection.set_visible`](#collectionset_visible) | edit | Show or hide the entities of a collection |
+| [`diff.images`](#diffimages) | query | Compare two PNG images pixel by pixel with a channel tolerance |
+| [`diff.revisions`](#diffrevisions) | query | Compare two revisions of the project from its history |
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
@@ -26,6 +28,10 @@
 | [`material.sample`](#materialsample) | query | Read texture colors at UV points of a material project |
 | [`material.schema`](#materialschema) | query | Show the JSON Schemas of material projects and their receipts |
 | [`material.set`](#materialset) | edit | Create or replace a material with a color, roughness and metalness |
+| [`measure.angle`](#measureangle) | query | Measure the angle between three 3D points or two entity axes |
+| [`measure.bounds`](#measurebounds) | query | Compute the world-space axis-aligned bounding box of entities |
+| [`measure.distance`](#measuredistance) | query | Measure exact f64 distance between two entities or two 3D points |
+| [`measure.mesh`](#measuremesh) | query | Measure world-space surface area, volume, counts and Euler characteristic of meshes |
 | [`mesh.delete_asset`](#meshdelete_asset) | edit | Delete a mesh asset that no entity uses |
 | [`mesh.set_asset`](#meshset_asset) | edit | Create or replace a mesh asset with its vertices, faces and attributes |
 | [`mesh.set_vertices`](#meshset_vertices) | edit | Move vertices of a mesh asset by their IDs |
@@ -53,6 +59,7 @@
 | [`scene.set_transform`](#sceneset_transform) | edit | Move, turn or scale an entity |
 | [`serve.run`](#serverun) | external | Serve JSON-line requests for a project over stdio or a Unix socket |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
+| [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
 
 ## Aliases
 
@@ -65,6 +72,7 @@ A shorter command for an operation.
 | `redo` | `history.redo` |
 | `serve` | `serve.run` |
 | `undo` | `history.undo` |
+| `validate` | `validate.run` |
 
 ## Operations
 
@@ -184,6 +192,55 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run collection.create --project room.formora --input '{"id":"boxes"}'
 formora ops run collection.set_visible --project room.formora --input '{"id":"boxes","visible":false}'
+```
+
+### diff.images
+
+Compare two PNG images pixel by pixel with a channel tolerance.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `a` | string | required | Path to the first PNG image. |
+| `b` | string | required | Path to the second PNG image. |
+| `tolerance` | integer | `0` | Maximum per-channel difference (0 to 255) that still counts as equal. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `different_pixels` | integer | Number of pixels with at least one channel differing by more than `tolerance`. |
+| `height` | integer | Image height in pixels. |
+| `max_diff` | integer | Maximum per-channel absolute difference across all pixels (0 to 255). |
+| `passed` | boolean | True when no pixel differs by more than `tolerance`. |
+| `tolerance` | integer | Per-channel tolerance used for the comparison. |
+| `total_pixels` | integer | Total number of pixels compared. |
+| `width` | integer | Image width in pixels. |
+
+```sh
+formora ops run diff.images --input '{"a":"texture/four-colors.png","b":"texture/four-colors.png","tolerance":2}'
+```
+
+### diff.revisions
+
+Compare two revisions of the project from its history.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `from` | integer | required | Starting revision number. |
+| `to` | integer | required | Ending revision number. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `changes` | any JSON | Structured differences between the two revisions, matching the operation `changes` format. |
+| `from` | integer | Starting revision number. |
+| `passed` | boolean | True when both revisions have identical scene documents. |
+| `to` | integer | Ending revision number. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run diff.revisions --project room.formora --input '{"from":1,"to":1}'
 ```
 
 ### door.create
@@ -455,6 +512,106 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run material.set --project room.formora --input '{"base_color":[0.5,0.15,0.1,1],"id":"brick","metallic":0,"roughness":0.9}'
+```
+
+### measure.angle
+
+Measure the angle between three 3D points or two entity axes.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `axis` | "x" or "y" or "z" | - | Local axis of `from` and `to` to compare in world space. |
+| `from` | string | - | First entity ID for axis-to-axis angle. Use together with `to`. |
+| `points` | list of 3 list of 3 numbers | - | Three 3D points `[a, b, c]` in metres; measures the angle at vertex `b`. |
+| `to` | string | - | Second entity ID for axis-to-axis angle. Use together with `from`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `degrees` | number | Angle in degrees (0 to 180). |
+| `radians` | number | Angle in radians (0 to pi), computed deterministically with `libm`. |
+
+```sh
+formora ops run measure.angle --project room.formora --input '{"points":[[1,0,0],[0,0,0],[0,1,0]]}'
+```
+
+### measure.bounds
+
+Compute the world-space axis-aligned bounding box of entities.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `ids` | list of strings | - | Entity or element IDs to include. Omit to measure all visible elements with geometry. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `center` | list of 3 numbers | Center point in metres, or null if no element has geometry. |
+| `ids` | list of strings | Measured element IDs. |
+| `max` | list of 3 numbers | Highest world-space corner in metres, or null if no element has geometry. |
+| `min` | list of 3 numbers | Lowest world-space corner in metres, or null if no element has geometry. |
+| `size` | list of 3 numbers | Extent along X, Y, Z in metres, or null if no element has geometry. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[4,3,0.1]}'
+formora ops run measure.bounds --project room.formora --input '{"ids":["floor"]}'
+```
+
+### measure.distance
+
+Measure exact f64 distance between two entities or two 3D points.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `from` | string | - | Start entity or element ID. Use together with `to`. |
+| `mode` | "origin" or "bounds" | - | Whether to measure between entity origins (`origin`) or world bounding boxes (`bounds`). |
+| `points` | list of 2 list of 3 numbers | - | Two 3D points `[a, b]` in metres. Do not combine with `from`/`to`. |
+| `to` | string | - | End entity or element ID. Use together with `from`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `delta` | list of 3 numbers | Vector from `from` to `to` in metres. |
+| `distance` | number | Exact f64 Euclidean distance in metres. |
+| `from` | list of 3 numbers | Closest or origin point on `from` in metres. |
+| `to` | list of 3 numbers | Closest or origin point on `to` in metres. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[4,3,0.1]}'
+formora ops run scene.create --project room.formora --input '{"id":"wall","kind":"cube","size":[4,0.2,2.5],"translation":[0,1.5,1.25]}'
+formora ops run measure.distance --project room.formora --input '{"from":"floor","mode":"bounds","to":"wall"}'
+
+formora ops run measure.distance --project room.formora --input '{"points":[[0,0,0],[3,4,0]]}'
+```
+
+### measure.mesh
+
+Measure world-space surface area, volume, counts and Euler characteristic of meshes.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `ids` | list of strings | - | Entity or element IDs to measure. Omit to measure all visible mesh elements. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `area` | number | Total world-space surface area in square metres. |
+| `closed` | boolean | True when at least one mesh was measured and every measured mesh is closed. |
+| `edges` | integer | Total unique edge count. |
+| `euler_characteristic` | integer | Euler characteristic (V - E + F). |
+| `faces` | integer | Total face count (polygons + triangles). |
+| `ids` | list of strings | Measured element IDs. |
+| `triangles` | integer | Total triangle count after polygon triangulation. |
+| `vertices` | integer | Total vertex count. |
+| `volume` | number | Total world-space volume in cubic metres (sum of closed meshes), or null if any mesh is not closed. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[4,3,0.1]}'
+formora ops run measure.mesh --project room.formora --input '{"ids":["floor"]}'
 ```
 
 ### mesh.delete_asset
@@ -1111,6 +1268,30 @@ formora ops run scene.create --project room.formora --input '{"id":"box","kind":
 formora ops run usd.export --project room.formora --input '{"ids":["box"],"output":"box.usda"}'
 ```
 
+### validate.run
+
+Validate scene references, mesh topology, normals, UVs and budgets.
+
+Effect: query. Needs `--project`, which can break the rules of the format.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `max_entities` | integer | - | Maximum allowed total authored entities in the scene. |
+| `max_triangles` | integer | - | Maximum allowed total visible triangles across the evaluated scene. |
+| `max_vertices` | integer | - | Maximum allowed total visible vertices across the evaluated scene. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `passed` | boolean | True when zero problems were found. |
+| `problems` | list of objects | Up to 1000 validation problems in deterministic order. |
+| `total` | integer | Total number of problems found (may exceed `problems.len()` when `truncated` is true). |
+| `truncated` | boolean | True when more than 1000 problems were found and the list was capped. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[4,3,0.1]}'
+formora ops run validate.run --project room.formora --input '{"max_triangles":100000}'
+```
+
 ## Error and warning codes
 
 | Code | Meaning |
@@ -1123,6 +1304,9 @@ formora ops run usd.export --project room.formora --input '{"ids":["box"],"outpu
 | `entity.exists` | An entity already has this ID. |
 | `entity.not_found` | No entity has this ID. |
 | `history.empty` | There are not that many steps to undo or redo. |
+| `history.unavailable` | The requested revision is not in the project history. |
+| `image.invalid` | The image file cannot be read or is not a valid PNG. |
+| `image.size_mismatch` | The two images have different dimensions. |
 | `input.bad_reference` | A $ref in a batch leads to no earlier result. |
 | `input.invalid` | The input is not JSON, or a value has the wrong type or range. |
 | `input.unknown_field` | The input has a field that the operation does not know. |
@@ -1153,6 +1337,7 @@ formora ops run usd.export --project room.formora --input '{"ids":["box"],"outpu
 | `mesh.collapsed_polygon_corners` | Some corners of a polygon are in no triangle. |
 | `mesh.degenerate_polygon` | A polygon has no area. |
 | `mesh.exists` | A mesh asset already has this ID. |
+| `mesh.not_closed` | The mesh is not closed, so its volume is not defined. |
 | `mesh.not_found` | No mesh asset has this ID. |
 | `mesh.self_intersecting_polygon` | A polygon crosses itself and has no triangles. |
 | `model.closure_mismatch` | The model package does not name exactly the data that it uses. |

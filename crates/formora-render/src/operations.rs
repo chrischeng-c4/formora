@@ -4,6 +4,7 @@ use crate::cpu_raster::{
     RenderEngine, RenderPass, RenderScene, ViewSpec, build_camera, prepare_scene, rasterize_cpu,
 };
 use crate::headless::{DiagnoseRequest, diagnose_with};
+use crate::image_diff::{self, DiffImages, ImageDiff};
 use crate::material_project::{self as project, Failure, Query, Receipt, Success};
 use formora_core::error::{Code, Error};
 use formora_core::operation::{
@@ -80,6 +81,17 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
                 {"entity": "mesh", "face": {"kind": "polygon", "id": "p0001"}, "uv": [0.25, 0.25]}
             ]}),
         ),
+        Operation::query(
+            "diff.images",
+            "Compare two PNG images pixel by pixel with a channel tolerance",
+            diff_images,
+        )
+        .without_project()
+        .example(json!({
+            "a": "texture/four-colors.png",
+            "b": "texture/four-colors.png",
+            "tolerance": 2
+        })),
         Operation::external(
             "material.import",
             "Check a material project and copy it to a new folder",
@@ -828,6 +840,12 @@ fn material_import(_: &mut ExternalContext, input: Import) -> Result<Success> {
         expected_project_sha256: input.expected_project_sha256,
         output: input.output,
     }))
+}
+
+// ---- diff.images ----
+
+fn diff_images(_: &mut QueryContext, input: DiffImages) -> Result<ImageDiff> {
+    image_diff::compare_pngs(&input.a, &input.b, input.tolerance)
 }
 
 #[cfg(test)]

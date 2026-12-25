@@ -35,7 +35,7 @@ formora measure distance --project room.formora --points '[[0,0,0],[3,4,0]]'
 
 Computes exact f64 Euclidean distance in metres between:
 - Two entities (`from` and `to`), using either `mode: "origin"` (default, distance between world-space origins) or `mode: "bounds"` (minimum distance between world-space AABBs; `0` when touching or overlapping).
-- Two 3D points (`points: [[x1, y1, z1], [x2, y2, z2]]`, or `from`/`to` as 3D coordinate arrays in JSON).
+- Two 3D points (`points: [[x1, y1, z1], [x2, y2, z2]]`).
 
 Returns `distance` (metres), `delta` (`to - from`), `from`, and `to`.
 Passing `mode: "bounds"` for an entity without geometry fails with `input.invalid`.

@@ -5,6 +5,7 @@ use formora_core::scene::Result;
 use serde::Serialize;
 
 pub mod check;
+pub mod feedback;
 pub mod operations;
 pub mod queries;
 pub mod surfaces;

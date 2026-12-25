@@ -1,5 +1,6 @@
 //! The operations that need only the scene, and `ops.*`. See `docs/operations.md`.
 mod collections;
+mod feedback;
 mod query;
 mod rename;
 mod structure;
@@ -217,6 +218,9 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         registry.add(operation)?;
     }
     for operation in crate::project::operations::operations() {
+        registry.add(operation)?;
+    }
+    for operation in feedback::operations() {
         registry.add(operation)?;
     }
     Ok(())

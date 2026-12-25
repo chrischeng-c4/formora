@@ -168,7 +168,12 @@ fn box_2x3x4_bounds_area_volume_and_rotated_30_deg() {
 
     let (code, mesh) = dir.run(&["measure", "mesh", "--project", "p.formora", "--ids", "box"]);
     assert_eq!(code, 0, "{mesh}");
-    assert_close(mesh["result"]["volume"].as_f64().unwrap(), 24.0, 1e-9, "vol");
+    assert_close(
+        mesh["result"]["volume"].as_f64().unwrap(),
+        24.0,
+        1e-9,
+        "vol",
+    );
     assert_close(mesh["result"]["area"].as_f64().unwrap(), 52.0, 1e-9, "area");
     assert_eq!(mesh["result"]["closed"], true);
     assert_eq!(mesh["result"]["euler_characteristic"], 2);
@@ -290,7 +295,12 @@ fn measure_mesh_open_warns_and_multi_object_sums_volume() {
     assert_eq!(code, 0, "{open}");
     assert_eq!(open["result"]["volume"], Value::Null);
     assert_eq!(open["result"]["closed"], false);
-    assert_close(open["result"]["area"].as_f64().unwrap(), 6.0, 1e-9, "plane area");
+    assert_close(
+        open["result"]["area"].as_f64().unwrap(),
+        6.0,
+        1e-9,
+        "plane area",
+    );
     let warnings = open["warnings"].as_array().unwrap();
     assert!(
         warnings.iter().any(|w| w["code"] == "mesh.not_closed"),
@@ -552,11 +562,32 @@ fn validate_clean_demo_room_and_all_seven_bad_data_cases() {
     })
     .to_string();
     assert_eq!(
-        dir.run(&["ops", "run", "mesh.set_asset", "--project", "nm.formora", "--input", &nm_asset]).0,
+        dir.run(&[
+            "ops",
+            "run",
+            "mesh.set_asset",
+            "--project",
+            "nm.formora",
+            "--input",
+            &nm_asset
+        ])
+        .0,
         0
     );
     assert_eq!(
-        dir.run(&["scene", "create", "--project", "nm.formora", "--id", "m", "--kind", "mesh", "--mesh", "nm"]).0,
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "nm.formora",
+            "--id",
+            "m",
+            "--kind",
+            "mesh",
+            "--mesh",
+            "nm"
+        ])
+        .0,
         0
     );
     expect_code("nm.formora", &[], "non_manifold_edge");
@@ -576,11 +607,32 @@ fn validate_clean_demo_room_and_all_seven_bad_data_cases() {
     })
     .to_string();
     assert_eq!(
-        dir.run(&["ops", "run", "mesh.set_asset", "--project", "wind.formora", "--input", &wind_asset]).0,
+        dir.run(&[
+            "ops",
+            "run",
+            "mesh.set_asset",
+            "--project",
+            "wind.formora",
+            "--input",
+            &wind_asset
+        ])
+        .0,
         0
     );
     assert_eq!(
-        dir.run(&["scene", "create", "--project", "wind.formora", "--id", "m", "--kind", "mesh", "--mesh", "wind"]).0,
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "wind.formora",
+            "--id",
+            "m",
+            "--kind",
+            "mesh",
+            "--mesh",
+            "wind"
+        ])
+        .0,
         0
     );
     expect_code("wind.formora", &[], "inconsistent_winding");
@@ -602,11 +654,32 @@ fn validate_clean_demo_room_and_all_seven_bad_data_cases() {
     })
     .to_string();
     assert_eq!(
-        dir.run(&["ops", "run", "mesh.set_asset", "--project", "inv.formora", "--input", &inv_asset]).0,
+        dir.run(&[
+            "ops",
+            "run",
+            "mesh.set_asset",
+            "--project",
+            "inv.formora",
+            "--input",
+            &inv_asset
+        ])
+        .0,
         0
     );
     assert_eq!(
-        dir.run(&["scene", "create", "--project", "inv.formora", "--id", "m", "--kind", "mesh", "--mesh", "inv"]).0,
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "inv.formora",
+            "--id",
+            "m",
+            "--kind",
+            "mesh",
+            "--mesh",
+            "inv"
+        ])
+        .0,
         0
     );
     expect_code("inv.formora", &[], "inverted_normals");
@@ -625,11 +698,32 @@ fn validate_clean_demo_room_and_all_seven_bad_data_cases() {
     })
     .to_string();
     assert_eq!(
-        dir.run(&["ops", "run", "mesh.set_asset", "--project", "deg.formora", "--input", &deg_asset]).0,
+        dir.run(&[
+            "ops",
+            "run",
+            "mesh.set_asset",
+            "--project",
+            "deg.formora",
+            "--input",
+            &deg_asset
+        ])
+        .0,
         0
     );
     assert_eq!(
-        dir.run(&["scene", "create", "--project", "deg.formora", "--id", "m", "--kind", "mesh", "--mesh", "deg"]).0,
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "deg.formora",
+            "--id",
+            "m",
+            "--kind",
+            "mesh",
+            "--mesh",
+            "deg"
+        ])
+        .0,
         0
     );
     expect_code("deg.formora", &[], "degenerate_triangle");
@@ -660,11 +754,32 @@ fn validate_clean_demo_room_and_all_seven_bad_data_cases() {
     })
     .to_string();
     assert_eq!(
-        dir.run(&["ops", "run", "mesh.set_asset", "--project", "uv.formora", "--input", &uv_asset]).0,
+        dir.run(&[
+            "ops",
+            "run",
+            "mesh.set_asset",
+            "--project",
+            "uv.formora",
+            "--input",
+            &uv_asset
+        ])
+        .0,
         0
     );
     assert_eq!(
-        dir.run(&["scene", "create", "--project", "uv.formora", "--id", "m", "--kind", "mesh", "--mesh", "uv"]).0,
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "uv.formora",
+            "--id",
+            "m",
+            "--kind",
+            "mesh",
+            "--mesh",
+            "uv"
+        ])
+        .0,
         0
     );
     expect_code("uv.formora", &[], "uv_overlap");
@@ -672,10 +787,24 @@ fn validate_clean_demo_room_and_all_seven_bad_data_cases() {
     // 7. budget_exceeded (cube has 12 triangles, max-triangles 10)
     dir.init_project("budget.formora");
     assert_eq!(
-        dir.run(&["scene", "create", "--project", "budget.formora", "--id", "box", "--kind", "cube"]).0,
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "budget.formora",
+            "--id",
+            "box",
+            "--kind",
+            "cube"
+        ])
+        .0,
         0
     );
-    expect_code("budget.formora", &["--max-triangles", "10"], "budget_exceeded");
+    expect_code(
+        "budget.formora",
+        &["--max-triangles", "10"],
+        "budget_exceeded",
+    );
 }
 
 #[test]
@@ -683,11 +812,31 @@ fn diff_revisions_single_moved_entity_and_unavailable() {
     let dir = TestDir::new();
     dir.init_project("p.formora");
     assert_eq!(
-        dir.run(&["scene", "create", "--project", "p.formora", "--id", "a", "--kind", "cube"]).0,
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            "a",
+            "--kind",
+            "cube"
+        ])
+        .0,
         0
     );
     assert_eq!(
-        dir.run(&["scene", "create", "--project", "p.formora", "--id", "b", "--kind", "cube"]).0,
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            "b",
+            "--kind",
+            "cube"
+        ])
+        .0,
         0
     );
     assert_eq!(
@@ -719,7 +868,10 @@ fn diff_revisions_single_moved_entity_and_unavailable() {
     assert_eq!(code, 2, "{diff}");
     assert_eq!(diff["ok"], true);
     assert_eq!(diff["result"]["passed"], false);
-    assert_eq!(diff["result"]["changes"], json!({"entities": {"changed": ["a"]}}));
+    assert_eq!(
+        diff["result"]["changes"],
+        json!({"entities": {"changed": ["a"]}})
+    );
 
     // Identical revision -> exit 0, passed true
     let (code, same) = dir.run(&[
@@ -831,4 +983,711 @@ fn diff_images_identical_modified_and_size_mismatch() {
     assert_eq!(code, 1, "{mismatch}");
     assert_eq!(mismatch["ok"], false);
     assert_eq!(mismatch["error"]["code"], "image.size_mismatch");
+}
+
+#[test]
+fn measure_edge_cases_and_errors() {
+    let dir = TestDir::new();
+    dir.init_project("p.formora");
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            "a",
+            "--kind",
+            "cube",
+            "--size",
+            "2,2,2",
+            "--translation",
+            "0,0,0"
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            "b",
+            "--kind",
+            "cube",
+            "--size",
+            "2,2,2",
+            "--translation",
+            "5,0,0"
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            "c",
+            "--kind",
+            "cube",
+            "--size",
+            "2,2,2",
+            "--translation",
+            "0.5,0,0"
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            "emp",
+            "--kind",
+            "empty"
+        ])
+        .0,
+        0
+    );
+
+    // Collection + instance for measure.mesh instance expansion
+    assert_eq!(
+        dir.run(&[
+            "collection",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            "col"
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "collection",
+            "link",
+            "--project",
+            "p.formora",
+            "--id",
+            "col",
+            "--add",
+            "a"
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            "inst",
+            "--kind",
+            "instance",
+            "--collection",
+            "col",
+            "--translation",
+            "10,0,0"
+        ])
+        .0,
+        0
+    );
+
+    // Polygon mesh with loose edge for measure.mesh
+    let poly_asset = json!({
+        "vertices": {
+            "v0": [0, 0, 0], "v1": [2, 0, 0], "v2": [2, 2, 0], "v3": [0, 2, 0], "v4": [3, 0, 0]
+        },
+        "triangles": {},
+        "polygons": {
+            "p0": {
+                "vertices": ["v0", "v1", "v2", "v3"],
+                "uv_layers": {}, "corner_normals": null, "normal": null, "smooth": false, "material_slot": null
+            }
+        },
+        "edges": {
+            "e0": ["v0", "v1"], "e1": ["v1", "v2"], "e2": ["v2", "v3"], "e3": ["v3", "v0"],
+            "loose": ["v1", "v4"]
+        },
+        "material_slots": []
+    });
+    let poly_asset = json!({"mesh": "poly_m", "asset": poly_asset}).to_string();
+    assert_eq!(
+        dir.run(&[
+            "ops",
+            "run",
+            "mesh.set_asset",
+            "--project",
+            "p.formora",
+            "--input",
+            &poly_asset
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            "poly_e",
+            "--kind",
+            "mesh",
+            "--mesh",
+            "poly_m"
+        ])
+        .0,
+        0
+    );
+
+    // measure.bounds: default (all visible), empty geometry, empty ids, unknown id
+    let (code, all_bounds) = dir.run(&["measure", "bounds", "--project", "p.formora"]);
+    assert_eq!(code, 0, "{all_bounds}");
+    assert!(all_bounds["result"]["min"].is_array());
+    let (code, emp_bounds) = dir.run(&[
+        "measure",
+        "bounds",
+        "--project",
+        "p.formora",
+        "--ids",
+        "emp",
+    ]);
+    assert_eq!(code, 0, "{emp_bounds}");
+    assert_eq!(emp_bounds["result"]["min"], Value::Null);
+    let (code, err) = dir.run(&[
+        "ops",
+        "run",
+        "measure.bounds",
+        "--project",
+        "p.formora",
+        "--input",
+        "{\"ids\":[]}",
+    ]);
+    assert_eq!(code, 1);
+    assert_eq!(err["error"]["code"], "input.invalid");
+    let (code, err) = dir.run(&[
+        "measure",
+        "bounds",
+        "--project",
+        "p.formora",
+        "--ids",
+        "ghost",
+    ]);
+    assert_eq!(code, 1);
+    assert_eq!(err["error"]["code"], "entity.not_found");
+
+    // measure.distance: reversed bounds, overlapping bounds (0), and all error paths
+    let (code, rev_dist) = dir.run(&[
+        "measure",
+        "distance",
+        "--project",
+        "p.formora",
+        "--from",
+        "b",
+        "--to",
+        "a",
+        "--mode",
+        "bounds",
+    ]);
+    assert_eq!(code, 0, "{rev_dist}");
+    assert_close(
+        rev_dist["result"]["distance"].as_f64().unwrap(),
+        3.0,
+        1e-9,
+        "rev bounds",
+    );
+    let (code, overlap_dist) = dir.run(&[
+        "measure",
+        "distance",
+        "--project",
+        "p.formora",
+        "--from",
+        "a",
+        "--to",
+        "c",
+        "--mode",
+        "bounds",
+    ]);
+    assert_eq!(code, 0, "{overlap_dist}");
+    assert_close(
+        overlap_dist["result"]["distance"].as_f64().unwrap(),
+        0.0,
+        1e-9,
+        "overlap bounds",
+    );
+
+    for (input, expected) in [
+        (
+            json!({"points": [[0,0,0],[1,0,0]], "from": "a"}),
+            "input.invalid",
+        ),
+        (json!({}), "input.invalid"),
+        (json!({"from": "a"}), "input.invalid"),
+        (json!({"from": "ghost", "to": "a"}), "entity.not_found"),
+        (
+            json!({"from": "ghost", "to": "a", "mode": "bounds"}),
+            "entity.not_found",
+        ),
+        (
+            json!({"from": "emp", "to": "a", "mode": "bounds"}),
+            "input.invalid",
+        ),
+    ] {
+        let s = input.to_string();
+        let (code, err) = dir.run(&[
+            "ops",
+            "run",
+            "measure.distance",
+            "--project",
+            "p.formora",
+            "--input",
+            &s,
+        ]);
+        assert_eq!(code, 1, "{input}: {err}");
+        assert_eq!(err["error"]["code"], expected, "{input}: {err}");
+    }
+
+    // measure.angle: axis y & z, and all error paths
+    for axis in ["y", "z"] {
+        let (code, ang) = dir.run(&[
+            "measure",
+            "angle",
+            "--project",
+            "p.formora",
+            "--from",
+            "a",
+            "--to",
+            "b",
+            "--axis",
+            axis,
+        ]);
+        assert_eq!(code, 0, "{ang}");
+        assert_close(ang["result"]["degrees"].as_f64().unwrap(), 0.0, 1e-9, axis);
+    }
+    for (input, expected) in [
+        (
+            json!({"points": [[1,0,0],[0,0,0],[0,1,0]], "from": "a"}),
+            "input.invalid",
+        ),
+        (json!({}), "input.invalid"),
+        (json!({"from": "a"}), "input.invalid"),
+        (json!({"from": "ghost", "to": "a"}), "entity.not_found"),
+        (json!({"from": "a", "to": "ghost"}), "entity.not_found"),
+        (
+            json!({"points": [[0,0,0],[0,0,0],[1,0,0]]}),
+            "input.invalid",
+        ),
+        (
+            json!({"points": [[1,0,0],[0,0,0],[0,0,0]]}),
+            "input.invalid",
+        ),
+    ] {
+        let s = input.to_string();
+        let (code, err) = dir.run(&[
+            "ops",
+            "run",
+            "measure.angle",
+            "--project",
+            "p.formora",
+            "--input",
+            &s,
+        ]);
+        assert_eq!(code, 1, "{input}: {err}");
+        assert_eq!(err["error"]["code"], expected, "{input}: {err}");
+    }
+
+    // measure.mesh: omitted ids, instance, polygon mesh, empty skipped, error paths
+    let (code, all_mesh) = dir.run(&["measure", "mesh", "--project", "p.formora"]);
+    assert_eq!(code, 0, "{all_mesh}");
+    assert!(all_mesh["result"]["area"].as_f64().unwrap() > 0.0);
+    let (code, inst_mesh) =
+        dir.run(&["measure", "mesh", "--project", "p.formora", "--ids", "inst"]);
+    assert_eq!(code, 0, "{inst_mesh}");
+    assert_close(
+        inst_mesh["result"]["volume"].as_f64().unwrap(),
+        8.0,
+        1e-9,
+        "instance vol",
+    );
+    let (code, poly_mesh) = dir.run(&[
+        "measure",
+        "mesh",
+        "--project",
+        "p.formora",
+        "--ids",
+        "poly_e",
+    ]);
+    assert_eq!(code, 0, "{poly_mesh}");
+    assert_close(
+        poly_mesh["result"]["area"].as_f64().unwrap(),
+        4.0,
+        1e-9,
+        "poly area",
+    );
+    assert_eq!(poly_mesh["result"]["edges"], 5);
+    let (code, emp_mesh) = dir.run(&["measure", "mesh", "--project", "p.formora", "--ids", "emp"]);
+    assert_eq!(code, 0, "{emp_mesh}");
+    assert_eq!(emp_mesh["result"]["closed"], false);
+    let (code, err) = dir.run(&[
+        "ops",
+        "run",
+        "measure.mesh",
+        "--project",
+        "p.formora",
+        "--input",
+        "{\"ids\":[]}",
+    ]);
+    assert_eq!(code, 1);
+    assert_eq!(err["error"]["code"], "input.invalid");
+    let (code, err) = dir.run(&[
+        "measure",
+        "mesh",
+        "--project",
+        "p.formora",
+        "--ids",
+        "ghost",
+    ]);
+    assert_eq!(code, 1);
+    assert_eq!(err["error"]["code"], "entity.not_found");
+}
+
+#[test]
+fn validate_edge_cases_broken_refs_polygons_budgets_and_truncation() {
+    let dir = TestDir::new();
+
+    // 1. All broken_reference variants in one project
+    dir.init_project("refs.formora");
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "refs.formora",
+            "--id",
+            "box",
+            "--kind",
+            "cube"
+        ])
+        .0,
+        0
+    );
+    let mesh_input = json!({
+        "mesh": "m1",
+        "asset": {
+            "vertices": {"v0": [0,0,0], "v1": [1,0,0], "v2": [0,1,0]},
+            "triangles": {"t0": {"vertices": ["v0","v1","v2"], "uv_layers": {}, "corner_normals": null, "material_slot": 0}},
+            "material_slots": ["mat_ok"]
+        }
+    })
+    .to_string();
+    assert_eq!(
+        dir.run(&[
+            "material",
+            "set",
+            "--project",
+            "refs.formora",
+            "--id",
+            "mat_ok",
+            "--base-color",
+            "1,1,1,1",
+            "--roughness",
+            "0.5",
+            "--metallic",
+            "0"
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "ops",
+            "run",
+            "mesh.set_asset",
+            "--project",
+            "refs.formora",
+            "--input",
+            &mesh_input
+        ])
+        .0,
+        0
+    );
+    let doc_path = dir.path("refs.formora/project.json");
+    let mut raw: Value = serde_json::from_slice(&std::fs::read(&doc_path).unwrap()).unwrap();
+    raw["active_camera"] = json!("missing_cam");
+    raw["entities"]["box"]["content"]["material"] = json!("missing_mat");
+    raw["entities"]["bad_mesh"] = json!({
+        "name": "bad_mesh", "parent": null,
+        "transform": {"translation": [0,0,0], "rotation": [0,0,0,1], "scale": [1,1,1]},
+        "content": {"kind": "mesh", "geometry": {"kind": "asset", "id": "missing_mesh"}, "material": null}
+    });
+    raw["entities"]["bad_inst"] = json!({
+        "name": "bad_inst", "parent": null,
+        "transform": {"translation": [0,0,0], "rotation": [0,0,0,1], "scale": [1,1,1]},
+        "content": {"kind": "instance", "collection": "missing_col"}
+    });
+    raw["collections"] = json!({"c1": {"entities": ["missing_ent"], "visible": true}});
+    raw["doors"] = json!({"d1": {
+        "entity": "missing_door_ent",
+        "closed_rotation": [0,0,0,1], "open_rotation": [0,0,0,1],
+        "duration_seconds": 1.0, "progress": 0.0, "target_open": false
+    }});
+    raw["annotations"] = json!([{"text": "hi", "entity": "missing_ann_ent", "position": [0,0,0]}]);
+    raw["materials"] = json!({}); // makes mesh m1's material_slot[0] ("mat_ok") broken!
+    std::fs::write(&doc_path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+
+    let (code, doc) = dir.run(&["validate", "--project", "refs.formora"]);
+    assert_eq!(code, 2, "{doc}");
+    let problems = doc["result"]["problems"].as_array().unwrap();
+    assert!(problems.len() >= 8, "expected >= 8 broken refs: {doc}");
+    assert!(problems.iter().all(|p| p["code"] == "broken_reference"));
+
+    // 2. Polygons: degenerate polygon, polygon UV overlap, and max_vertices / max_entities budgets
+    dir.init_project("poly.formora");
+    let poly_input = json!({
+        "mesh": "pm",
+        "asset": {
+            "vertices": {
+                "v0": [0,0,0], "v1": [1,0,0], "v2": [1,1,0], "v3": [0,1,0],
+                "v4": [2,0,0], "v5": [3,0,0], "v6": [3,1,0], "v7": [2,1,0],
+                "d0": [0,0,2], "d1": [1,0,2], "d2": [2,0,2], "d3": [3,0,2]
+            },
+            "triangles": {},
+            "edges": {
+                "e0": ["v0","v1"], "e1": ["v1","v2"], "e2": ["v2","v3"], "e3": ["v3","v0"],
+                "e4": ["v4","v5"], "e5": ["v5","v6"], "e6": ["v6","v7"], "e7": ["v7","v4"],
+                "e8": ["d0","d1"], "e9": ["d1","d2"], "e10": ["d2","d3"], "e11": ["d3","d0"]
+            },
+            "polygons": {
+                "p0": {
+                    "vertices": ["v0","v1","v2","v3"],
+                    "uv_layers": {"uv0": [[0.0,0.0],[1.0,0.0],[1.0,1.0],[0.0,1.0]]},
+                    "corner_normals": null, "normal": null, "smooth": false, "material_slot": null
+                },
+                "p1": {
+                    "vertices": ["v4","v5","v6","v7"],
+                    "uv_layers": {"uv0": [[0.2,0.2],[0.9,0.2],[0.9,0.9],[0.2,0.9]]},
+                    "corner_normals": null, "normal": null, "smooth": false, "material_slot": null
+                },
+                "p_deg": {
+                    "vertices": ["d0","d1","d2","d3"],
+                    "uv_layers": {"uv0": [[2.0,2.0],[3.0,2.0],[3.0,3.0],[2.0,3.0]]},
+                    "corner_normals": null, "normal": null, "smooth": false, "material_slot": null
+                }
+            },
+            "uv_layout": {"layers": ["uv0"], "active": "uv0"},
+            "material_slots": []
+        }
+    })
+    .to_string();
+    let (c, d) = dir.run(&[
+        "ops",
+        "run",
+        "mesh.set_asset",
+        "--project",
+        "poly.formora",
+        "--input",
+        &poly_input,
+    ]);
+    assert_eq!(c, 0, "{d}");
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "poly.formora",
+            "--id",
+            "pe",
+            "--kind",
+            "mesh",
+            "--mesh",
+            "pm"
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "poly.formora",
+            "--id",
+            "pl",
+            "--kind",
+            "plane"
+        ])
+        .0,
+        0
+    );
+    let (code, doc) = dir.run(&[
+        "validate",
+        "--project",
+        "poly.formora",
+        "--max-vertices",
+        "1",
+        "--max-entities",
+        "1",
+    ]);
+    assert_eq!(code, 2, "{doc}");
+    let codes: Vec<&str> = doc["result"]["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["code"].as_str().unwrap())
+        .collect();
+    assert!(codes.contains(&"degenerate_triangle"), "{doc}");
+    assert!(codes.contains(&"uv_overlap"), "{doc}");
+    assert!(codes.contains(&"budget_exceeded"), "{doc}");
+
+    // 3. Truncation at 1000 problems
+    dir.init_project("trunc.formora");
+    let mut verts = BTreeMap::new();
+    let mut tris = BTreeMap::new();
+    for i in 0..1005 {
+        let a = format!("a{i:04}");
+        let b = format!("b{i:04}");
+        let c = format!("c{i:04}");
+        let y = i as f64;
+        verts.insert(a.clone(), [0.0, y, 0.0]);
+        verts.insert(b.clone(), [1.0, y, 0.0]);
+        verts.insert(c.clone(), [2.0, y, 0.0]);
+        tris.insert(
+            format!("t{i:04}"),
+            json!({"vertices": [a, b, c], "uv_layers": {}, "corner_normals": null, "material_slot": null}),
+        );
+    }
+    let trunc_input = json!({
+        "mesh": "many",
+        "asset": {"vertices": verts, "triangles": tris, "material_slots": []}
+    })
+    .to_string();
+    assert_eq!(
+        dir.run(&[
+            "ops",
+            "run",
+            "mesh.set_asset",
+            "--project",
+            "trunc.formora",
+            "--input",
+            &trunc_input
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "trunc.formora",
+            "--id",
+            "e",
+            "--kind",
+            "mesh",
+            "--mesh",
+            "many"
+        ])
+        .0,
+        0
+    );
+    let (code, doc) = dir.run(&["validate", "--project", "trunc.formora"]);
+    assert_eq!(code, 2, "{doc}");
+    assert_eq!(doc["result"]["truncated"], true);
+    assert_eq!(doc["result"]["total"], 1005);
+    assert_eq!(doc["result"]["problems"].as_array().unwrap().len(), 1000);
+}
+
+#[test]
+fn diff_revisions_across_undo_and_redo() {
+    let dir = TestDir::new();
+    dir.init_project("p.formora");
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            "a",
+            "--kind",
+            "cube"
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            "b",
+            "--kind",
+            "cube"
+        ])
+        .0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "set-transform",
+            "--project",
+            "p.formora",
+            "--id",
+            "a",
+            "--translation",
+            "2,0,0"
+        ])
+        .0,
+        0
+    );
+    // Undo rev 3 -> now at rev 4 (state of rev 2), redo stack has rev 3
+    assert_eq!(dir.run(&["undo", "--project", "p.formora"]).0, 0);
+
+    // rev 4 vs rev 2 -> identical (exit 0)
+    let (code, same) = dir.run(&[
+        "diff",
+        "revisions",
+        "--project",
+        "p.formora",
+        "--from",
+        "4",
+        "--to",
+        "2",
+    ]);
+    assert_eq!(code, 0, "{same}");
+    assert_eq!(same["result"]["passed"], true);
+
+    // rev 0 vs rev 3 (walks undo to 0, and redo to 3!) -> exit 2
+    let (code, diff) = dir.run(&[
+        "diff",
+        "revisions",
+        "--project",
+        "p.formora",
+        "--from",
+        "0",
+        "--to",
+        "3",
+    ]);
+    assert_eq!(code, 2, "{diff}");
+    assert_eq!(diff["result"]["passed"], false);
+    assert_eq!(
+        diff["result"]["changes"]["entities"]["added"],
+        json!(["a", "b"])
+    );
 }

@@ -962,6 +962,7 @@ fn these_aliases_have_a_target() {
         ("redo", "history.redo"),
         ("serve", "serve.run"),
         ("undo", "history.undo"),
+        ("validate", "validate.run"),
     ];
     assert_eq!(registry.aliases(), expected);
     let text = reference(&registry);
@@ -987,9 +988,10 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 5] = [
+const WARNINGS: [&str; 6] = [
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
+    "mesh.not_closed",
     "mesh.self_intersecting_polygon",
     "usd.corner_colors_not_shaded",
     "usd.ignored",
@@ -1480,6 +1482,34 @@ fn call_failures(table: &mut Table) {
     );
     #[cfg(not(unix))]
     table.0.insert("serve.address_in_use".into());
+    // Feedback tool error codes: history.unavailable, image.invalid, image.size_mismatch.
+    table.run(
+        "history.unavailable",
+        &room,
+        "diff.revisions",
+        &json!({"from": 0, "to": 99}),
+    );
+    table.run(
+        "image.invalid",
+        &room,
+        "diff.images",
+        &json!({"a": "absent.png", "b": "texture/four-colors.png"}),
+    );
+    let mut one_px = Vec::new();
+    let mut enc = png::Encoder::new(&mut one_px, 1, 1);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header()
+        .unwrap()
+        .write_image_data(&[0, 0, 0, 255])
+        .unwrap();
+    room.write("one_px.png", one_px);
+    table.run(
+        "image.size_mismatch",
+        &room,
+        "diff.images",
+        &json!({"a": "texture/four-colors.png", "b": "one_px.png"}),
+    );
 }
 
 #[test]

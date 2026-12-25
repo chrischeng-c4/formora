@@ -430,6 +430,59 @@ impl Folder {
         Ok((scene, history, operations))
     }
 
+    /// Reconstructs the document at `target` revision by walking saved undo/redo steps.
+    pub(crate) fn revision_document(&self, target: u64, path: &str) -> Result<Value> {
+        let current = document::of(&self.scene);
+        if target == self.scene.revision {
+            return Ok(current);
+        }
+        let history = self.history();
+        if let Some(last_entry) = history.undo.last() {
+            if let Some(last_step) = self.step(last_entry) {
+                if last_step.revision == target {
+                    return Ok(current);
+                }
+            }
+        }
+        let mut doc = current.clone();
+        let mut idx = history.undo.len();
+        while idx > 0 {
+            idx -= 1;
+            let Some(step) = self.step(&history.undo[idx]) else {
+                break;
+            };
+            if step.apply(&mut doc, Direction::Undo).is_none() {
+                break;
+            }
+            let prev_rev = if idx > 0 {
+                match self.step(&history.undo[idx - 1]) {
+                    Some(prev) => prev.revision,
+                    None => step.revision.saturating_sub(1),
+                }
+            } else {
+                step.revision.saturating_sub(1)
+            };
+            if prev_rev == target {
+                return Ok(doc);
+            }
+        }
+        let mut doc = current;
+        for entry in history.redo.iter().rev() {
+            let Some(step) = self.step(entry) else {
+                break;
+            };
+            if step.apply(&mut doc, Direction::Redo).is_none() {
+                break;
+            }
+            if step.revision == target {
+                return Ok(doc);
+            }
+        }
+        let message = format!("revision {target} is not in the project history");
+        Err(Error::new(Code::HistoryUnavailable, path, message)
+            .hint("history.list shows the available revisions"))
+    }
+
     /// Saves what a call changed, if anything.
     fn finish(
         &self,
