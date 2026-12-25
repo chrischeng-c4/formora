@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::SystemTime;
 
@@ -811,6 +811,7 @@ pub fn serve_unix_with_stop(
     threads: usize,
     stop: Arc<AtomicBool>,
 ) -> Result<Served> {
+    use std::sync::atomic::AtomicUsize;
     use std::time::Duration;
 
     let threads = threads.clamp(1, MAX_THREADS);
