@@ -278,6 +278,34 @@ fn matrix_every_registered_operation_describe_help_ops_run_and_cli_flags() {
                 (ws.run(&args), project)
             };
 
+            // Never open an OS window in automated tests (AGENTS.md Rule 6).
+            // Exercise play.window's CLI discovery, alias, flag validation, and dry-run headlessly.
+            if name == "play.window" {
+                let p_dir = ws.init_project(&format!("op{op_idx}-ex{ex_idx}-play.formora"));
+                let p_str = p_dir.to_str().unwrap();
+
+                let alias_help = ws.run_str(&["play", "--help"]);
+                assert_eq!(alias_help.status.code(), Some(0));
+                let help_text = String::from_utf8_lossy(&alias_help.stdout);
+                assert!(help_text.contains("--window"), "{help_text}");
+                assert!(help_text.contains("--record"), "{help_text}");
+
+                let missing = ws.run_str(&["play", "--project", p_str]);
+                assert_eq!(missing.status.code(), Some(1));
+                let missing_json = json_out(&missing);
+                assert_eq!(missing_json["operation"], "play.window");
+                assert_eq!(missing_json["error"]["code"], "input.invalid");
+
+                let dry = ws.run_str(&["play", "--project", p_str, "--window", "--dry-run"]);
+                assert_eq!(dry.status.code(), Some(1));
+                let dry_json = json_out(&dry);
+                assert_eq!(dry_json["operation"], "play.window");
+                assert_eq!(dry_json["error"]["code"], "input.unsupported");
+
+                ran_examples += 1;
+                continue;
+            }
+
             let (ops_out, ops_proj) = run_once("ops", false);
             if name == "serve.run" {
                 assert_eq!(
