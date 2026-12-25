@@ -1946,3 +1946,54 @@ fn validate_checks_mesh_and_budget_even_with_broken_reference() {
     assert!(codes.contains(&"inverted_normals"), "{doc}");
     assert!(codes.contains(&"budget_exceeded"), "{doc}");
 }
+
+#[test]
+fn validate_invalid_mesh_asset_does_not_panic() {
+    use sha2::{Digest, Sha256};
+
+    let dir = TestDir::new();
+    dir.init_project("badmesh.formora");
+    // Build a syntactically valid MeshAsset JSON whose triangle references a missing vertex ID.
+    let bad_asset = json!({
+        "vertices": {"v0": [0.0, 0.0, 0.0], "v1": [1.0, 0.0, 0.0]},
+        "triangles": {
+            "t0": {
+                "vertices": ["v0", "v1", "v_missing"],
+                "uv_layers": {},
+                "corner_normals": null,
+                "material_slot": null
+            }
+        },
+        "material_slots": []
+    });
+    let bytes = serde_json::to_vec(&bad_asset).unwrap();
+    let hash = format!("{:x}", Sha256::digest(&bytes));
+    let assets_dir = dir.path("badmesh.formora/assets");
+    std::fs::create_dir_all(&assets_dir).unwrap();
+    std::fs::write(assets_dir.join(&hash), &bytes).unwrap();
+
+    let doc_path = dir.path("badmesh.formora/project.json");
+    let mut raw: Value = serde_json::from_slice(&std::fs::read(&doc_path).unwrap()).unwrap();
+    raw["mesh_assets"] = json!({"m_bad": {"asset": hash}});
+    raw["entities"] = json!({
+        "e_bad": {
+            "name": "e_bad",
+            "parent": null,
+            "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0]},
+            "content": {"kind": "mesh", "geometry": {"kind": "asset", "id": "m_bad"}, "material": null}
+        }
+    });
+    std::fs::write(&doc_path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+
+    let (code, doc) = dir.run(&["validate", "--project", "badmesh.formora"]);
+    assert_eq!(code, 2, "{doc}");
+    assert_eq!(doc["ok"], true);
+    assert_eq!(doc["result"]["passed"], false);
+    let problems = doc["result"]["problems"].as_array().unwrap();
+    assert!(
+        problems.iter().any(|p| p["code"] == "broken_reference"
+            && p["entity"] == "e_bad"
+            && p["element"] == "mesh:m_bad"),
+        "expected broken_reference for e_bad / mesh:m_bad: {doc}"
+    );
+}
