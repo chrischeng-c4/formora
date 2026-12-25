@@ -442,8 +442,10 @@ mod tests {
     fn to_bytes_matches_sorted_json_value_for_all_field_combinations() {
         // 1. Default empty mesh
         let empty = MeshAsset::default();
-        assert_eq!(to_bytes(&empty), reference_to_bytes(&empty));
-        assert_eq!(from_bytes(&to_bytes(&empty)).unwrap(), empty);
+        assert_eq!(legacy_to_bytes(&empty), reference_to_bytes(&empty));
+        let empty_bin = to_bytes(&empty);
+        assert!(empty_bin.starts_with(FORMESH_MAGIC));
+        assert_eq!(from_bytes(&empty_bin).unwrap(), empty);
 
         // 2. Minimal triangle and polygon (optional fields None / false / empty / zero)
         let mut minimal = MeshAsset::default();
@@ -474,8 +476,11 @@ mod tests {
         );
         minimal.material_slots.push(None);
         minimal.active_material_index = 0;
-        assert_eq!(to_bytes(&minimal), reference_to_bytes(&minimal));
-        assert_eq!(from_bytes(&to_bytes(&minimal)).unwrap(), minimal);
+        // `p0` has no stored edges, so `to_bytes` falls back to canonical sorted JSON.
+        assert_eq!(legacy_to_bytes(&minimal), reference_to_bytes(&minimal));
+        let minimal_bin = to_bytes(&minimal);
+        assert_eq!(minimal_bin, reference_to_bytes(&minimal));
+        assert_eq!(from_bytes(&minimal_bin).unwrap(), minimal);
 
         // 3. Fully populated mesh exercising every field and skip_serializing_if branch
         let mut full = MeshAsset::default();
@@ -576,6 +581,9 @@ mod tests {
             triangles: Named(BTreeMap::from([("id".into(), Named(attr_t))])),
         });
 
+        // `full` and `alt` omit edge `vc-va` and some attribute entries, so `to_bytes` falls back
+        // to canonical sorted JSON while valid meshes use `FORMESH\0` / `FORASST\0`.
+        assert_eq!(legacy_to_bytes(&full), reference_to_bytes(&full));
         let bytes = to_bytes(&full);
         assert_eq!(bytes, reference_to_bytes(&full));
         assert_eq!(from_bytes(&bytes).unwrap(), full);
@@ -585,6 +593,7 @@ mod tests {
         alt.editing.as_mut().unwrap().preview = true;
         alt.recipe.as_mut().unwrap().creation_frame = None;
         alt.uv_layout.as_mut().unwrap().active = None;
+        assert_eq!(legacy_to_bytes(&alt), reference_to_bytes(&alt));
         let alt_bytes = to_bytes(&alt);
         assert_eq!(alt_bytes, reference_to_bytes(&alt));
         assert_eq!(from_bytes(&alt_bytes).unwrap(), alt);
@@ -595,7 +604,9 @@ mod tests {
         let mesh = grid_mesh(60);
         assert_eq!(mesh.triangles.len(), 3600);
         let expected = reference_to_bytes(&mesh);
-        let actual = to_bytes(&mesh);
-        assert_eq!(actual, expected);
+        assert_eq!(legacy_to_bytes(&mesh), expected);
+        let binary = to_bytes(&mesh);
+        assert!(binary.starts_with(FORMESH_MAGIC));
+        assert_eq!(from_bytes(&binary).unwrap(), mesh);
     }
 }
