@@ -243,6 +243,10 @@ fn the_registry_has_no_mistakes() {
 fn run_example(operation: &Operation, index: usize) -> bool {
     let name = operation.name();
     let example = &operation.examples()[index];
+    if name == "play.window" {
+        assert_eq!(check(&operation.input_schema(), &example.input), Ok(()));
+        return false;
+    }
     let workspace = Workspace::empty();
     for step in &example.after {
         workspace.run(&step.operation, NEW, &step.input);
@@ -257,9 +261,6 @@ fn run_example(operation: &Operation, index: usize) -> bool {
     }
     let before = workspace.stored(NEW);
     let output = workspace.formora(&arguments, example.input.to_string().as_bytes());
-    if name == "play.window" {
-        return false;
-    }
     if name == "serve.run" {
         assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
         assert!(output.stdout.is_empty(), "{name}: {output:?}");
