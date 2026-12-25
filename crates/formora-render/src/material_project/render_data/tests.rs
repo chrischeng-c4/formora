@@ -310,3 +310,17 @@ fn original_crate_and_survivor_keep_bound_and_solid_native_materials() {
         assert_eq!(project.resource_bytes("four-colors.png"), Some(PNG));
     }
 }
+
+#[test]
+fn empty_geometry_is_rejected_before_upload() {
+    let mut project = original();
+    // Keep project valid while swapping in a scene containing zero triangles/polygons.
+    let mut source: Value = serde_json::from_slice(SOURCE).unwrap();
+    source["mesh_assets"]["mesh_mesh"]["polygons"] = json!({});
+    source["mesh_assets"]["mesh_mesh"]["triangles"] = json!({});
+    source["mesh_assets"]["mesh_mesh"]["edges"] = json!({});
+    source["mesh_assets"]["mesh_mesh"]["vertices"] = json!({});
+    project.scene = serde_json::from_value(source).unwrap();
+    let err = RenderScene::from_project(&project).err().unwrap();
+    assert_eq!(err.code, "empty_geometry");
+}

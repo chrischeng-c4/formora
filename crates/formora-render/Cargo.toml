@@ -29,6 +29,7 @@ winit = { workspace = true, optional = true }
 
 [dev-dependencies]
 naga.workspace = true
+wgpu = { workspace = true, features = ["noop"] }
 
 [lints]
 workspace = true

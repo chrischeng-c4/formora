@@ -621,3 +621,247 @@ fn frozen_schema_bundle_matches_the_implemented_contract() {
     .unwrap();
     assert_eq!(schemas(), frozen);
 }
+
+#[test]
+fn validate_and_storage_cover_remaining_rejection_paths() {
+    // Invalid expected project hash
+    code(
+        validate_bytes(PROJECT, "not-a-hash", &files()),
+        ErrorCode::InvalidRequest,
+    );
+    // Empty/duplicate roots
+    code(
+        changed(|_| {}, |p| p["roots"] = json!([])),
+        ErrorCode::InvalidProject,
+    );
+    code(
+        changed(|_| {}, |p| p["roots"] = json!(["uv_panel", "uv_panel"])),
+        ErrorCode::InvalidProject,
+    );
+    // Empty images / bindings
+    code(
+        changed(|_| {}, |p| p["images"] = json!({})),
+        ErrorCode::InvalidBinding,
+    );
+    code(
+        changed(|_| {}, |p| p["bindings"] = json!({})),
+        ErrorCode::InvalidBinding,
+    );
+    // Resource path acting as both file and directory prefix
+    code(
+        changed(
+            |_| {},
+            |p| {
+                p["scene"]["path"] = json!("asset");
+                p["images"]["four"]["path"] = json!("asset/four.png");
+            },
+        ),
+        ErrorCode::InvalidPath,
+    );
+    // Missing scene resource
+    let mut no_scene = files();
+    no_scene.remove("uv_panel.scene.json");
+    code(
+        validate_bytes(PROJECT, &sha256(PROJECT), &no_scene),
+        ErrorCode::SceneMissing,
+    );
+    // Unexpected extra resource
+    let mut extra_file = files();
+    extra_file.insert("stray.bin".into(), b"extra".to_vec());
+    code(
+        validate_bytes(PROJECT, &sha256(PROJECT), &extra_file),
+        ErrorCode::ClosureMismatch,
+    );
+    // Binding references unknown material
+    code(
+        changed(
+            |_| {},
+            |p| p["bindings"]["ghost"] = p["bindings"]["fixture_white"].clone(),
+        ),
+        ErrorCode::InvalidBinding,
+    );
+    // Missing mesh asset in check_bindings (before scene.validate())
+    code(
+        changed(|s| s["mesh_assets"] = json!({}), |_| {}),
+        ErrorCode::InvalidBinding,
+    );
+    // Entity material = None uses polygon material_slot fallback
+    let with_slot = changed(
+        |s| {
+            s["entities"]["mesh"]["content"]["material"] = Value::Null;
+            s["mesh_assets"]["mesh_mesh"]["material_slots"] = json!(["fixture_white"]);
+            for f in s["mesh_assets"]["mesh_mesh"]["polygons"]
+                .as_object_mut()
+                .unwrap()
+                .values_mut()
+            {
+                f["material_slot"] = json!(0);
+            }
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert!(with_slot.samples(&[query([0.25, 0.25])]).is_ok());
+
+    // Unsupported entity kind (cube primitive instead of asset mesh)
+    code(
+        changed(
+            |s| {
+                s["entities"]["cube"] = json!({
+                    "name": "cube",
+                    "parent": null,
+                    "transform": {"translation":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
+                    "content": {"kind":"mesh","geometry":{"kind":"cube","size":[1,1,1]},"material":null}
+                });
+            },
+            |p| p["roots"] = json!(["uv_panel", "cube"]),
+        ),
+        ErrorCode::UnsupportedSceneState,
+    );
+    // Parent/child hierarchy traversal in check_closure
+    let with_child = changed(
+        |s| {
+            s["entities"]["root"] = json!({
+                "name": "root",
+                "parent": null,
+                "transform": {"translation":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
+                "content": {"kind":"empty"}
+            });
+            s["entities"]["uv_panel"]["parent"] = json!("root");
+        },
+        |p| p["roots"] = json!(["root"]),
+    )
+    .unwrap();
+    assert_eq!(with_child.inspect().entities, 3);
+    // Sample on empty entity fails cleanly
+    let err = with_child
+        .samples(&[Query {
+            entity: "root".into(),
+            face: Face::Polygon { id: "p0001".into() },
+            uv: [0.5, 0.5],
+        }])
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidSample);
+    // Sample on missing triangle fails cleanly
+    let err = with_child
+        .samples(&[Query {
+            entity: "mesh".into(),
+            face: Face::Triangle { id: "t0".into() },
+            uv: [0.5, 0.5],
+        }])
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidSample);
+
+    // Storage edge cases: empty output, directory project, non-dir parent component
+    let dir = std::env::temp_dir().join(format!(
+        "formora-matproj-storage-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    match import(ImportRequest {
+        project: dir.join("project.json"),
+        expected_project_sha256: "0".repeat(64),
+        output: std::path::PathBuf::new(),
+    }) {
+        Receipt::Failure(e) => assert_eq!(e.code, ErrorCode::InvalidRequest),
+        _ => panic!(),
+    }
+    let dir_project = dir.join("dir_project");
+    std::fs::create_dir(&dir_project).unwrap();
+    match load(&InspectRequest {
+        project: dir_project,
+        expected_project_sha256: "0".repeat(64),
+    }) {
+        Err(e) => assert_eq!(e.code, ErrorCode::InvalidPath),
+        Ok(_) => panic!(),
+    }
+    // Non-directory component in resource path -> NotADirectory (IoError) or InvalidPath
+    let mut p_nested: Value = serde_json::from_slice(PROJECT).unwrap();
+    p_nested["images"]["four"]["path"] = json!("file_not_dir/four.png");
+    let p_nested_bytes = serde_json::to_vec(&p_nested).unwrap();
+    std::fs::write(dir.join("project.json"), &p_nested_bytes).unwrap();
+    std::fs::write(dir.join("uv_panel.scene.json"), SOURCE).unwrap();
+    std::fs::write(dir.join("file_not_dir"), b"regular file").unwrap();
+    match load(&InspectRequest {
+        project: dir.join("project.json"),
+        expected_project_sha256: sha256(&p_nested_bytes),
+    }) {
+        Err(e) => assert_eq!(e.code, ErrorCode::InvalidPath),
+        Ok(_) => panic!(),
+    }
+    // Parent component missing vs regular file on second segment triggers IoError (ENOTDIR)
+    p_nested["images"]["four"]["path"] = json!("file_not_dir/sub/four.png");
+    let p_nested_bytes = serde_json::to_vec(&p_nested).unwrap();
+    std::fs::write(dir.join("project.json"), &p_nested_bytes).unwrap();
+    match load(&InspectRequest {
+        project: dir.join("project.json"),
+        expected_project_sha256: sha256(&p_nested_bytes),
+    }) {
+        Err(e) => assert!(matches!(
+            e.code,
+            ErrorCode::InvalidPath | ErrorCode::IoError
+        )),
+        Ok(_) => panic!(),
+    }
+    // Non-directory project parent triggers ENOTDIR (IoError) on Unix and
+    // ERROR_PATH_NOT_FOUND (ProjectMissing) on Windows.
+    match load(&InspectRequest {
+        project: dir.join("file_not_dir/project.json"),
+        expected_project_sha256: "0".repeat(64),
+    }) {
+        Err(e) => {
+            #[cfg(unix)]
+            assert_eq!(e.code, ErrorCode::IoError);
+            #[cfg(not(unix))]
+            assert_eq!(e.code, ErrorCode::ProjectMissing);
+        }
+        Ok(_) => panic!(),
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = dir.join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::write(locked.join("four.png"), PNG).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let mut p_locked: Value = serde_json::from_slice(PROJECT).unwrap();
+        p_locked["images"]["four"]["path"] = json!("locked/four.png");
+        let p_locked_bytes = serde_json::to_vec(&p_locked).unwrap();
+        std::fs::write(dir.join("project.json"), &p_locked_bytes).unwrap();
+        let res = load(&InspectRequest {
+            project: dir.join("project.json"),
+            expected_project_sha256: sha256(&p_locked_bytes),
+        });
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(res.is_err());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn png_header_size_overflow_is_rejected_without_allocation() {
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = u32::MAX;
+        for byte in data {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+            }
+        }
+        !crc
+    }
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&u32::MAX.to_be_bytes());
+    ihdr.extend_from_slice(&u32::MAX.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (kind, data) in [(b"IHDR", ihdr.as_slice()), (b"IEND", &[])] {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let mut body = kind.to_vec();
+        body.extend_from_slice(data);
+        out.extend_from_slice(&body);
+        out.extend_from_slice(&crc32(&body).to_be_bytes());
+    }
+    assert!(image::Image::decode(&out).is_err());
+}

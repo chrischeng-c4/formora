@@ -631,3 +631,228 @@ fn an_output_that_is_not_a_regular_file_is_refused() {
         assert!(error.contains("not a regular file"), "{error}");
     }
 }
+
+fn encode_png(color: png::ColorType, width: u32, height: u32, data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(color);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(data).unwrap();
+    writer.finish().unwrap();
+    out
+}
+
+#[test]
+fn header_length_below_twelve_and_extra_chunks_are_handled() {
+    let mut short = b"glTF".to_vec();
+    short.extend_from_slice(&2u32.to_le_bytes());
+    short.extend_from_slice(&8u32.to_le_bytes());
+    expect_error(&short, "Invalid GLB length header");
+
+    let (gltf, bin) = triangle();
+    let mut text = serde_json::to_vec(&gltf).unwrap();
+    while text.len() % 4 != 0 {
+        text.push(b' ');
+    }
+    let bytes = container(&[
+        (JSON_CHUNK, &text),
+        (0x1234_5678, &[0; 4]),
+        (BIN_CHUNK, &bin),
+    ]);
+    assert_eq!(load_glb_bytes(&bytes).unwrap().triangle_count, 1);
+}
+
+#[test]
+fn materials_alpha_modes_non_finite_factors_and_samplers() {
+    let (mut gltf, mut bin) = triangle();
+    let rgb = encode_png(png::ColorType::Rgb, 2, 2, &[12; 12]);
+    let gray = encode_png(png::ColorType::Grayscale, 2, 2, &[200; 4]);
+    let ga = encode_png(
+        png::ColorType::GrayscaleAlpha,
+        2,
+        2,
+        &[100, 255, 50, 128, 1, 255, 2, 0],
+    );
+    let v_rgb = push_view(&mut gltf, &mut bin, &rgb);
+    let v_gray = push_view(&mut gltf, &mut bin, &gray);
+    let v_ga = push_view(&mut gltf, &mut bin, &ga);
+    gltf["images"] = json!([
+        { "bufferView": v_rgb },
+        { "bufferView": v_gray },
+        { "bufferView": v_ga }
+    ]);
+    gltf["samplers"] = json!([
+        { "wrapS": 33071, "wrapT": 33648, "magFilter": 9728 },
+        { "wrapS": 10497, "wrapT": 10497, "magFilter": 9729 }
+    ]);
+    gltf["textures"] = json!([
+        { "source": 0, "sampler": 0 },
+        { "source": 1, "sampler": 1 },
+        { "source": 2 },
+        {}
+    ]);
+    gltf["materials"] = json!([
+        {
+            "name": "mask_ocean",
+            "alphaMode": "MASK",
+            "alphaCutoff": 0.4,
+            "doubleSided": true,
+            "pbrMetallicRoughness": {
+                "baseColorTexture": { "index": 0 },
+                "metallicRoughnessTexture": { "index": 1 }
+            },
+            "normalTexture": { "index": 2, "scale": 1.2 },
+            "occlusionTexture": { "index": 3 }
+        },
+        {
+            "name": "blend_mat",
+            "alphaMode": "BLEND",
+            "pbrMetallicRoughness": { "baseColorFactor": [1, 2] }
+        }
+    ]);
+    gltf["meshes"][0]["primitives"][0]["material"] = json!(0);
+    let scene = load_glb_bytes(&glb(&gltf, &bin)).unwrap();
+    assert_eq!(scene.materials[0].alpha_mode, super::glb::AlphaMode::Mask);
+    assert_eq!(scene.materials[1].alpha_mode, super::glb::AlphaMode::Blend);
+    assert_eq!(scene.materials[1].base_color_factor, [1.0; 4]);
+    assert!(scene.primitives[0].is_backdrop_like);
+    assert_eq!(scene.core_bbox_min, scene.full_bbox_min);
+    assert_eq!(scene.textures.len(), 3);
+    assert!(scene.materials[0].occlusion_tex.is_none());
+
+    // Non-finite material factor (overflows f32)
+    reject(
+        |g| {
+            g["materials"] = json!([{
+                "pbrMetallicRoughness": { "metallicFactor": 1e39 }
+            }]);
+        },
+        "not finite",
+    );
+
+    // External image without bufferView
+    reject(
+        |g| {
+            g["images"] = json!([{ "uri": "ext.png" }]);
+            g["textures"] = json!([{ "source": 0 }]);
+            g["materials"] =
+                json!([{ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }]);
+        },
+        "External/URI",
+    );
+}
+
+#[test]
+fn node_matrix_no_nodes_fallback_and_multi_primitive_mesh() {
+    let (mut gltf, bin) = quad();
+    // Node with explicit 4x4 matrix and scene without nodes list
+    gltf["nodes"] = json!([{
+        "mesh": 0,
+        "matrix": [1,0,0,0, 0,1,0,0, 0,0,1,0, 2,3,4,1]
+    }]);
+    gltf["scenes"] = json!([{}]);
+    let s = load_glb_bytes(&glb(&gltf, &bin)).unwrap();
+    assert!((s.origin[0] - 2.5).abs() < 1e-4);
+
+    // No nodes referencing meshes -> fallback to meshes list
+    let (mut gltf, bin) = quad();
+    gltf["nodes"] = json!([]);
+    gltf["scenes"] = json!([{}]);
+    gltf["meshes"][0]["name"] = json!("fallback_mesh");
+    let s = load_glb_bytes(&glb(&gltf, &bin)).unwrap();
+    assert_eq!(s.primitives[0].name, "fallback_mesh");
+
+    // Multi-primitive mesh + non-triangle mode
+    let (mut gltf, bin) = triangle();
+    let prim = gltf["meshes"][0]["primitives"][0].clone();
+    gltf["meshes"][0]["primitives"] = json!([
+        { "mode": 1 },
+        prim.clone(),
+        prim
+    ]);
+    let s = load_glb_bytes(&glb(&gltf, &bin)).unwrap();
+    assert_eq!(s.primitives.len(), 2);
+    assert!(s.primitives[0].name.contains('#'));
+
+    // Missing attributes / missing POSITION are rejected clearly
+    reject(
+        |g| g["meshes"][0]["primitives"] = json!([{ "mode": 4 }]),
+        "missing attributes",
+    );
+    reject(
+        |g| g["meshes"][0]["primitives"] = json!([{ "mode": 4, "attributes": {} }]),
+        "missing POSITION",
+    );
+}
+
+#[test]
+fn tangent_attribute_and_degenerate_normals_and_indices_variants() {
+    let (mut gltf, mut bin) = quad();
+    // Add zero normals, tangents (one valid, one degenerate) and scale X by -1
+    let n_view = push_view(&mut gltf, &mut bin, &floats(&[0.0; 12]));
+    let n_acc = push_accessor(
+        &mut gltf,
+        json!({ "bufferView": n_view, "componentType": 5126, "count": 4, "type": "VEC3" }),
+    );
+    let t_view = push_view(
+        &mut gltf,
+        &mut bin,
+        &floats(&[
+            1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0,
+        ]),
+    );
+    let t_acc = push_accessor(
+        &mut gltf,
+        json!({ "bufferView": t_view, "componentType": 5126, "count": 4, "type": "VEC4" }),
+    );
+    let c_view = push_view(&mut gltf, &mut bin, &floats(&[1.0; 16]));
+    let c_acc = push_accessor(
+        &mut gltf,
+        json!({ "bufferView": c_view, "componentType": 5126, "count": 4, "type": "VEC4" }),
+    );
+    gltf["meshes"][0]["primitives"][0]["attributes"]["NORMAL"] = json!(n_acc);
+    gltf["meshes"][0]["primitives"][0]["attributes"]["TANGENT"] = json!(t_acc);
+    gltf["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"] = json!(c_acc);
+    gltf["nodes"][0]["scale"] = json!([-1.0, 1.0, 1.0]);
+    let s = load_glb_bytes(&glb(&gltf, &bin)).unwrap();
+    assert_eq!(s.primitives[0].vertices[0].normal, [0.0, 0.0, 1.0]);
+    assert_eq!(s.primitives[0].vertices[0].tangent[3], -1.0);
+
+    // u8 and u16 indices + < 3 indices + empty primitive
+    let (mut gltf, mut bin) = triangle();
+    let i8_view = push_view(&mut gltf, &mut bin, &[0u8, 1, 2]);
+    let i8_acc = push_accessor(
+        &mut gltf,
+        json!({ "bufferView": i8_view, "componentType": 5121, "count": 3, "type": "SCALAR" }),
+    );
+    gltf["meshes"][0]["primitives"][0]["indices"] = json!(i8_acc);
+    assert_eq!(load_glb_bytes(&glb(&gltf, &bin)).unwrap().triangle_count, 1);
+
+    let i16_view = push_view(&mut gltf, &mut bin, &[0, 0, 1, 0, 2, 0]);
+    let i16_acc = push_accessor(
+        &mut gltf,
+        json!({ "bufferView": i16_view, "componentType": 5123, "count": 3, "type": "SCALAR" }),
+    );
+    gltf["meshes"][0]["primitives"][0]["indices"] = json!(i16_acc);
+    assert_eq!(load_glb_bytes(&glb(&gltf, &bin)).unwrap().triangle_count, 1);
+
+    // Non-scalar index accessor rejected
+    let v_bad = push_view(&mut gltf, &mut bin, &[0u8; 24]);
+    let a_bad = push_accessor(
+        &mut gltf,
+        json!({ "bufferView": v_bad, "componentType": 5123, "count": 3, "type": "VEC2" }),
+    );
+    gltf["meshes"][0]["primitives"][0]["indices"] = json!(a_bad);
+    expect_error(&glb(&gltf, &bin), "SCALAR");
+
+    // Empty primitive and < 3 indices -> no renderable triangle primitives
+    let (mut gltf, bin) = triangle();
+    gltf["accessors"][0]["count"] = json!(0);
+    gltf["accessors"][1]["count"] = json!(0);
+    expect_error(&glb(&gltf, &bin), "no renderable triangle");
+
+    let (mut gltf, bin) = triangle();
+    gltf["accessors"][1]["count"] = json!(2);
+    expect_error(&glb(&gltf, &bin), "no renderable triangle");
+}

@@ -466,3 +466,103 @@ fn cli_distinguishes_invalid_incomplete_and_ready_contracts() {
     f.edit("lock", |v| v["schema_version"] = json!(99));
     assert_eq!(cli(&f.0, true).status.code(), Some(1));
 }
+
+#[test]
+fn lock_product_artifact_and_manifest_edge_cases_are_reported() {
+    let f = Fixture::new();
+    f.edit("lock", |v| {
+        v["frozen_at"] = json!("2026");
+        v["platforms"] = json!([]);
+        v["exclusions"] = json!([]);
+    });
+    f.problem("lock_metadata");
+
+    let f = Fixture::new();
+    f.edit("lock", |v| {
+        let dup = v["products"][0].clone();
+        v["products"].as_array_mut().unwrap().push(dup);
+    });
+    f.problem("duplicate_product");
+
+    let f = Fixture::new();
+    f.edit("lock", |v| {
+        v["products"][0]["release_status"] = json!("beta");
+        v["products"][1]["release_url"] = json!("http://example.com/unreal");
+    });
+    f.problem("unverified_release");
+
+    let f = Fixture::new();
+    f.edit("lock", |v| {
+        v["products"].as_array_mut().unwrap().pop();
+    });
+    f.problem("missing_product");
+
+    let f = Fixture::new();
+    f.edit("inventory", |v| {
+        v["complete_products"] = json!(["blender", "unreal", "other"]);
+    });
+    f.problem("unknown_product");
+
+    let f = Fixture::new();
+    f.edit("lock", |v| v["artifacts"] = json!([]));
+    f.problem("missing_artifacts");
+    f.problem("manifest_unpinned");
+
+    let f = Fixture::new();
+    f.edit("lock", |v| {
+        let dup = v["artifacts"][0].clone();
+        v["artifacts"].as_array_mut().unwrap().push(dup);
+        v["artifacts"][0]["url"] = json!("http://example.com/insecure");
+        v["artifacts"].as_array_mut().unwrap().push(json!({
+            "path": "baseline/does-not-exist.txt",
+            "url": "https://example.com/missing",
+            "sha256": "0".repeat(64)
+        }));
+    });
+    f.problem("duplicate_artifact");
+    f.problem("artifact_url");
+    f.problem("artifact_missing");
+
+    let f = Fixture::new();
+    fs::write(f.0.join("baseline/builds/unreal.json"), b"{bad json").unwrap();
+    f.repin("baseline/builds/unreal.json");
+    f.problem("build_evidence");
+
+    let f = Fixture::new();
+    f.edit("inventory", |v| {
+        v["sources"][0]["title"] = json!("  ");
+        v["sources"][1]["url"] = json!(
+            "https://dev.epicgames.com/documentation/unreal-engine-extra/page?application_version=5.8"
+        );
+    });
+    f.problem("source_title");
+    f.problem("source_version");
+
+    let f = Fixture::new();
+    f.edit("manifest", |v| {
+        v["schema_version"] = json!(2);
+        v["products"].as_array_mut().unwrap().pop();
+        v["products"].as_array_mut().unwrap().push(json!({
+            "id": "unknown",
+            "retrieval_complete": true,
+            "source_ids": []
+        }));
+    });
+    f.repin("baseline/manifest.json");
+    f.problem("schema_version");
+    f.problem("manifest_product");
+    f.problem("manifest_missing_product");
+
+    let f = Fixture::new();
+    fs::write(f.0.join("baseline/manifest.json"), b"not json").unwrap();
+    f.repin("baseline/manifest.json");
+    f.problem("manifest_file");
+
+    let f = Fixture::new();
+    f.edit("catalog", |v| {
+        v["features"][0]["title"] = json!("");
+        v["features"][0]["milestone"] = json!("1.0");
+    });
+    f.problem("feature_metadata");
+    f.problem("milestone");
+}

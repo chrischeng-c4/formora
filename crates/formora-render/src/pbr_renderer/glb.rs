@@ -1564,3 +1564,60 @@ fn read_f64_array<const N: usize>(value: Option<&Value>, default: [f64; N]) -> [
     }
     out
 }
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn component_decoders_degenerate_geometry_and_mipmap_edge_cases() {
+        assert!(check_texture_budget(MAX_TEXTURE_BYTES + 1).is_err());
+        assert_eq!(type_component_count("VEC4").unwrap(), 4);
+        assert!(type_component_count("MAT4").is_err());
+        assert_eq!(read_f32_array::<3>(Some(&json!([1.0])), [9.0; 3]), [9.0; 3]);
+        assert_eq!(read_f64_array::<3>(Some(&json!([1.0])), [9.0; 3]), [9.0; 3]);
+
+        let bytes = [0x80u8, 0x00, 0xFF, 0x7F];
+        assert_eq!(read_component_f32(&bytes, 0, 5120, true).unwrap(), -1.0);
+        assert_eq!(read_component_f32(&bytes, 0, 5120, false).unwrap(), -128.0);
+        assert!(
+            (read_component_f32(&bytes, 0, 5123, true).unwrap() - (128.0 / 65535.0)).abs() < 1e-6
+        );
+        assert_eq!(read_component_f32(&bytes, 0, 5123, false).unwrap(), 128.0);
+        assert!((read_component_f32(&bytes, 2, 5122, true).unwrap() - 1.0).abs() < 1e-6);
+        assert_eq!(read_component_f32(&bytes, 2, 5122, false).unwrap(), 32767.0);
+        assert_eq!(
+            read_component_f32(&bytes, 0, 5125, false).unwrap(),
+            u32::from_le_bytes(bytes) as f32
+        );
+        assert!(read_component_f32(&bytes, 0, 9999, false).is_err());
+        assert!(read_u16_le(&[0], 0).is_err());
+
+        // Opposing normals cancel to zero -> fallback Vec3::Z
+        let opposing = vec![
+            0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255,
+        ];
+        let n_mips = generate_mipmap_pyramid(2, 2, opposing, TextureSemantic::NormalMap);
+        assert_eq!(n_mips[1], [128, 128, 255, 255]);
+
+        // Dark sRGB linear branch
+        let dark = vec![1, 2, 3, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255];
+        let s_mips = generate_mipmap_pyramid(2, 2, dark, TextureSemantic::AlbedoSrgb);
+        assert!(s_mips[1][0] <= 1);
+
+        // Degenerate / out-of-range triangle normals & tangents
+        let n = compute_vertex_normals(
+            &[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+            &[0, 1, 2, 9, 0, 1],
+        );
+        assert_eq!(n[0], [0.0, 0.0, 1.0]);
+        let t = compute_vertex_tangents(
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            &[[0.0, 0.0, 1.0]; 3],
+            &[[0.0, 0.0]; 3],
+            &[0, 1, 2, 9, 0, 1],
+        );
+        assert_eq!(t.len(), 3);
+    }
+}
