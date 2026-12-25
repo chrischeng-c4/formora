@@ -1,11 +1,14 @@
 //! The binary form of a world. See the table in `docs/physics.md`.
 use crate::broad::{self, key};
-use crate::check::error;
+use crate::check::{self, error};
 use crate::tree::Tree;
 use crate::world::State;
 use crate::{Code, Error, MAX_SNAPSHOT_BYTES, Result, World};
+use crate::{MAX_BODIES, MAX_STATIC_BODIES, MAX_WORLD_COLLIDERS};
 use serde::Deserialize;
+use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, SeqAccess, Visitor};
 use sha2::{Digest, Sha256};
+use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const MAGIC: &[u8; 4] = b"FPHY";
@@ -19,11 +22,119 @@ fn invalid(message: &str) -> Error {
     error(Code::SnapshotInvalid, "", message)
 }
 
+/// A part of the payload. `way` leads to it: the place of an element in each list on the way
+/// down. Each of these has to be a list, although the decoder of the state also takes a
+/// structure that is written with the names of its fields.
+struct Part<'a, T> {
+    way: &'a [usize],
+    of: PhantomData<T>,
+}
+
+impl<'de, T: Deserialize<'de>> DeserializeSeed<'de> for Part<'_, T> {
+    type Value = Option<T>;
+
+    fn deserialize<D: Deserializer<'de>>(
+        self,
+        decoder: D,
+    ) -> std::result::Result<Option<T>, D::Error> {
+        if self.way.is_empty() {
+            T::deserialize(decoder).map(Some)
+        } else {
+            decoder.deserialize_seq(self)
+        }
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Visitor<'de> for Part<'_, T> {
+    type Value = Option<T>;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a list")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> std::result::Result<Option<T>, A::Error> {
+        let mut found = None;
+        let mut place = 0;
+        loop {
+            if self.way.first() == Some(&place) {
+                let next = Part {
+                    way: &self.way[1..],
+                    of: PhantomData,
+                };
+                match list.next_element_seed(next)? {
+                    Some(part) => found = part,
+                    None => return Ok(found),
+                }
+            } else if list.next_element::<IgnoredAny>()?.is_none() {
+                return Ok(found);
+            }
+            place += 1;
+        }
+    }
+}
+
+fn part<'de, T: Deserialize<'de>>(payload: &'de [u8], way: &[usize]) -> Option<T> {
+    let mut decoder = rmp_serde::Deserializer::from_read_ref(payload);
+    decoder.set_max_depth(MAX_DEPTH);
+    let of = PhantomData;
+    Part { way, of }.deserialize(&mut decoder).ok()?
+}
+
+/// The links of a graph of the library: of each node the first edge out and in, and of each
+/// edge the next ones and its two nodes.
+#[derive(Deserialize)]
+struct Links(
+    Vec<(IgnoredAny, [u32; 2])>,
+    Vec<(IgnoredAny, [u32; 2], [u32; 2])>,
+);
+
+impl Links {
+    /// Whether each list of edges ends. The library walks them until they do.
+    fn end(&self) -> bool {
+        let Links(nodes, edges) = self;
+        [0, 1].into_iter().all(|way| {
+            let mut seen = vec![false; edges.len()];
+            nodes.iter().enumerate().all(|(node, (_, first))| {
+                let mut next = first[way] as usize;
+                while let Some((_, after, ends)) = edges.get(next) {
+                    let again = std::mem::replace(&mut seen[next], true);
+                    if again || ends[way] as usize != node {
+                        return false;
+                    }
+                    next = after[way] as usize;
+                }
+                true
+            })
+        })
+    }
+}
+
+/// What has to be seen before the state is decoded and used.
+fn sound(payload: &[u8]) -> bool {
+    // A free slot of an arena is a few bytes in the payload and up to a kilobyte in memory,
+    // so there may be no more than a world can have. An arena doubles when it grows.
+    let slots = |set, most: usize| {
+        part::<Vec<IgnoredAny>>(payload, &[set, 0, 0])
+            .is_some_and(|slots| slots.len() <= most.next_power_of_two())
+    };
+    let graph = |way: [usize; 3]| part::<Links>(payload, &way).is_some_and(|g| g.end());
+    slots(2, MAX_BODIES + MAX_STATIC_BODIES)
+        && slots(3, MAX_WORLD_COLLIDERS)
+        // The graphs of the joints, the contacts and the sensors.
+        && graph([4, 2, 0])
+        && graph([6, 0, 0])
+        && graph([6, 1, 0])
+}
+
 /// The state of the payload, if it agrees with itself where this crate relies on it.
 fn decode(payload: &[u8]) -> Option<State> {
+    if !sound(payload) {
+        return None;
+    }
     let mut decoder = rmp_serde::Deserializer::from_read_ref(payload);
     decoder.set_max_depth(MAX_DEPTH);
     let mut state = State::deserialize(&mut decoder).ok()?;
+    check::settings(&state.settings).ok()?;
     let mut tree = Tree::default();
     for record in state.records.values() {
         let body = state.bodies.get(record.handle)?;

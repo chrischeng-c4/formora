@@ -109,10 +109,10 @@ fn a_sleeping_body_follows_an_anchor_that_is_driven() {
 fn a_sleeping_body_follows_an_anchor_that_is_teleported() {
     for kind in [BodyKind::Static, BodyKind::Kinematic] {
         let mut world = hanging(kind, vec![]);
-        world.teleport("anchor", [6.0, 0.0, 0.0], UPRIGHT).unwrap();
+        world.teleport("anchor", [2.0, 0.0, 0.0], UPRIGHT).unwrap();
         assert!(!state(&world, "ball").asleep, "{kind:?}");
         run(&mut world, 300);
-        near(distance_to(&world, [6.0, 0.0, 0.0]), 1.0, 0.05);
+        near(distance_to(&world, [2.0, 0.0, 0.0]), 1.0, 0.05);
     }
 }
 

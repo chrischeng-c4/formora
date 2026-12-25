@@ -5,39 +5,52 @@ use crate::fields::{self, Probe};
 use crate::joints;
 use crate::tree::Key;
 use crate::{Body, BodyKind, Code, Error, Field, FieldKind, Joint, Result, Settings, WorldDesc};
-use crate::{MAX_BODIES, MAX_FIELDS, MAX_JOINTS, MAX_STATIC_BODIES};
+use crate::{
+    MAX_BODIES, MAX_FIELDS, MAX_JOINTS, MAX_PAIRS, MAX_STATIC_BODIES, MAX_WORLD_COLLIDERS,
+};
 use rapier3d_f64::geometry::CollisionEventFlags;
 use rapier3d_f64::na::UnitQuaternion;
-use rapier3d_f64::prelude::*;
+use rapier3d_f64::prelude::{
+    ActiveCollisionTypes, ActiveEvents, CCDSolver, ColliderBuilder, ColliderHandle, ColliderSet,
+    CollisionEvent, ContactPair, EventHandler, Group, ImpulseJointHandle, ImpulseJointSet,
+    IntegrationParameters, InteractionGroups, IslandManager, Isometry, JointEnabled,
+    MassProperties, MultibodyJointSet, NarrowPhase, PhysicsPipeline, Point, Real, RigidBodyBuilder,
+    RigidBodyHandle, RigidBodySet, RigidBodyType, Vector,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
+
+/// A body that stays slower than this, in m/s and in rad/s, for 2 s falls asleep. The library
+/// takes 0.4 m/s and 0.5 rad/s, which freezes a pendulum or a slow slide while it moves.
+const SLEEP_SPEED: Real = 0.01;
 
 /// A running simulation.
 pub struct World {
     pub(crate) state: State,
     pipeline: PhysicsPipeline,
     ccd: CCDSolver,
-    /// A step panicked, so the state is not to be trusted.
-    broken: bool,
+    /// Why the state is not to be trusted any more: a call panicked or a step left pairs out.
+    broken: Option<Error>,
 }
 
+/// The order of the fields is part of the snapshot: `snapshot::sound` finds the sets by it.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct State {
-    pub settings: Settings,
+    pub(crate) settings: Settings,
     steps: u64,
-    pub bodies: RigidBodySet,
-    pub colliders: ColliderSet,
-    pub joints: ImpulseJointSet,
+    pub(crate) bodies: RigidBodySet,
+    pub(crate) colliders: ColliderSet,
+    pub(crate) joints: ImpulseJointSet,
     islands: IslandManager,
     narrow: NarrowPhase,
-    pub broad: Broad,
+    pub(crate) broad: Broad,
     /// By ID, which is the order of everything that the world reports.
-    pub records: BTreeMap<String, Record>,
+    pub(crate) records: BTreeMap<String, Record>,
     /// The body of each collider.
-    pub owners: BTreeMap<Key, String>,
-    pub joint_records: BTreeMap<String, JointRecord>,
+    pub(crate) owners: BTreeMap<Key, String>,
+    pub(crate) joint_records: BTreeMap<String, JointRecord>,
     fields: BTreeMap<String, FieldKind>,
     /// The collider pairs that touch or overlap.
     active: BTreeMap<(Key, Key), Touch>,
@@ -50,17 +63,17 @@ pub(crate) struct State {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Record {
-    pub handle: RigidBodyHandle,
-    pub kind: BodyKind,
-    pub colliders: Vec<ColliderHandle>,
+    pub(crate) handle: RigidBodyHandle,
+    pub(crate) kind: BodyKind,
+    pub(crate) colliders: Vec<ColliderHandle>,
     joints: BTreeSet<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct JointRecord {
-    pub handle: ImpulseJointHandle,
-    pub a: String,
-    pub b: String,
+    pub(crate) handle: ImpulseJointHandle,
+    pub(crate) a: String,
+    pub(crate) b: String,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -168,6 +181,14 @@ fn too_many_bodies(moving: usize, statics: usize, path: &str) -> Result<()> {
     }
 }
 
+fn too_many_colliders(count: usize, path: &str) -> Result<()> {
+    if count > MAX_WORLD_COLLIDERS {
+        Err(over(path, "colliders in a world", MAX_WORLD_COLLIDERS))
+    } else {
+        Ok(())
+    }
+}
+
 fn exists(id: &str) -> Error {
     error(
         Code::BodyExists,
@@ -207,15 +228,10 @@ impl State {
         }
     }
 
-    /// Wakes the bodies that touch these colliders or whose boxes meet theirs.
+    /// Wakes the bodies whose boxes meet those of these colliders, and so those that touch them.
     fn wake_around(&mut self, colliders: &[ColliderHandle]) {
         let mut others = BTreeSet::new();
         for &collider in colliders {
-            for pair in self.narrow.contact_pairs_with(collider) {
-                if pair.has_any_active_contact {
-                    others.extend([key(pair.collider1), key(pair.collider2)]);
-                }
-            }
             if let Some(aabb) = self.broad.tree.aabb(key(collider)) {
                 others.extend(self.broad.tree.overlapping(&aabb));
             }
@@ -225,6 +241,26 @@ impl State {
             if let Some(body) = body.and_then(|c| c.parent()) {
                 self.wake(body);
             }
+        }
+    }
+
+    /// Wakes the bodies at the other ends of the joints of a body. A sleeping body does not see
+    /// that a static or kinematic anchor moves or is switched off.
+    fn wake_jointed(&mut self, id: &str) {
+        let Some(record) = self.records.get(id) else {
+            return;
+        };
+        let others: Vec<_> = record
+            .joints
+            .iter()
+            .filter_map(|joint| self.joint_records.get(joint))
+            .flat_map(|joint| [&joint.a, &joint.b])
+            .filter(|other| *other != id)
+            .filter_map(|other| self.records.get(other))
+            .map(|other| other.handle)
+            .collect();
+        for other in others {
+            self.wake(other);
         }
     }
 
@@ -317,6 +353,11 @@ impl State {
         // Impulses before the first step need the mass now.
         if let Some(rigid) = self.bodies.get_mut(handle) {
             rigid.recompute_mass_properties_from_colliders(&self.colliders);
+            if body.can_sleep {
+                let activation = rigid.activation_mut();
+                activation.normalized_linear_threshold = SLEEP_SPEED;
+                activation.angular_threshold = SLEEP_SPEED;
+            }
         }
         self.place(handle);
         self.statics += usize::from(body.kind == BodyKind::Static);
@@ -332,10 +373,12 @@ impl State {
         Ok(())
     }
 
-    fn check_counts(&self, kind: BodyKind, path: &str) -> Result<()> {
+    /// Whether one more body fits.
+    fn check_counts(&self, body: &Body) -> Result<()> {
         let moving = self.records.len() - self.statics;
-        let is_static = usize::from(kind == BodyKind::Static);
-        too_many_bodies(moving + 1 - is_static, self.statics + is_static, path)
+        let is_static = usize::from(body.kind == BodyKind::Static);
+        too_many_bodies(moving + 1 - is_static, self.statics + is_static, "")?;
+        too_many_colliders(self.owners.len() + body.colliders.len(), "")
     }
 
     /// A joint acts only while both of its bodies are enabled. The library does not see to that
@@ -359,21 +402,6 @@ impl State {
                 JointEnabled::Disabled
             };
         }
-    }
-
-    /// Marks colliders so that the narrow phase judges their contacts again.
-    fn touch(&mut self, id: &str) {
-        let Some(record) = self.records.get(id) else {
-            return;
-        };
-        let body = record.handle;
-        for &handle in &record.colliders {
-            if let Some(collider) = self.colliders.get_mut(handle) {
-                let groups = collider.collision_groups();
-                collider.set_collision_groups(groups);
-            }
-        }
-        self.wake(body);
     }
 
     /// `wake` is false at the start, where a body may be asleep and has no contacts to judge.
@@ -411,9 +439,10 @@ impl State {
             if let Some(record) = self.records.get_mut(id) {
                 record.joints.insert(joint.id.clone());
             }
-            if wake {
-                self.touch(id);
-            }
+        }
+        if wake {
+            self.wake(a);
+            self.wake(b);
         }
         self.joint_records.insert(
             joint.id.clone(),
@@ -478,14 +507,13 @@ impl State {
             let probe = Probe {
                 position: *body.center_of_mass(),
                 velocity: *body.linvel(),
+                gravity: self.settings.gravity.into(),
                 mass: body.mass(),
                 time,
                 step,
                 seed: self.settings.seed,
             };
-            let force = self.fields.values().fold(Vector::zeros(), |sum, kind| {
-                sum + fields::force(kind, &probe)
-            });
+            let force = fields::total(self.fields.values(), &probe);
             body.reset_forces(false);
             body.add_force(force, false);
         }
@@ -563,7 +591,7 @@ impl State {
         events
     }
 
-    fn step(&mut self, pipeline: &mut PhysicsPipeline, ccd: &mut CCDSolver) -> Vec<Event> {
+    fn step(&mut self, pipeline: &mut PhysicsPipeline, ccd: &mut CCDSolver) -> Result<Vec<Event>> {
         let substeps = self.settings.substeps;
         let step = self.settings.step_seconds / Real::from(substeps);
         let parameters = IntegrationParameters {
@@ -608,25 +636,30 @@ impl State {
                 &(),
                 &collector,
             );
+            if self.broad.full {
+                let what = "pairs of colliders that touch or nearly touch";
+                return Err(over("", what, MAX_PAIRS));
+            }
             let reported = collector.0.lock().map(|mut e| std::mem::take(&mut *e));
             for event in reported.unwrap_or_default() {
                 self.record_event(event, &mut before);
             }
         }
         self.steps += 1;
-        self.events(before)
+        Ok(self.events(before))
     }
 
-    fn body_state(&self, record: &Record) -> BodyState {
-        let body = &self.bodies[record.handle];
+    /// `None` only in a forged state.
+    fn body_state(&self, record: &Record) -> Option<BodyState> {
+        let body = self.bodies.get(record.handle)?;
         let pose = body.position();
-        BodyState {
+        Some(BodyState {
             position: pose.translation.vector.into(),
             rotation: pose.rotation.coords.into(),
             linear_velocity: (*body.linvel()).into(),
             angular_velocity: (*body.angvel()).into(),
             asleep: body.is_sleeping(),
-        }
+        })
     }
 }
 
@@ -658,18 +691,32 @@ fn damaged() -> Error {
     )
 }
 
+/// Runs a call that changes nothing. Only a forged snapshot, or a fault of the library, can make
+/// one panic.
+pub(crate) fn guarded<T>(query: impl FnOnce() -> Result<T>) -> Result<T> {
+    catch_unwind(AssertUnwindSafe(query)).unwrap_or_else(|_| Err(damaged()))
+}
+
 impl World {
     pub(crate) fn from_state(state: State) -> Self {
         Self {
             state,
             pipeline: PhysicsPipeline::new(),
             ccd: CCDSolver::new(),
-            broken: false,
+            broken: None,
         }
     }
 
     pub(crate) fn check_whole(&self) -> Result<()> {
-        if self.broken { Err(damaged()) } else { Ok(()) }
+        self.broken.clone().map_or(Ok(()), Err)
+    }
+
+    /// Runs a change. After a panic the state may be half changed, so it is not trusted.
+    fn change<T>(&mut self, change: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+        catch_unwind(AssertUnwindSafe(|| change(&mut self.state))).unwrap_or_else(|_| {
+            self.broken = Some(damaged());
+            Err(damaged())
+        })
     }
 
     pub fn new(desc: &WorldDesc) -> Result<Self> {
@@ -680,6 +727,8 @@ impl World {
             .filter(|b| b.kind == BodyKind::Static)
             .count();
         too_many_bodies(desc.bodies.len() - statics, statics, "/bodies")?;
+        let colliders = desc.bodies.iter().map(|b| b.colliders.len()).sum();
+        too_many_colliders(colliders, "/bodies")?;
         let mut bodies = BTreeMap::new();
         for (i, body) in desc.bodies.iter().enumerate() {
             let shapes = in_list(check::body(body), "bodies", i)?;
@@ -729,110 +778,120 @@ impl World {
 
     pub fn add_body(&mut self, body: &Body) -> Result<()> {
         let shapes = check::body(body)?;
-        if self.state.records.contains_key(&body.id) {
-            return Err(exists(&body.id));
-        }
-        self.state.check_counts(body.kind, "")?;
-        self.state.insert(body, shapes)?;
-        if !body.asleep && body.enabled {
-            let colliders = self.state.records[&body.id].colliders.clone();
-            self.state.wake_around(&colliders);
-        }
-        Ok(())
+        self.change(|state| {
+            if state.records.contains_key(&body.id) {
+                return Err(exists(&body.id));
+            }
+            state.check_counts(body)?;
+            state.insert(body, shapes)?;
+            if !body.asleep && body.enabled {
+                let colliders = state.records[&body.id].colliders.clone();
+                state.wake_around(&colliders);
+            }
+            Ok(())
+        })
     }
 
     pub fn remove_body(&mut self, id: &str) -> Result<()> {
-        let state = &mut self.state;
-        let record = state.record(id)?;
-        let (colliders, joints) = (record.colliders.clone(), record.joints.clone());
-        let handle = record.handle;
-        state.wake_around(&colliders);
-        for joint in joints {
-            if let Some(joint) = state.forget_joint(&joint) {
-                for other in [joint.a, joint.b] {
-                    if let Some(other) = state.records.get(&other) {
-                        state.wake(other.handle);
-                    }
-                }
+        self.change(|state| {
+            let record = state.record(id)?;
+            let (colliders, joints) = (record.colliders.clone(), record.joints.clone());
+            let handle = record.handle;
+            state.wake_around(&colliders);
+            state.wake_jointed(id);
+            for joint in joints {
+                state.forget_joint(&joint);
             }
-        }
-        // As for a disabled body, the pairs stay until the step.
-        for collider in colliders {
-            state.broad.tree.remove(key(collider));
-            state.owners.remove(&key(collider));
-        }
-        state.bodies.remove(
-            handle,
-            &mut state.islands,
-            &mut state.colliders,
-            &mut state.joints,
-            &mut MultibodyJointSet::new(),
-            true,
-        );
-        if let Some(record) = state.records.remove(id) {
-            state.statics -= usize::from(record.kind == BodyKind::Static);
-        }
-        state.targets.remove(id);
-        Ok(())
+            // As for a disabled body, the pairs stay until the step.
+            for collider in colliders {
+                state.broad.tree.remove(key(collider));
+                state.owners.remove(&key(collider));
+            }
+            state.bodies.remove(
+                handle,
+                &mut state.islands,
+                &mut state.colliders,
+                &mut state.joints,
+                &mut MultibodyJointSet::new(),
+                true,
+            );
+            if let Some(record) = state.records.remove(id) {
+                state.statics -= usize::from(record.kind == BodyKind::Static);
+            }
+            state.targets.remove(id);
+            Ok(())
+        })
     }
 
     pub fn add_joint(&mut self, joint: &Joint) -> Result<()> {
-        self.state.add_joint(joint, true)
+        self.change(|state| state.add_joint(joint, true))
     }
 
     pub fn remove_joint(&mut self, id: &str) -> Result<()> {
-        let state = &mut self.state;
-        let joint = state.forget_joint(id).ok_or_else(|| {
-            let message = format!("no joint has the ID {id:?}");
-            error(Code::JointNotFound, "/id", message)
-        })?;
-        state.joints.remove(joint.handle, true);
-        state.touch(&joint.a);
-        state.touch(&joint.b);
-        Ok(())
+        self.change(|state| {
+            let joint = state.forget_joint(id).ok_or_else(|| {
+                let message = format!("no joint has the ID {id:?}");
+                error(Code::JointNotFound, "/id", message)
+            })?;
+            state.joints.remove(joint.handle, true);
+            for body in [&joint.a, &joint.b] {
+                if let Some(handle) = state.records.get(body).map(|r| r.handle) {
+                    state.wake(handle);
+                }
+            }
+            Ok(())
+        })
     }
 
     pub fn set_field(&mut self, field: &Field) -> Result<()> {
-        self.state.set_field(field)?;
-        self.state.reset_forces();
-        Ok(())
+        self.change(|state| {
+            state.set_field(field)?;
+            state.reset_forces();
+            Ok(())
+        })
     }
 
     pub fn remove_field(&mut self, id: &str) -> Result<()> {
-        self.state.fields.remove(id).ok_or_else(|| {
-            let message = format!("no field has the ID {id:?}");
-            error(Code::FieldNotFound, "/id", message)
-        })?;
-        self.state.reset_forces();
-        Ok(())
+        self.change(|state| {
+            state.fields.remove(id).ok_or_else(|| {
+                let message = format!("no field has the ID {id:?}");
+                error(Code::FieldNotFound, "/id", message)
+            })?;
+            state.reset_forces();
+            Ok(())
+        })
     }
 
     pub fn teleport(&mut self, id: &str, position: [f64; 3], rotation: [f64; 4]) -> Result<()> {
         let pose = check::pose(position, rotation, "/position", "/rotation")?;
-        let state = &mut self.state;
-        let record = state.record(id)?;
-        let (handle, colliders) = (record.handle, record.colliders.clone());
-        state.wake_around(&colliders);
-        if let Some(body) = state.bodies.get_mut(handle) {
-            body.set_position(pose, false);
-        }
-        state.place(handle);
-        state.wake_around(&colliders);
-        state.wake(handle);
-        state.targets.remove(id);
-        Ok(())
+        self.change(|state| {
+            let record = state.record(id)?;
+            let (handle, colliders) = (record.handle, record.colliders.clone());
+            state.wake_around(&colliders);
+            if let Some(body) = state.bodies.get_mut(handle) {
+                body.set_position(pose, false);
+            }
+            state.place(handle);
+            state.wake_around(&colliders);
+            state.wake(handle);
+            state.wake_jointed(id);
+            state.targets.remove(id);
+            Ok(())
+        })
     }
 
     pub fn set_velocity(&mut self, id: &str, linear: [f64; 3], angular: [f64; 3]) -> Result<()> {
         let linear = check::vector(linear, "/linear")?;
         let angular = check::vector(angular, "/angular")?;
-        let handle = self.state.record_of(id, BodyKind::Dynamic)?;
-        if let Some(body) = self.state.bodies.get_mut(handle) {
-            body.set_linvel(linear, true);
-            body.set_angvel(angular, true);
-            body.wake_up(true);
-        }
-        Ok(())
+        self.change(|state| {
+            let handle = state.record_of(id, BodyKind::Dynamic)?;
+            if let Some(body) = state.bodies.get_mut(handle) {
+                body.set_linvel(linear, true);
+                body.set_angvel(angular, true);
+                body.wake_up(true);
+            }
+            Ok(())
+        })
     }
 
     pub fn apply_impulse(
@@ -843,15 +902,17 @@ impl World {
     ) -> Result<()> {
         let impulse = check::vector(impulse, "/impulse")?;
         let point = point.map(|p| check::point(p, "/point")).transpose()?;
-        let handle = self.state.record_of(id, BodyKind::Dynamic)?;
-        if let Some(body) = self.state.bodies.get_mut(handle) {
-            body.wake_up(true);
-            match point {
-                Some(point) => body.apply_impulse_at_point(impulse, point, true),
-                None => body.apply_impulse(impulse, true),
+        self.change(|state| {
+            let handle = state.record_of(id, BodyKind::Dynamic)?;
+            if let Some(body) = state.bodies.get_mut(handle) {
+                body.wake_up(true);
+                match point {
+                    Some(point) => body.apply_impulse_at_point(impulse, point, true),
+                    None => body.apply_impulse(impulse, true),
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     pub fn set_kinematic_target(
@@ -861,35 +922,46 @@ impl World {
         rotation: [f64; 4],
     ) -> Result<()> {
         let pose = check::pose(position, rotation, "/position", "/rotation")?;
-        self.state.record_of(id, BodyKind::Kinematic)?;
-        self.state.targets.insert(id.to_owned(), pose);
-        Ok(())
+        self.change(|state| {
+            let handle = state.record_of(id, BodyKind::Kinematic)?;
+            if state
+                .bodies
+                .get(handle)
+                .is_some_and(|b| *b.position() != pose)
+            {
+                state.wake_jointed(id);
+            }
+            state.targets.insert(id.to_owned(), pose);
+            Ok(())
+        })
     }
 
     pub fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
-        let state = &mut self.state;
-        let record = state.record(id)?;
-        let (handle, colliders) = (record.handle, record.colliders.clone());
-        if state.bodies[handle].is_enabled() == enabled {
-            return Ok(());
-        }
-        state.wake_around(&colliders);
-        if let Some(body) = state.bodies.get_mut(handle) {
-            body.set_enabled(enabled);
-        }
-        for joint in state.records[id].joints.clone() {
-            state.switch_joint(&joint);
-        }
-        if enabled {
-            state.place(handle);
-            state.wake_around(&colliders);
-        } else {
-            // The pairs stay until the step, as the narrow phase has them until then.
-            for collider in colliders {
-                state.broad.tree.remove(key(collider));
+        self.change(|state| {
+            let record = state.record(id)?;
+            let (handle, colliders) = (record.handle, record.colliders.clone());
+            if state.bodies[handle].is_enabled() == enabled {
+                return Ok(());
             }
-        }
-        Ok(())
+            state.wake_around(&colliders);
+            if let Some(body) = state.bodies.get_mut(handle) {
+                body.set_enabled(enabled);
+            }
+            for joint in state.records[id].joints.clone() {
+                state.switch_joint(&joint);
+            }
+            state.wake_jointed(id);
+            if enabled {
+                state.place(handle);
+                state.wake_around(&colliders);
+            } else {
+                // The pairs stay until the step, as the narrow phase has them until then.
+                for collider in colliders {
+                    state.broad.tree.remove(key(collider));
+                }
+            }
+            Ok(())
+        })
     }
 
     /// One fixed step. Returns its events, sorted.
@@ -897,23 +969,25 @@ impl World {
         self.check_whole()?;
         let (state, pipeline, ccd) = (&mut self.state, &mut self.pipeline, &mut self.ccd);
         // Only a forged snapshot, or a fault of the library, can make this panic.
-        catch_unwind(AssertUnwindSafe(|| state.step(pipeline, ccd))).map_err(|_| {
-            self.broken = true;
-            damaged()
-        })
+        let stepped = catch_unwind(AssertUnwindSafe(|| state.step(pipeline, ccd)))
+            .unwrap_or_else(|_| Err(damaged()));
+        if let Err(error) = &stepped {
+            self.broken = Some(error.clone());
+        }
+        stepped
     }
 
     pub fn state(&self, id: &str) -> Result<BodyState> {
         let record = self.state.record(id)?;
-        Ok(self.state.body_state(record))
+        self.state.body_state(record).ok_or_else(damaged)
     }
 
     /// All bodies in the order of their IDs.
     pub fn states(&self) -> impl Iterator<Item = (&str, BodyState)> {
-        self.state
-            .records
-            .iter()
-            .map(|(id, record)| (id.as_str(), self.state.body_state(record)))
+        self.state.records.iter().filter_map(|(id, record)| {
+            let state = self.state.body_state(record)?;
+            Some((id.as_str(), state))
+        })
     }
 
     /// The touching points of the last step. Its cost grows with the number of contacts.

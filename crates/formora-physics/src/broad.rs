@@ -1,5 +1,6 @@
 //! The broad phase: which colliders may touch. It replaces the one of the library, whose state
 //! cannot be restored without trusting a size in the snapshot. Its tree also serves the queries.
+use crate::MAX_PAIRS;
 use crate::tree::{Key, Tree};
 use rapier3d_f64::geometry::{BroadPhase, BroadPhasePairEvent, ColliderPair};
 use rapier3d_f64::prelude::{
@@ -20,9 +21,12 @@ pub(crate) fn handle((index, generation): Key) -> ColliderHandle {
 pub(crate) struct Broad {
     /// The enabled colliders, where they are now. A restore builds it again.
     #[serde(skip)]
-    pub tree: Tree,
+    pub(crate) tree: Tree,
     /// Each pair that the narrow phase knows, in both orders.
-    pub pairs: BTreeSet<(Key, Key)>,
+    pub(crate) pairs: BTreeSet<(Key, Key)>,
+    /// A pair was left out, because there were `MAX_PAIRS` already.
+    #[serde(skip)]
+    pub(crate) full: bool,
 }
 
 /// The box of a collider with the margin within which the solver already looks for contacts.
@@ -108,6 +112,11 @@ impl BroadPhase for Broad {
                 }
             }
             for other in near {
+                if self.pairs.len() >= 2 * MAX_PAIRS && !self.pairs.contains(&(of, other)) {
+                    // The step fails. Stop here, before the pairs fill the memory.
+                    self.full = true;
+                    return;
+                }
                 if self.pairs.insert((of, other)) {
                     self.pairs.insert((other, of));
                     events.push(BroadPhasePairEvent::AddPair(pair(other)));

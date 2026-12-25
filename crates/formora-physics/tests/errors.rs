@@ -222,7 +222,7 @@ fn the_number_of_bodies_is_limited() {
 }
 
 #[test]
-fn a_running_world_is_limited_in_bodies_joints_and_colliders() {
+fn a_running_world_takes_no_body_over_the_limit() {
     let bodies = (0..MAX_BODIES)
         .map(|i| {
             let mut body = Body::new(format!("b{i:05}"), BodyKind::Dynamic);
@@ -237,7 +237,10 @@ fn a_running_world_is_limited_in_bodies_joints_and_colliders() {
         Code::LimitExceeded,
         "",
     );
+}
 
+#[test]
+fn a_world_takes_no_joint_over_the_limit() {
     let joints = (0..=MAX_JOINTS)
         .map(|i| Joint {
             id: format!("j{i:05}"),
@@ -257,11 +260,16 @@ fn a_running_world_is_limited_in_bodies_joints_and_colliders() {
         Code::LimitExceeded,
         &format!("/joints/{MAX_JOINTS}"),
     );
+}
 
+#[test]
+fn a_world_takes_no_colliders_over_the_limit() {
     let full = |id: usize| {
         let mut body = Body::new(format!("s{id:05}"), BodyKind::Static);
         body.position = [id as f64 * 3.0, 0.0, 0.0];
         body.colliders = vec![Collider::new(sphere(0.5)); MAX_COLLIDERS];
+        // A disabled body counts too and has no boxes in the broad phase, so the test is fast.
+        body.enabled = false;
         body
     };
     let count = MAX_WORLD_COLLIDERS / MAX_COLLIDERS;

@@ -38,11 +38,11 @@ impl Default for Tree {
 }
 
 impl Tree {
-    pub fn contains(&self, key: Key) -> bool {
+    pub(crate) fn contains(&self, key: Key) -> bool {
         self.leaves.contains_key(&key)
     }
 
-    pub fn aabb(&self, key: Key) -> Option<Aabb> {
+    pub(crate) fn aabb(&self, key: Key) -> Option<Aabb> {
         self.leaves.get(&key).map(|&leaf| self.nodes[leaf].aabb)
     }
 
@@ -60,7 +60,7 @@ impl Tree {
     }
 
     /// Adds a leaf, or moves the leaf of the key.
-    pub fn set(&mut self, key: Key, aabb: Aabb) {
+    pub(crate) fn set(&mut self, key: Key, aabb: Aabb) {
         if self.aabb(key) == Some(aabb) {
             return;
         }
@@ -100,7 +100,7 @@ impl Tree {
         self.repair(parent);
     }
 
-    pub fn remove(&mut self, key: Key) {
+    pub(crate) fn remove(&mut self, key: Key) {
         let Some(leaf) = self.leaves.remove(&key) else {
             return;
         };
@@ -172,7 +172,7 @@ impl Tree {
 
     /// Calls `visit` for each node from the root: with its box, and with the key if it is a leaf.
     /// It goes below a node only if the call returns true.
-    pub fn walk(&self, mut visit: impl FnMut(&Aabb, Option<Key>) -> bool) {
+    pub(crate) fn walk(&self, mut visit: impl FnMut(&Aabb, Option<Key>) -> bool) {
         let mut stack = Vec::new();
         if self.root != NONE {
             stack.push(self.root);
@@ -187,7 +187,7 @@ impl Tree {
     }
 
     /// The keys of the leaves whose boxes meet `aabb`, sorted.
-    pub fn overlapping(&self, aabb: &Aabb) -> Vec<Key> {
+    pub(crate) fn overlapping(&self, aabb: &Aabb) -> Vec<Key> {
         let mut found = Vec::new();
         self.walk(|node, key| {
             let meets = node.intersects(aabb);
