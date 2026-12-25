@@ -16,6 +16,7 @@ bytemuck = { version = "1", features = ["derive"] }
 formora-anim = { path = "crates/formora-anim" }
 formora-core = { path = "crates/formora-core" }
 formora-game = { path = "crates/formora-game" }
+formora-io = { path = "crates/formora-io" }
 formora-mesh = { path = "crates/formora-mesh" }
 formora-physics = { path = "crates/formora-physics" }
 formora-render = { path = "crates/formora-render" }

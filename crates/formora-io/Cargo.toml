@@ -1,0 +1,21 @@
+[package]
+name = "formora-io"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "glTF 2.0, OBJ, STL and PLY import, export and inspection for Formora"
+
+[dependencies]
+formora-core.workspace = true
+formora-mesh.workspace = true
+glam.workspace = true
+libm.workspace = true
+png.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
