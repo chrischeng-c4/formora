@@ -216,6 +216,16 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
             scene.mesh(id)?;
         }
     }
+    let triangles = geometry::drawn_triangles(&scene)
+        .map_err(|error| Error::new(Code::SceneInvalid, "", error.0))?;
+    if triangles > geometry::MAX_DRAWN_TRIANGLES {
+        let message = format!(
+            "the scene has {triangles} triangles and the limit is {}",
+            geometry::MAX_DRAWN_TRIANGLES
+        );
+        return Err(Error::new(Code::LimitExceeded, "", message)
+            .hint("reduce the meshes or the number of copies"));
+    }
     let gpu = draw_scene(&scene, &world, &input)?;
     Ok(Image {
         output: input.output,

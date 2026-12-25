@@ -416,7 +416,7 @@ fn world_bounds_refuses_non_finite_coordinates() {
     let mut mesh_scene = Scene::default();
     let asset = json!({
         "vertices": {"a": [1e200, 0.0, 0.0], "b": [0.0, 1.0, 0.0], "c": [0.0, 0.0, 1.0]},
-        "triangles": {"t0": {"vertices": ["a", "b", "c"]}},
+        "triangles": {"t0": {"vertices": ["a", "b", "c"], "uv_layers": {}}},
         "material_slots": []
     });
     let command = serde_json::from_value::<formora_core::scene::Command>(json!(
@@ -489,7 +489,11 @@ fn hidden_parent_keeps_visible_child_and_hidden_outer_instance_hides_nested_copi
 fn copy_with_non_finite_placement_is_invalid() {
     let registry = registry();
     let mut scene = Scene::default();
-    let mut steps = vec![create("chair", "cube", json!({"translation": [1e308, 0.0, 0.0]}))];
+    let mut steps = vec![create(
+        "chair",
+        "cube",
+        json!({"translation": [1e308, 0.0, 0.0]}),
+    )];
     steps.extend(collection("set", &["chair".into()]));
     steps.push(create(
         "copy",
