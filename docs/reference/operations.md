@@ -11,6 +11,10 @@
 |---|---|---|
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
+| [`collection.create`](#collectioncreate) | edit | Make an empty collection |
+| [`collection.delete`](#collectiondelete) | edit | Delete a collection; its entities stay |
+| [`collection.link`](#collectionlink) | edit | Add entities to a collection or take them out |
+| [`collection.set_visible`](#collectionset_visible) | edit | Show or hide the entities of a collection |
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
@@ -35,10 +39,14 @@
 | [`render.glb`](#renderglb) | external | Render a GLB file with sun, sky and shadows to a PNG file |
 | [`render.image`](#renderimage) | external | Render the scene from its active camera to a PNG file |
 | [`scene.advance`](#sceneadvance) | edit | Advance the scene time and move the doors |
-| [`scene.create`](#scenecreate) | edit | Create an entity: empty, cube, plane, mesh, camera or light |
-| [`scene.delete`](#scenedelete) | edit | Delete an entity without children |
+| [`scene.create`](#scenecreate) | edit | Create an entity: empty, cube, plane, mesh, camera, light or collection instance |
+| [`scene.delete`](#scenedelete) | edit | Delete an entity, with recursive also its descendants |
 | [`scene.diagnose`](#scenediagnose) | query | Check a scene as the renderer prepares it, on the CPU, also a broken one |
+| [`scene.duplicate`](#sceneduplicate) | edit | Copy an entity and its descendants |
 | [`scene.inspect`](#sceneinspect) | query | Show the whole scene, one entity or one mesh asset |
+| [`scene.query`](#scenequery) | query | Find entities with filters and get chosen fields of them, in pages |
+| [`scene.rename`](#scenerename) | edit | Give an entity a new ID or name; every reference follows the ID |
+| [`scene.reparent`](#scenereparent) | edit | Move an entity below another parent, or make it a root |
 | [`scene.set_active_camera`](#sceneset_active_camera) | edit | Choose the camera that images use |
 | [`scene.set_transform`](#sceneset_transform) | edit | Move, turn or scale an entity |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
@@ -50,6 +58,7 @@ A shorter command for an operation.
 | Alias | Operation |
 |---|---|
 | `batch` | `batch.run` |
+| `query` | `scene.query` |
 | `redo` | `history.redo` |
 | `undo` | `history.undo` |
 
@@ -91,6 +100,86 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run batch.run --project room.formora --input '{"operations":[{"input":{"id":"floor","kind":"cube"},"operation":"scene.create"},{"input":{"entity":{"$ref":"/results/0/id"},"text":"check the floor"},"operation":"annotation.add"}]}'
+```
+
+### collection.create
+
+Make an empty collection.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | The new ID: 1 to 128 of A-Z a-z 0-9 _ - |
+| `visible` | boolean | `true` | False hides the entities that the collection holds. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The ID from the input. |
+
+```sh
+formora ops run collection.create --project room.formora --input '{"id":"chairs"}'
+```
+
+### collection.delete
+
+Delete a collection; its entities stay.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | The collection. No instance may show it. Its entities stay. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The ID from the input. |
+
+```sh
+formora ops run collection.create --project room.formora --input '{"id":"boxes"}'
+formora ops run collection.delete --project room.formora --input '{"id":"boxes"}'
+```
+
+### collection.link
+
+Add entities to a collection or take them out.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `add` | list of strings | `[]` | The entities to add. |
+| `id` | string | required | The collection. |
+| `remove` | list of strings | `[]` | The entities to take out. None of them may also be in add. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The ID from the input. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run collection.create --project room.formora --input '{"id":"boxes"}'
+formora ops run collection.link --project room.formora --input '{"add":["box"],"id":"boxes"}'
+```
+
+### collection.set_visible
+
+Show or hide the entities of a collection.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | The collection. |
+| `visible` | boolean | required | False hides its entities. Copies of them in instances are still shown. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The ID from the input. |
+
+```sh
+formora ops run collection.create --project room.formora --input '{"id":"boxes"}'
+formora ops run collection.set_visible --project room.formora --input '{"id":"boxes","visible":false}'
 ```
 
 ### door.create
@@ -669,17 +758,18 @@ formora ops run scene.advance --project room.formora --input '{"seconds":0.5}'
 
 ### scene.create
 
-Create an entity: empty, cube, plane, mesh, camera or light.
+Create an entity: empty, cube, plane, mesh, camera, light or collection instance.
 
 Effect: edit. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `collection` | string | - | The collection that an instance shows. Required for the kind instance. |
 | `color` | list of 3 numbers | - | Linear RGB of a light, each from 0. The default is 1, 1, 1. |
 | `far` | number | - | Farthest distance that a camera sees, in metres, above near. The default is 1000. |
 | `id` | string | required | The new ID: 1 to 128 of A-Z a-z 0-9 _ - |
 | `intensity` | number | - | Strength of a light, from 0. The default is 100. |
-| `kind` | "empty" or "cube" or "plane" or "mesh" or "camera" or "light" | required | What the entity is. |
+| `kind` | "empty" or "cube" or "plane" or "mesh" or "camera" or "light" or "instance" | required | What the entity is. |
 | `material` | string | - | The material of a cube, plane or mesh. |
 | `mesh` | string | - | The mesh asset. Required for the kind mesh. |
 | `name` | string | - | Text for people. The default is the ID. |
@@ -705,13 +795,14 @@ formora ops run scene.create --project room.formora --input '{"id":"eye","kind":
 
 ### scene.delete
 
-Delete an entity without children.
+Delete an entity, with recursive also its descendants.
 
 Effect: edit. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `id` | string | required | The entity. Nothing may refer to it: no child, door, note or active camera. |
+| `id` | string | required | The entity. No door, note or active camera may refer to what is deleted. |
+| `recursive` | boolean | `false` | True also deletes its descendants. Without it an entity with children stays. |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -741,6 +832,29 @@ Result: The report that docs/scene-diagnose.md describes.
 formora ops run scene.diagnose --project room.formora --input '{"geometry":true}'
 ```
 
+### scene.duplicate
+
+Copy an entity and its descendants.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | The entity. Its descendants are copied with it. |
+| `linked` | boolean | `false` | True uses the same meshes and materials; false copies them too, as NEWID_ID. |
+| `new_id` | string | required | The ID of the copy. The copy of a descendant gets NEWID_OLDID. |
+| `offset` | list of 3 numbers | `[0.0,0.0,0.0]` | Metres to add to the translation of the copy. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entities` | object | The ID of each copied entity with that of its copy. |
+| `id` | string | The ID of the copy. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run scene.duplicate --project room.formora --input '{"id":"box","linked":true,"new_id":"box2","offset":[2,0,0]}'
+```
+
 ### scene.inspect
 
 Show the whole scene, one entity or one mesh asset.
@@ -761,6 +875,73 @@ formora ops run scene.inspect --project room.formora --input '{}'
 
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run scene.inspect --project room.formora --input '{"id":"box","world":true}'
+```
+
+### scene.query
+
+Find entities with filters and get chosen fields of them, in pages.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cursor` | string | - | The next_cursor of the page before. It is valid as long as the project does not change. |
+| `fields` | list of "id" or "name" or "kind" or "parent" or "collections" or "referenced_by" or "material" or "transform" or "world_matrix" or "world_bounds" | - | What each item has. The default is id, name, kind and parent. id is always there. |
+| `limit` | integer | - | The most items of one page. The default is 100. |
+| `where` | object | - | Filters. An entity is found if it passes all of them. Without them all are found. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `items` | list of objects | The entities of this page, in the order of the bytes of their IDs. |
+| `next_cursor` | string | The cursor of the next page, or null after the last one. |
+| `total` | integer | The number of all matches, also those of other pages. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run scene.query --project room.formora --input '{"fields":["id","world_bounds"],"limit":50,"where":{"kind":"mesh"}}'
+```
+
+### scene.rename
+
+Give an entity a new ID or name; every reference follows the ID.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | The entity. |
+| `name` | string | - | Its new name, a text for people. |
+| `new_id` | string | - | Its new ID: 1 to 128 of A-Z a-z 0-9 _ -. Every reference follows it. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The ID that the entity has now. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run scene.rename --project room.formora --input '{"id":"box","name":"Crate","new_id":"crate"}'
+```
+
+### scene.reparent
+
+Move an entity below another parent, or make it a root.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | The entity. Its descendants move with it. |
+| `keep_world` | boolean | `true` | True keeps the world placement; false keeps the stored transform, so the entity moves. |
+| `parent` | string | - | The new parent. Without it the entity becomes a root. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The ID from the input. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run scene.create --project room.formora --input '{"id":"group","kind":"empty"}'
+formora ops run scene.reparent --project room.formora --input '{"id":"box","parent":"group"}'
 ```
 
 ### scene.set_active_camera
@@ -791,6 +972,7 @@ Effect: edit. Needs `--project`.
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `id` | string | required | The entity to place. Fields that are left out keep their value. |
+| `relative` | boolean | `false` | Add the translation, turn about the axes of the parent after the present rotation, and multiply the scale, in place of setting them. |
 | `rotation` | list of 4 numbers | - | Unit quaternion x, y, z, w. It replaces every stored rotation channel. |
 | `rotation_euler_degrees` | list of 3 numbers | - | Degrees about the fixed X, then Y, then Z axis of the parent. Not together with rotation. |
 | `scale` | list of 3 numbers | - | Factors along x, y, z. |
@@ -841,6 +1023,8 @@ formora ops run usd.export --project room.formora --input '{"ids":["box"],"outpu
 | Code | Meaning |
 |---|---|
 | `cli.usage` | The command line is wrong. |
+| `collection.exists` | A collection already has this ID. |
+| `collection.not_found` | No collection has this ID. |
 | `door.exists` | A door already has this ID. |
 | `door.not_found` | No door has this ID. |
 | `entity.exists` | An entity already has this ID. |
@@ -906,7 +1090,12 @@ formora ops run usd.export --project room.formora --input '{"ids":["box"],"outpu
 | `render.size_limit` | The image size is outside the permitted range. |
 | `render.unavailable` | This build has no renderer. |
 | `revision.conflict` | The project does not have the expected revision. |
+| `scene.has_children` | The entity has children, and the call does not delete them. |
+| `scene.in_use` | Something refers to the entity or collection, or a door sets its rotation. |
+| `scene.instance_cycle` | The collection would contain an instance of itself. |
 | `scene.invalid` | The document would break a rule of the scene format. |
+| `scene.parent_cycle` | The new parent is the entity or below it. |
+| `scene.unrepresentable_transform` | No translation, rotation and scale keep the world placement. |
 | `schema.unsupported_version` | The project has a schema version that this program cannot read. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |

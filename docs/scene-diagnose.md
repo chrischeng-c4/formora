@@ -23,6 +23,9 @@ The MCP tool is `scene_diagnose`. It reads the open scene. The Rust function is
 The CLI also reads a scene that is not valid, so that you can find out why. A damaged asset is not a finding:
 the operation fails with [`project.corrupt`](project.md#errors).
 
+`geometry` is built from the [evaluated scene](evaluated-scene.md): the copies of instances are included, and
+[hidden](scene.md#visibility) entities are not. `counts`, `world_sha256` and `world_matrices` are about authored entities.
+
 ## Report
 
 The same input gives the same bytes. There are no times in the report.
@@ -50,8 +53,8 @@ A failed check also has `error` with `code` and `message`. The message names the
 | `diagnose.transform_range` | `transforms` | A composed matrix is not finite | Reduce the named scale or translation |
 | `diagnose.camera_range` | `camera` | The active camera cannot be inverted or does not fit `f32` | Correct the camera or its parents |
 | `diagnose.invalid_surface` | `geometry` | A polygon crosses itself and has no triangles | Correct the outline of the named polygon |
-| `diagnose.geometry_limit` | `geometry` | More than 4000000 triangles, counted for each entity, with 12 for each annotation | Diagnose fewer entities or a simpler mesh |
-| `diagnose.geometry_range` | `geometry` | A vertex does not fit `f32` | Move the geometry closer to the origin |
+| `diagnose.geometry_limit` | `geometry` | More than 4000000 triangles, counted for each element, with 12 for each annotation, or [more copies](evaluated-scene.md#limits) than instances may make | Diagnose fewer entities, fewer instances or a simpler mesh |
+| `diagnose.geometry_range` | `geometry` | A vertex does not fit `f32`, or the [evaluation](evaluated-scene.md) failed, for example because the placement of a copy is not finite | Move the geometry closer to the origin, or correct what the message names |
 
 `world_sha256` is SHA-256 over every entity in ID order: the ID, one zero byte, then the 16
 matrix values row by row as little-endian `f64`.

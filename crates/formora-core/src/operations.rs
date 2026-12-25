@@ -1,14 +1,21 @@
 //! The operations that need only the scene, and `ops.*`. See `docs/operations.md`.
+mod collections;
+mod query;
+mod structure;
+
 use crate::error::{Code, Error, quoted};
+use crate::evaluated::MAX_INSTANCE_DEPTH;
+use crate::instances;
 use crate::operation::{
     EditContext, Effect, Example, Operation, ProjectUse, QueryContext, RegistrationError, Registry,
     Result,
 };
 use crate::scene::{
-    Annotation, Command, Entity, EntityKind, Geometry, Material, Rotation, Transform, check_new_id,
-    unit_rotation, unknown_entity, unknown_mesh,
+    Annotation, Command, Entity, EntityKind, Geometry, Material, Rotation, Scene, Transform,
+    check_new_id, unit_rotation, unknown_entity, unknown_mesh,
 };
-use crate::transforms::{EulerOrder, from_euler};
+use crate::transforms::{Delta, EulerOrder, from_euler};
+use glam::DQuat;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -48,7 +55,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         .example(json!({"name": "scene.create"})),
         Operation::edit(
             "scene.create",
-            "Create an entity: empty, cube, plane, mesh, camera or light",
+            "Create an entity: empty, cube, plane, mesh, camera, light or collection instance",
             create,
         )
         .example(json!({
@@ -67,8 +74,84 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             [cube()],
             json!({"id": "box", "translation": [0, 0, 1.5], "rotation_euler_degrees": [0, 0, 90]}),
         ),
-        Operation::edit("scene.delete", "Delete an entity without children", delete)
-            .example_after([cube()], json!({"id": "box"})),
+        Operation::edit(
+            "scene.rename",
+            "Give an entity a new ID or name; every reference follows the ID",
+            structure::rename,
+        )
+        .example_after(
+            [cube()],
+            json!({"id": "box", "new_id": "crate", "name": "Crate"}),
+        ),
+        Operation::edit(
+            "scene.reparent",
+            "Move an entity below another parent, or make it a root",
+            structure::reparent,
+        )
+        .example_after(
+            [
+                cube(),
+                ("scene.create", json!({"id": "group", "kind": "empty"})),
+            ],
+            json!({"id": "box", "parent": "group"}),
+        ),
+        Operation::edit(
+            "scene.duplicate",
+            "Copy an entity and its descendants",
+            structure::duplicate,
+        )
+        .example_after(
+            [cube()],
+            json!({"id": "box", "new_id": "box2", "linked": true, "offset": [2, 0, 0]}),
+        ),
+        Operation::edit(
+            "scene.delete",
+            "Delete an entity, with recursive also its descendants",
+            structure::delete,
+        )
+        .example_after([cube()], json!({"id": "box"})),
+        Operation::query(
+            "scene.query",
+            "Find entities with filters and get chosen fields of them, in pages",
+            query::query,
+        )
+        .example_after(
+            [cube()],
+            json!({"where": {"kind": "mesh"}, "fields": ["id", "world_bounds"], "limit": 50}),
+        ),
+        Operation::edit(
+            "collection.create",
+            "Make an empty collection",
+            collections::create,
+        )
+        .example(json!({"id": "chairs"})),
+        Operation::edit(
+            "collection.link",
+            "Add entities to a collection or take them out",
+            collections::link,
+        )
+        .example_after(
+            [cube(), ("collection.create", json!({"id": "boxes"}))],
+            json!({"id": "boxes", "add": ["box"]}),
+        ),
+        Operation::edit(
+            "collection.set_visible",
+            "Show or hide the entities of a collection",
+            collections::set_visible,
+        )
+        .example_after(
+            [("collection.create", json!({"id": "boxes"}))],
+            json!({"id": "boxes", "visible": false}),
+        ),
+        Operation::edit(
+            "collection.delete",
+            "Delete a collection; its entities stay",
+            collections::delete,
+        )
+        .example_after(
+            [("collection.create", json!({"id": "boxes"}))],
+            json!({"id": "boxes"}),
+        ),
         Operation::edit(
             "scene.set_active_camera",
             "Choose the camera that images use",
@@ -246,6 +329,8 @@ enum Kind {
     Camera,
     /// Shines equally in all directions
     Light,
+    /// A copy of each member of a collection, named by the field collection
+    Instance,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -265,6 +350,8 @@ struct Create {
     size: Option<Vec<f64>>,
     /// The mesh asset. Required for the kind mesh.
     mesh: Option<String>,
+    /// The collection that an instance shows. Required for the kind instance.
+    collection: Option<String>,
     /// The material of a cube, plane or mesh.
     material: Option<String>,
     /// Vertical angle of view of a camera in degrees, above 0 and below 180. The default is 60.
@@ -298,6 +385,34 @@ fn invalid(path: &str, message: impl Into<String>) -> Error {
     Error::new(Code::InputInvalid, path, message)
 }
 
+/// The default of a field that is on unless the caller turns it off.
+fn yes() -> bool {
+    true
+}
+
+fn require_entity(scene: &Scene, path: &str, id: &str) -> Result<()> {
+    if scene.entities.contains_key(id) {
+        return Ok(());
+    }
+    Err(unknown_entity(scene, path, id))
+}
+
+fn require_collection(scene: &Scene, path: &str, id: &str) -> Result<()> {
+    if scene.collections.contains_key(id) {
+        return Ok(());
+    }
+    let message = format!("there is no collection {}", quoted(id));
+    Err(Error::new(Code::CollectionNotFound, path, message).hint("make it with collection.create"))
+}
+
+fn require_material(scene: &Scene, path: &str, id: &str) -> Result<()> {
+    if scene.materials.contains_key(id) {
+        return Ok(());
+    }
+    let message = format!("there is no material {}", quoted(id));
+    Err(Error::new(Code::MaterialNotFound, path, message).hint("make it with material.set"))
+}
+
 /// The scene format has the same rule, but its message cannot name the field.
 fn check_rotation(path: &str, rotation: &Rotation) -> Result<()> {
     if unit_rotation(rotation) {
@@ -316,9 +431,14 @@ struct Placement {
 }
 
 impl Placement {
-    /// Fields that are left out keep the value of `transform`.
-    fn change(self, transform: &mut Transform) -> Result<()> {
+    /// Fields that are left out keep the value of `transform`. A `relative` change adds the
+    /// translation, turns after the present rotation and multiplies the scale.
+    fn change(self, transform: &mut Transform, relative: bool) -> Result<()> {
         if let Some(whole) = self.transform {
+            if relative {
+                let message = "transform is the whole placement, so it cannot be relative";
+                return Err(invalid("/transform", message));
+            }
             if self.translation.is_some()
                 || self.rotation.is_some()
                 || self.rotation_euler_degrees.is_some()
@@ -335,18 +455,38 @@ impl Placement {
             return Err(invalid("/rotation_euler_degrees", message));
         }
         if let Some(translation) = self.translation {
-            transform.translation = translation;
+            transform.translation = if relative {
+                std::array::from_fn(|axis| transform.translation[axis] + translation[axis])
+            } else {
+                translation
+            };
         }
-        if let Some(rotation) = self.rotation {
-            check_rotation("/rotation", &rotation)?;
-            transform.rotation = rotation.into();
+        let mut rotation = self.rotation;
+        if let Some(rotation) = &rotation {
+            check_rotation("/rotation", rotation)?;
         }
         if let Some(degrees) = self.rotation_euler_degrees {
             let radians = degrees.map(f64::to_radians);
-            transform.rotation = from_euler(radians, EulerOrder::Xyz).to_array().into();
+            rotation = Some(from_euler(radians, EulerOrder::Xyz).to_array());
+        }
+        if let Some(rotation) = rotation {
+            transform.rotation = if relative {
+                // The present rotation takes in its delta, which would else turn last.
+                let turned = DQuat::from_array(rotation).normalize() * transform.turn();
+                let delta = Delta::default();
+                transform.delta.euler = delta.euler;
+                transform.delta.quaternion_wxyz = delta.quaternion_wxyz;
+                turned.normalize().to_array().into()
+            } else {
+                rotation.into()
+            };
         }
         if let Some(scale) = self.scale {
-            transform.scale = scale;
+            transform.scale = if relative {
+                std::array::from_fn(|axis| transform.scale[axis] * scale[axis])
+            } else {
+                scale
+            };
         }
         Ok(())
     }
@@ -367,7 +507,7 @@ fn sides<const N: usize>(size: Option<Vec<f64>>) -> Result<[f64; N]> {
 
 /// Refuses a field that the kind of the entity would silently ignore.
 fn check_kind_fields(input: &Create) -> Result<()> {
-    use Kind::{Camera, Cube, Light, Mesh, Plane};
+    use Kind::{Camera, Cube, Instance, Light, Mesh, Plane};
     let kind = &input.kind;
     let solid = matches!(kind, Cube | Plane | Mesh);
     let camera = matches!(kind, Camera);
@@ -380,6 +520,12 @@ fn check_kind_fields(input: &Create) -> Result<()> {
             "cube and plane",
         ),
         ("mesh", input.mesh.is_some(), matches!(kind, Mesh), "mesh"),
+        (
+            "collection",
+            input.collection.is_some(),
+            matches!(kind, Instance),
+            "instance",
+        ),
         (
             "material",
             input.material.is_some(),
@@ -410,16 +556,10 @@ fn create(cx: &mut EditContext, input: Create) -> Result<Target> {
     check_kind_fields(&input)?;
     let scene = cx.scene_mut();
     if let Some(parent) = &input.parent {
-        if !scene.entities.contains_key(parent) {
-            return Err(unknown_entity("/parent", parent));
-        }
+        require_entity(scene, "/parent", parent)?;
     }
     if let Some(material) = &input.material {
-        if !scene.materials.contains_key(material) {
-            let message = format!("there is no material {}", quoted(material));
-            return Err(Error::new(Code::MaterialNotFound, "/material", message)
-                .hint("make it with material.set"));
-        }
+        require_material(scene, "/material", material)?;
     }
     let solid = |geometry| EntityKind::Mesh {
         geometry,
@@ -462,6 +602,7 @@ fn create(cx: &mut EditContext, input: Create) -> Result<Target> {
             color: input.color.unwrap_or([1.0; 3]),
             intensity: input.intensity.unwrap_or(100.0),
         },
+        Kind::Instance => instance(scene, input.collection)?,
     };
     let mut transform = Transform::default();
     Placement {
@@ -471,7 +612,7 @@ fn create(cx: &mut EditContext, input: Create) -> Result<Target> {
         scale: input.scale,
         transform: input.transform,
     }
-    .change(&mut transform)?;
+    .change(&mut transform, false)?;
     let id = input.id;
     Command::CreateEntity {
         id: id.clone(),
@@ -484,6 +625,25 @@ fn create(cx: &mut EditContext, input: Create) -> Result<Target> {
     }
     .apply(scene)?;
     Ok(Target { id })
+}
+
+/// An instance of `collection`. A new one is in no collection, so it can make no cycle.
+fn instance(scene: &Scene, collection: Option<String>) -> Result<EntityKind> {
+    let Some(collection) = collection else {
+        let message = "the kind instance needs the ID of a collection";
+        return Err(invalid("/collection", message));
+    };
+    require_collection(scene, "/collection", &collection)?;
+    let deep = instances::unfold(scene)
+        .is_ok_and(|unfolded| unfolded[collection.as_str()].depth >= MAX_INSTANCE_DEPTH);
+    if deep {
+        let message = format!(
+            "an instance of {} would nest more than {MAX_INSTANCE_DEPTH} deep",
+            quoted(&collection)
+        );
+        return Err(Error::new(Code::LimitExceeded, "/collection", message));
+    }
+    Ok(EntityKind::Instance { collection })
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -501,12 +661,16 @@ struct SetTransform {
     scale: Option<[f64; 3]>,
     /// The complete stored placement in metres and radians, in place of the other placement fields.
     transform: Option<Transform>,
+    /// Add the translation, turn about the axes of the parent after the present rotation, and
+    /// multiply the scale, in place of setting them.
+    #[serde(default)]
+    relative: bool,
 }
 
 fn set_transform(cx: &mut EditContext, input: SetTransform) -> Result<Target> {
     let id = input.id;
     let Some(entity) = cx.scene().entities.get(&id) else {
-        return Err(unknown_entity("/id", &id));
+        return Err(unknown_entity(cx.scene(), "/id", &id));
     };
     let mut transform = entity.transform.clone();
     Placement {
@@ -516,7 +680,7 @@ fn set_transform(cx: &mut EditContext, input: SetTransform) -> Result<Target> {
         scale: input.scale,
         transform: input.transform,
     }
-    .change(&mut transform)?;
+    .change(&mut transform, input.relative)?;
     apply(cx, id, |id| Command::SetTransform { id, transform })
 }
 
@@ -528,17 +692,6 @@ fn apply(
 ) -> Result<Target> {
     command(id.clone()).apply(cx.scene_mut())?;
     Ok(Target { id })
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Delete {
-    /// The entity. Nothing may refer to it: no child, door, note or active camera.
-    id: String,
-}
-
-fn delete(cx: &mut EditContext, input: Delete) -> Result<Target> {
-    apply(cx, input.id, |id| Command::DeleteEntity { id })
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -557,9 +710,7 @@ struct ActiveCamera {
 fn set_active_camera(cx: &mut EditContext, input: SetActiveCamera) -> Result<ActiveCamera> {
     let id = input.id;
     if let Some(id) = &id {
-        if !cx.scene().entities.contains_key(id) {
-            return Err(unknown_entity("/id", id));
-        }
+        require_entity(cx.scene(), "/id", id)?;
     }
     Command::SetActiveCamera { id: id.clone() }.apply(cx.scene_mut())?;
     Ok(ActiveCamera { id })
@@ -700,9 +851,7 @@ struct Annotated {
 fn annotate(cx: &mut EditContext, input: Annotate) -> Result<Annotated> {
     let scene = cx.scene_mut();
     if let Some(entity) = &input.entity {
-        if !scene.entities.contains_key(entity) {
-            return Err(unknown_entity("/entity", entity));
-        }
+        require_entity(scene, "/entity", entity)?;
     }
     if input.text.trim().is_empty() {
         return Err(invalid("/text", "the note has no text"));

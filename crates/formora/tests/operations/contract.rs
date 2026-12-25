@@ -763,8 +763,8 @@ fn an_error_of_a_step_names_the_step() {
         // The path of the single call is empty.
         (
             step("scene.delete", json!({"id": "camera"})),
-            "scene.invalid",
-            "/operations/1",
+            "scene.in_use",
+            "/operations/1/input/id",
         ),
         // The step itself is wrong.
         (
@@ -793,8 +793,8 @@ fn an_error_of_a_step_names_the_step() {
             step("scene.delete", json!({"id": "camera"})),
             step("scene.set_active_camera", json!({}))
         ]),
-        "scene.invalid",
-        "/operations/0",
+        "scene.in_use",
+        "/operations/0/input/id",
     );
 }
 
@@ -958,6 +958,7 @@ fn these_aliases_have_a_target() {
     let registry = registry().unwrap();
     let expected = [
         ("batch", "batch.run"),
+        ("query", "scene.query"),
         ("redo", "history.redo"),
         ("undo", "history.undo"),
     ];
@@ -968,8 +969,6 @@ fn these_aliases_have_a_target() {
         let line = format!("| `{alias}` | `{target}` |");
         assert!(aliases.contains(&line), "{aliases}");
     }
-    // #128 adds the target of this one.
-    assert!(!aliases.contains("scene.query"), "{aliases}");
 }
 
 #[test]
@@ -1115,9 +1114,65 @@ fn scene_failures(table: &mut Table) {
             json!({"mesh": "ghost"}),
         ),
         ("op.not_found", "no.such", json!({})),
-        ("scene.invalid", "scene.delete", json!({"id": "camera"})),
+        (
+            "scene.invalid",
+            "scene.set_active_camera",
+            json!({"id": "floor"}),
+        ),
+        ("scene.in_use", "scene.delete", json!({"id": "camera"})),
+        (
+            "scene.has_children",
+            "scene.delete",
+            json!({"id": "door_hinge"}),
+        ),
+        (
+            "scene.parent_cycle",
+            "scene.reparent",
+            json!({"id": "door_hinge", "parent": "door_panel"}),
+        ),
+        (
+            "collection.not_found",
+            "collection.delete",
+            json!({"id": "ghost"}),
+        ),
     ] {
         table.run(code, &room, name, &input);
+    }
+    // These need something that the room does not have, so a batch makes it first.
+    let collection = step("collection.create", json!({"id": "a"}));
+    for (code, steps) in [
+        (
+            "collection.exists",
+            vec![collection.clone(), collection.clone()],
+        ),
+        (
+            "scene.instance_cycle",
+            vec![
+                collection,
+                step(
+                    "scene.create",
+                    json!({"id": "of_a", "kind": "instance", "collection": "a"}),
+                ),
+                step("collection.link", json!({"id": "a", "add": ["of_a"]})),
+            ],
+        ),
+        (
+            "scene.unrepresentable_transform",
+            vec![
+                step(
+                    "scene.create",
+                    json!({"id": "wide", "kind": "empty", "scale": [2, 1, 1]}),
+                ),
+                step(
+                    "scene.create",
+                    json!({"id": "turned", "kind": "empty", "rotation_euler_degrees": [0, 0, 45]}),
+                ),
+                step("scene.reparent", json!({"id": "turned", "parent": "wide"})),
+            ],
+        ),
+    ] {
+        let input = json!({ "operations": steps });
+        table.run(code, &room, "batch.run", &input);
     }
 }
 

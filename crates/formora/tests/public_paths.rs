@@ -22,6 +22,7 @@ fn modules_without_a_feature_keep_their_paths() {
     let _ = formora::parity::operations;
     let _ = formora::schema::check;
     has_type::<formora::error::Code>();
+    has_type::<formora::evaluated::EvaluatedScene>();
     has_type::<formora::operation::Registry>();
     let _ = formora::scene_store::SceneStore::new;
     let _ = formora::session::Session::open;

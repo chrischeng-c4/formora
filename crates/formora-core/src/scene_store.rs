@@ -162,15 +162,26 @@ impl SceneStore {
             .filter(|id| !self.scene.entities.contains_key(*id))
             .collect();
         let context = (!removed.is_empty()).then(|| self.scene.object_context.clone());
+        let collections = (!removed.is_empty() && !self.scene.collections.is_empty())
+            .then(|| self.scene.collections.clone());
         for id in removed {
             forget_placement(&mut self.scene.object_context, id);
+            for collection in self.scene.collections.values_mut() {
+                collection.entities.remove(id);
+            }
         }
         settings_changed |= context
             .as_ref()
-            .is_some_and(|old| *old != self.scene.object_context);
+            .is_some_and(|old| *old != self.scene.object_context)
+            || collections
+                .as_ref()
+                .is_some_and(|old| *old != self.scene.collections);
         if let Err(error) = self.scene.validate() {
             if let Some(context) = context {
                 self.scene.object_context = context;
+            }
+            if let Some(collections) = collections {
+                self.scene.collections = collections;
             }
             self.swap(&mut update);
             return Err(error);

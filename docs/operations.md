@@ -212,7 +212,7 @@ The reference lists those that work.
 |---|---|---|
 | `batch` | `batch.run` | now |
 | `undo`, `redo` | `history.undo`, `history.redo` | now |
-| `query` | `scene.query` | #128 |
+| `query` | `scene.query` | now |
 | `validate` | `validate.run` | #129 |
 | `serve` | `serve.run` | #131 |
 
@@ -289,11 +289,12 @@ The result of `scene.inspect` and `scene.diagnose` is the document that the [old
 | Field | Default | Meaning |
 |---|---|---|
 | `id` | required | 1 to 128 of `A-Z a-z 0-9 _ -` |
-| `kind` | required | `empty`, `cube`, `plane`, `mesh`, `camera` or `light` |
+| `kind` | required | `empty`, `cube`, `plane`, `mesh`, `camera`, `light` or `instance` |
 | `name` | the ID | Text for people |
 | `parent` | none | An entity ID. The placement is relative to it. |
 | `size` | 1 for each side | `cube`: x, y, z. `plane`: x, y. Metres, above 0. |
 | `mesh` | required for `mesh` | A mesh asset ID |
+| `collection` | required for `instance` | The [collection](scene.md#collections-and-instances) that the instance shows |
 | `material` | none | A material ID, for `cube`, `plane` and `mesh` |
 | `vertical_fov_degrees`, `near`, `far` | 60, 0.1, 1000 | For `camera`: degrees above 0 and below 180, and metres |
 | `color`, `intensity` | 1,1,1 and 100 | For `light`: linear RGB from 0, and the strength from 0 |
@@ -311,11 +312,13 @@ A new `rotation` replaces every stored rotation channel, and is stored as a quat
 `entity.exists` and `entity.not_found` have the path of the field, for example `/id` or `/parent`.
 So does `material.not_found` with `/material`. A `rotation` that is not a unit quaternion and a `far` that is not above `near`
 give `input.invalid` with the path of the field. So do the two rotations of `door.create`.
-Deleting an entity that has children or that something refers to gives `scene.invalid`; #128 adds more exact codes.
+`scene.delete`, the other structure operations, `collection.*` and `scene.query` are described in [the scene page](scene.md#structure-operations).
 
 ### Images
 
 `render.image` draws the scene from its active camera. `width` and `height` are 16 to 4096 pixels, by default 1024.
+It draws at most 4000000 triangles across all visible elements and annotations, counted before any vertex is made; more gives
+`limit.exceeded`.
 `render.glb` draws a GLB file. Its sides are 1 to 8192 pixels, by default 1920 and 1080. Every number below is from -1e6 to 1e6.
 
 | Field of `render.glb` | Default | Meaning |

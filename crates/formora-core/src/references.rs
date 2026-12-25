@@ -1,0 +1,121 @@
+//! Which part of a scene names which. Validation, rename, delete and queries all ask here.
+//! See `docs/scene.md#references`.
+use crate::scene::{EntityKind, Result, Scene, fail};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+/// What holds a reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Referrer<'a> {
+    Entity(&'a str),
+    Collection(&'a str),
+    Door(&'a str),
+    /// The position in `annotations`.
+    Annotation(usize),
+    ActiveCamera,
+}
+
+/// As `details.referenced_by` and the field and filter of a query write it.
+impl fmt::Display for Referrer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Entity(id) => write!(f, "entity/{id}"),
+            Self::Collection(id) => write!(f, "collection/{id}"),
+            Self::Door(id) => write!(f, "door/{id}"),
+            Self::Annotation(index) => write!(f, "annotation/{index}"),
+            Self::ActiveCamera => f.write_str("active_camera"),
+        }
+    }
+}
+
+/// The kind of what a reference names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Named {
+    Entity,
+    Collection,
+}
+
+fn members<'a>(set: &'a BTreeSet<String>, visit: impl FnMut(&'a String)) {
+    set.iter().for_each(visit);
+}
+
+/// A set cannot be changed in place, so it is built again.
+fn members_mut(set: &mut BTreeSet<String>, mut visit: impl FnMut(&mut String)) {
+    let change = |mut member| {
+        visit(&mut member);
+        member
+    };
+    *set = std::mem::take(set).into_iter().map(change).collect();
+}
+
+/// Every reference of a scene, once to read them and once to change them. A new kind of
+/// reference is one more line here.
+macro_rules! references {
+    ($scene:ident, $visit:ident, $iter:ident, $members:ident $(, $mutable:tt)?) => {
+        for (id, entity) in $scene.entities.$iter() {
+            if let Some(parent) = & $($mutable)? entity.parent {
+                $visit(Referrer::Entity(id), Named::Entity, parent);
+            }
+            if let EntityKind::Instance { collection } = & $($mutable)? entity.content {
+                $visit(Referrer::Entity(id), Named::Collection, collection);
+            }
+        }
+        for (id, collection) in $scene.collections.$iter() {
+            $members(& $($mutable)? collection.entities, |member| {
+                $visit(Referrer::Collection(id), Named::Entity, member);
+            });
+        }
+        for (id, door) in $scene.doors.$iter() {
+            $visit(Referrer::Door(id), Named::Entity, & $($mutable)? door.entity);
+        }
+        for (index, annotation) in $scene.annotations.$iter().enumerate() {
+            if let Some(entity) = & $($mutable)? annotation.entity {
+                $visit(Referrer::Annotation(index), Named::Entity, entity);
+            }
+        }
+        if let Some(camera) = & $($mutable)? $scene.active_camera {
+            $visit(Referrer::ActiveCamera, Named::Entity, camera);
+        }
+    };
+}
+
+/// Calls `visit` with each referrer, the kind of what it names, and the name.
+pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Named, &'a String)) {
+    references!(scene, visit, iter, members);
+}
+
+/// [`each`] with names that can be changed.
+pub(crate) fn each_mut(scene: &mut Scene, mut visit: impl FnMut(Referrer<'_>, Named, &mut String)) {
+    references!(scene, visit, iter_mut, members_mut, mut);
+}
+
+/// The referrers of each entity that has some, written and sorted by bytes.
+pub(crate) fn of_entities(scene: &Scene) -> BTreeMap<&str, BTreeSet<String>> {
+    let mut found: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    each(scene, |from, named, name| {
+        if named == Named::Entity {
+            found.entry(name).or_default().insert(from.to_string());
+        }
+    });
+    found
+}
+
+/// Refuses a reference that names nothing, except a parent: the walk of the parents has
+/// found a missing one before.
+pub(crate) fn check(scene: &Scene) -> Result<()> {
+    let mut missing = None;
+    each(scene, |from, named, name| {
+        // Looking up every parent again would cost each edit of a large scene some time.
+        if named == Named::Entity && matches!(from, Referrer::Entity(_)) {
+            return;
+        }
+        let (kind, exists) = match named {
+            Named::Entity => ("entity", scene.entities.contains_key(name)),
+            Named::Collection => ("collection", scene.collections.contains_key(name)),
+        };
+        if !exists && missing.is_none() {
+            missing = Some(format!("{from} refers to the missing {kind} {name}"));
+        }
+    });
+    missing.map_or(Ok(()), fail)
+}

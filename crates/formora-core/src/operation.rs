@@ -1,6 +1,7 @@
 //! Operations: what an agent can do, registered once. See `docs/operations.md`.
 use crate::batch;
 use crate::error::{Code, Error, did_you_mean, quoted, shortened_message};
+use crate::evaluated::{Run as Evaluate, Stage};
 use crate::files::{is_inside, same_file};
 use crate::project::history::{Direction, History};
 use crate::project::operations::{Travel, Traveled};
@@ -171,6 +172,7 @@ impl EditContext<'_> {
 pub struct ExternalContext<'a> {
     project: Option<Project<'a>>,
     assets: &'a NewAssets,
+    registry: &'a Registry,
     warnings: &'a mut Vec<Warning>,
 }
 
@@ -190,6 +192,11 @@ impl<'a> ExternalContext<'a> {
     /// Where the project is saved, so that the operation can refuse to write over it.
     pub fn project_path(&self) -> Option<&'a Path> {
         self.project?.path
+    }
+
+    /// The registry that runs this call, for its evaluators.
+    pub fn registry(&self) -> &'a Registry {
+        self.registry
     }
 
     /// Whether `path` is the project or something in it, by any name. It does not have to exist.
@@ -547,6 +554,8 @@ pub struct Outcome {
 pub struct Registry {
     operations: BTreeMap<String, Operation>,
     aliases: BTreeMap<String, String>,
+    /// In the order in which they run.
+    pub(crate) evaluators: BTreeMap<(Stage, &'static str), Evaluate>,
 }
 
 /// Lowercase words joined by `_`.
@@ -759,6 +768,7 @@ impl Registry {
                 &mut ExternalContext {
                     project,
                     assets,
+                    registry: self,
                     warnings,
                 },
                 input,
