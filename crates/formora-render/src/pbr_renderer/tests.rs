@@ -280,3 +280,265 @@ fn loads_synthetic_glb_and_renders_png_on_gpu() {
     let png_data = std::fs::read(&png_path).unwrap();
     assert!(png_data.len() > 200);
 }
+
+fn noop_instance() -> wgpu::Instance {
+    wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::NOOP,
+        backend_options: wgpu::BackendOptions {
+            noop: wgpu::NoopBackendOptions { enable: true },
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+}
+
+#[test]
+fn noop_pbr_renderer_exercises_pipeline_upload_resize_encode_and_capture() {
+    use super::BackdropMode;
+    use super::glb::{
+        AlphaMode, DecodedTexture, LoadedGlbScene, PbrMaterial, PbrPrimitive, PbrVertex,
+        TextureRef, TextureSamplerSpec, WrapMode,
+    };
+    use super::gpu::PbrGpuRenderer;
+
+    // Zero dimensions & oversized dimensions
+    assert!(
+        pollster::block_on(PbrGpuRenderer::new_with_instance(
+            noop_instance(),
+            None,
+            0,
+            10,
+            1
+        ))
+        .is_err()
+    );
+    assert!(
+        pollster::block_on(PbrGpuRenderer::new_with_instance(
+            noop_instance(),
+            None,
+            100_000,
+            10,
+            1
+        ))
+        .is_err()
+    );
+
+    let mut renderer = pollster::block_on(PbrGpuRenderer::new_with_instance(
+        noop_instance(),
+        None,
+        64,
+        48,
+        4,
+    ))
+    .unwrap();
+    assert!(renderer.adapter.to_lowercase().contains("noop"));
+
+    // No-op resize branches + real resize
+    renderer.resize(0, 48);
+    renderer.resize(64, 48);
+    renderer.resize(80, 60);
+    assert_eq!((renderer.width, renderer.height), (80, 60));
+
+    // Also verify non-MSAA path
+    let r1 = pollster::block_on(PbrGpuRenderer::new_with_instance(
+        noop_instance(),
+        None,
+        32,
+        32,
+        1,
+    ))
+    .unwrap();
+
+    // Rich scene exercising water/glass/terrain flags, mask/blend/opaque, double-sided,
+    // all 3 WrapModes, linear/nearest, sRGB + linear mipmap textures
+    let tri_verts = vec![
+        PbrVertex {
+            position: [0.0, 0.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0, 0.0],
+            tangent: [1.0, 0.0, 0.0, 1.0],
+            color: [1.0; 4],
+        },
+        PbrVertex {
+            position: [1.0, 0.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [1.0, 0.0],
+            tangent: [1.0, 0.0, 0.0, 1.0],
+            color: [1.0; 4],
+        },
+        PbrVertex {
+            position: [0.0, 1.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0, 1.0],
+            tangent: [1.0, 0.0, 0.0, 1.0],
+            color: [1.0; 4],
+        },
+    ];
+    let scene = LoadedGlbScene {
+        origin: [0.0, 0.0, 0.0],
+        textures: vec![
+            DecodedTexture {
+                width: 2,
+                height: 2,
+                is_srgb: true,
+                mips: vec![vec![200; 16], vec![200; 4]],
+            },
+            DecodedTexture {
+                width: 2,
+                height: 2,
+                is_srgb: false,
+                mips: vec![vec![128; 16], vec![128; 4]],
+            },
+        ],
+        materials: vec![
+            PbrMaterial {
+                name: "ocean_water".into(),
+                alpha_mode: AlphaMode::Blend,
+                double_sided: true,
+                base_color_tex: Some(TextureRef {
+                    index: 0,
+                    sampler: TextureSamplerSpec {
+                        wrap_u: WrapMode::ClampToEdge,
+                        wrap_v: WrapMode::MirroredRepeat,
+                        linear: false,
+                    },
+                }),
+                normal_tex: Some(TextureRef {
+                    index: 1,
+                    sampler: TextureSamplerSpec {
+                        wrap_u: WrapMode::Repeat,
+                        wrap_v: WrapMode::Repeat,
+                        linear: true,
+                    },
+                }),
+                ..Default::default()
+            },
+            PbrMaterial {
+                name: "glass_tower".into(),
+                alpha_mode: AlphaMode::Mask,
+                double_sided: false,
+                ..Default::default()
+            },
+            PbrMaterial {
+                name: "terrain_ground".into(),
+                alpha_mode: AlphaMode::Opaque,
+                double_sided: true,
+                ..Default::default()
+            },
+        ],
+        primitives: vec![
+            PbrPrimitive {
+                name: "sea".into(),
+                material_index: 0,
+                vertices: tri_verts.clone(),
+                indices: vec![0, 1, 2],
+                bbox_min: [0.0; 3],
+                bbox_max: [1.0; 3],
+                is_backdrop_like: true,
+            },
+            PbrPrimitive {
+                name: "tower".into(),
+                material_index: 1,
+                vertices: tri_verts.clone(),
+                indices: vec![0, 1, 2],
+                bbox_min: [0.0; 3],
+                bbox_max: [1.0; 3],
+                is_backdrop_like: false,
+            },
+            PbrPrimitive {
+                name: "ground".into(),
+                material_index: 2,
+                vertices: tri_verts,
+                indices: vec![0, 1, 2],
+                bbox_min: [0.0; 3],
+                bbox_max: [1.0; 3],
+                is_backdrop_like: false,
+            },
+        ],
+        full_bbox_min: [0.0; 3],
+        full_bbox_max: [1.0; 3],
+        core_bbox_min: [0.0; 3],
+        core_bbox_max: [1.0; 3],
+        mesh_count: 3,
+        triangle_count: 3,
+    };
+
+    renderer.upload_scene(&scene).unwrap();
+
+    // draw_window without surface returns error
+    let opts = RenderGlbOptions {
+        width: 80,
+        height: 60,
+        ssao: true,
+        backdrop: BackdropMode::Sky,
+        ocean_horizon: true,
+        ..Default::default()
+    };
+    let cam = CameraState::fit_from_options([0.0; 3], [1.0; 3], &opts);
+    assert!(renderer.draw_window(&cam, &opts).is_err());
+
+    // Capture PNG with SSAO + Sky + ocean_horizon
+    let dir = TestDir::new("noop-capture");
+    let out1 = dir.path("out/sky.png");
+    let (mats, _ms) = renderer.capture_png(&cam, &opts, &out1).unwrap();
+    assert!(mats.camera_distance > 0.0);
+    assert!(out1.is_file());
+
+    // Capture PNG with Studio, no SSAO, no ocean_horizon, MSAA 1x
+    let opts_studio = RenderGlbOptions {
+        width: 32,
+        height: 32,
+        ssao: false,
+        backdrop: BackdropMode::Studio,
+        ocean_horizon: false,
+        msaa_samples: 1,
+        ..Default::default()
+    };
+    let out2 = dir.path("studio.png");
+    r1.capture_png(&cam, &opts_studio, &out2).unwrap();
+    assert!(out2.is_file());
+
+    // Also test non-ocean_horizon encode path with uploaded meshes (blend + opaque)
+    let out3 = dir.path("all_meshes.png");
+    renderer.capture_png(&cam, &opts_studio, &out3).unwrap();
+    assert!(out3.is_file());
+
+    // Oversized texture rejected before upload
+    let mut bad_tex = scene.clone();
+    bad_tex.textures[0].width = 100_000;
+    assert!(renderer.upload_scene(&bad_tex).is_err());
+
+    // write_png path without file name rejected
+    assert!(
+        renderer
+            .capture_png(&cam, &opts, std::path::Path::new("/"))
+            .is_err()
+    );
+
+    // write_png rename failure cleans up temp file when target is a directory
+    let target_dir = dir.path("target_is_dir");
+    std::fs::create_dir_all(&target_dir).unwrap();
+    assert!(renderer.capture_png(&cam, &opts, &target_dir).is_err());
+
+    // draw_glb_png_with_instance exercises both focus_core modes end-to-end
+    let report = super::gpu::draw_glb_png_with_instance(
+        noop_instance(),
+        &scene,
+        &dir.path("report_full.png"),
+        &opts,
+        std::time::Instant::now(),
+    )
+    .unwrap();
+    assert_eq!(report.triangles, 3);
+    let mut core_opts = opts.clone();
+    core_opts.focus_core = true;
+    let report_core = super::gpu::draw_glb_png_with_instance(
+        noop_instance(),
+        &scene,
+        &dir.path("report_core.png"),
+        &core_opts,
+        std::time::Instant::now(),
+    )
+    .unwrap();
+    assert_eq!(report_core.primitives, 3);
+}

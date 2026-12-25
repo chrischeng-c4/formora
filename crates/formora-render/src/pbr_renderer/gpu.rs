@@ -204,13 +204,23 @@ impl PbrGpuRenderer {
         height: u32,
         requested_msaa: u32,
     ) -> Result<Self, String> {
-        if width == 0 || height == 0 {
-            return Err("render dimensions must be non-zero".to_string());
-        }
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: wgpu::Backends::PRIMARY,
             ..Default::default()
         });
+        Self::new_with_instance(instance, window, width, height, requested_msaa).await
+    }
+
+    pub(crate) async fn new_with_instance(
+        instance: wgpu::Instance,
+        window: Option<Arc<Window>>,
+        width: u32,
+        height: u32,
+        requested_msaa: u32,
+    ) -> Result<Self, String> {
+        if width == 0 || height == 0 {
+            return Err("render dimensions must be non-zero".to_string());
+        }
         let surface = window
             .map(|w| instance.create_surface(w))
             .transpose()
@@ -1535,14 +1545,7 @@ impl PbrGpuRenderer {
         for line in mapped.chunks(row as usize) {
             rgba.extend_from_slice(&line[..self.width as usize * 4]);
         }
-        if matches!(
-            self.target_format,
-            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
-        ) {
-            for px in rgba.chunks_exact_mut(4) {
-                px.swap(0, 2);
-            }
-        }
+        let rgba = swap_bgra_if_needed(self.target_format, rgba);
         drop(mapped);
         buffer.unmap();
 
@@ -1611,13 +1614,28 @@ pub(crate) fn draw_glb_png(
     opts: &RenderGlbOptions,
     started: Instant,
 ) -> Result<RenderGlbReport, String> {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::PRIMARY,
+        ..Default::default()
+    });
+    draw_glb_png_with_instance(instance, scene, out_path, opts, started)
+}
+
+pub(crate) fn draw_glb_png_with_instance(
+    instance: wgpu::Instance,
+    scene: &LoadedGlbScene,
+    out_path: &Path,
+    opts: &RenderGlbOptions,
+    started: Instant,
+) -> Result<RenderGlbReport, String> {
     let (bmin, bmax) = if opts.focus_core {
         (scene.core_bbox_min, scene.core_bbox_max)
     } else {
         (scene.full_bbox_min, scene.full_bbox_max)
     };
     let cam = CameraState::fit_from_options(bmin, bmax, opts);
-    let mut renderer = pollster::block_on(PbrGpuRenderer::new(
+    let mut renderer = pollster::block_on(PbrGpuRenderer::new_with_instance(
+        instance,
         None,
         opts.width,
         opts.height,
@@ -1641,6 +1659,18 @@ pub(crate) fn draw_glb_png(
         camera_distance: mats.camera_distance,
         max_ndc_fill: mats.max_ndc_fill,
     })
+}
+
+fn swap_bgra_if_needed(format: wgpu::TextureFormat, mut rgba: Vec<u8>) -> Vec<u8> {
+    if matches!(
+        format,
+        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+    ) {
+        for px in rgba.chunks_exact_mut(4) {
+            px.swap(0, 2);
+        }
+    }
+    rgba
 }
 
 fn size_of_u64<T>() -> u64 {
@@ -2066,4 +2096,22 @@ fn create_gltf_sampler(device: &wgpu::Device, spec: TextureSamplerSpec) -> wgpu:
         anisotropy_clamp: if spec.linear { 16 } else { 1 },
         ..Default::default()
     })
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn swap_bgra_swaps_red_and_blue_channels_only_for_bgra() {
+        let px = vec![10, 20, 30, 255];
+        assert_eq!(
+            swap_bgra_if_needed(wgpu::TextureFormat::Bgra8UnormSrgb, px.clone()),
+            vec![30, 20, 10, 255]
+        );
+        assert_eq!(
+            swap_bgra_if_needed(wgpu::TextureFormat::Rgba8UnormSrgb, px.clone()),
+            px
+        );
+    }
 }
