@@ -53,7 +53,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   (`scene.query`), measured (`measure.geometry`), validated (`validate.data`) and compared across revisions
   or PNG images (`diff.revisions`). Headless rendering draws multiple views, contact sheets,
   and auxiliary passes (`color`, `depth`, `normal`, `object_id`, `wireframe`) on GPU or CPU (`render.views`, `render.aux-passes`).
-  The code is in six crates (`formora-core`, `formora-mesh`, `formora-anim`, `formora-render`, `formora-physics`, and `formora`) with checked dependencies (`core.modular`); the remaining domain crates described in [docs/architecture.md](../architecture.md) arrive in versions 0.2–0.9.
+  The code is in seven crates (`formora-core`, `formora-mesh`, `formora-anim`, `formora-render`, `formora-physics`, `formora-game`, and `formora`) with checked dependencies (`core.modular`); the remaining domain crates described in [docs/architecture.md](../architecture.md) arrive in versions 0.2–0.9.
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
   that the caller supplies (`mesh.normals`, `uv.unwrap`), vertex groups and weights as stored data

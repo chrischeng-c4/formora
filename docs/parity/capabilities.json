@@ -138,8 +138,8 @@
    "status": "partial",
    "blender": null,
    "unreal": null,
-   "today": "Six crates: formora-core, formora-mesh, formora-anim, formora-render, formora-physics and formora. tools/tests/test_workspace.py enforces the dependency DAG. No operation reports the module list.",
-   "gap": "Remaining docs/architecture.md crates (formora-world, formora-audio, formora-game, formora-media, formora-io, formora-plugin) arrive with versions 0.2–0.9; core.modular remains partial under parity-check.md because done rows require a registered operation.",
+   "today": "Seven crates: formora-core, formora-mesh, formora-anim, formora-render, formora-physics, formora-game and formora. tools/tests/test_workspace.py enforces the dependency DAG. No operation reports the module list.",
+   "gap": "Remaining docs/architecture.md crates (formora-world, formora-audio, formora-media, formora-io, formora-plugin) arrive with versions 0.2–0.9; core.modular remains partial under parity-check.md because done rows require a registered operation.",
    "issue": 124,
    "operations": [],
    "tests": []
