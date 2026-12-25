@@ -185,6 +185,54 @@ pub struct Annotation {
     pub text: String,
 }
 
+/// Element domain supported by conditional selection and named selections.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum SelectionDomain {
+    Vertex,
+    Edge,
+    Face,
+}
+
+impl SelectionDomain {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Vertex => "vertex",
+            Self::Edge => "edge",
+            Self::Face => "face",
+        }
+    }
+
+    pub const fn to_topology_domain(self) -> crate::mesh::topology::Domain {
+        use crate::mesh::topology::Domain;
+        match self {
+            Self::Vertex => Domain::Vertex,
+            Self::Edge => Domain::Edge,
+            Self::Face => Domain::Face,
+        }
+    }
+
+    pub const fn from_topology_domain(domain: crate::mesh::topology::Domain) -> Option<Self> {
+        use crate::mesh::topology::Domain;
+        match domain {
+            Domain::Vertex => Some(Self::Vertex),
+            Domain::Edge => Some(Self::Edge),
+            Domain::Face => Some(Self::Face),
+            Domain::Corner => None,
+        }
+    }
+}
+
+/// A saved selection stored per mesh asset in the scene document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NamedSelection {
+    pub domain: SelectionDomain,
+    pub ids: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
@@ -201,6 +249,12 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub mesh_assets: BTreeMap<String, MeshHandle>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub mesh_selections: BTreeMap<String, BTreeMap<String, NamedSelection>>,
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -332,6 +386,7 @@ impl Default for Scene {
             entities: BTreeMap::new(),
             materials: BTreeMap::new(),
             mesh_assets: BTreeMap::new(),
+            mesh_selections: BTreeMap::new(),
             collections: BTreeMap::new(),
             doors: BTreeMap::new(),
             physics_bodies: BTreeMap::new(),
@@ -492,6 +547,19 @@ impl Scene {
         Ok(())
     }
 
+    /// Removes IDs from saved selections on `mesh_id` that no longer exist in `mesh`.
+    pub fn prune_mesh_selections(&mut self, mesh_id: &str, mesh: &crate::mesh::topology::Mesh) {
+        if let Some(selections) = self.mesh_selections.get_mut(mesh_id) {
+            for selection in selections.values_mut() {
+                selection.ids.retain(|id| match selection.domain {
+                    SelectionDomain::Vertex => mesh.vertex(id).is_ok(),
+                    SelectionDomain::Edge => mesh.edge(id).is_ok(),
+                    SelectionDomain::Face => mesh.face(id).is_ok(),
+                });
+            }
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         if self.schema_version != 1 {
             return fail("unsupported scene schema version");
@@ -507,6 +575,18 @@ impl Scene {
                 return fail(format!("invalid mesh asset ID: {id}"));
             }
             self.check_mesh(id, asset)?;
+        }
+        for (mesh_id, selections) in &self.mesh_selections {
+            if !self.mesh_assets.contains_key(mesh_id) {
+                return fail(format!(
+                    "mesh selection refers to missing mesh asset: {mesh_id}"
+                ));
+            }
+            for name in selections.keys() {
+                if !valid_id(name) {
+                    return fail(format!("invalid mesh selection name: {name}"));
+                }
+            }
         }
         transforms::validate(self)?;
         for (id, entity) in &self.entities {
@@ -719,7 +799,13 @@ impl Command {
     pub fn apply(&self, scene: &mut Scene) -> operation::Result<()> {
         match self {
             Self::SetMeshAsset { id, asset } => {
-                scene.mesh_assets.insert(id.clone(), asset.clone().into());
+                let handle: MeshHandle = asset.clone().into();
+                if self_has_selections(scene, id) {
+                    if let Ok((mesh, _)) = handle.topology() {
+                        scene.prune_mesh_selections(id, mesh);
+                    }
+                }
+                scene.mesh_assets.insert(id.clone(), handle);
             }
             Self::SetMeshVertices { id, positions } => {
                 if positions.is_empty() {
@@ -745,6 +831,7 @@ impl Command {
                 if scene.mesh_assets.remove(id).is_none() {
                     return Err(unknown_mesh("/id", id));
                 }
+                scene.mesh_selections.remove(id);
             }
             Self::CreateEntity { id, entity } => {
                 if scene.entities.contains_key(id) {
@@ -842,6 +929,10 @@ impl Command {
         }
         Ok(())
     }
+}
+
+fn self_has_selections(scene: &Scene, id: &str) -> bool {
+    scene.mesh_selections.contains_key(id)
 }
 
 fn invalid(message: &str) -> Error {
