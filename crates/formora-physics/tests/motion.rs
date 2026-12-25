@@ -37,8 +37,8 @@ fn a_box_comes_to_rest_on_the_floor() {
     assert!(length(s.linear_velocity) < 0.01);
 }
 
-/// How far a box slides in 2 s down a slope of 30 degrees.
-fn slide(box_friction: f64, slope_friction: f64) -> f64 {
+/// How far a box slides down a slope of 30 degrees in `steps` of 1/60 s.
+fn slide(steps: usize, box_friction: f64, slope_friction: f64) -> f64 {
     let angle = 30f64.to_radians();
     // A turn about +Y takes +X downwards.
     let rotation = [0.0, (angle / 2.0).sin(), 0.0, (angle / 2.0).cos()];
@@ -56,7 +56,7 @@ fn slide(box_friction: f64, slope_friction: f64) -> f64 {
     block.rotation = rotation;
     block.colliders[0].friction = box_friction;
     let mut world = world(vec![slope, block]);
-    run(&mut world, 120);
+    run(&mut world, steps);
     let end = state(&world, "box").position;
     length([end[0] - start[0], end[1] - start[1], end[2] - start[2]])
 }
@@ -64,20 +64,26 @@ fn slide(box_friction: f64, slope_friction: f64) -> f64 {
 #[test]
 fn friction_above_the_tangent_holds_a_box_on_a_slope() {
     // tan 30 = 0.577 < 0.7.
-    assert!(slide(0.7, 0.7) < 0.01);
+    assert!(slide(120, 0.7, 0.7) < 0.01);
 }
 
 #[test]
 fn friction_below_the_tangent_lets_a_box_slide() {
     // d = g (sin 30 - 0.3 cos 30) t^2 / 2 = 4.713 m.
-    near(slide(0.3, 0.3), 4.71, 4.71 * 0.05);
+    near(slide(120, 0.3, 0.3), 4.71, 4.71 * 0.05);
 }
 
 #[test]
 fn the_friction_of_a_contact_is_the_average() {
     // (0.1 + 0.5) / 2 = 0.3. The smaller value or the product would slide much farther.
-    near(slide(0.1, 0.5), 4.71, 4.71 * 0.05);
-    near(slide(0.5, 0.1), 4.71, 4.71 * 0.05);
+    near(slide(120, 0.1, 0.5), 4.71, 4.71 * 0.05);
+    near(slide(120, 0.5, 0.1), 4.71, 4.71 * 0.05);
+}
+
+#[test]
+fn a_box_that_barely_slides_goes_on_sliding() {
+    // g (sin 30 - 0.56 cos 30) = 0.147 m/s^2, so 1.18 m in 4 s.
+    near(slide(240, 0.56, 0.56), 1.18, 1.18 * 0.07);
 }
 
 #[test]
@@ -85,8 +91,8 @@ fn a_pendulum_has_its_period() {
     // 2 pi sqrt(L/g) = 2.0061 s; the amplitude of 5 degrees and the size of the bob add 0.001 s.
     let angle = 5f64.to_radians();
     let pivot = Body::new("pivot", BodyKind::Static);
-    let mut bob = ball("bob", [angle.sin(), 0.0, -angle.cos()], 0.05);
-    bob.can_sleep = false;
+    // With the default `can_sleep`: the bob is never as slow as a body at rest for long.
+    let bob = ball("bob", [angle.sin(), 0.0, -angle.cos()], 0.05);
     let mut world = World::new(&WorldDesc {
         bodies: vec![pivot, bob],
         joints: vec![Joint {

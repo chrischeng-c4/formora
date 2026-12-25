@@ -58,6 +58,106 @@ fn the_events_of_a_step_are_sorted_by_id() {
 }
 
 #[test]
+fn contacts_are_sorted_and_point_from_the_first_body_to_the_second() {
+    // `below` is added last and has the first ID, `above` has an ID after "floor".
+    let mut world = world(vec![
+        floor(),
+        ball("m", [2.0, 0.0, 0.499], 0.5),
+        ball("x", [4.0, 0.0, 0.499], 0.5),
+    ]);
+    run(&mut world, 1);
+    world.add_body(&ball("a", [0.0, 0.0, 0.499], 0.5)).unwrap();
+    run(&mut world, 1);
+    let contacts = world.contacts();
+    let normals: Vec<_> = contacts
+        .iter()
+        .map(|c| (c.a.as_str(), c.b.as_str(), c.normal[2].round()))
+        .collect();
+    assert_eq!(
+        normals,
+        [
+            ("a", "floor", -1.0),
+            ("floor", "m", 1.0),
+            ("floor", "x", 1.0)
+        ]
+    );
+    // Before the next step, a body that is off has no contacts.
+    world.set_enabled("m", false).unwrap();
+    assert_eq!(world.contacts().len(), 2);
+}
+
+#[test]
+fn a_body_that_passes_through_a_sensor_within_one_step_has_both_events() {
+    let mut zone = body("zone", BodyKind::Static, [0.0; 3], cuboid(0.05, 1.0, 1.0));
+    zone.colliders[0].sensor = true;
+    let mut shot = ball("shot", [-2.0, 0.0, 0.0], 0.1);
+    shot.linear_velocity = [300.0, 0.0, 0.0];
+    let mut desc = WorldDesc {
+        bodies: vec![zone, shot],
+        ..Default::default()
+    };
+    desc.settings.gravity = [0.0; 3];
+    desc.settings.substeps = 32;
+    let mut world = World::new(&desc).unwrap();
+    assert_eq!(
+        world.step().unwrap(),
+        [
+            event("zone", "shot", EventKind::SensorEntered),
+            event("zone", "shot", EventKind::SensorExited),
+        ]
+    );
+}
+
+#[test]
+fn a_kinematic_sensor_sees_a_kinematic_body() {
+    let mut zone = body("zone", BodyKind::Kinematic, [0.0; 3], sphere(0.5));
+    zone.colliders[0].sensor = true;
+    let hero = body("hero", BodyKind::Kinematic, [0.5, 0.0, 0.0], sphere(0.25));
+    let mut world = world(vec![zone, hero]);
+    assert_eq!(
+        world.step().unwrap(),
+        [event("zone", "hero", EventKind::SensorEntered)]
+    );
+}
+
+#[test]
+fn a_teleport_keeps_the_velocity_and_forgets_the_target() {
+    let mut moving = ball("ball", [0.0; 3], 0.5);
+    moving.linear_velocity = [1.0, 0.0, 0.0];
+    let hand = body("hand", BodyKind::Kinematic, [0.0, 5.0, 0.0], sphere(0.5));
+    let mut world = weightless(vec![moving, hand.clone()]);
+    world.teleport("ball", [0.0, 0.0, 3.0], UPRIGHT).unwrap();
+    near3(state(&world, "ball").linear_velocity, [1.0, 0.0, 0.0], 0.0);
+    world
+        .set_kinematic_target("hand", [1.0, 5.0, 0.0], UPRIGHT)
+        .unwrap();
+    world.teleport("hand", [2.0, 5.0, 0.0], UPRIGHT).unwrap();
+    world.step().unwrap();
+    near3(state(&world, "hand").position, [2.0, 5.0, 0.0], 0.0);
+    // A new body does not move to the target of one that had its ID.
+    world
+        .set_kinematic_target("hand", [1.0, 5.0, 0.0], UPRIGHT)
+        .unwrap();
+    world.remove_body("hand").unwrap();
+    world.add_body(&hand).unwrap();
+    world.step().unwrap();
+    near3(state(&world, "hand").position, [0.0, 5.0, 0.0], 0.0);
+}
+
+#[test]
+fn a_sensor_adds_no_mass() {
+    let mut aura = Collider::new(sphere(5.0));
+    aura.sensor = true;
+    let mut crate_with_aura = crate_at("box", [0.0; 3]);
+    crate_with_aura.colliders.push(aura);
+    let mut world = weightless(vec![crate_with_aura]);
+    world
+        .apply_impulse("box", [1000.0, 0.0, 0.0], None)
+        .unwrap();
+    near(state(&world, "box").linear_velocity[0], 1.0, 1e-9);
+}
+
+#[test]
 fn a_removed_or_disabled_body_ends_its_contacts() {
     for remove in [true, false] {
         let mut world = world(vec![floor(), crate_at("box", [0.0, 0.0, 0.5])]);

@@ -6,6 +6,10 @@ pub const MAX_BODIES: usize = 10_000;
 pub const MAX_STATIC_BODIES: usize = 100_000;
 /// Colliders of one body.
 pub const MAX_COLLIDERS: usize = 64;
+/// Colliders of all bodies of a world.
+pub const MAX_WORLD_COLLIDERS: usize = 1 << 18;
+/// Pairs of colliders that touch or nearly touch. Each takes some kilobytes.
+pub const MAX_PAIRS: usize = 200_000;
 /// Vertices, and also triangles, of one trimesh.
 pub const MAX_TRIANGLES: usize = 1_000_000;
 pub const MAX_HULL_POINTS: usize = 4_096;

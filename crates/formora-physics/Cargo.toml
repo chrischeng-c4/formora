@@ -14,5 +14,8 @@ rmp-serde.workspace = true
 serde.workspace = true
 sha2.workspace = true
 
+[dev-dependencies]
+rmpv.workspace = true
+
 [lints]
 workspace = true

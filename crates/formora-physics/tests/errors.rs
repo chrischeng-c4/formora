@@ -21,6 +21,16 @@ fn triangle() -> Shape {
     }
 }
 
+fn cube_hull(half: f64) -> Shape {
+    let points = (0..8)
+        .map(|i| {
+            let side = |bit: u32| if i & bit == 0 { -half } else { half };
+            [side(1), side(2), side(4)]
+        })
+        .collect();
+    Shape::ConvexHull { points }
+}
+
 /// Each bad body, and the path of the field that is wrong, from the body.
 fn bad_bodies() -> Vec<(Body, Code, &'static str)> {
     let good = || ball("x", [0.0; 3], 0.5);
@@ -123,6 +133,23 @@ fn bad_bodies() -> Vec<(Body, Code, &'static str)> {
     };
     cases.push((body, Code::LimitExceeded, "/colliders/0/shape/triangles"));
     let mut body = good();
+    body.kind = BodyKind::Static;
+    body.colliders[0].shape = Shape::Trimesh {
+        vertices: vec![[0.0; 3]; MAX_TRIANGLES + 1],
+        triangles: vec![[0, 1, 2]],
+    };
+    cases.push((body, Code::LimitExceeded, "/colliders/0/shape/vertices"));
+    let mut body = good();
+    body.kind = BodyKind::Static;
+    body.colliders[0].shape = Shape::Trimesh {
+        vertices: vec![[0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
+        triangles: vec![[0, 1, 2], [0, 0, 1]],
+    };
+    cases.push((body, Code::InvalidValue, "/colliders/0/shape/triangles"));
+    let mut body = good();
+    body.colliders[0].shape = cube_hull(1e-7);
+    cases.push((body, Code::InvalidValue, "/colliders/0/shape/points"));
+    let mut body = good();
     body.colliders[0].shape = triangle();
     cases.push((body, Code::DynamicTrimesh, "/colliders/0/shape"));
     cases
@@ -139,6 +166,13 @@ fn a_bad_body_is_refused_with_its_field_and_changes_nothing() {
             ..Default::default()
         };
         refused(World::new(&desc), code, &format!("/bodies/1{path}"));
+    }
+}
+
+#[test]
+fn a_hull_of_the_smallest_size_of_a_box_is_accepted() {
+    for shape in [cube_hull(MIN_POSITIVE), cuboid(1e-6, 1e-6, 1e-6)] {
+        world(vec![body("x", BodyKind::Dynamic, [0.0; 3], shape)]);
     }
 }
 
@@ -185,6 +219,81 @@ fn the_number_of_bodies_is_limited() {
         ..Default::default()
     };
     refused(World::new(&desc), Code::LimitExceeded, "/bodies");
+}
+
+#[test]
+fn a_running_world_is_limited_in_bodies_joints_and_colliders() {
+    let bodies = (0..MAX_BODIES)
+        .map(|i| {
+            let mut body = Body::new(format!("b{i:05}"), BodyKind::Dynamic);
+            body.mass = Some(1.0);
+            body.asleep = true;
+            body
+        })
+        .collect();
+    let mut running = world(bodies);
+    refused(
+        running.add_body(&ball("one-more", [0.0; 3], 0.1)),
+        Code::LimitExceeded,
+        "",
+    );
+
+    let joints = (0..=MAX_JOINTS)
+        .map(|i| Joint {
+            id: format!("j{i:05}"),
+            a: "floor".into(),
+            b: "box".into(),
+            anchor: None,
+            kind: JointKind::Point,
+        })
+        .collect();
+    let desc = WorldDesc {
+        bodies: vec![floor(), crate_at("box", [0.0, 0.0, 3.0])],
+        joints,
+        ..Default::default()
+    };
+    refused(
+        World::new(&desc),
+        Code::LimitExceeded,
+        &format!("/joints/{MAX_JOINTS}"),
+    );
+
+    let full = |id: usize| {
+        let mut body = Body::new(format!("s{id:05}"), BodyKind::Static);
+        body.position = [id as f64 * 3.0, 0.0, 0.0];
+        body.colliders = vec![Collider::new(sphere(0.5)); MAX_COLLIDERS];
+        body
+    };
+    let count = MAX_WORLD_COLLIDERS / MAX_COLLIDERS;
+    let desc = WorldDesc {
+        bodies: (0..=count).map(full).collect(),
+        ..Default::default()
+    };
+    refused(World::new(&desc), Code::LimitExceeded, "/bodies");
+    let mut desc = desc;
+    desc.bodies.truncate(count);
+    let mut running = World::new(&desc).unwrap();
+    refused(running.add_body(&floor()), Code::LimitExceeded, "");
+    running.remove_body("s00000").unwrap();
+    running.add_body(&floor()).unwrap();
+}
+
+#[test]
+fn bodies_piled_on_one_point_are_refused_before_their_pairs_fill_the_memory() {
+    // 634 bodies in one place are 200,661 pairs.
+    let bodies = (0..634)
+        .map(|i| {
+            let mut body = ball(&format!("b{i:03}"), [0.0; 3], 0.5);
+            body.colliders[0].sensor = true;
+            body.mass = Some(1.0);
+            body
+        })
+        .collect();
+    let mut world = world(bodies);
+    for _ in 0..2 {
+        refused(world.step(), Code::LimitExceeded, "");
+    }
+    assert!(world.snapshot().is_err());
 }
 
 #[test]
@@ -302,6 +411,12 @@ fn a_bad_field_is_refused() {
         kind: FieldKind::Drag { coefficient: 1.0 },
     };
     refused(world.set_field(&one_more), Code::LimitExceeded, "");
+    // A field that exists can still be replaced.
+    let replaced = Field {
+        id: "f0".into(),
+        ..one_more
+    };
+    world.set_field(&replaced).unwrap();
 }
 
 #[test]
