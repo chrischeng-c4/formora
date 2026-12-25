@@ -1,6 +1,7 @@
 //! The operations that need only the scene, and `ops.*`. See `docs/operations.md`.
 mod collections;
 mod query;
+mod rename;
 mod structure;
 
 use crate::error::{Code, Error, quoted};
@@ -76,12 +77,21 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         ),
         Operation::edit(
             "scene.rename",
-            "Give an entity a new ID or name; every reference follows the ID",
-            structure::rename,
+            "Give an entity, mesh, material or collection a new ID or name; every reference follows",
+            rename::rename,
         )
         .example_after(
             [cube()],
             json!({"id": "box", "new_id": "crate", "name": "Crate"}),
+        ),
+        Operation::edit(
+            "scene.rename_many",
+            "Batch-rename names or IDs of entities, meshes, materials or collections matching a filter",
+            rename::rename_many,
+        )
+        .example_after(
+            [cube()],
+            json!({"of": "entities", "where": {"name": "box"}, "field": "name", "find": "box", "replace": "crate"}),
         ),
         Operation::edit(
             "scene.reparent",
@@ -112,7 +122,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         .example_after([cube()], json!({"id": "box"})),
         Operation::query(
             "scene.query",
-            "Find entities with filters and get chosen fields of them, in pages",
+            "Find entities, meshes, materials or collections with filters and get chosen fields, in pages",
             query::query,
         )
         .example_after(

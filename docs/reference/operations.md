@@ -44,8 +44,9 @@
 | [`scene.diagnose`](#scenediagnose) | query | Check a scene as the renderer prepares it, on the CPU, also a broken one |
 | [`scene.duplicate`](#sceneduplicate) | edit | Copy an entity and its descendants |
 | [`scene.inspect`](#sceneinspect) | query | Show the whole scene, one entity or one mesh asset |
-| [`scene.query`](#scenequery) | query | Find entities with filters and get chosen fields of them, in pages |
-| [`scene.rename`](#scenerename) | edit | Give an entity a new ID or name; every reference follows the ID |
+| [`scene.query`](#scenequery) | query | Find entities, meshes, materials or collections with filters and get chosen fields, in pages |
+| [`scene.rename`](#scenerename) | edit | Give an entity, mesh, material or collection a new ID or name; every reference follows |
+| [`scene.rename_many`](#scenerename_many) | edit | Batch-rename names or IDs of entities, meshes, materials or collections matching a filter |
 | [`scene.reparent`](#scenereparent) | edit | Move an entity below another parent, or make it a root |
 | [`scene.set_active_camera`](#sceneset_active_camera) | edit | Choose the camera that images use |
 | [`scene.set_transform`](#sceneset_transform) | edit | Move, turn or scale an entity |
@@ -879,20 +880,21 @@ formora ops run scene.inspect --project room.formora --input '{"id":"box","world
 
 ### scene.query
 
-Find entities with filters and get chosen fields of them, in pages.
+Find entities, meshes, materials or collections with filters and get chosen fields, in pages.
 
 Effect: query. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `cursor` | string | - | The next_cursor of the page before. It is valid as long as the project does not change. |
-| `fields` | list of "id" or "name" or "kind" or "parent" or "collections" or "referenced_by" or "material" or "transform" or "world_matrix" or "world_bounds" | - | What each item has. The default is id, name, kind and parent. id is always there. |
+| `fields` | list of "id" or "name" or "kind" or "parent" or "collections" or "referenced_by" or "material" or "transform" or "world_matrix" or "world_bounds" or "visible" or "entities" | - | What each item has. Default depends on of. id is always there. |
 | `limit` | integer | - | The most items of one page. The default is 100. |
-| `where` | object | - | Filters. An entity is found if it passes all of them. Without them all are found. |
+| `of` | "entities" or "meshes" or "materials" or "collections" | `"entities"` | What to query: entities (default), meshes, materials or collections. |
+| `where` | object | - | Filters. An item is found if it passes all of them. Without them all are found. |
 
 | Result | Type | Meaning |
 |---|---|---|
-| `items` | list of objects | The entities of this page, in the order of the bytes of their IDs. |
+| `items` | list of objects | The items of this page, in the order of the bytes of their IDs. |
 | `next_cursor` | string | The cursor of the next page, or null after the last one. |
 | `total` | integer | The number of all matches, also those of other pages. |
 
@@ -903,23 +905,51 @@ formora ops run scene.query --project room.formora --input '{"fields":["id","wor
 
 ### scene.rename
 
-Give an entity a new ID or name; every reference follows the ID.
+Give an entity, mesh, material or collection a new ID or name; every reference follows.
 
 Effect: edit. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `id` | string | required | The entity. |
-| `name` | string | - | Its new name, a text for people. |
+| `id` | string | required | The item to rename. |
+| `name` | string | - | Its new display name. Only for entities. |
 | `new_id` | string | - | Its new ID: 1 to 128 of A-Z a-z 0-9 _ -. Every reference follows it. |
+| `of` | "entities" or "meshes" or "materials" or "collections" | `"entities"` | What to rename: entities (default), meshes, materials or collections. |
 
 | Result | Type | Meaning |
 |---|---|---|
-| `id` | string | The ID that the entity has now. |
+| `id` | string | The ID that the item has now. |
 
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run scene.rename --project room.formora --input '{"id":"box","name":"Crate","new_id":"crate"}'
+```
+
+### scene.rename_many
+
+Batch-rename names or IDs of entities, meshes, materials or collections matching a filter.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `field` | "name" or "id" | required | Which field to rename: name (entities only) or id. |
+| `find` | string | - | Case-sensitive literal text to replace everywhere it occurs. Must be non-empty. |
+| `number` | object | - | Sequential number appended in sorted original-ID order. |
+| `of` | "entities" or "meshes" or "materials" or "collections" | `"entities"` | What to rename: entities (default), meshes, materials or collections. |
+| `prefix` | string | - | Text prepended to the value. |
+| `replace` | string | - | Replacement text for find. Required when find is given. |
+| `suffix` | string | - | Text appended to the value. |
+| `where` | object | - | Filters selecting items to rename, using the same rules as scene.query. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `count` | integer | Number of changed items. |
+| `items` | list of objects | Every item whose value changed, in sorted original-ID order. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run scene.rename_many --project room.formora --input '{"field":"name","find":"box","of":"entities","replace":"crate","where":{"name":"box"}}'
 ```
 
 ### scene.reparent
@@ -1036,6 +1066,7 @@ formora ops run usd.export --project room.formora --input '{"ids":["box"],"outpu
 | `input.unsupported` | The operation cannot be used in this way. |
 | `limit.exceeded` | The input is larger than a stated limit. |
 | `material.closure_mismatch` | The material project does not name exactly the files that it uses. |
+| `material.exists` | A material already has this ID. |
 | `material.hash_mismatch` | A file of the material project has another SHA-256. |
 | `material.image_missing` | An image of the material project cannot be read. |
 | `material.invalid_binding` | A binding of the material project is not valid. |
@@ -1058,6 +1089,7 @@ formora ops run usd.export --project room.formora --input '{"ids":["box"],"outpu
 | `material.unsupported_scene_state` | The scene has content that the profile excludes. |
 | `mesh.collapsed_polygon_corners` | Some corners of a polygon are in no triangle. |
 | `mesh.degenerate_polygon` | A polygon has no area. |
+| `mesh.exists` | A mesh asset already has this ID. |
 | `mesh.not_found` | No mesh asset has this ID. |
 | `mesh.self_intersecting_polygon` | A polygon crosses itself and has no triangles. |
 | `model.closure_mismatch` | The model package does not name exactly the data that it uses. |

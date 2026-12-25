@@ -1,6 +1,7 @@
 //! Which part of a scene names which. Validation, rename, delete and queries all ask here.
 //! See `docs/scene.md#references`.
-use crate::scene::{EntityKind, Result, Scene, fail};
+use crate::operation;
+use crate::scene::{EntityKind, Geometry, Result, Scene, fail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -8,6 +9,7 @@ use std::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Referrer<'a> {
     Entity(&'a str),
+    Mesh(&'a str),
     Collection(&'a str),
     Door(&'a str),
     /// The position in `annotations`.
@@ -20,6 +22,7 @@ impl fmt::Display for Referrer<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Entity(id) => write!(f, "entity/{id}"),
+            Self::Mesh(id) => write!(f, "mesh/{id}"),
             Self::Collection(id) => write!(f, "collection/{id}"),
             Self::Door(id) => write!(f, "door/{id}"),
             Self::Annotation(index) => write!(f, "annotation/{index}"),
@@ -32,6 +35,8 @@ impl fmt::Display for Referrer<'_> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Named {
     Entity,
+    Mesh,
+    Material,
     Collection,
 }
 
@@ -56,8 +61,19 @@ macro_rules! references {
             if let Some(parent) = & $($mutable)? entity.parent {
                 $visit(Referrer::Entity(id), Named::Entity, parent);
             }
-            if let EntityKind::Instance { collection } = & $($mutable)? entity.content {
-                $visit(Referrer::Entity(id), Named::Collection, collection);
+            match & $($mutable)? entity.content {
+                EntityKind::Instance { collection } => {
+                    $visit(Referrer::Entity(id), Named::Collection, collection);
+                }
+                EntityKind::Mesh { geometry, material } => {
+                    if let Geometry::Asset { id: mesh } = geometry {
+                        $visit(Referrer::Entity(id), Named::Mesh, mesh);
+                    }
+                    if let Some(material) = material {
+                        $visit(Referrer::Entity(id), Named::Material, material);
+                    }
+                }
+                _ => {}
             }
         }
         for (id, collection) in $scene.collections.$iter() {
@@ -89,19 +105,35 @@ pub(crate) fn each_mut(scene: &mut Scene, mut visit: impl FnMut(Referrer<'_>, Na
     references!(scene, visit, iter_mut, members_mut, mut);
 }
 
-/// The referrers of each entity that has some, written and sorted by bytes.
-pub(crate) fn of_entities(scene: &Scene) -> BTreeMap<&str, BTreeSet<String>> {
+/// The referrers of each item of `target` that has some, written and sorted by bytes.
+/// Does not read unread mesh assets (use [`of_materials`] for materials).
+pub(crate) fn of_kind(scene: &Scene, target: Named) -> BTreeMap<&str, BTreeSet<String>> {
     let mut found: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     each(scene, |from, named, name| {
-        if named == Named::Entity {
+        if named == target {
             found.entry(name).or_default().insert(from.to_string());
         }
     });
     found
 }
 
-/// Refuses a reference that names nothing, except a parent: the walk of the parents has
-/// found a missing one before.
+/// The referrers of each material, including `mesh/ID` from mesh asset material slots.
+pub(crate) fn of_materials(scene: &Scene) -> operation::Result<BTreeMap<&str, BTreeSet<String>>> {
+    let mut found = of_kind(scene, Named::Material);
+    for mesh_id in scene.mesh_assets.keys() {
+        let mesh = scene.mesh(mesh_id)?;
+        for material in mesh.material_slots.iter().flatten() {
+            found
+                .entry(material.as_str())
+                .or_default()
+                .insert(Referrer::Mesh(mesh_id).to_string());
+        }
+    }
+    Ok(found)
+}
+
+/// Refuses a reference that names nothing, except parents, meshes and materials: the checks
+/// before this have already reported them with their own messages.
 pub(crate) fn check(scene: &Scene) -> Result<()> {
     let mut missing = None;
     each(scene, |from, named, name| {
@@ -112,6 +144,7 @@ pub(crate) fn check(scene: &Scene) -> Result<()> {
         let (kind, exists) = match named {
             Named::Entity => ("entity", scene.entities.contains_key(name)),
             Named::Collection => ("collection", scene.collections.contains_key(name)),
+            Named::Mesh | Named::Material => return,
         };
         if !exists && missing.is_none() {
             missing = Some(format!("{from} refers to the missing {kind} {name}"));

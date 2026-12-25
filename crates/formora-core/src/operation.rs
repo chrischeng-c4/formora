@@ -127,12 +127,18 @@ pub struct EditContext<'a> {
     scene: &'a mut Scene,
     project: Project<'a>,
     assets: &'a mut NewAssets,
+    registry: &'a Registry,
     warnings: &'a mut Vec<Warning>,
 }
 
-impl EditContext<'_> {
+impl<'a> EditContext<'a> {
     pub fn scene(&self) -> &Scene {
         self.scene
+    }
+
+    /// The registry that runs this call, for its evaluators.
+    pub fn registry(&self) -> &'a Registry {
+        self.registry
     }
 
     /// The content of an asset of the project, or of one that this call added. It is checked
@@ -780,6 +786,7 @@ impl Registry {
                     scene: &mut after,
                     project,
                     assets,
+                    registry: self,
                     warnings,
                 };
                 let result = run(context, input)?;

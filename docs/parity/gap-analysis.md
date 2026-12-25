@@ -4,10 +4,11 @@ State of `main` on 2026-12-25, compared with Blender 5.2.3 and Unreal Engine 5.8
 
 **The short answer: very far.** Formora has a small scene core, a CPU mesh format with polygons, a PBR renderer
 for GLB files, two simple GPU pipelines for its own data and some runtime functions that only Rust code can call.
-Nine rows are done: programs can discover and call the operations (`core.scripting-api`), and run many of them as one change
+Eleven rows are done: programs can discover and call the operations (`core.scripting-api`), and run many of them as one change
 or only see what they would change (`core.batch`). A project is a folder that suits version control (`project.storage`),
 made from an old file if there is one (`project.migration`), with undo on disk (`project.undo`) and safe against a crash (`project.recovery`).
-Entities can be parented and moved (`scene.hierarchy`), duplicated and instanced (`scene.duplicate`) and collected (`scene.collections`).
+Entities can be parented and moved (`scene.hierarchy`), duplicated and instanced (`scene.duplicate`), collected (`scene.collections`),
+renamed individually or in batches across entities, meshes, materials and collections (`scene.rename`), and queried by filters and referrers (`scene.query`).
 
 The data is in [capabilities.json](capabilities.json); [parity-check.md](parity-check.md) explains it.
 A row is a capability that a user would name, not one manual page, so the counts show direction, not effort.
@@ -21,7 +22,7 @@ A test keeps this table equal to the data.
 
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
-| 0.1 Operation core | 9 | 9 | 5 | 23 | 3 |
+| 0.1 Operation core | 11 | 7 | 5 | 23 | 3 |
 | 0.2 Modeling | 0 | 8 | 22 | 30 | 1 |
 | 0.3 Materials and rendering | 0 | 7 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
@@ -30,7 +31,7 @@ A test keeps this table equal to the data.
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 9 | 54 | 172 | 235 | 42 |
+| All | 11 | 52 | 172 | 235 | 42 |
 
 ## What works today
 
