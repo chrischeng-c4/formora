@@ -238,6 +238,7 @@ impl EventFsmScriptSystem {
                 format!("ticks {ticks} exceeds limit of {MAX_TICKS}"),
             ));
         }
+        rt.set_extra_snapshots(self.system_snapshots());
         let mut cursor = 0_usize;
         let mut checkpoints = Vec::new();
         for _ in 0..ticks {

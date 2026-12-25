@@ -664,6 +664,20 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
                     ));
                 }
             }
+            if st.on_enter_set_variables.len() > MAX_GAME_VARIABLES {
+                return fail(format!(
+                    "state machine {id} state {} has too many on_enter_set_variables",
+                    st.name
+                ));
+            }
+            for (k, v) in &st.on_enter_set_variables {
+                if !valid_id(k) || !v.is_valid() {
+                    return fail(format!(
+                        "state machine {id} state {} has invalid on_enter_set_variables entry: {k}",
+                        st.name
+                    ));
+                }
+            }
         }
         if !names.contains(sm.initial.as_str()) {
             return fail(format!(
@@ -720,6 +734,23 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
                 if len > MAX_EVENT_PAYLOAD_BYTES {
                     return fail(format!(
                         "state machine {id} transition emit_payload exceeds {MAX_EVENT_PAYLOAD_BYTES} bytes"
+                    ));
+                }
+            }
+            if let Some(ev) = &tr.emit {
+                if ev.trim().is_empty() {
+                    return fail(format!("state machine {id} transition has empty emit"));
+                }
+            }
+            if tr.set_variables.len() > MAX_GAME_VARIABLES {
+                return fail(format!(
+                    "state machine {id} transition has too many set_variables"
+                ));
+            }
+            for (k, v) in &tr.set_variables {
+                if !valid_id(k) || !v.is_valid() {
+                    return fail(format!(
+                        "state machine {id} transition has invalid set_variables entry: {k}"
                     ));
                 }
             }

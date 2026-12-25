@@ -2,9 +2,9 @@
 use crate::rng::DeterministicRng;
 use formora_core::error::{Code, Error};
 use formora_core::game::{
-    GameValue, MAX_EVENT_PAYLOAD_BYTES, MAX_GAME_VARIABLES, MAX_SCRIPT_BYTES, MAX_SCRIPT_FUEL,
-    MAX_SCRIPT_LOG_BYTES, MAX_SCRIPT_LOGS, MAX_SCRIPT_MEMORY_BYTES, MAX_SCRIPT_MEMORY_PAGES,
-    MAX_VALUE, normalize_f64,
+    GameValue, MAX_EVENT_CASCADE, MAX_EVENT_PAYLOAD_BYTES, MAX_GAME_VARIABLES, MAX_SCRIPT_BYTES,
+    MAX_SCRIPT_FUEL, MAX_SCRIPT_LOG_BYTES, MAX_SCRIPT_LOGS, MAX_SCRIPT_MEMORY_BYTES,
+    MAX_SCRIPT_MEMORY_PAGES, MAX_VALUE, normalize_f64,
 };
 use formora_core::operation::Result;
 use formora_core::scene::check_new_id;
@@ -359,6 +359,28 @@ fn inspect_module(
         });
     }
 
+    if problems.is_empty() {
+        // Non-executing instantiation enforces memory/table limits on private (unexported)
+        // memories and tables too, without invoking `(start ...)` or any exported function.
+        if let Ok(linker) = build_linker(engine) {
+            let mut store = Store::new(engine, HostState::empty());
+            store.limiter(|state| state);
+            let _ = store.set_fuel(0);
+            if let Err(err) = linker.instantiate(&mut store, &module) {
+                let code = if store.data().memory_limit_hit {
+                    Code::ScriptMemoryLimit
+                } else {
+                    Code::ScriptInvalidModule
+                };
+                problems.push(ScriptCheckProblem {
+                    code: code.as_str().to_owned(),
+                    message: format!("module exceeds runtime resource limits: {err}"),
+                    path: None,
+                });
+            }
+        }
+    }
+
     imports.sort();
     exports.sort();
     (problems, imports, exports)
@@ -471,6 +493,27 @@ impl ResourceLimiter for HostState {
 }
 
 impl HostState {
+    fn empty() -> Self {
+        Self {
+            entity_id: String::new(),
+            tick: 0,
+            seed: 0,
+            rng_calls: 0,
+            position: [0.0; 3],
+            velocity: [0.0; 3],
+            position_updates: [None; 3],
+            velocity_updates: [None; 3],
+            variables: BTreeMap::new(),
+            variable_updates: BTreeMap::new(),
+            active_event_name: String::new(),
+            active_event_payload: String::new(),
+            emitted_events: Vec::new(),
+            logs: Vec::new(),
+            memory_limit_hit: false,
+            host_trap: None,
+        }
+    }
+
     fn fail_trap(&mut self, message: impl Into<String>) -> wasmi::Error {
         let msg = message.into();
         self.host_trap = Some(msg.clone());
@@ -782,10 +825,10 @@ fn build_linker(engine: &Engine) -> Result<Linker<HostState>> {
                             .fail_trap(format!("invalid event JSON payload: {e}"))
                     })?
                 };
-                caller
-                    .data_mut()
-                    .emitted_events
-                    .push(EmittedScriptEvent { name, payload });
+                let st = caller.data_mut();
+                if st.emitted_events.len() <= MAX_EVENT_CASCADE {
+                    st.emitted_events.push(EmittedScriptEvent { name, payload });
+                }
                 Ok(())
             },
         )

@@ -690,6 +690,23 @@ fn state_machine_set(
                 ));
             }
         }
+        if st.on_enter_set_variables.len() > MAX_GAME_VARIABLES {
+            return Err(Error::new(
+                Code::LimitExceeded,
+                format!("/states/{idx}/on_enter_set_variables"),
+                format!("at most {MAX_GAME_VARIABLES} variables allowed"),
+            ));
+        }
+        for (k, v) in &st.on_enter_set_variables {
+            check_new_id(&format!("/states/{idx}/on_enter_set_variables/{k}"), k)?;
+            if !v.is_valid() {
+                return Err(Error::new(
+                    Code::InputInvalid,
+                    format!("/states/{idx}/on_enter_set_variables/{k}"),
+                    format!("variable value must be finite and within +-{MAX_VALUE}"),
+                ));
+            }
+        }
     }
     if !state_names.contains(input.initial.as_str()) {
         return Err(Error::new(
@@ -782,6 +799,32 @@ fn state_machine_set(
                     Code::LimitExceeded,
                     format!("/transitions/{idx}/emit_payload"),
                     format!("event payload exceeds {MAX_EVENT_PAYLOAD_BYTES} bytes"),
+                ));
+            }
+        }
+        if let Some(ev) = &tr.emit {
+            if ev.trim().is_empty() {
+                return Err(Error::new(
+                    Code::InputInvalid,
+                    format!("/transitions/{idx}/emit"),
+                    "transition emit event name must not be empty",
+                ));
+            }
+        }
+        if tr.set_variables.len() > MAX_GAME_VARIABLES {
+            return Err(Error::new(
+                Code::LimitExceeded,
+                format!("/transitions/{idx}/set_variables"),
+                format!("at most {MAX_GAME_VARIABLES} variables allowed"),
+            ));
+        }
+        for (k, v) in &tr.set_variables {
+            check_new_id(&format!("/transitions/{idx}/set_variables/{k}"), k)?;
+            if !v.is_valid() {
+                return Err(Error::new(
+                    Code::InputInvalid,
+                    format!("/transitions/{idx}/set_variables/{k}"),
+                    format!("variable value must be finite and within +-{MAX_VALUE}"),
                 ));
             }
         }

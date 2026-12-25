@@ -782,13 +782,11 @@ fn script_validation_and_host_abi_error_branches() {
     assert_eq!(start_err.code, Code::ScriptTrap);
     assert_eq!(start_err.details.unwrap()["entity"], "bot");
 
-    // Start section instantiating memory > 16 MiB fails with ScriptMemoryLimit.
-    let bad_mem_start = parse_and_validate_script(
-        br#"(module (memory 272) (func (export "on_tick")) (func (export "on_event")))"#,
-        "wat",
+    // Unexported memory > 16 MiB fails both parse_and_validate_script and instantiate.
+    let bad_mem_start = wat::parse_str(
+        r#"(module (memory 272) (func (export "on_tick")) (func (export "on_event")))"#,
     )
-    .unwrap()
-    .wasm_bytes;
+    .unwrap();
     let mem_err = ScriptInstance::instantiate(&engine, "bot".into(), &bad_mem_start, 1000)
         .err()
         .expect("unexported memory > 16 MiB");
@@ -993,7 +991,9 @@ fn review_137_unexported_memory_event_flood_and_tick0_snapshot() {
     let assets = BTreeMap::from([("flood".into(), flood_wasm)]);
     let mut rt = Runtime::from_scene(&sc, 60, 1, 5).unwrap();
     let mut sys = EventFsmScriptSystem::from_scene(&sc, &assets).unwrap();
-    let flood_err = sys.run_ticks(&mut rt, 1, &[]).expect_err("must hit cascade limit");
+    let flood_err = sys
+        .run_ticks(&mut rt, 1, &[])
+        .expect_err("must hit cascade limit");
     assert_eq!(flood_err.code, Code::EventCascadeLimit);
     assert_eq!(flood_err.details.unwrap()["processed"], 64);
 

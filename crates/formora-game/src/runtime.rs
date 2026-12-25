@@ -571,6 +571,12 @@ impl Runtime {
         Ok(checkpoints)
     }
 
+    /// Replaces the merged extra snapshot entries included in [`Self::extension_snapshots`]
+    /// and canonical state hashing.
+    pub fn set_extra_snapshots(&mut self, snapshots: BTreeMap<String, Value>) {
+        self.extra_snapshots = snapshots;
+    }
+
     /// Returns the deterministic snapshots of all registered extension systems.
     pub fn extension_snapshots(&self) -> BTreeMap<String, Value> {
         let mut map = BTreeMap::new();
@@ -756,6 +762,9 @@ pub fn verify_replay_with_assets(
     let mut sys = crate::events::EventFsmScriptSystem::from_scene(scene, script_assets)?;
     let use_sys =
         sys.has_active_components() || replay.inputs.iter().any(|ev| ev.action == "emit_event");
+    if use_sys {
+        runtime.set_extra_snapshots(sys.system_snapshots());
+    }
     let checkpoints_total = replay.checkpoints.len();
     let mut cp_idx = 0_usize;
     let mut input_idx = 0_usize;
