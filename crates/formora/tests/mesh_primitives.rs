@@ -476,14 +476,7 @@ fn ac8_cube_translation_and_measure_bounds() {
         "--translation",
         "0,0,1.5",
     ]);
-    let bounds = ws.ok(&[
-        "measure",
-        "bounds",
-        "--project",
-        PROJECT,
-        "--ids",
-        "lifted",
-    ]);
+    let bounds = ws.ok(&["measure", "bounds", "--project", PROJECT, "--ids", "lifted"]);
     let center = bounds["result"]["center"].as_array().expect("center array");
     let [cx, cy, cz] = [
         center[0].as_f64().unwrap(),

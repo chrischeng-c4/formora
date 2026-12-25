@@ -223,11 +223,7 @@ fn mesh_build_err(error: formora_core::mesh::topology::MeshError) -> Error {
     Error::new(error.code.as_code(), "/mesh", error.message)
 }
 
-fn build_with_uvs(
-    positions: &[[f64; 3]],
-    faces: &[Vec<u32>],
-    uvs: &[[f64; 2]],
-) -> Result<Mesh> {
+fn build_with_uvs(positions: &[[f64; 3]], faces: &[Vec<u32>], uvs: &[[f64; 2]]) -> Result<Mesh> {
     let mut mesh = Mesh::from_faces(positions, faces).map_err(mesh_build_err)?;
     mesh.add_layer("uv", Domain::Corner, AttributeType::Vec2)
         .map_err(mesh_build_err)?;
@@ -501,11 +497,7 @@ fn primitive_circle(cx: &mut EditContext, input: PrimitiveCircle) -> Result<Prim
             for i in 0..n {
                 let next = (i + 1) % n;
                 faces.push(vec![center, i, next]);
-                uvs.extend_from_slice(&[
-                    [0.5, 0.5],
-                    ring_uvs[i as usize],
-                    ring_uvs[next as usize],
-                ]);
+                uvs.extend_from_slice(&[[0.5, 0.5], ring_uvs[i as usize], ring_uvs[next as usize]]);
             }
             let mesh = build_with_uvs(&positions, &faces, &uvs)?;
             commit_primitive(cx, input.mesh, mesh, input.translation)
@@ -877,17 +869,14 @@ fn spherical_uv(p: [f64; 3], radius: f64) -> [f64; 2] {
     [u.clamp(0.0, 1.0), v.clamp(0.0, 1.0)]
 }
 
-fn primitive_ico_sphere(cx: &mut EditContext, input: PrimitiveIcoSphere) -> Result<PrimitiveCreated> {
+fn primitive_ico_sphere(
+    cx: &mut EditContext,
+    input: PrimitiveIcoSphere,
+) -> Result<PrimitiveCreated> {
     check_target_ids(cx, &input.mesh)?;
     check_translation(input.translation)?;
     check_positive("/radius", input.radius, "radius")?;
-    check_u32_range(
-        "/level",
-        input.level,
-        MIN_ICO_LEVEL,
-        MAX_ICO_LEVEL,
-        "level",
-    )?;
+    check_u32_range("/level", input.level, MIN_ICO_LEVEL, MAX_ICO_LEVEL, "level")?;
     let r = input.radius;
     let t = (1.0 + libm::sqrt(5.0)) * 0.5;
     let mut positions: Vec<[f64; 3]> = vec![
