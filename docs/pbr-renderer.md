@@ -1,6 +1,7 @@
 # GLB renderer
 
 `render-glb` draws a glTF 2.0 binary file (`.glb`) to a PNG without a window.
+GLB parsing lives outside the unified renderer core in `formora-render`'s `glb` module (re-exported at `pbr_renderer::glb`).
 `preview-glb` opens the same scene in an interactive window.
 Both need the `preview` feature and a GPU (Metal, Vulkan or DirectX 12).
 

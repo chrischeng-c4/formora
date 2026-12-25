@@ -32,7 +32,7 @@ The module re-exports its exact `wgpu` version.
 
 The caller creates and owns the adapter, device, queue, target textures, encoder,
 render pass, viewport, submission, and readback.
-`Renderer::new(&device, format)` creates the pipeline on that device.
+`Renderer::new(&device, format)` creates the pipeline on that device using the unified core's `core/unlit.wgsl` shader and centralized pipeline creation (`formora-render` `core::gpu`).
 It accepts `Rgba8UnormSrgb` and `Bgra8UnormSrgb` color targets.
 Use a `Depth32Float` depth attachment with one sample.
 The pipeline uses depth writes and `Less`. It has no culling or blending.

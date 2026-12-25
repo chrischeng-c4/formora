@@ -29,7 +29,7 @@ vertical field of view of 60 degrees.
 
 | Method | Behavior |
 |---|---|
-| `Renderer::new(window, width, height)` | `None` renders offscreen. Fails for a size of 0, for a side above the GPU limit (8192) and without an adapter. |
+| `Renderer::new(window, width, height)` | `None` renders offscreen. Fails for a size of 0, for a side above the GPU limit (8192) and without an adapter. Uses the unified core shader and centralized pipeline creation. |
 | `resize(width, height)` | Fails for the same sizes and keeps the old size. |
 | `draw(&scene)` | Needs a window. A lost or busy surface skips the frame without an error. |
 | `capture(&scene, path)` | Draws offscreen and writes a PNG. An invalid scene leaves the file as it was. |
