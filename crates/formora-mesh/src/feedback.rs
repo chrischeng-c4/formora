@@ -829,8 +829,8 @@ impl ProblemCollector {
         }
     }
 
-    fn is_full(&self) -> bool {
-        self.problems.len() >= MAX_PROBLEMS
+    fn is_truncated(&self) -> bool {
+        self.total > MAX_PROBLEMS
     }
 }
 
@@ -1111,7 +1111,7 @@ fn validate_mesh_asset(
     for (layer, tris) in uv_layers {
         let bounds: Vec<_> = tris.iter().map(|(_, t)| uv_tri_bounds(*t)).collect();
         for i in 0..tris.len() {
-            if out.is_full() {
+            if out.is_truncated() {
                 break;
             }
             for j in (i + 1)..tris.len() {
@@ -1131,7 +1131,7 @@ fn validate_mesh_asset(
                         format!("uv:{layer}:{}+{}", tris[i].0, tris[j].0),
                         Severity::Warning,
                     );
-                    if out.is_full() {
+                    if out.is_truncated() {
                         break;
                     }
                 }
@@ -1176,6 +1176,54 @@ fn validate_run(cx: &mut QueryContext, input: ValidateRun) -> Result<ValidationR
                     let (tris, verts) =
                         validate_mesh_asset(elem_id, mesh_id, asset, elem.world_matrix(), &mut out);
                     if elem.visible {
+                        total_triangles += tris;
+                        total_vertices += verts;
+                    }
+                }
+            }
+        }
+    } else {
+        // Scene failed validation (e.g. a broken_reference); still validate reachable authored
+        // meshes and count visible triangles/vertices so budgets are not skipped.
+        let hidden: BTreeSet<&str> = scene
+            .collections
+            .values()
+            .filter(|col| !col.visible)
+            .flat_map(|col| col.entities.iter().map(String::as_str))
+            .collect();
+        let worlds = formora_core::transforms::world_matrices_validated(scene).ok();
+        for (ent_id, entity) in &scene.entities {
+            let EntityKind::Mesh { geometry, .. } = &entity.content else {
+                continue;
+            };
+            let visible = !hidden.contains(ent_id.as_str());
+            match geometry {
+                Geometry::Cube { .. } => {
+                    if visible {
+                        total_triangles += 12;
+                        total_vertices += 8;
+                    }
+                }
+                Geometry::Plane { .. } => {
+                    if visible {
+                        total_triangles += 2;
+                        total_vertices += 4;
+                    }
+                }
+                Geometry::Asset { id: mesh_id } => {
+                    let Some(handle) = scene.mesh_assets.get(mesh_id) else {
+                        continue;
+                    };
+                    let Ok(asset) = handle.get() else {
+                        continue;
+                    };
+                    let world = worlds
+                        .as_ref()
+                        .and_then(|map| map.get(ent_id).copied())
+                        .unwrap_or(DMat4::IDENTITY);
+                    let (tris, verts) =
+                        validate_mesh_asset(ent_id, mesh_id, asset, world, &mut out);
+                    if visible {
                         total_triangles += tris;
                         total_vertices += verts;
                     }

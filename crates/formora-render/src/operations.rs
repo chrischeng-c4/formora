@@ -865,4 +865,46 @@ mod tests {
         }
         assert_eq!(names.len(), 20);
     }
+
+    #[cfg(feature = "preview")]
+    #[test]
+    fn render_helpers_report_expected_codes() {
+        assert_eq!(
+            render_error("other failure".into(), crate::preview::NO_ADAPTER).code,
+            Code::RenderFailed
+        );
+        let req = RenderImage {
+            output: PathBuf::from("/nonexistent_dir_129/out.png"),
+            overwrite: true,
+            width: 32,
+            height: 32,
+        };
+        let err = draw_scene(&Scene::default(), &BTreeMap::new(), &req).unwrap_err();
+        assert!(
+            matches!(err.code, Code::RenderNoAdapter | Code::RenderFailed),
+            "{err}"
+        );
+        let glb = RenderGlb {
+            file: PathBuf::from("/nonexistent_dir_129/model.glb"),
+            output: PathBuf::from("/nonexistent_dir_129/out.png"),
+            overwrite: true,
+            width: 32,
+            height: 32,
+            azimuth_degrees: 0.0,
+            elevation_degrees: 0.0,
+            distance_scale: 1.0,
+            focal_mm: 42.0,
+            sun_azimuth_degrees: 0.0,
+            sun_elevation_degrees: 45.0,
+            sun_intensity: 1.0,
+            sky_strength: 1.0,
+            exposure: 0.0,
+            ocean_horizon: false,
+            focus_core: false,
+            ssao: false,
+            backdrop: Backdrop::Studio,
+        };
+        let err = draw_glb(glb).err().expect("missing glb fails");
+        assert_eq!(err.code, Code::RenderInputInvalid);
+    }
 }

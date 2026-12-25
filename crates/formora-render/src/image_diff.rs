@@ -117,12 +117,7 @@ fn decode_png_bytes(
         .next_frame(&mut raw)
         .map_err(|e| invalid(format!("cannot decode {}: {e}", path.display())))?;
     let data = &raw[..frame.buffer_size()];
-    let rgba = to_rgba8(data, frame.color_type, total_pixels as usize).ok_or_else(|| {
-        invalid(format!(
-            "{} has an unsupported PNG color type",
-            path.display()
-        ))
-    })?;
+    let rgba = to_rgba8(data, frame.color_type, total_pixels as usize, path, field)?;
     Ok(DecodedRgba {
         width,
         height,
@@ -130,31 +125,41 @@ fn decode_png_bytes(
     })
 }
 
-fn to_rgba8(data: &[u8], color_type: ColorType, pixels: usize) -> Option<Vec<u8>> {
+fn to_rgba8(
+    data: &[u8],
+    color_type: ColorType,
+    pixels: usize,
+    path: &Path,
+    field: &str,
+) -> Result<Vec<u8>> {
     match color_type {
-        ColorType::Rgba => Some(data.to_vec()),
+        ColorType::Rgba => Ok(data.to_vec()),
         ColorType::Rgb => {
             let mut out = Vec::with_capacity(pixels * 4);
             for chunk in data.chunks_exact(3) {
                 out.extend_from_slice(&[chunk[0], chunk[1], chunk[2], 255]);
             }
-            Some(out)
+            Ok(out)
         }
         ColorType::GrayscaleAlpha => {
             let mut out = Vec::with_capacity(pixels * 4);
             for chunk in data.chunks_exact(2) {
                 out.extend_from_slice(&[chunk[0], chunk[0], chunk[0], chunk[1]]);
             }
-            Some(out)
+            Ok(out)
         }
         ColorType::Grayscale => {
             let mut out = Vec::with_capacity(pixels * 4);
             for &g in data {
                 out.extend_from_slice(&[g, g, g, 255]);
             }
-            Some(out)
+            Ok(out)
         }
-        _ => None,
+        _ => Err(Error::new(
+            Code::ImageInvalid,
+            field,
+            format!("{} has an unsupported PNG color type", path.display()),
+        )),
     }
 }
 
@@ -241,7 +246,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(g.rgba, vec![77, 77, 77, 255]);
-        assert!(to_rgba8(&[], ColorType::Indexed, 0).is_none());
+        assert_eq!(
+            to_rgba8(&[], ColorType::Indexed, 0, p, "/a")
+                .unwrap_err()
+                .code,
+            Code::ImageInvalid
+        );
     }
 
     #[test]
@@ -266,6 +276,17 @@ mod tests {
         std::fs::write(&tmp, &two_by_two).unwrap();
         let err = decode_png_with_limits(&tmp, "/a", 4, MAX_PIXELS).unwrap_err();
         assert_eq!(err.code, Code::LimitExceeded);
+        // Truncated PNG (valid header, missing IDAT end) hits next_frame error path.
+        let truncated = &two_by_two[..two_by_two.len() / 2];
+        let err =
+            decode_png_bytes(truncated, Path::new("trunc.png"), "/a", MAX_PIXELS).unwrap_err();
+        assert_eq!(err.code, Code::ImageInvalid);
+        // Exercise Debug, Clone, PartialEq/Eq derives on DecodedRgba and ImageDiff.
+        let ok = decode_png_bytes(&two_by_two, Path::new("ok.png"), "/a", MAX_PIXELS).unwrap();
+        assert!(!format!("{ok:?}").is_empty());
+        let ok2 = compare_pngs(&tmp, &tmp, 0).unwrap();
+        assert_eq!(ok2.clone(), ok2);
+        assert!(!format!("{ok2:?}").is_empty());
         let _ = std::fs::remove_file(&tmp);
     }
 }

@@ -437,40 +437,39 @@ impl Folder {
             return Ok(current);
         }
         let history = self.history();
-        if let Some(last_entry) = history.undo.last() {
-            if let Some(last_step) = self.step(last_entry) {
-                if last_step.revision == target {
-                    return Ok(current);
-                }
-            }
+        let current_base = history
+            .undo
+            .last()
+            .and_then(|e| self.step(e))
+            .map(|s| s.revision)
+            .or_else(|| {
+                history
+                    .redo
+                    .last()
+                    .and_then(|e| self.step(e))
+                    .map(|s| s.revision.saturating_sub(1))
+            });
+        if current_base == Some(target) {
+            return Ok(current);
         }
         let mut doc = current.clone();
-        let mut idx = history.undo.len();
-        while idx > 0 {
-            idx -= 1;
-            let Some(step) = self.step(&history.undo[idx]) else {
-                break;
-            };
+        let undo_steps: Vec<_> = history
+            .undo
+            .iter()
+            .rev()
+            .map_while(|e| self.step(e))
+            .collect();
+        for (i, step) in undo_steps.iter().enumerate() {
             if step.apply(&mut doc, Direction::Undo).is_none() {
                 break;
             }
-            let prev_rev = if idx > 0 {
-                match self.step(&history.undo[idx - 1]) {
-                    Some(prev) => prev.revision,
-                    None => step.revision.saturating_sub(1),
-                }
-            } else {
-                step.revision.saturating_sub(1)
-            };
-            if prev_rev == target {
+            let prev_rev = undo_steps.get(i + 1).map(|s| s.revision);
+            if step.revision.saturating_sub(1) == target || prev_rev == Some(target) {
                 return Ok(doc);
             }
         }
         let mut doc = current;
-        for entry in history.redo.iter().rev() {
-            let Some(step) = self.step(entry) else {
-                break;
-            };
+        for step in history.redo.iter().rev().map_while(|e| self.step(e)) {
             if step.apply(&mut doc, Direction::Redo).is_none() {
                 break;
             }
