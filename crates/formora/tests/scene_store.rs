@@ -2,11 +2,11 @@
 use formora::geometry::{self, GeometryCache, Vertex};
 use formora::mesh::{MeshAsset, Triangle};
 use formora::scene::{
-    Annotation, Entity, EntityKind, Geometry, Material, Scene, SceneError, Transform,
+    Annotation, Collection, Entity, EntityKind, Geometry, Material, Scene, SceneError, Transform,
 };
 use formora::scene_store::{SceneStore, SceneUpdate, ValueStamp};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -358,6 +358,36 @@ fn dropping_a_saved_placement_changes_the_settings_and_a_failure_restores_it() {
             ..Default::default()
         })
         .unwrap();
+    assert_ne!(store.settings_stamp(), before.1);
+}
+
+#[test]
+fn removing_an_entity_leaves_its_collections_and_a_failure_restores_them() {
+    let mut start = scene();
+    start.collections.insert(
+        "set".into(),
+        Collection {
+            entities: BTreeSet::from(["object".into()]),
+            visible: true,
+        },
+    );
+    let mut store = SceneStore::new(start.clone()).unwrap();
+    let before = stamps(&store);
+    let failing = SceneUpdate {
+        entities: BTreeMap::from([("object".into(), None)]),
+        time_seconds: Some(-1.),
+        ..Default::default()
+    };
+    assert!(store.apply(failing).is_err());
+    assert_eq!(store.scene(), &start);
+    assert_eq!(stamps(&store), before);
+    store
+        .apply(SceneUpdate {
+            entities: BTreeMap::from([("object".into(), None)]),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(store.scene().collections["set"].entities.is_empty());
     assert_ne!(store.settings_stamp(), before.1);
 }
 
