@@ -1217,6 +1217,15 @@ fn validate_run(cx: &mut QueryContext, input: ValidateRun) -> Result<ValidationR
                     let Ok(asset) = handle.get() else {
                         continue;
                     };
+                    if asset.validate().is_err() {
+                        out.push(
+                            ProblemCode::BrokenReference,
+                            Some(ent_id.clone()),
+                            format!("mesh:{mesh_id}"),
+                            Severity::Error,
+                        );
+                        continue;
+                    }
                     let world = worlds
                         .as_ref()
                         .and_then(|map| map.get(ent_id).copied())
