@@ -81,20 +81,24 @@ mod imp {
         }
     }
 
+    fn map_key_state(key: PhysicalKey, state: ElementState) -> Option<DeviceEvent> {
+        let PhysicalKey::Code(key) = key else {
+            return None;
+        };
+        let code = format!("{key:?}");
+        Some(match state {
+            ElementState::Pressed => DeviceEvent::KeyDown { code },
+            ElementState::Released => DeviceEvent::KeyUp { code },
+        })
+    }
+
     fn map_window_event(event: &WindowEvent) -> Option<DeviceEvent> {
         match event {
             WindowEvent::CloseRequested => Some(DeviceEvent::CloseRequested),
             WindowEvent::Focused(false) => Some(DeviceEvent::FocusLost),
             WindowEvent::Focused(true) => Some(DeviceEvent::FocusGained),
             WindowEvent::KeyboardInput { event, .. } => {
-                let PhysicalKey::Code(key) = event.physical_key else {
-                    return None;
-                };
-                let code = format!("{key:?}");
-                match event.state {
-                    ElementState::Pressed => Some(DeviceEvent::KeyDown { code }),
-                    ElementState::Released => Some(DeviceEvent::KeyUp { code }),
-                }
+                map_key_state(event.physical_key, event.state)
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let code = mouse_button_code(*button);
@@ -493,6 +497,26 @@ mod imp {
 
         #[test]
         fn mouse_button_and_window_event_mapping_is_headless() {
+            use winit::keyboard::{KeyCode, NativeKeyCode};
+            assert_eq!(
+                map_key_state(PhysicalKey::Code(KeyCode::KeyW), ElementState::Pressed),
+                Some(DeviceEvent::KeyDown {
+                    code: "KeyW".into()
+                })
+            );
+            assert_eq!(
+                map_key_state(PhysicalKey::Code(KeyCode::KeyW), ElementState::Released),
+                Some(DeviceEvent::KeyUp {
+                    code: "KeyW".into()
+                })
+            );
+            assert_eq!(
+                map_key_state(
+                    PhysicalKey::Unidentified(NativeKeyCode::Unidentified),
+                    ElementState::Pressed
+                ),
+                None
+            );
             assert_eq!(mouse_button_code(MouseButton::Left), "MouseLeft");
             assert_eq!(mouse_button_code(MouseButton::Right), "MouseRight");
             assert_eq!(mouse_button_code(MouseButton::Middle), "MouseMiddle");
@@ -532,6 +556,39 @@ mod imp {
                 })
             );
             assert_eq!(map_window_event(&WindowEvent::RedrawRequested), None);
+        }
+
+        #[test]
+        fn controller_ignores_zero_resize_and_unfocused_mouse_motion() {
+            let scene = formora_game::template::build_template("robot_course")
+                .unwrap()
+                .scene;
+            let session =
+                PlaySession::from_scene(&scene, &BTreeMap::new(), PlayWindowConfig::default())
+                    .unwrap();
+            let mut ctrl = Controller::new(session);
+            let mut host = MockHost::default();
+
+            // Zero-size resize is ignored.
+            ctrl.on_window_event(&mut host, &WindowEvent::Resized(PhysicalSize::new(0, 0)));
+            assert!(host.resizes.is_empty());
+
+            // Unfocused & ungrabbed mouse motion is ignored.
+            ctrl.on_window_event(&mut host, &WindowEvent::Focused(false));
+            ctrl.on_device_event(&WinitDeviceEvent::MouseMotion {
+                delta: (20.0, 20.0),
+            });
+            ctrl.on_tick_and_draw(&mut host, 1.0 / 60.0);
+            assert!(ctrl.session.input_log().events.is_empty());
+
+            // Re-grab then release syncs grab state and cursor visibility cleanly.
+            ctrl.session.set_cursor_grabbed(true);
+            ctrl.sync_cursor_grab(&mut host);
+            ctrl.sync_cursor_grab(&mut host); // idempotent no-op
+            ctrl.session.set_cursor_grabbed(false);
+            ctrl.sync_cursor_grab(&mut host);
+            assert_eq!(host.grabs, vec![true, false]);
+            assert_eq!(host.visible, vec![false, true]);
         }
     }
 }

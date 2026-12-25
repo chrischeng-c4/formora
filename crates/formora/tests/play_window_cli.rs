@@ -151,6 +151,7 @@ fn play_window_alias_and_error_paths_are_headless() {
     assert_eq!(exists_json["error"]["path"], "/record");
 
     // Without `--features preview`, `play.window` returns `render.unavailable` (exit 1).
+    // With `--features preview`, an invalid `--tick-rate` fails before opening any OS window.
     if !cfg!(feature = "preview") {
         let unavail = dir.run(&["play", "--project", "game.formora", "--window"]);
         assert_eq!(unavail.status.code(), Some(1));
@@ -158,6 +159,20 @@ fn play_window_alias_and_error_paths_are_headless() {
         assert_eq!(unavail_json["operation"], "play.window");
         assert_eq!(unavail_json["error"]["code"], "render.unavailable");
         assert_eq!(unavail_json["ok"], false);
+    } else {
+        let bad_rate = dir.run(&[
+            "play",
+            "--project",
+            "game.formora",
+            "--window",
+            "--tick-rate",
+            "999",
+        ]);
+        assert_eq!(bad_rate.status.code(), Some(1));
+        let bad_rate_json = parse_json(&bad_rate);
+        assert_eq!(bad_rate_json["operation"], "play.window");
+        assert_eq!(bad_rate_json["error"]["code"], "play.invalid_tick_rate");
+        assert_eq!(bad_rate_json["ok"], false);
     }
 
     // `ops describe play.window` exposes the single registered schema.
