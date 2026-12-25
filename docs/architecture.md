@@ -88,7 +88,7 @@ GPU images are compared with a tolerance. The CPU rasterizer and the path tracer
 | `formora-physics` | Rigid bodies, cloth, particles, fluids, fracture, caches | core, mesh |
 | `formora-world` | Terrain, scattering, streaming, sky, water | core, mesh |
 | `formora-audio` | Sound buffers, WAV files, mixing, spatial sound | core |
-| `formora-game` | Fixed-tick runtime, scripting, AI, game UI, networking, ragdolls | core, anim, physics, world, audio |
+| `formora-game` | Fixed-tick runtime, scripting, AI, game UI, networking, ragdolls | core, mesh, anim, physics, world, audio |
 | `formora-media` | Timeline, frame queue, compositing, video editing, strokes, tracking | core, render, anim, audio |
 | `formora-io` | glTF, USD, FBX, OBJ, STL, PLY, Alembic | core, mesh, anim |
 | `formora-plugin` | Sandboxed WASM operations that a project loads | core |

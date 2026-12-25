@@ -693,6 +693,7 @@ name = "formora-game"
 version = "0.0.0"
 dependencies = [
  "formora-core",
+ "formora-mesh",
  "glam",
  "libm",
  "schemars",
