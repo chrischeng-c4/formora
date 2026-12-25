@@ -430,3 +430,76 @@ fn schema_snapshots_match_the_public_contract() {
         );
     }
 }
+
+#[test]
+fn receipt_is_ok_reports_both_variants_and_storage_rejects_bad_inputs() {
+    let failed = Receipt::Failed(Failure::new(
+        ErrorCode::InvalidRequest,
+        Stage::Request,
+        "bad",
+    ));
+    assert!(!failed.is_ok());
+
+    let dir = std::env::temp_dir().join(format!("formora-mp-storage-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Empty paths
+    let empty = import(ImportRequest {
+        manifest: std::path::PathBuf::new(),
+        expected_manifest_sha256: "0".repeat(64),
+        output: dir.join("out"),
+    });
+    assert!(!empty.is_ok());
+    match empty {
+        Receipt::Failed(f) => assert_eq!(f.error.code, ErrorCode::InvalidRequest),
+        _ => panic!(),
+    }
+
+    // Manifest is a directory (not a regular file)
+    let bad_manifest = dir.join("dir_manifest");
+    std::fs::create_dir(&bad_manifest).unwrap();
+    match import(ImportRequest {
+        manifest: bad_manifest,
+        expected_manifest_sha256: "0".repeat(64),
+        output: dir.join("out2"),
+    }) {
+        Receipt::Failed(f) => {
+            assert_eq!(f.error.code, ErrorCode::IoError);
+            assert_eq!(f.error.stage, Stage::ReadManifest);
+        }
+        _ => panic!(),
+    }
+
+    // Valid manifest, but model.scene.json is a directory
+    let source = serde_json::to_vec(&scene()).unwrap();
+    let mbytes = serde_json::to_vec(&manifest(&source)).unwrap();
+    let mhash = sha256(&mbytes);
+    let mpath = dir.join("manifest.json");
+    std::fs::write(&mpath, &mbytes).unwrap();
+    std::fs::create_dir(dir.join("model.scene.json")).unwrap();
+    match import(ImportRequest {
+        manifest: mpath.clone(),
+        expected_manifest_sha256: mhash.clone(),
+        output: dir.join("out3"),
+    }) {
+        Receipt::Failed(f) => {
+            assert_eq!(f.error.code, ErrorCode::IoError);
+            assert_eq!(f.error.stage, Stage::ReadScene);
+            assert_eq!(f.observed_manifest_sha256.as_deref(), Some(mhash.as_str()));
+        }
+        _ => panic!(),
+    }
+
+    // Valid import returns is_ok() == true
+    std::fs::remove_dir(dir.join("model.scene.json")).unwrap();
+    std::fs::write(dir.join("model.scene.json"), &source).unwrap();
+    let ok = import(ImportRequest {
+        manifest: mpath,
+        expected_manifest_sha256: mhash,
+        output: dir.join("out4"),
+    });
+    assert!(ok.is_ok());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
