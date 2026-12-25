@@ -22,7 +22,7 @@ A test keeps this table equal to the data.
 
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
-| 0.1 Operation core | 12 | 6 | 5 | 23 | 3 |
+| 0.1 Operation core | 14 | 5 | 4 | 23 | 3 |
 | 0.2 Modeling | 0 | 8 | 22 | 30 | 1 |
 | 0.3 Materials and rendering | 0 | 7 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
@@ -31,7 +31,7 @@ A test keeps this table equal to the data.
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 12 | 51 | 172 | 235 | 42 |
+| All | 14 | 50 | 171 | 235 | 42 |
 
 ## What works today
 
@@ -44,7 +44,8 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   A lock and a revision check protect against stale edits (`project.concurrency`). Entities form a hierarchy in
   metres with Z up (`scene.hierarchy`, `scene.units`). They are renamed with every reference (`scene.rename`),
   copied or instanced (`scene.duplicate`), put into collections (`scene.collections`), found by filters
-  (`scene.query`) and validated on save (`validate.data`). A GPU can render one view to PNG (`render.views`).
+  (`scene.query`) and validated on save (`validate.data`). Headless rendering draws multiple views, contact sheets,
+  and auxiliary passes (`color`, `depth`, `normal`, `object_id`, `wireframe`) on GPU or CPU (`render.views`, `render.aux-passes`).
   The code is in four crates with checked dependencies (`core.modular`); the game runtime and the importers have none yet.
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
@@ -80,8 +81,7 @@ In the order of the roadmap. Each version builds on the ones before it.
 ### 0.1 Operation core
 
 The base for every later version. The MCP tools are still written by hand. An agent cannot measure
-(`measure.geometry`), compare revisions (`diff.revisions`) or see depth, normals and object IDs
-(`render.aux-passes`).
+(`measure.geometry`) or compare revisions (`diff.revisions`).
 
 ### 0.2 Modeling
 

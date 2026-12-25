@@ -1,0 +1,1532 @@
+//! Deterministic CPU software rasterizer and shared headless render data structures.
+//!
+//! Reads only [`EvaluatedScene`] and uses `libm` for transcendental and rounding operations
+//! so identical inputs produce bit-identical PNG output across runs on the same platform.
+use crate::scene::{EntityKind, Geometry};
+use formora_core::error::{Code, Error, quoted};
+use formora_core::evaluated::EvaluatedScene;
+use formora_core::operation::Result;
+use formora_mesh::surfaces::Surfaces;
+use glam::{DMat4, DVec3, DVec4};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// Maximum visible triangles rendered by `render.image` and `render.contact_sheet`.
+pub const MAX_RENDER_TRIANGLES: usize = 2_000_000;
+
+/// Minimum and maximum image side in pixels.
+pub const MIN_IMAGE_SIDE: u32 = 16;
+pub const MAX_IMAGE_SIDE: u32 = 4096;
+
+/// Maximum views in a contact sheet.
+pub const MAX_CONTACT_SHEET_VIEWS: usize = 16;
+
+/// Single render pass supported in version 0.1 (`color`, `depth`, `normal`, `object_id`, `wireframe`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RenderPass {
+    #[default]
+    Color,
+    Depth,
+    Normal,
+    ObjectId,
+    Wireframe,
+}
+
+/// Rendering engine selection (`auto`, `cpu`, `gpu`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RenderEngine {
+    #[default]
+    Auto,
+    Cpu,
+    Gpu,
+}
+
+/// Parsed view specification.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ViewSpec {
+    Front,
+    Back,
+    Left,
+    Right,
+    Top,
+    Bottom,
+    Iso,
+    Camera(String),
+}
+
+impl ViewSpec {
+    /// Parse a view string (`front`, `back`, `left`, `right`, `top`, `bottom`, `iso`, `camera:<id>`).
+    pub fn parse(text: &str, path: &str) -> Result<Self> {
+        match text {
+            "front" => Ok(Self::Front),
+            "back" => Ok(Self::Back),
+            "left" => Ok(Self::Left),
+            "right" => Ok(Self::Right),
+            "top" => Ok(Self::Top),
+            "bottom" => Ok(Self::Bottom),
+            "iso" => Ok(Self::Iso),
+            _ => {
+                if let Some(id) = text.strip_prefix("camera:") {
+                    if id.is_empty() {
+                        return Err(Error::new(
+                            Code::InputInvalid,
+                            path,
+                            "camera view requires an entity ID after \"camera:\"",
+                        )
+                        .hint("use camera:<id>, for example camera:main_cam"));
+                    }
+                    Ok(Self::Camera(id.to_owned()))
+                } else {
+                    Err(Error::new(
+                        Code::InputInvalid,
+                        path,
+                        format!("unknown view {}", quoted(text)),
+                    )
+                    .hint("use front, back, left, right, top, bottom, iso, or camera:<id>"))
+                }
+            }
+        }
+    }
+
+    /// Canonical name reported in operation results.
+    pub fn canonical_name(&self) -> String {
+        match self {
+            Self::Front => "front".into(),
+            Self::Back => "back".into(),
+            Self::Left => "left".into(),
+            Self::Right => "right".into(),
+            Self::Top => "top".into(),
+            Self::Bottom => "bottom".into(),
+            Self::Iso => "iso".into(),
+            Self::Camera(id) => format!("camera:{id}"),
+        }
+    }
+}
+
+/// Deterministic, collision-free non-zero RGB color for a 1-based element index.
+pub fn id_to_rgb(index: u32) -> [u8; 3] {
+    // 0x9E3779 is odd, so multiplication mod 2^24 is a bijection on 0..2^24
+    // and maps every index in 1..2^24 to a distinct non-zero 24-bit RGB.
+    let code = index.wrapping_mul(0x9E_3779) & 0x00FF_FFFF;
+    let code = if code == 0 { 1 } else { code };
+    [
+        ((code >> 16) & 0xFF) as u8,
+        ((code >> 8) & 0xFF) as u8,
+        (code & 0xFF) as u8,
+    ]
+}
+
+/// Format an RGB triple as `#rrggbb`.
+pub fn rgb_hex(rgb: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
+}
+
+/// One triangle prepared from an [`EvaluatedScene`].
+#[derive(Clone, Copy, Debug)]
+pub struct RenderTriangle {
+    pub positions: [DVec3; 3],
+    pub normals: [DVec3; 3],
+    pub colors: [[f32; 4]; 3],
+    pub object_rgb: [u8; 3],
+}
+
+/// A visible point light extracted from an [`EvaluatedScene`].
+#[derive(Clone, Copy, Debug)]
+pub struct RenderLight {
+    pub position: DVec3,
+    pub color: [f32; 3],
+    pub intensity: f32,
+}
+
+/// Everything extracted from an [`EvaluatedScene`] for headless rendering.
+#[derive(Debug)]
+pub struct RenderScene {
+    pub triangles: Vec<RenderTriangle>,
+    pub lights: Vec<RenderLight>,
+    pub bounds: [DVec3; 2],
+    pub object_ids: BTreeMap<String, String>,
+}
+
+/// Build a [`RenderScene`] strictly from an [`EvaluatedScene`].
+///
+/// Checks empty scene and triangle limits before allocating vertex memory.
+pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
+    // Build a temporary Scene view of only evaluated meshes/materials so `Surfaces`
+    // can tessellate primitives and mesh assets without reading authored entities.
+    let mesh_scene = crate::scene::Scene {
+        materials: evaluated.materials.clone(),
+        mesh_assets: evaluated
+            .meshes
+            .iter()
+            .map(|(id, m)| (id.clone(), m.mesh.clone()))
+            .collect(),
+        ..crate::scene::Scene::default()
+    };
+
+    // Validate referenced mesh assets and count triangles BEFORE allocating vertex buffers.
+    for element in evaluated.elements.values() {
+        if !element.visible {
+            continue;
+        }
+        if let EntityKind::Mesh {
+            geometry: Geometry::Asset { id },
+            ..
+        } = &element.content
+        {
+            mesh_scene.mesh(id)?;
+        }
+    }
+
+    let mut surfaces = Surfaces::new(&mesh_scene);
+    let mut total_triangles: usize = evaluated.annotations.len().saturating_mul(12);
+    for element in evaluated.elements.values() {
+        if !element.visible {
+            continue;
+        }
+        if let EntityKind::Mesh { geometry, .. } = &element.content {
+            let count = surfaces
+                .triangles(geometry)
+                .map_err(|e| Error::new(Code::SceneInvalid, "", e.0))?
+                .len();
+            total_triangles = total_triangles.saturating_add(count);
+        }
+    }
+
+    if total_triangles == 0 {
+        return Err(Error::new(
+            Code::RenderEmptyScene,
+            "",
+            "the scene has no visible geometry to render",
+        )
+        .hint("add at least one visible mesh, cube, or plane before rendering"));
+    }
+
+    if total_triangles > MAX_RENDER_TRIANGLES {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "",
+            format!(
+                "the scene has {total_triangles} triangles and the limit is {MAX_RENDER_TRIANGLES}"
+            ),
+        )
+        .hint("reduce the meshes or the number of copies"));
+    }
+
+    let mut triangles = Vec::with_capacity(total_triangles);
+    let mut lights = Vec::new();
+    let mut object_ids = BTreeMap::new();
+    let mut next_id: u32 = 1;
+    let mut bounds: Option<(DVec3, DVec3)> = None;
+
+    let mut include_point = |p: DVec3| {
+        let (min_b, max_b) = bounds.unwrap_or((p, p));
+        bounds = Some((min_b.min(p), max_b.max(p)));
+    };
+
+    // Iterate `evaluated.elements` in deterministic BTreeMap key order.
+    for (id, element) in &evaluated.elements {
+        if !element.visible {
+            continue;
+        }
+        let world = element.world_matrix();
+        match &element.content {
+            EntityKind::Mesh { geometry, material } => {
+                let tris = surfaces
+                    .triangles(geometry)
+                    .map_err(|e| Error::new(Code::SceneInvalid, "", e.0))?;
+                if tris.is_empty() {
+                    continue;
+                }
+                let rgb = id_to_rgb(next_id);
+                next_id = next_id.saturating_add(1);
+                let mut added_any = false;
+                let normal_matrix = world.inverse().transpose();
+                for tri in tris.iter() {
+                    let pts = tri.points.map(|p| world.transform_point3(p));
+                    if !pts.iter().all(|p| p.is_finite()) {
+                        return Err(Error::new(
+                            Code::SceneInvalid,
+                            "",
+                            format!("geometry exceeds render range: {id}"),
+                        ));
+                    }
+                    let cross = (pts[1] - pts[0]).cross(pts[2] - pts[0]);
+                    let flat = (cross.length_squared() > 0.0).then(|| cross.normalize());
+                    let supplied = tri.normals.map(|ns| {
+                        ns.map(|n| {
+                            let vn = normal_matrix.transform_vector3(DVec3::from_array(n));
+                            let len = libm::sqrt(vn.length_squared());
+                            (len > 0.0 && len.is_finite()).then(|| vn / len)
+                        })
+                    });
+                    let authored = supplied.is_some_and(|ns| ns.iter().all(Option::is_some));
+                    if flat.is_none() && !authored {
+                        continue;
+                    }
+                    let binding = material.as_deref().or(tri.material);
+                    let default_color = match binding.and_then(|m| evaluated.materials.get(m)) {
+                        Some(m) => m.base_color.map(|v| v as f32),
+                        None => [0.65, 0.68, 0.72, 1.0],
+                    };
+                    let normals = [0, 1, 2]
+                        .map(|i| supplied.and_then(|ns| ns[i]).or(flat).unwrap_or(DVec3::Z));
+                    let colors = match tri.colors {
+                        Some(cols) => cols.map(|c| c.map(|v| v as f32)),
+                        None => [default_color; 3],
+                    };
+                    for p in pts {
+                        include_point(p);
+                    }
+                    triangles.push(RenderTriangle {
+                        positions: pts,
+                        normals,
+                        colors,
+                        object_rgb: rgb,
+                    });
+                    added_any = true;
+                }
+                if added_any {
+                    object_ids.insert(rgb_hex(rgb), id.clone());
+                }
+            }
+            EntityKind::Light { color, intensity } => {
+                let pos = world.transform_point3(DVec3::ZERO);
+                if pos.is_finite() {
+                    lights.push(RenderLight {
+                        position: pos,
+                        color: [color[0] as f32, color[1] as f32, color[2] as f32],
+                        intensity: (*intensity / 100.0) as f32,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Annotations as small red cubes (do not pollute object_ids unless needed).
+    for note in &evaluated.annotations {
+        let matrix = DMat4::from_translation(DVec3::from_array(note.position));
+        let tris = surfaces
+            .triangles(&Geometry::Cube { size: [0.06; 3] })
+            .map_err(|e| Error::new(Code::SceneInvalid, "", e.0))?;
+        for tri in tris.iter() {
+            let pts = tri.points.map(|p| matrix.transform_point3(p));
+            let cross = (pts[1] - pts[0]).cross(pts[2] - pts[0]);
+            let Some(flat) = (cross.length_squared() > 0.0).then(|| cross.normalize()) else {
+                continue;
+            };
+            for p in pts {
+                include_point(p);
+            }
+            triangles.push(RenderTriangle {
+                positions: pts,
+                normals: [flat; 3],
+                colors: [[1.0, 0.05, 0.05, 1.0]; 3],
+                object_rgb: [0, 0, 0],
+            });
+        }
+    }
+
+    let Some((min_b, max_b)) = bounds else {
+        return Err(Error::new(
+            Code::RenderEmptyScene,
+            "",
+            "the scene has no visible geometry to render",
+        )
+        .hint("add at least one visible mesh, cube, or plane before rendering"));
+    };
+
+    Ok(RenderScene {
+        triangles,
+        lights,
+        bounds: [min_b, max_b],
+        object_ids,
+    })
+}
+
+/// Camera parameters for rendering one view.
+#[derive(Clone, Copy, Debug)]
+pub struct RenderCamera {
+    pub view: DMat4,
+    pub projection: DMat4,
+    pub view_projection: DMat4,
+    pub position: DVec3,
+    pub near: f64,
+    pub far: f64,
+    pub is_ortho: bool,
+}
+
+/// Right-handed DirectX [0, 1] orthographic projection matrix.
+fn ortho_rh_dx(half_w: f64, half_h: f64, near: f64, far: f64) -> DMat4 {
+    let inv_depth = 1.0 / (far - near);
+    DMat4::from_cols(
+        DVec4::new(1.0 / half_w, 0.0, 0.0, 0.0),
+        DVec4::new(0.0, 1.0 / half_h, 0.0, 0.0),
+        DVec4::new(0.0, 0.0, -inv_depth, 0.0),
+        DVec4::new(0.0, 0.0, -near * inv_depth, 1.0),
+    )
+}
+
+/// Build a [`RenderCamera`] for a named auto-framed view or `camera:<id>`.
+pub fn build_camera(
+    evaluated: &EvaluatedScene,
+    bounds: [DVec3; 2],
+    view_spec: &ViewSpec,
+    width: u32,
+    height: u32,
+    path: &str,
+) -> Result<RenderCamera> {
+    let aspect = width as f64 / height as f64;
+    if let ViewSpec::Camera(id) = view_spec {
+        let Some(element) = evaluated.elements.get(id) else {
+            return Err(Error::new(
+                Code::EntityNotFound,
+                path,
+                format!("camera entity {} does not exist", quoted(id)),
+            ));
+        };
+        let EntityKind::Camera {
+            vertical_fov_degrees,
+            near,
+            far,
+        } = element.content
+        else {
+            return Err(Error::new(
+                Code::InputInvalid,
+                path,
+                format!("entity {} is not a camera", quoted(id)),
+            ));
+        };
+        let world = element.world_matrix();
+        let view = world.inverse();
+        let position = world.transform_point3(DVec3::ZERO);
+        let fov = vertical_fov_degrees.to_radians();
+        let projection = glam::dcamera::rh::proj::directx::perspective(fov, aspect, near, far);
+        let view_projection = projection * view;
+        if !view_projection.is_finite() || !view_projection.as_mat4().is_finite() {
+            return Err(Error::new(
+                Code::SceneInvalid,
+                path,
+                "camera transform exceeds render range",
+            ));
+        }
+        return Ok(RenderCamera {
+            view,
+            projection,
+            view_projection,
+            position,
+            near,
+            far,
+            is_ortho: false,
+        });
+    }
+
+    // Named orthographic views (right-handed, Z up).
+    let (forward, world_up) = match view_spec {
+        ViewSpec::Front => (DVec3::new(0.0, 1.0, 0.0), DVec3::Z),
+        ViewSpec::Back => (DVec3::new(0.0, -1.0, 0.0), DVec3::Z),
+        ViewSpec::Right => (DVec3::new(-1.0, 0.0, 0.0), DVec3::Z),
+        ViewSpec::Left => (DVec3::new(1.0, 0.0, 0.0), DVec3::Z),
+        ViewSpec::Top => (DVec3::new(0.0, 0.0, -1.0), DVec3::Y),
+        ViewSpec::Bottom => (DVec3::new(0.0, 0.0, 1.0), -DVec3::Y),
+        ViewSpec::Iso => {
+            let f = DVec3::new(-1.0, 1.0, -1.0);
+            let len = libm::sqrt(f.length_squared());
+            (f / len, DVec3::Z)
+        }
+        ViewSpec::Camera(_) => unreachable!(),
+    };
+
+    let right_raw = forward.cross(world_up);
+    let right = right_raw / libm::sqrt(right_raw.length_squared());
+    let up = right.cross(forward);
+
+    let center = (bounds[0] + bounds[1]) * 0.5;
+    let mut half_w = 0.0_f64;
+    let mut half_h = 0.0_f64;
+    let mut min_w = f64::INFINITY;
+    let mut max_w = f64::NEG_INFINITY;
+
+    for xi in 0..2 {
+        for yi in 0..2 {
+            for zi in 0..2 {
+                let corner = DVec3::new(bounds[xi].x, bounds[yi].y, bounds[zi].z);
+                let rel = corner - center;
+                half_w = half_w.max(rel.dot(right).abs());
+                half_h = half_h.max(rel.dot(up).abs());
+                let w = rel.dot(forward);
+                min_w = min_w.min(w);
+                max_w = max_w.max(w);
+            }
+        }
+    }
+
+    // 10% margin around projected bounding box, aspect-matched.
+    let padded_w = half_w.max(1e-4) * 1.1;
+    let padded_h = half_h.max(1e-4) * 1.1;
+    let ortho_half_w = padded_w.max(padded_h * aspect);
+    let ortho_half_h = padded_h.max(padded_w / aspect);
+
+    let half_depth = ((max_w - min_w) * 0.5).max(0.5);
+    let depth_pad = half_depth.max(ortho_half_w).max(ortho_half_h) * 0.1 + 0.1;
+    let eye_dist = half_depth + depth_pad + 1.0;
+    let position = center - forward * eye_dist;
+    let near = (eye_dist + min_w - depth_pad).max(0.01);
+    let far = (eye_dist + max_w + depth_pad).max(near + 0.01);
+
+    let view = glam::dcamera::rh::view::look_at_mat4(position, center, up);
+    let projection = ortho_rh_dx(ortho_half_w, ortho_half_h, near, far);
+    let view_projection = projection * view;
+    if !view_projection.is_finite() || !view_projection.as_mat4().is_finite() {
+        return Err(Error::new(
+            Code::SceneInvalid,
+            path,
+            "scene bounds exceed render range",
+        ));
+    }
+
+    Ok(RenderCamera {
+        view,
+        projection,
+        view_projection,
+        position,
+        near,
+        far,
+        is_ortho: true,
+    })
+}
+
+/// Output pixel buffer (either 8-bit RGBA or 16-bit grayscale for depth).
+#[derive(Clone)]
+pub enum RasterBuffer {
+    Rgba8 {
+        width: u32,
+        height: u32,
+        data: Vec<u8>,
+    },
+    Gray16 {
+        width: u32,
+        height: u32,
+        data: Vec<u16>,
+    },
+}
+
+impl RasterBuffer {
+    /// Allocate a blank canvas with the background color of `pass`.
+    pub fn blank(width: u32, height: u32, pass: RenderPass) -> Self {
+        let count = (width as usize) * (height as usize);
+        match pass {
+            RenderPass::Depth => Self::Gray16 {
+                width,
+                height,
+                data: vec![u16::MAX; count],
+            },
+            RenderPass::Color => {
+                let mut data = vec![0u8; count * 4];
+                for px in data.chunks_exact_mut(4) {
+                    px.copy_from_slice(&[30, 34, 42, 255]);
+                }
+                Self::Rgba8 {
+                    width,
+                    height,
+                    data,
+                }
+            }
+            RenderPass::Wireframe => {
+                let mut data = vec![0u8; count * 4];
+                for px in data.chunks_exact_mut(4) {
+                    px.copy_from_slice(&[18, 20, 26, 255]);
+                }
+                Self::Rgba8 {
+                    width,
+                    height,
+                    data,
+                }
+            }
+            RenderPass::Normal | RenderPass::ObjectId => {
+                let mut data = vec![0u8; count * 4];
+                for px in data.chunks_exact_mut(4) {
+                    px.copy_from_slice(&[0, 0, 0, 255]);
+                }
+                Self::Rgba8 {
+                    width,
+                    height,
+                    data,
+                }
+            }
+        }
+    }
+
+    /// Copy `self` into `dst` at `(dst_x, dst_y)`.
+    pub fn blit_into(&self, dst: &mut Self, dst_x: u32, dst_y: u32) {
+        match (self, dst) {
+            (
+                Self::Rgba8 {
+                    width: sw,
+                    height: sh,
+                    data: sdata,
+                },
+                Self::Rgba8 {
+                    width: dw,
+                    data: ddata,
+                    ..
+                },
+            ) => {
+                let row_bytes = (*sw as usize) * 4;
+                for y in 0..*sh {
+                    let s_off = (y as usize) * row_bytes;
+                    let d_off = (((dst_y + y) as usize) * (*dw as usize) + (dst_x as usize)) * 4;
+                    ddata[d_off..d_off + row_bytes]
+                        .copy_from_slice(&sdata[s_off..s_off + row_bytes]);
+                }
+            }
+            (
+                Self::Gray16 {
+                    width: sw,
+                    height: sh,
+                    data: sdata,
+                },
+                Self::Gray16 {
+                    width: dw,
+                    data: ddata,
+                    ..
+                },
+            ) => {
+                let row_len = *sw as usize;
+                for y in 0..*sh {
+                    let s_off = (y as usize) * row_len;
+                    let d_off = ((dst_y + y) as usize) * (*dw as usize) + (dst_x as usize);
+                    ddata[d_off..d_off + row_len].copy_from_slice(&sdata[s_off..s_off + row_len]);
+                }
+            }
+            _ => unreachable!("contact sheet cells share one pass format"),
+        }
+    }
+
+    /// Encode this buffer to a PNG file on disk.
+    pub fn write_png(&self, path: &Path) -> Result<()> {
+        let file = std::fs::File::create(path).map_err(|e| {
+            Error::new(
+                Code::RenderFailed,
+                "/output",
+                format!("cannot write {}: {e}", path.display()),
+            )
+        })?;
+        match self {
+            Self::Rgba8 {
+                width,
+                height,
+                data,
+            } => {
+                let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), *width, *height);
+                encoder.set_color(png::ColorType::Rgba);
+                encoder.set_depth(png::BitDepth::Eight);
+                let mut writer = encoder
+                    .write_header()
+                    .map_err(|e| Error::new(Code::RenderFailed, "/output", e.to_string()))?;
+                writer
+                    .write_image_data(data)
+                    .map_err(|e| Error::new(Code::RenderFailed, "/output", e.to_string()))?;
+                writer
+                    .finish()
+                    .map_err(|e| Error::new(Code::RenderFailed, "/output", e.to_string()))?;
+            }
+            Self::Gray16 {
+                width,
+                height,
+                data,
+            } => {
+                let mut bytes = Vec::with_capacity(data.len() * 2);
+                for &v in data {
+                    bytes.extend_from_slice(&v.to_be_bytes());
+                }
+                let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), *width, *height);
+                encoder.set_color(png::ColorType::Grayscale);
+                encoder.set_depth(png::BitDepth::Sixteen);
+                let mut writer = encoder
+                    .write_header()
+                    .map_err(|e| Error::new(Code::RenderFailed, "/output", e.to_string()))?;
+                writer
+                    .write_image_data(&bytes)
+                    .map_err(|e| Error::new(Code::RenderFailed, "/output", e.to_string()))?;
+                writer
+                    .finish()
+                    .map_err(|e| Error::new(Code::RenderFailed, "/output", e.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ClipVert {
+    clip: DVec4,
+    world_pos: DVec3,
+    world_normal: DVec3,
+    color: [f32; 4],
+    z_cam: f64,
+}
+
+impl ClipVert {
+    fn lerp(a: Self, b: Self, t: f64) -> Self {
+        let tf = t as f32;
+        Self {
+            clip: a.clip.lerp(b.clip, t),
+            world_pos: a.world_pos.lerp(b.world_pos, t),
+            world_normal: a.world_normal.lerp(b.world_normal, t),
+            color: [
+                a.color[0] + (b.color[0] - a.color[0]) * tf,
+                a.color[1] + (b.color[1] - a.color[1]) * tf,
+                a.color[2] + (b.color[2] - a.color[2]) * tf,
+                a.color[3] + (b.color[3] - a.color[3]) * tf,
+            ],
+            z_cam: a.z_cam + (b.z_cam - a.z_cam) * t,
+        }
+    }
+}
+
+/// Clip a triangle against `clip.z >= 0.0` (the DirectX near plane) so perspective divide is safe.
+fn clip_near(verts: [ClipVert; 3]) -> ([ClipVert; 4], usize) {
+    let mut out = [verts[0]; 4];
+    let mut count = 0;
+    for i in 0..3 {
+        let a = verts[i];
+        let b = verts[(i + 1) % 3];
+        let da = a.clip.z;
+        let db = b.clip.z;
+        let a_in = da >= 0.0 && a.clip.w > 1e-7;
+        let b_in = db >= 0.0 && b.clip.w > 1e-7;
+        if a_in {
+            out[count] = a;
+            count += 1;
+        }
+        if a_in != b_in {
+            let denom = da - db;
+            if denom.abs() > 1e-12 {
+                let t = (da / denom).clamp(0.0, 1.0);
+                out[count] = ClipVert::lerp(a, b, t);
+                count += 1;
+            }
+        }
+    }
+    (out, count)
+}
+
+fn linear_to_srgb_u8(c: f32) -> u8 {
+    let c = c.clamp(0.0, 1.0);
+    let s = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * libm::powf(c, 1.0 / 2.4) - 0.055
+    };
+    libm::roundf(s.clamp(0.0, 1.0) * 255.0) as u8
+}
+
+#[inline]
+fn edge_fn(ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64) -> f64 {
+    (px - ax) * (by - ay) - (py - ay) * (bx - ax)
+}
+
+#[inline]
+fn is_top_left(ax: f64, ay: f64, bx: f64, by: f64) -> bool {
+    let dy = by - ay;
+    dy < 0.0 || (dy == 0.0 && bx > ax)
+}
+
+/// Rasterize `scene` from `camera` on the CPU for any [`RenderPass`].
+pub fn rasterize_cpu(
+    scene: &RenderScene,
+    camera: &RenderCamera,
+    width: u32,
+    height: u32,
+    pass: RenderPass,
+) -> RasterBuffer {
+    let mut buffer = RasterBuffer::blank(width, height, pass);
+    let mut depth_buf = vec![1.0_f32; (width as usize) * (height as usize)];
+
+    let w_f = width as f64;
+    let h_f = height as f64;
+    let inv_depth_range = 1.0 / (camera.far - camera.near);
+
+    // Fixed directional light for `color` pass when no scene lights are present.
+    let raw_dir = DVec3::new(0.4, -0.6, 0.7);
+    let fixed_light = raw_dir / libm::sqrt(raw_dir.length_squared());
+
+    for tri in &scene.triangles {
+        let cv = [0, 1, 2].map(|i| {
+            let pos = tri.positions[i];
+            let p4 = DVec4::new(pos.x, pos.y, pos.z, 1.0);
+            let clip = camera.view_projection * p4;
+            let view_pos = camera.view * p4;
+            ClipVert {
+                clip,
+                world_pos: pos,
+                world_normal: tri.normals[i],
+                color: tri.colors[i],
+                z_cam: -view_pos.z,
+            }
+        });
+
+        let (clipped, count) = clip_near(cv);
+        if count < 3 {
+            continue;
+        }
+        let sub_tris: &[(usize, usize, usize)] = if count == 3 {
+            &[(0, 1, 2)]
+        } else {
+            &[(0, 1, 2), (0, 2, 3)]
+        };
+
+        for &(i0, i1, i2) in sub_tris {
+            let v0 = clipped[i0];
+            let v1 = clipped[i1];
+            let v2 = clipped[i2];
+
+            if v0.clip.w <= 1e-7 || v1.clip.w <= 1e-7 || v2.clip.w <= 1e-7 {
+                continue;
+            }
+            let inv_w0 = 1.0 / v0.clip.w;
+            let inv_w1 = 1.0 / v1.clip.w;
+            let inv_w2 = 1.0 / v2.clip.w;
+
+            let ndc0 = v0.clip.truncate() * inv_w0;
+            let ndc1 = v1.clip.truncate() * inv_w1;
+            let ndc2 = v2.clip.truncate() * inv_w2;
+
+            let sx0 = (ndc0.x * 0.5 + 0.5) * w_f;
+            let sy0 = (0.5 - ndc0.y * 0.5) * h_f;
+            let sx1 = (ndc1.x * 0.5 + 0.5) * w_f;
+            let sy1 = (0.5 - ndc1.y * 0.5) * h_f;
+            let sx2 = (ndc2.x * 0.5 + 0.5) * w_f;
+            let sy2 = (0.5 - ndc2.y * 0.5) * h_f;
+
+            let mut area = edge_fn(sx0, sy0, sx1, sy1, sx2, sy2);
+            if area.abs() < 1e-9 {
+                continue;
+            }
+
+            // Normalize winding to positive area so double-sided geometry rasterizes cleanly.
+            let ((ax, ay, az, aw, va), (bx, by, bz, bw, vb), (cx, cy, cz, cw, vc), front_facing) =
+                if area > 0.0 {
+                    (
+                        (sx0, sy0, ndc0.z, inv_w0, v0),
+                        (sx1, sy1, ndc1.z, inv_w1, v1),
+                        (sx2, sy2, ndc2.z, inv_w2, v2),
+                        true,
+                    )
+                } else {
+                    area = -area;
+                    (
+                        (sx0, sy0, ndc0.z, inv_w0, v0),
+                        (sx2, sy2, ndc2.z, inv_w2, v2),
+                        (sx1, sy1, ndc1.z, inv_w1, v1),
+                        false,
+                    )
+                };
+
+            let min_x = libm::floor(ax.min(bx).min(cx)).max(0.0) as i64;
+            let max_x = libm::ceil(ax.max(bx).max(cx)).min(w_f - 1.0) as i64;
+            let min_y = libm::floor(ay.min(by).min(cy)).max(0.0) as i64;
+            let max_y = libm::ceil(ay.max(by).max(cy)).min(h_f - 1.0) as i64;
+            if min_x > max_x || min_y > max_y {
+                continue;
+            }
+
+            let inv_area = 1.0 / area;
+            let tl_bc = is_top_left(bx, by, cx, cy);
+            let tl_ca = is_top_left(cx, cy, ax, ay);
+            let tl_ab = is_top_left(ax, ay, bx, by);
+
+            // Edge lengths in pixels for wireframe pass.
+            let edge_bc_len = if pass == RenderPass::Wireframe {
+                libm::sqrt((cx - bx) * (cx - bx) + (cy - by) * (cy - by)).max(1e-6)
+            } else {
+                1.0
+            };
+            let edge_ca_len = if pass == RenderPass::Wireframe {
+                libm::sqrt((ax - cx) * (ax - cx) + (ay - cy) * (ay - cy)).max(1e-6)
+            } else {
+                1.0
+            };
+            let edge_ab_len = if pass == RenderPass::Wireframe {
+                libm::sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)).max(1e-6)
+            } else {
+                1.0
+            };
+
+            for py_i in min_y..=max_y {
+                let py = py_i as f64 + 0.5;
+                let row_off = (py_i as usize) * (width as usize);
+                for px_i in min_x..=max_x {
+                    let px = px_i as f64 + 0.5;
+                    let e0 = edge_fn(bx, by, cx, cy, px, py);
+                    if e0 < 0.0 || (e0 == 0.0 && !tl_bc) {
+                        continue;
+                    }
+                    let e1 = edge_fn(cx, cy, ax, ay, px, py);
+                    if e1 < 0.0 || (e1 == 0.0 && !tl_ca) {
+                        continue;
+                    }
+                    let e2 = edge_fn(ax, ay, bx, by, px, py);
+                    if e2 < 0.0 || (e2 == 0.0 && !tl_ab) {
+                        continue;
+                    }
+
+                    let b0 = e0 * inv_area;
+                    let b1 = e1 * inv_area;
+                    let b2 = e2 * inv_area;
+
+                    let z_ndc = (b0 * az + b1 * bz + b2 * cz) as f32;
+                    if !(0.0..=1.0).contains(&z_ndc) {
+                        continue;
+                    }
+                    let idx = row_off + (px_i as usize);
+                    if z_ndc >= depth_buf[idx] {
+                        continue;
+                    }
+                    depth_buf[idx] = z_ndc;
+
+                    match pass {
+                        RenderPass::ObjectId => {
+                            if let RasterBuffer::Rgba8 { data, .. } = &mut buffer {
+                                let off = idx * 4;
+                                data[off] = tri.object_rgb[0];
+                                data[off + 1] = tri.object_rgb[1];
+                                data[off + 2] = tri.object_rgb[2];
+                                data[off + 3] = 255;
+                            }
+                        }
+                        RenderPass::Depth => {
+                            let z_cam = if camera.is_ortho {
+                                b0 * va.z_cam + b1 * vb.z_cam + b2 * vc.z_cam
+                            } else {
+                                let p0 = b0 * aw;
+                                let p1 = b1 * bw;
+                                let p2 = b2 * cw;
+                                (p0 * va.z_cam + p1 * vb.z_cam + p2 * vc.z_cam) / (p0 + p1 + p2)
+                            };
+                            let t = ((z_cam - camera.near) * inv_depth_range).clamp(0.0, 1.0);
+                            let val = libm::round(t * 65535.0) as u16;
+                            if let RasterBuffer::Gray16 { data, .. } = &mut buffer {
+                                data[idx] = val;
+                            }
+                        }
+                        RenderPass::Normal => {
+                            let (p0, p1, p2) = if camera.is_ortho {
+                                (b0, b1, b2)
+                            } else {
+                                let q0 = b0 * aw;
+                                let q1 = b1 * bw;
+                                let q2 = b2 * cw;
+                                let inv = 1.0 / (q0 + q1 + q2);
+                                (q0 * inv, q1 * inv, q2 * inv)
+                            };
+                            let mut n =
+                                va.world_normal * p0 + vb.world_normal * p1 + vc.world_normal * p2;
+                            let len = libm::sqrt(n.length_squared());
+                            if len > 1e-12 {
+                                n /= len;
+                            }
+                            if !front_facing {
+                                n = -n;
+                            }
+                            if let RasterBuffer::Rgba8 { data, .. } = &mut buffer {
+                                let off = idx * 4;
+                                data[off] =
+                                    libm::round(((n.x * 0.5 + 0.5).clamp(0.0, 1.0)) * 255.0) as u8;
+                                data[off + 1] =
+                                    libm::round(((n.y * 0.5 + 0.5).clamp(0.0, 1.0)) * 255.0) as u8;
+                                data[off + 2] =
+                                    libm::round(((n.z * 0.5 + 0.5).clamp(0.0, 1.0)) * 255.0) as u8;
+                                data[off + 3] = 255;
+                            }
+                        }
+                        RenderPass::Color => {
+                            let (p0, p1, p2) = if camera.is_ortho {
+                                (b0, b1, b2)
+                            } else {
+                                let q0 = b0 * aw;
+                                let q1 = b1 * bw;
+                                let q2 = b2 * cw;
+                                let inv = 1.0 / (q0 + q1 + q2);
+                                (q0 * inv, q1 * inv, q2 * inv)
+                            };
+                            let mut n =
+                                va.world_normal * p0 + vb.world_normal * p1 + vc.world_normal * p2;
+                            let len = libm::sqrt(n.length_squared());
+                            if len > 1e-12 {
+                                n /= len;
+                            }
+                            if !front_facing {
+                                n = -n;
+                            }
+                            let p0f = p0 as f32;
+                            let p1f = p1 as f32;
+                            let p2f = p2 as f32;
+                            let base = [
+                                va.color[0] * p0f + vb.color[0] * p1f + vc.color[0] * p2f,
+                                va.color[1] * p0f + vb.color[1] * p1f + vc.color[1] * p2f,
+                                va.color[2] * p0f + vb.color[2] * p1f + vc.color[2] * p2f,
+                            ];
+
+                            let rgb = if scene.lights.is_empty() {
+                                let ndl = n.dot(fixed_light).max(0.0) as f32;
+                                let shade = 0.25 + 0.75 * ndl;
+                                [base[0] * shade, base[1] * shade, base[2] * shade]
+                            } else {
+                                let world_pos =
+                                    va.world_pos * p0 + vb.world_pos * p1 + vc.world_pos * p2;
+                                let mut acc = [base[0] * 0.18, base[1] * 0.18, base[2] * 0.18];
+                                for light in &scene.lights {
+                                    let to_l = light.position - world_pos;
+                                    let dist_sq = to_l.length_squared();
+                                    let dist = libm::sqrt(dist_sq).max(1e-6);
+                                    let l_dir = to_l / dist;
+                                    let ndl = n.dot(l_dir).max(0.0) as f32;
+                                    let atten = light.intensity / (1.0 + 0.02 * (dist_sq as f32));
+                                    for c in 0..3 {
+                                        acc[c] += base[c] * ndl * light.color[c] * atten;
+                                    }
+                                }
+                                acc
+                            };
+
+                            if let RasterBuffer::Rgba8 { data, .. } = &mut buffer {
+                                let off = idx * 4;
+                                data[off] = linear_to_srgb_u8(rgb[0]);
+                                data[off + 1] = linear_to_srgb_u8(rgb[1]);
+                                data[off + 2] = linear_to_srgb_u8(rgb[2]);
+                                data[off + 3] = 255;
+                            }
+                        }
+                        RenderPass::Wireframe => {
+                            let d_bc = e0 / edge_bc_len;
+                            let d_ca = e1 / edge_ca_len;
+                            let d_ab = e2 / edge_ab_len;
+                            let min_d = d_bc.min(d_ca).min(d_ab);
+                            if let RasterBuffer::Rgba8 { data, .. } = &mut buffer {
+                                let off = idx * 4;
+                                if min_d <= 0.9 {
+                                    data[off] = 235;
+                                    data[off + 1] = 240;
+                                    data[off + 2] = 248;
+                                    data[off + 3] = 255;
+                                } else {
+                                    data[off] = 28;
+                                    data[off + 1] = 32;
+                                    data[off + 2] = 40;
+                                    data[off + 3] = 255;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    buffer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::{Annotation, Entity, EntityKind, Geometry, Material, Scene, Transform};
+    use formora_core::operation::Registry;
+
+    fn sample_scene() -> Scene {
+        let mut scene = Scene::default();
+        scene.materials.insert(
+            "red".into(),
+            Material {
+                base_color: [0.8, 0.2, 0.1, 1.0],
+                roughness: 0.5,
+                metallic: 0.0,
+            },
+        );
+        scene.entities.insert(
+            "cube".into(),
+            Entity {
+                name: "cube".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Cube {
+                        size: [1.0, 1.0, 1.0],
+                    },
+                    material: Some("red".into()),
+                },
+            },
+        );
+        scene.entities.insert(
+            "cam".into(),
+            Entity {
+                name: "cam".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [0.0, 0.0, 4.0],
+                    ..Transform::default()
+                },
+                content: EntityKind::Camera {
+                    vertical_fov_degrees: 60.0,
+                    near: 0.1,
+                    far: 50.0,
+                },
+            },
+        );
+        scene.entities.insert(
+            "lamp".into(),
+            Entity {
+                name: "lamp".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [2.0, -2.0, 3.0],
+                    ..Transform::default()
+                },
+                content: EntityKind::Light {
+                    color: [1.0, 0.9, 0.8],
+                    intensity: 200.0,
+                },
+            },
+        );
+        scene.annotations.push(Annotation {
+            text: "note".into(),
+            position: [0.2, 0.2, 0.6],
+            entity: Some("cube".into()),
+        });
+        scene
+    }
+
+    #[test]
+    fn view_spec_parse_and_canonical_names() {
+        for name in [
+            "front",
+            "back",
+            "left",
+            "right",
+            "top",
+            "bottom",
+            "iso",
+            "camera:main",
+        ] {
+            let parsed = ViewSpec::parse(name, "/view").unwrap();
+            assert_eq!(parsed.canonical_name(), name);
+        }
+        assert_eq!(
+            ViewSpec::parse("camera:", "/view").unwrap_err().code,
+            Code::InputInvalid
+        );
+        assert_eq!(
+            ViewSpec::parse("diagonal", "/view").unwrap_err().code,
+            Code::InputInvalid
+        );
+    }
+
+    #[test]
+    fn id_to_rgb_is_nonzero_and_distinct() {
+        let mut seen = std::collections::BTreeSet::new();
+        for idx in 1..=256u32 {
+            let rgb = id_to_rgb(idx);
+            assert_ne!(rgb, [0, 0, 0]);
+            assert!(seen.insert(rgb_hex(rgb)));
+        }
+        // Index 0 wraps to fallback 1 -> [0, 0, 1].
+        assert_eq!(id_to_rgb(0), [0, 0, 1]);
+    }
+
+    #[test]
+    fn all_named_views_and_perspective_passes_rasterize_cleanly() {
+        let scene = sample_scene();
+        let evaluated = Registry::new().evaluate(&scene).unwrap();
+        let prepared = prepare_scene(&evaluated).unwrap();
+        assert_eq!(prepared.object_ids.len(), 1);
+        assert_eq!(prepared.lights.len(), 1);
+
+        for name in [
+            "front",
+            "back",
+            "left",
+            "right",
+            "top",
+            "bottom",
+            "iso",
+            "camera:cam",
+        ] {
+            let spec = ViewSpec::parse(name, "/view").unwrap();
+            let cam = build_camera(&evaluated, prepared.bounds, &spec, 32, 32, "/view").unwrap();
+            for pass in [
+                RenderPass::Color,
+                RenderPass::Depth,
+                RenderPass::Normal,
+                RenderPass::ObjectId,
+                RenderPass::Wireframe,
+            ] {
+                let buf = rasterize_cpu(&prepared, &cam, 32, 32, pass);
+                match buf {
+                    RasterBuffer::Rgba8 { data, .. } => assert_eq!(data.len(), 32 * 32 * 4),
+                    RasterBuffer::Gray16 { data, .. } => assert_eq!(data.len(), 32 * 32),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clip_near_handles_triangles_crossing_camera_near_plane() {
+        let mut scene = Scene::default();
+        // Large cube centered at origin while camera sits at z = 0.2 looking along -Z,
+        // so side faces cross the near plane z = 0.1.
+        scene.entities.insert(
+            "big".into(),
+            Entity {
+                name: "big".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Cube {
+                        size: [2.0, 2.0, 2.0],
+                    },
+                    material: None,
+                },
+            },
+        );
+        scene.entities.insert(
+            "cam".into(),
+            Entity {
+                name: "cam".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [0.0, 0.0, 0.2],
+                    ..Transform::default()
+                },
+                content: EntityKind::Camera {
+                    vertical_fov_degrees: 60.0,
+                    near: 0.1,
+                    far: 10.0,
+                },
+            },
+        );
+        let evaluated = Registry::new().evaluate(&scene).unwrap();
+        let prepared = prepare_scene(&evaluated).unwrap();
+        let cam = build_camera(
+            &evaluated,
+            prepared.bounds,
+            &ViewSpec::Camera("cam".into()),
+            32,
+            32,
+            "/view",
+        )
+        .unwrap();
+        let buf = rasterize_cpu(&prepared, &cam, 32, 32, RenderPass::Color);
+        let RasterBuffer::Rgba8 { data, .. } = buf else {
+            panic!("expected rgba8");
+        };
+        assert_eq!(data.len(), 32 * 32 * 4);
+    }
+
+    #[test]
+    fn gray16_blit_and_srgb_low_branch() {
+        assert_eq!(linear_to_srgb_u8(0.0), 0);
+        assert_eq!(linear_to_srgb_u8(0.001), 3);
+        assert_eq!(linear_to_srgb_u8(1.0), 255);
+
+        let cell = RasterBuffer::Gray16 {
+            width: 2,
+            height: 2,
+            data: vec![10, 20, 30, 40],
+        };
+        let mut sheet = RasterBuffer::blank(4, 4, RenderPass::Depth);
+        cell.blit_into(&mut sheet, 2, 2);
+        let RasterBuffer::Gray16 { data, .. } = sheet else {
+            panic!("expected gray16");
+        };
+        assert_eq!(data[2 * 4 + 2], 10);
+        assert_eq!(data[2 * 4 + 3], 20);
+        assert_eq!(data[3 * 4 + 2], 30);
+        assert_eq!(data[3 * 4 + 3], 40);
+        assert_eq!(data[0], u16::MAX);
+    }
+
+    #[test]
+    fn write_png_fails_for_missing_parent_directory() {
+        let buf = RasterBuffer::blank(16, 16, RenderPass::Color);
+        let err = buf
+            .write_png(Path::new("/nonexistent_formora_dir_132/out.png"))
+            .unwrap_err();
+        assert_eq!(err.code, Code::RenderFailed);
+    }
+
+    #[test]
+    fn prepare_scene_handles_assets_hidden_elements_empty_and_limits() {
+        use crate::mesh::{MeshAsset, Triangle};
+
+        // Empty scene -> RenderEmptyScene.
+        let empty = Registry::new().evaluate(&Scene::default()).unwrap();
+        assert_eq!(
+            prepare_scene(&empty).unwrap_err().code,
+            Code::RenderEmptyScene
+        );
+
+        // Hidden element is skipped during counting and preparation.
+        let mut hidden_eval = Registry::new().evaluate(&sample_scene()).unwrap();
+        hidden_eval.elements.get_mut("cube").unwrap().visible = false;
+        hidden_eval.annotations.clear();
+        assert_eq!(
+            prepare_scene(&hidden_eval).unwrap_err().code,
+            Code::RenderEmptyScene
+        );
+
+        // Asset with supplied corner normals, corner colors, plus one degenerate triangle.
+        let mut asset = MeshAsset::default();
+        asset.vertices.insert("a".into(), [0.0, 0.0, 0.0]);
+        asset.vertices.insert("b".into(), [1.0, 0.0, 0.0]);
+        asset.vertices.insert("c".into(), [0.0, 1.0, 0.0]);
+        asset.vertices.insert("d".into(), [2.0, 0.0, 0.0]);
+        asset.triangles.insert(
+            "t_good".into(),
+            Triangle {
+                vertices: ["a".into(), "b".into(), "c".into()],
+                uv_layers: BTreeMap::new(),
+                corner_normals: Some([[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]]),
+                corner_colors: Some([
+                    [1.0, 0.0, 0.0, 1.0],
+                    [0.0, 1.0, 0.0, 1.0],
+                    [0.0, 0.0, 1.0, 1.0],
+                ]),
+                material_slot: None,
+            },
+        );
+        asset.triangles.insert(
+            "t_degen".into(),
+            Triangle {
+                vertices: ["a".into(), "b".into(), "d".into()],
+                uv_layers: BTreeMap::new(),
+                corner_normals: None,
+                corner_colors: None,
+                material_slot: None,
+            },
+        );
+        let mut scene = Scene::default();
+        scene.mesh_assets.insert("m".into(), asset.into());
+        scene.entities.insert(
+            "obj".into(),
+            Entity {
+                name: "obj".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Asset { id: "m".into() },
+                    material: None,
+                },
+            },
+        );
+        let eval = Registry::new().evaluate(&scene).unwrap();
+        let prepared = prepare_scene(&eval).unwrap();
+        assert_eq!(prepared.triangles.len(), 1);
+        assert_eq!(prepared.triangles[0].colors[0], [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(prepared.object_ids.len(), 1);
+
+        // Only degenerate triangles -> RenderEmptyScene (bounds == None).
+        let mut degen_asset = MeshAsset::default();
+        degen_asset.vertices.insert("a".into(), [0.0, 0.0, 0.0]);
+        degen_asset.vertices.insert("b".into(), [1.0, 0.0, 0.0]);
+        degen_asset.vertices.insert("d".into(), [2.0, 0.0, 0.0]);
+        degen_asset.triangles.insert(
+            "t_degen".into(),
+            Triangle {
+                vertices: ["a".into(), "b".into(), "d".into()],
+                uv_layers: BTreeMap::new(),
+                corner_normals: None,
+                corner_colors: None,
+                material_slot: None,
+            },
+        );
+        let mut degen_scene = Scene::default();
+        degen_scene
+            .mesh_assets
+            .insert("dm".into(), degen_asset.into());
+        degen_scene.entities.insert(
+            "dobj".into(),
+            Entity {
+                name: "dobj".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Asset { id: "dm".into() },
+                    material: None,
+                },
+            },
+        );
+        let degen_eval = Registry::new().evaluate(&degen_scene).unwrap();
+        assert_eq!(
+            prepare_scene(&degen_eval).unwrap_err().code,
+            Code::RenderEmptyScene
+        );
+
+        // Non-finite world matrix -> SceneInvalid.
+        let mut bad_eval = eval.clone();
+        bad_eval.elements.get_mut("obj").unwrap().world[0][3] = f64::INFINITY;
+        assert_eq!(
+            prepare_scene(&bad_eval).unwrap_err().code,
+            Code::SceneInvalid
+        );
+
+        // Exceed MAX_RENDER_TRIANGLES before allocating vertex buffers.
+        let mut big_asset = MeshAsset::default();
+        big_asset.vertices.insert("a".into(), [0.0, 0.0, 0.0]);
+        big_asset.vertices.insert("b".into(), [1.0, 0.0, 0.0]);
+        big_asset.vertices.insert("c".into(), [0.0, 1.0, 0.0]);
+        let tri = Triangle {
+            vertices: ["a".into(), "b".into(), "c".into()],
+            uv_layers: BTreeMap::new(),
+            corner_normals: None,
+            corner_colors: None,
+            material_slot: None,
+        };
+        for i in 0..1001 {
+            big_asset.triangles.insert(format!("t{i}"), tri.clone());
+        }
+        let mut over_eval = eval;
+        over_eval.elements.clear();
+        over_eval.meshes.insert(
+            "big".into(),
+            formora_core::evaluated::EvaluatedMesh {
+                mesh: big_asset.into(),
+                previous_positions: None,
+            },
+        );
+        let base_el = formora_core::evaluated::Element {
+            entity: "e".into(),
+            name: "e".into(),
+            parent: None,
+            local: [
+                [1., 0., 0., 0.],
+                [0., 1., 0., 0.],
+                [0., 0., 1., 0.],
+                [0., 0., 0., 1.],
+            ],
+            world: [
+                [1., 0., 0., 0.],
+                [0., 1., 0., 0.],
+                [0., 0., 1., 0.],
+                [0., 0., 0., 1.],
+            ],
+            previous_world: None,
+            visible: true,
+            content: EntityKind::Mesh {
+                geometry: Geometry::Asset { id: "big".into() },
+                material: None,
+            },
+        };
+        for i in 0..2000 {
+            over_eval.elements.insert(format!("e{i}"), base_el.clone());
+        }
+        assert_eq!(
+            prepare_scene(&over_eval).unwrap_err().code,
+            Code::LimitExceeded
+        );
+    }
+
+    #[test]
+    fn build_camera_error_paths() {
+        let mut evaluated = Registry::new().evaluate(&sample_scene()).unwrap();
+        let bounds = [DVec3::splat(-1.0), DVec3::splat(1.0)];
+
+        assert_eq!(
+            build_camera(
+                &evaluated,
+                bounds,
+                &ViewSpec::Camera("missing".into()),
+                32,
+                32,
+                "/view",
+            )
+            .unwrap_err()
+            .code,
+            Code::EntityNotFound
+        );
+        assert_eq!(
+            build_camera(
+                &evaluated,
+                bounds,
+                &ViewSpec::Camera("cube".into()),
+                32,
+                32,
+                "/view",
+            )
+            .unwrap_err()
+            .code,
+            Code::InputInvalid
+        );
+        evaluated.elements.get_mut("cam").unwrap().world[0][3] = f64::INFINITY;
+        assert_eq!(
+            build_camera(
+                &evaluated,
+                bounds,
+                &ViewSpec::Camera("cam".into()),
+                32,
+                32,
+                "/view",
+            )
+            .unwrap_err()
+            .code,
+            Code::SceneInvalid
+        );
+        assert_eq!(
+            build_camera(
+                &evaluated,
+                [DVec3::splat(f64::INFINITY), DVec3::splat(1.0)],
+                &ViewSpec::Front,
+                32,
+                32,
+                "/view",
+            )
+            .unwrap_err()
+            .code,
+            Code::SceneInvalid
+        );
+    }
+
+    #[test]
+    fn rasterize_handles_back_face_and_zero_normal_color_and_normal_passes() {
+        let tri = RenderTriangle {
+            positions: [
+                DVec3::new(0.0, 0.0, 0.0),
+                DVec3::new(0.0, 0.0, 1.0),
+                DVec3::new(1.0, 0.0, 0.0),
+            ],
+            // Opposite winding relative to front camera so front_facing == false branch runs.
+            normals: [DVec3::new(0.0, 1.0, 0.0); 3],
+            colors: [[0.5, 0.5, 0.5, 1.0]; 3],
+            object_rgb: [10, 20, 30],
+        };
+        let scene = RenderScene {
+            triangles: vec![tri],
+            lights: vec![],
+            bounds: [DVec3::new(0.0, 0.0, 0.0), DVec3::new(1.0, 0.0, 1.0)],
+            object_ids: BTreeMap::new(),
+        };
+        let evaluated = Registry::new().evaluate(&Scene::default()).unwrap();
+        let cam =
+            build_camera(&evaluated, scene.bounds, &ViewSpec::Front, 32, 32, "/view").unwrap();
+        let nbuf = rasterize_cpu(&scene, &cam, 32, 32, RenderPass::Normal);
+        let cbuf = rasterize_cpu(&scene, &cam, 32, 32, RenderPass::Color);
+        let RasterBuffer::Rgba8 { data: nd, .. } = nbuf else {
+            panic!("expected rgba8");
+        };
+        let RasterBuffer::Rgba8 { data: cd, .. } = cbuf else {
+            panic!("expected rgba8");
+        };
+        // Normal should be flipped toward the front camera (-Y -> green channel near 0).
+        let center_idx = (20 * 32 + 10) * 4;
+        assert!(
+            nd[center_idx + 1] < 20,
+            "expected -Y normal, got {:?}",
+            &nd[center_idx..center_idx + 4]
+        );
+        assert!(cd[center_idx] > 0);
+    }
+}

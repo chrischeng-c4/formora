@@ -36,8 +36,9 @@
 | [`project.info`](#projectinfo) | query | Show the version, revision and sizes of a project, also of a damaged one |
 | [`project.init`](#projectinit) | edit | Make a new project without entities |
 | [`project.migrate`](#projectmigrate) | edit | Make a new project from a scene file of version 1, which stays as it is |
+| [`render.contact_sheet`](#rendercontact_sheet) | external | Render multiple views of the scene into a grid PNG contact sheet |
 | [`render.glb`](#renderglb) | external | Render a GLB file with sun, sky and shadows to a PNG file |
-| [`render.image`](#renderimage) | external | Render the scene from its active camera to a PNG file |
+| [`render.image`](#renderimage) | external | Render one view and pass of the scene to a PNG file |
 | [`scene.advance`](#sceneadvance) | edit | Advance the scene time and move the doors |
 | [`scene.create`](#scenecreate) | edit | Create an entity: empty, cube, plane, mesh, camera, light or collection instance |
 | [`scene.delete`](#scenedelete) | edit | Delete an entity, with recursive also its descendants |
@@ -670,6 +671,40 @@ Effect: edit. Makes the folder that `--project` names.
 formora ops run project.migrate --project room.formora --input '{"file":"v1/demo-room.scene.json"}'
 ```
 
+### render.contact_sheet
+
+Render multiple views of the scene into a grid PNG contact sheet.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cell_size` | integer | `512` | Width and height of each cell in pixels, from 16 to 4096 (default 512). |
+| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
+| `output` | string | required | The PNG file to write. |
+| `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
+| `passes` | list of "color" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render pass to output. Version 0.1 supports one pass per call. |
+| `views` | list of strings | `["front","right","top","iso"]` | 1 to 16 views: front, back, left, right, top, bottom, iso, or camera:<id>. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cell_size` | integer | Width and height of each cell in pixels. |
+| `columns` | integer | Number of columns in the grid. |
+| `engine` | string | Engine that rendered the sheet: "cpu" or "gpu". |
+| `gpu` | string | Graphics adapter name when rendered on GPU. |
+| `height` | integer | Total sheet height in pixels. |
+| `object_ids` | object | Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass). |
+| `output` | string | The PNG file. |
+| `pass` | "color" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
+| `rows` | integer | Number of rows in the grid. |
+| `views` | list of strings | Resolved views in grid order (row-major). |
+| `width` | integer | Total sheet width in pixels. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run render.contact_sheet --project room.formora --input '{"cell_size":128,"engine":"cpu","output":"sheet.png","views":["front","right","top","iso"]}'
+```
+
 ### render.glb
 
 Render a GLB file with sun, sky and shadows to a PNG file.
@@ -716,29 +751,36 @@ formora ops run render.glb --input '{"file":"triangle.glb","height":180,"output"
 
 ### render.image
 
-Render the scene from its active camera to a PNG file.
+Render one view and pass of the scene to a PNG file.
 
 Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
 | `height` | integer | `1024` | Pixels, from 16 to 4096. |
 | `output` | string | required | The PNG file to write. |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
+| `passes` | list of "color" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render passes to output. Version 0.1 supports one pass per call. |
+| `view` | string | - | Viewpoint: front, back, left, right, top, bottom, iso, or camera:<id>. Defaults to active camera or front. |
 | `width` | integer | `1024` | Pixels, from 16 to 4096. |
 
 | Result | Type | Meaning |
 |---|---|---|
-| `gpu` | string | The graphics adapter that drew the image. |
+| `engine` | string | Engine that rendered the image: "cpu" or "gpu". |
+| `far` | number | Camera far distance in metres (present for depth pass). |
+| `gpu` | string | Graphics adapter name when rendered on GPU. |
 | `height` | integer | Pixels. |
+| `near` | number | Camera near distance in metres (present for depth pass). |
+| `object_ids` | object | Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass). |
 | `output` | string | The PNG file. |
+| `pass` | "color" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
+| `view` | string | Resolved view name. |
 | `width` | integer | Pixels. |
 
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
-formora ops run scene.create --project room.formora --input '{"id":"eye","kind":"camera","translation":[0,0,5]}'
-formora ops run scene.set_active_camera --project room.formora --input '{"id":"eye"}'
-formora ops run render.image --project room.formora --input '{"height":256,"output":"box.png","width":256}'
+formora ops run render.image --project room.formora --input '{"engine":"cpu","height":256,"output":"box.png","view":"front","width":256}'
 ```
 
 ### scene.advance
@@ -1136,10 +1178,12 @@ formora ops run usd.export --project room.formora --input '{"ids":["box"],"outpu
 | `project.locked` | Another process is writing the project. |
 | `project.not_found` | There is no project at this path. |
 | `project.required` | The operation needs a project and got none. |
+| `render.empty_scene` | The scene has no visible geometry to render. |
 | `render.failed` | The renderer could not draw or save the image. |
 | `render.input_invalid` | The file to draw is absent, damaged or not supported. |
 | `render.no_adapter` | There is no graphics adapter. |
 | `render.output_exists` | The output exists and overwrite is not true. |
+| `render.pass_unsupported` | This version writes only one render pass per call. |
 | `render.size_limit` | The image size is outside the permitted range. |
 | `render.unavailable` | This build has no renderer. |
 | `revision.conflict` | The project does not have the expected revision. |

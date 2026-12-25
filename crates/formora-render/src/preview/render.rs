@@ -683,19 +683,6 @@ pub fn render_png(scene: &Scene, path: &Path, width: u32, height: u32) -> Result
     Ok(renderer.adapter)
 }
 
-/// [`render_png`] of what [`geometry::drawn`] takes from an evaluated scene.
-pub(crate) fn render_placed_png(
-    scene: &Scene,
-    world: &BTreeMap<String, DMat4>,
-    path: &Path,
-    width: u32,
-    height: u32,
-) -> Result<String> {
-    let renderer = pollster::block_on(Renderer::new(None, width, height))?;
-    renderer.capture_frame(path, |view| renderer.encode_placed(scene, world, view))?;
-    Ok(renderer.adapter)
-}
-
 use bytemuck::Zeroable;
 
 /// Reuse is invisible in the pictures, so the shared buffers are compared here.

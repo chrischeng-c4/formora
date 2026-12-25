@@ -17,6 +17,7 @@ bytemuck.workspace = true
 formora-core.workspace = true
 formora-mesh.workspace = true
 glam.workspace = true
+libm.workspace = true
 png.workspace = true
 pollster = { workspace = true, optional = true }
 schemars.workspace = true

@@ -1279,12 +1279,26 @@ fn render_failures(table: &mut Table) {
     table.run("render.output_exists", &room, "render.image", &taken);
     let folder = json!({"output": "absent/a.png"});
     table.run("render.failed", &room, "render.image", &folder);
+    let multi = json!({"output": "a.png", "passes": ["color", "depth"]});
+    table.run("render.pass_unsupported", &room, "render.image", &multi);
+    let empty = Workspace::new();
+    empty.ok(&["project", "init", "--project", "empty.formora"]);
+    let empty_input = json!({"output": "empty.png", "engine": "cpu"});
+    let empty_error = empty.run_error(
+        "render.image",
+        "empty.formora",
+        &empty_input,
+        "render.empty_scene",
+        "",
+    );
+    assert_eq!(empty_error["code"], "render.empty_scene");
+    table.0.insert("render.empty_scene".into());
     if cfg!(feature = "preview") {
         let input = json!({"file": "absent.glb", "output": "a.png"});
         table.run("render.input_invalid", &room, "render.glb", &input);
     } else {
-        let input = json!({"output": "a.png"});
-        table.run("render.unavailable", &room, "render.image", &input);
+        let input = json!({"file": "triangle.glb", "output": "a.png"});
+        table.run("render.unavailable", &room, "render.glb", &input);
     }
 }
 

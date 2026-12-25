@@ -316,9 +316,11 @@ give `input.invalid` with the path of the field. So do the two rotations of `doo
 
 ### Images
 
-`render.image` draws the scene from its active camera. `width` and `height` are 16 to 4096 pixels, by default 1024.
-It draws at most 4000000 triangles across all visible elements and annotations, counted before any vertex is made; more gives
-`limit.exceeded`.
+`render.image` draws one view and one pass (`color`, `depth`, `normal`, `object_id` or `wireframe`) to a PNG file, and
+`render.contact_sheet` draws up to 16 views into a grid PNG. Both work with or without a GPU via the CPU rasterizer;
+see [Headless rendering](render.md) for views, framing, passes, engines and limits. `width` and `height` are 16 to 4096 pixels,
+by default 1024, and `render.image` and `render.contact_sheet` draw at most 2000000 triangles across all visible elements
+and annotations, counted before any vertex is made; more gives `limit.exceeded`.
 `render.glb` draws a GLB file. Its sides are 1 to 8192 pixels, by default 1920 and 1080. Every number below is from -1e6 to 1e6.
 
 | Field of `render.glb` | Default | Meaning |
@@ -340,12 +342,14 @@ Both operations are in every build, so that the reference does not depend on it.
 
 | Code | Cause |
 |---|---|
-| `render.unavailable` | The binary was built without the feature `preview` |
-| `render.no_adapter` | There is no GPU adapter |
+| `render.unavailable` | The binary was built without the feature `preview` (for `render.glb`) |
+| `render.no_adapter` | There is no GPU adapter (when `engine` is `gpu`, or for `render.glb`) |
+| `render.empty_scene` | The scene has no visible geometry to render |
+| `render.pass_unsupported` | More than one pass was requested in `passes` |
 | `render.size_limit` | A side is outside the range of the operation. Checked before anything else, also without a GPU. |
 | `render.output_exists` | The output exists and `overwrite` is not `true` |
 | `render.input_invalid` | The GLB file is absent, damaged or not supported |
-| `render.failed` | Drawing or saving failed. `render.image` needs an existing folder for `output`, and `render.glb` makes it. |
+| `render.failed` | Drawing or saving failed. `render.image` and `render.contact_sheet` need an existing folder for `output`, and `render.glb` makes it. |
 
 ### Packages and material projects
 

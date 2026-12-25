@@ -62,9 +62,9 @@ Edits do not expand instances and stay possible, so that the scene can be repair
 `render.image`, `usd.export` and a `scene.query` that needs bounds give `limit.exceeded`.
 `scene.diagnose` with `geometry` reports it as `diagnose.geometry_limit`.
 
-Drawing (`render.image` and `scene.diagnose` with `geometry`) also limits the total to 4000000 triangles across all visible
-elements and annotations, counted before any vertex is made. More gives `limit.exceeded` in `render.image` and
-`diagnose.geometry_limit` in `scene.diagnose`.
+Drawing also limits visible triangles across all visible elements and annotations, counted before any vertex is made:
+2000000 for `render.image` and `render.contact_sheet` (`limit.exceeded`), and 4000000 for `scene.diagnose` with `geometry`
+(`diagnose.geometry_limit`).
 
 ## Example
 

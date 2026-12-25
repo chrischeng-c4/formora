@@ -717,6 +717,7 @@ dependencies = [
  "formora-core",
  "formora-mesh",
  "glam",
+ "libm",
  "naga",
  "png",
  "pollster",
