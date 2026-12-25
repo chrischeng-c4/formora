@@ -953,3 +953,82 @@ fn script_validation_and_host_abi_error_branches() {
         .expect_err("on_event unreachable");
     assert_eq!(err.code, Code::ScriptTrap);
 }
+
+#[test]
+fn review_137_unexported_memory_event_flood_and_tick0_snapshot() {
+    // 1. Unexported oversized (memory 272) must fail check_script_bytes AND parse_and_validate_script.
+    let priv_mem = br#"(module (memory 272) (func (export "on_tick")) (func (export "on_event")))"#;
+    let chk = check_script_bytes(priv_mem, "wat");
+    assert!(!chk.passed, "unexported 272-page memory must fail check");
+    assert!(
+        chk.problems.iter().any(|p| p.code == "script.memory_limit"),
+        "{:?}",
+        chk.problems
+    );
+    let err = parse_and_validate_script(priv_mem, "wat").unwrap_err();
+    assert_eq!(err.code, Code::ScriptMemoryLimit);
+
+    // 2. Malicious script emitting 1,000 events in one on_tick stays bounded and returns
+    //    event.cascade_limit with processed == 64.
+    let flood_wat = br#"(module
+      (import "formora" "emit_event" (func $emit (param i32 i32 i32 i32)))
+      (memory (export "memory") 1)
+      (data (i32.const 0) "flood")
+      (func (export "on_tick")
+        (local $i i32)
+        (loop $l
+          (call $emit (i32.const 0) (i32.const 5) (i32.const 0) (i32.const 0))
+          (local.set $i (i32.add (local.get $i) (i32.const 1)))
+          (br_if $l (i32.lt_u (local.get $i) (i32.const 1000)))))
+      (func (export "on_event")))"#;
+    let flood_wasm = parse_and_validate_script(flood_wat, "wat")
+        .unwrap()
+        .wasm_bytes;
+    let mut sc = base_scene(&["bot"]);
+    sc.game.scripts.insert(
+        "flood".into(),
+        formora_core::game::ScriptAsset::new("0".repeat(64), flood_wasm.len(), "wat"),
+    );
+    sc.game.components.entry("bot".into()).or_default().script = Some("flood".into());
+    let assets = BTreeMap::from([("flood".into(), flood_wasm)]);
+    let mut rt = Runtime::from_scene(&sc, 60, 1, 5).unwrap();
+    let mut sys = EventFsmScriptSystem::from_scene(&sc, &assets).unwrap();
+    let flood_err = sys.run_ticks(&mut rt, 1, &[]).expect_err("must hit cascade limit");
+    assert_eq!(flood_err.code, Code::EventCascadeLimit);
+    assert_eq!(flood_err.details.unwrap()["processed"], 64);
+
+    // 3. Zero-tick run_ticks still populates initial state_machines & scripts snapshots.
+    let mut sc0 = base_scene(&["door", "bot"]);
+    sc0.game.state_machines.insert(
+        "sm".into(),
+        StateMachine {
+            entity: Some("door".into()),
+            initial: "closed".into(),
+            states: vec![StateMachineState::named("closed")],
+            transitions: vec![],
+        },
+    );
+    sc0.game
+        .components
+        .entry("door".into())
+        .or_default()
+        .state_machine = Some("sm".into());
+    let noop_wasm = parse_and_validate_script(
+        br#"(module (memory (export "memory") 1) (global (export "g") (mut i32) (i32.const 42)) (func (export "on_tick")) (func (export "on_event")))"#,
+        "wat",
+    )
+    .unwrap()
+    .wasm_bytes;
+    sc0.game.scripts.insert(
+        "s".into(),
+        formora_core::game::ScriptAsset::new("0".repeat(64), noop_wasm.len(), "wat"),
+    );
+    sc0.game.components.entry("bot".into()).or_default().script = Some("s".into());
+    let assets0 = BTreeMap::from([("s".into(), noop_wasm)]);
+    let mut rt0 = Runtime::from_scene(&sc0, 60, 7, 0).unwrap();
+    let mut sys0 = EventFsmScriptSystem::from_scene(&sc0, &assets0).unwrap();
+    sys0.run_ticks(&mut rt0, 0, &[]).unwrap();
+    let st0 = rt0.query_state(None, 0, 10);
+    assert_eq!(st0.systems["state_machines"]["door"]["state"], "closed");
+    assert_eq!(st0.systems["scripts"]["bot"]["globals"]["g"], 42);
+}

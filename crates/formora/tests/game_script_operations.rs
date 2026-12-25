@@ -713,3 +713,96 @@ fn operations_validation_error_branches_and_rebind() {
     );
     assert_eq!(ev["result"]["total_events"], 1);
 }
+
+#[test]
+fn review_137_cli_regressions_tick0_priv_mem_and_fsm_var_validation() {
+    let ws = Workspace::new();
+    create_entity(&ws, "door");
+    create_entity(&ws, "bot");
+
+    // 1. state_machine.set rejects invalid on_enter_set_variables, tr.set_variables, and empty tr.emit.
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm_e", "initial": "a", "states": [{"name": "a", "on_enter_set_variables": {"bad id": 1}}], "transitions": []}),
+        "input.invalid",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm_e", "initial": "a", "states": [{"name": "a", "on_enter_set_variables": {"x": 1e12}}], "transitions": []}),
+        "input.invalid",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm_e", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a", "event": "go", "emit": "   "}]}),
+        "input.invalid",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm_e", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a", "event": "go", "set_variables": {"bad id": 1}}]}),
+        "input.invalid",
+    );
+    ws.op_err(
+        "state_machine.set",
+        json!({"id": "sm_e", "initial": "a", "states": [{"name": "a"}], "transitions": [{"from": "a", "to": "a", "event": "go", "set_variables": {"x": 1e12}}]}),
+        "input.invalid",
+    );
+
+    // 2. Unexported oversized (memory 272) fails script.check (exit 2) and script.add (exit 1).
+    ws.write_file(
+        "priv_big.wat",
+        r#"(module (memory 272) (func (export "on_tick")) (func (export "on_event")))"#,
+    );
+    let (chk_exit, chk) = ws.run(&[
+        "script",
+        "check",
+        "--project",
+        "course.formora",
+        "--file",
+        "priv_big.wat",
+    ]);
+    assert_eq!(chk_exit, 2, "{chk}");
+    assert_eq!(chk["result"]["passed"], false, "{chk}");
+    assert_eq!(chk["result"]["problems"][0]["code"], "script.memory_limit", "{chk}");
+
+    let (add_exit, add) = ws.run(&[
+        "script",
+        "add",
+        "--project",
+        "course.formora",
+        "--id",
+        "priv_big",
+        "--file",
+        "priv_big.wat",
+        "--entity",
+        "bot",
+    ]);
+    assert_eq!(add_exit, 1, "{add}");
+    assert_eq!(add["error"]["code"], "script.memory_limit", "{add}");
+
+    // 3. play.state --at-tick 0 returns initial state_machines and scripts snapshots.
+    ws.op(
+        "state_machine.set",
+        json!({"id": "door_sm", "entity": "door", "initial": "closed", "states": [{"name": "closed"}], "transitions": []}),
+    );
+    ws.write_file(
+        "s0.wat",
+        r#"(module (memory (export "memory") 1) (global (export "g") (mut i32) (i32.const 9)) (func (export "on_tick")) (func (export "on_event")))"#,
+    );
+    ws.op(
+        "script.add",
+        json!({"id": "s0", "file": "s0.wat", "entity": "bot"}),
+    );
+    let (e0, s0) = ws.run(&[
+        "play",
+        "state",
+        "--project",
+        "course.formora",
+        "--at-tick",
+        "0",
+        "--seed",
+        "7",
+    ]);
+    assert_eq!(e0, 0, "{s0}");
+    assert_eq!(s0["result"]["systems"]["state_machines"]["door"]["state"], "closed", "{s0}");
+    assert_eq!(s0["result"]["systems"]["scripts"]["bot"]["globals"]["g"], 9, "{s0}");
+}

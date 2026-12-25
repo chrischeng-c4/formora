@@ -320,6 +320,24 @@ fn validates_state_machines_and_scripts() {
     let mut sm = valid_sm();
     sm.transitions[0].emit_payload = Some(json!("x".repeat(MAX_EVENT_PAYLOAD_BYTES + 1)));
     check_bad_sm(&mut s, "big_emit_payload", sm);
+    let mut sm = valid_sm();
+    sm.states[0].on_enter_set_variables =
+        BTreeMap::from([("bad id".into(), GameValue::Int(1))]);
+    check_bad_sm(&mut s, "bad_enter_var_id", sm);
+    let mut sm = valid_sm();
+    sm.states[0].on_enter_set_variables =
+        BTreeMap::from([("x".into(), GameValue::Float(f64::INFINITY))]);
+    check_bad_sm(&mut s, "bad_enter_var_val", sm);
+    let mut sm = valid_sm();
+    sm.transitions[0].emit = Some("   ".into());
+    check_bad_sm(&mut s, "empty_tr_emit", sm);
+    let mut sm = valid_sm();
+    sm.transitions[0].set_variables = BTreeMap::from([("bad id".into(), GameValue::Int(1))]);
+    check_bad_sm(&mut s, "bad_tr_var_id", sm);
+    let mut sm = valid_sm();
+    sm.transitions[0].set_variables =
+        BTreeMap::from([("x".into(), GameValue::Float(f64::NAN))]);
+    check_bad_sm(&mut s, "bad_tr_var_val", sm);
     s.game.state_machines.clear();
 
     // Script validation edge cases.
