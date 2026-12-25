@@ -2,7 +2,7 @@
 //! Component IDs are independent of position and ordering.
 use crate::scene::{Result, SceneError, fail, unique_map, unique_set};
 use schemars::JsonSchema;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -155,13 +155,144 @@ pub struct MeshAsset {
     pub integer_attributes: Option<IntegerAttributes>,
 }
 
+#[derive(Serialize)]
+struct SortedTriangle<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    corner_colors: Option<&'a [[f64; 4]; 3]>,
+    corner_normals: Option<&'a [[f64; 3]; 3]>,
+    material_slot: Option<usize>,
+    uv_layers: &'a BTreeMap<String, [[f64; 2]; 3]>,
+    vertices: &'a [String; 3],
+}
+
+#[derive(Serialize)]
+struct SortedPolygon<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    corner_colors: Option<&'a [[f64; 4]]>,
+    corner_normals: Option<&'a [[f64; 3]]>,
+    material_slot: Option<usize>,
+    normal: Option<&'a [f64; 3]>,
+    smooth: bool,
+    uv_layers: &'a BTreeMap<String, Vec<[f64; 2]>>,
+    vertices: &'a [String],
+}
+
+struct SortedTriangles<'a>(&'a BTreeMap<String, Triangle>);
+
+impl Serialize for SortedTriangles<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(id, triangle)| {
+            (
+                id,
+                SortedTriangle {
+                    corner_colors: triangle.corner_colors.as_ref(),
+                    corner_normals: triangle.corner_normals.as_ref(),
+                    material_slot: triangle.material_slot,
+                    uv_layers: &triangle.uv_layers,
+                    vertices: &triangle.vertices,
+                },
+            )
+        }))
+    }
+}
+
+struct SortedPolygons<'a>(&'a BTreeMap<String, Polygon>);
+
+impl Serialize for SortedPolygons<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(id, polygon)| {
+            (
+                id,
+                SortedPolygon {
+                    corner_colors: polygon.corner_colors.as_deref(),
+                    corner_normals: polygon.corner_normals.as_deref(),
+                    material_slot: polygon.material_slot,
+                    normal: polygon.normal.as_ref(),
+                    smooth: polygon.smooth,
+                    uv_layers: &polygon.uv_layers,
+                    vertices: &polygon.vertices,
+                },
+            )
+        }))
+    }
+}
+
+// Fields are in ASCII alphabetical order to match `serde_json::Value::sort_all_objects`.
+#[derive(Serialize)]
+struct SortedMeshAsset<'a> {
+    #[serde(skip_serializing_if = "is_zero")]
+    active_material_index: usize,
+    #[serde(skip_serializing_if = "is_empty_slice")]
+    diagnostics: &'a [String],
+    #[serde(skip_serializing_if = "is_empty_set")]
+    edge_seams: &'a BTreeSet<String>,
+    #[serde(skip_serializing_if = "is_empty_edges")]
+    edges: &'a BTreeMap<String, [String; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    editing: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    integer_attributes: Option<Value>,
+    material_slots: &'a [Option<String>],
+    #[serde(skip_serializing_if = "is_empty_polygons")]
+    polygons: SortedPolygons<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recipe: Option<Value>,
+    #[serde(skip_serializing_if = "is_empty_set")]
+    smooth_triangles: &'a BTreeSet<String>,
+    triangles: SortedTriangles<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uv_layout: Option<Value>,
+    #[serde(skip_serializing_if = "is_empty_slice")]
+    vertex_groups: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vertex_weights: Option<&'a Named<Named<f64>>>,
+    vertices: &'a BTreeMap<String, [f64; 3]>,
+}
+
+fn sorted_value<T: Serialize>(value: &T) -> Value {
+    let mut json = serde_json::to_value(value).expect("a mesh is JSON");
+    json.sort_all_objects();
+    json
+}
+
+fn is_empty_slice(value: &&[String]) -> bool {
+    value.is_empty()
+}
+
+fn is_empty_set(value: &&BTreeSet<String>) -> bool {
+    value.is_empty()
+}
+
+fn is_empty_edges(value: &&BTreeMap<String, [String; 2]>) -> bool {
+    value.is_empty()
+}
+
+fn is_empty_polygons(value: &SortedPolygons<'_>) -> bool {
+    value.0.is_empty()
+}
+
 /// The content of a mesh as an asset of a project. The same mesh gives the same bytes. Only
 /// this function and [`from_bytes`] know the form, so that another encoding can take its place.
 pub fn to_bytes(mesh: &MeshAsset) -> Vec<u8> {
-    // Every key of a mesh is text.
-    let mut value = serde_json::to_value(mesh).expect("a mesh is JSON");
-    value.sort_all_objects();
-    value.to_string().into_bytes()
+    // Stream mesh geometry directly in sorted field order instead of building a Value tree.
+    let sorted = SortedMeshAsset {
+        active_material_index: mesh.active_material_index,
+        diagnostics: &mesh.diagnostics,
+        edge_seams: &mesh.edge_seams,
+        edges: &mesh.edges,
+        editing: mesh.editing.as_ref().map(sorted_value),
+        integer_attributes: mesh.integer_attributes.as_ref().map(sorted_value),
+        material_slots: &mesh.material_slots,
+        polygons: SortedPolygons(&mesh.polygons),
+        recipe: mesh.recipe.as_ref().map(sorted_value),
+        smooth_triangles: &mesh.smooth_triangles,
+        triangles: SortedTriangles(&mesh.triangles),
+        uv_layout: mesh.uv_layout.as_ref().map(sorted_value),
+        vertex_groups: &mesh.vertex_groups,
+        vertex_weights: mesh.vertex_weights.as_ref(),
+        vertices: &mesh.vertices,
+    };
+    serde_json::to_vec(&sorted).expect("a mesh is JSON")
 }
 
 /// Refuses everything that [`to_bytes`] cannot have written, but does not validate the mesh.
@@ -179,4 +310,202 @@ fn is_zero(value: &usize) -> bool {
 
 fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 128
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn reference_to_bytes(mesh: &MeshAsset) -> Vec<u8> {
+        let mut value = serde_json::to_value(mesh).expect("a mesh is JSON");
+        value.sort_all_objects();
+        value.to_string().into_bytes()
+    }
+
+    fn grid_mesh(side: usize) -> MeshAsset {
+        let vertices: BTreeMap<String, [f64; 3]> = (0..=side)
+            .flat_map(|x| (0..=side).map(move |y| (format!("v{x}_{y}"), [x as f64, y as f64, 0.0])))
+            .collect();
+        let triangles: BTreeMap<String, Triangle> = (0..side)
+            .flat_map(|x| (0..side).map(move |y| (x, y)))
+            .map(|(x, y)| {
+                let corners = [(x, y), (x + 1, y), (x, y + 1)].map(|(x, y)| format!("v{x}_{y}"));
+                let triangle = Triangle {
+                    vertices: corners,
+                    uv_layers: BTreeMap::new(),
+                    corner_normals: None,
+                    corner_colors: None,
+                    material_slot: None,
+                };
+                (format!("t{x}_{y}"), triangle)
+            })
+            .collect();
+        MeshAsset {
+            vertices,
+            triangles,
+            ..MeshAsset::default()
+        }
+    }
+
+    #[test]
+    fn to_bytes_matches_sorted_json_value_for_all_field_combinations() {
+        // 1. Default empty mesh
+        let empty = MeshAsset::default();
+        assert_eq!(to_bytes(&empty), reference_to_bytes(&empty));
+        assert_eq!(from_bytes(&to_bytes(&empty)).unwrap(), empty);
+
+        // 2. Minimal triangle and polygon (optional fields None / false / empty / zero)
+        let mut minimal = MeshAsset::default();
+        minimal.vertices.insert("v0".into(), [0.0, 0.0, 0.0]);
+        minimal.vertices.insert("v1".into(), [-0.0, 1.0, 1e-12]);
+        minimal.vertices.insert("v2".into(), [0.5, 0.5, -2.5]);
+        minimal.triangles.insert(
+            "t0".into(),
+            Triangle {
+                vertices: ["v0".into(), "v1".into(), "v2".into()],
+                uv_layers: BTreeMap::new(),
+                corner_normals: None,
+                corner_colors: None,
+                material_slot: None,
+            },
+        );
+        minimal.polygons.insert(
+            "p0".into(),
+            Polygon {
+                vertices: vec!["v0".into(), "v1".into(), "v2".into()],
+                uv_layers: BTreeMap::new(),
+                corner_normals: None,
+                corner_colors: None,
+                normal: None,
+                smooth: false,
+                material_slot: None,
+            },
+        );
+        minimal.material_slots.push(None);
+        minimal.active_material_index = 0;
+        assert_eq!(to_bytes(&minimal), reference_to_bytes(&minimal));
+        assert_eq!(from_bytes(&to_bytes(&minimal)).unwrap(), minimal);
+
+        // 3. Fully populated mesh exercising every field and skip_serializing_if branch
+        let mut full = MeshAsset::default();
+        full.vertices.insert("vb".into(), [1.0, -0.0, 3.25]);
+        full.vertices.insert("va".into(), [0.0, 0.0, 0.0]);
+        full.vertices.insert("vc".into(), [0.0, 1.0, 0.0]);
+        full.edges.insert("e1".into(), ["vb".into(), "vc".into()]);
+        full.edges.insert("e0".into(), ["va".into(), "vb".into()]);
+
+        let mut tri_uvs = BTreeMap::new();
+        tri_uvs.insert("UV1".into(), [[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]]);
+        tri_uvs.insert("UV0".into(), [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+        full.triangles.insert(
+            "t0".into(),
+            Triangle {
+                vertices: ["va".into(), "vb".into(), "vc".into()],
+                uv_layers: tri_uvs,
+                corner_normals: Some([[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]]),
+                corner_colors: Some([
+                    [1.0, 0.0, 0.0, 1.0],
+                    [0.0, 1.0, 0.0, 0.5],
+                    [0.0, 0.0, 1.0, 1.0],
+                ]),
+                material_slot: Some(1),
+            },
+        );
+
+        let mut poly_uvs = BTreeMap::new();
+        poly_uvs.insert("UV1".into(), vec![[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]]);
+        poly_uvs.insert("UV0".into(), vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+        full.polygons.insert(
+            "p0".into(),
+            Polygon {
+                vertices: vec!["va".into(), "vb".into(), "vc".into()],
+                uv_layers: poly_uvs,
+                corner_normals: Some(vec![[0.0, 0.0, 1.0]; 3]),
+                corner_colors: Some(vec![[0.2, 0.4, 0.6, 1.0]; 3]),
+                normal: Some([0.0, 0.0, 1.0]),
+                smooth: true,
+                material_slot: Some(0),
+            },
+        );
+
+        full.uv_layout = Some(UvLayout {
+            layers: vec!["UV0".into(), "UV1".into()],
+            active: Some("UV0".into()),
+        });
+        full.material_slots = vec![Some("mat_a".into()), None];
+        full.active_material_index = 1;
+        full.recipe = Some(PrimitiveRecipe {
+            primitive: json!({"z": 1, "a": {"y": 2, "b": 3}}),
+            max_components: 16,
+            edited: true,
+            creation_frame: Some(json!({"z": [1, 2], "a": 0})),
+        });
+        full.diagnostics = vec!["warn.b".into(), "warn.a".into()];
+        full.editing = Some(editing::Editing {
+            preview: false,
+            mode: BTreeSet::from([editing::Domain::Edge, editing::Domain::Face]),
+            selected: editing::Elements {
+                vertices: BTreeSet::from(["vb".into(), "va".into()]),
+                edges: BTreeSet::from(["e0".into()]),
+                faces: BTreeSet::from([editing::FaceRef::Triangle("t0".into())]),
+            },
+            hidden: editing::Elements::default(),
+            history: vec![
+                editing::Component::Vertex { id: "va".into() },
+                editing::Component::Edge { id: "e0".into() },
+                editing::Component::Face {
+                    face: editing::FaceRef::Polygon("p0".into()),
+                },
+            ],
+            active_face: Some(editing::FaceRef::Polygon("p0".into())),
+        });
+        full.vertex_groups = vec!["g1".into(), "g0".into()];
+        let mut weights_va = BTreeMap::new();
+        weights_va.insert("g1".into(), 0.25);
+        weights_va.insert("g0".into(), 0.75);
+        let mut weights = BTreeMap::new();
+        weights.insert("va".into(), Named(weights_va));
+        full.vertex_weights = Some(Named(weights));
+        full.edge_seams = BTreeSet::from(["e1".into(), "e0".into()]);
+        full.smooth_triangles = BTreeSet::from(["t0".into()]);
+
+        let mut attr_v = BTreeMap::new();
+        attr_v.insert("va".into(), 1);
+        attr_v.insert("vb".into(), 2);
+        let mut attr_e = BTreeMap::new();
+        attr_e.insert("e0".into(), 3);
+        let mut attr_p = BTreeMap::new();
+        attr_p.insert("p0".into(), 4);
+        let mut attr_t = BTreeMap::new();
+        attr_t.insert("t0".into(), 5);
+        full.integer_attributes = Some(IntegerAttributes {
+            vertices: Named(BTreeMap::from([("id".into(), Named(attr_v))])),
+            edges: Named(BTreeMap::from([("id".into(), Named(attr_e))])),
+            polygons: Named(BTreeMap::from([("id".into(), Named(attr_p))])),
+            triangles: Named(BTreeMap::from([("id".into(), Named(attr_t))])),
+        });
+
+        let bytes = to_bytes(&full);
+        assert_eq!(bytes, reference_to_bytes(&full));
+        assert_eq!(from_bytes(&bytes).unwrap(), full);
+
+        // Also cover editing.preview == true (omitted) and recipe.creation_frame == None (omitted)
+        let mut alt = full.clone();
+        alt.editing.as_mut().unwrap().preview = true;
+        alt.recipe.as_mut().unwrap().creation_frame = None;
+        alt.uv_layout.as_mut().unwrap().active = None;
+        let alt_bytes = to_bytes(&alt);
+        assert_eq!(alt_bytes, reference_to_bytes(&alt));
+        assert_eq!(from_bytes(&alt_bytes).unwrap(), alt);
+    }
+
+    #[test]
+    fn to_bytes_matches_reference_on_a_3600_triangle_mesh() {
+        let mesh = grid_mesh(60);
+        assert_eq!(mesh.triangles.len(), 3600);
+        let expected = reference_to_bytes(&mesh);
+        let actual = to_bytes(&mesh);
+        assert_eq!(actual, expected);
+    }
 }
