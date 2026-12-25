@@ -44,14 +44,19 @@ impl GpuPassRenderer {
     /// Try to acquire a GPU adapter and initialize the headless pass pipeline.
     /// Returns `Code::RenderNoAdapter` if no adapter is available.
     pub(crate) fn new() -> Result<Self> {
-        pollster::block_on(Self::new_async())
-    }
-
-    async fn new_async() -> Result<Self> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: wgpu::Backends::PRIMARY,
             ..Default::default()
         });
+        Self::with_instance(instance)
+    }
+
+    /// Initialize using a caller-supplied [`wgpu::Instance`].
+    pub(crate) fn with_instance(instance: wgpu::Instance) -> Result<Self> {
+        pollster::block_on(Self::with_instance_async(instance))
+    }
+
+    async fn with_instance_async(instance: wgpu::Instance) -> Result<Self> {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -403,6 +408,23 @@ impl GpuPassRenderer {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::cpu_raster::{RenderLight, ViewSpec, build_camera, prepare_scene};
+    use crate::scene::{Entity, EntityKind, Geometry, Scene, Transform};
+    use formora_core::operation::Registry;
+    use glam::DVec3;
+
+    fn noop_instance(enable: bool) -> wgpu::Instance {
+        wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::NOOP,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions { enable },
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    }
+
     #[test]
     fn headless_passes_shader_is_valid_wgsl() {
         let src = include_str!("headless_passes.wgsl");
@@ -412,5 +434,102 @@ mod tests {
             naga::valid::Capabilities::all(),
         );
         validator.validate(&module).expect("valid wgsl module");
+    }
+
+    #[test]
+    fn disabled_noop_backend_returns_no_adapter() {
+        let err = match GpuPassRenderer::with_instance(noop_instance(false)) {
+            Ok(_) => panic!("expected render.no_adapter"),
+            Err(err) => err,
+        };
+        assert_eq!(err.code, Code::RenderNoAdapter);
+    }
+
+    #[test]
+    fn noop_gpu_renderer_exercises_all_passes_and_size_limit() {
+        let renderer = GpuPassRenderer::with_instance(noop_instance(true)).expect("noop adapter");
+        assert!(!renderer.adapter_name().is_empty());
+
+        let mut scene_doc = Scene::default();
+        scene_doc.entities.insert(
+            "cube".into(),
+            Entity {
+                name: "cube".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Cube {
+                        size: [1.0, 1.0, 1.0],
+                    },
+                    material: None,
+                },
+            },
+        );
+        let evaluated = Registry::new().evaluate(&scene_doc).unwrap();
+        let mut render_scene = prepare_scene(&evaluated).unwrap();
+        let camera = build_camera(
+            &evaluated,
+            render_scene.bounds,
+            &ViewSpec::Iso,
+            32,
+            32,
+            "/view",
+        )
+        .unwrap();
+
+        // Exceeding max_texture_dimension_2d returns RenderSizeLimit before allocating.
+        let too_big = renderer.device.limits().max_texture_dimension_2d + 1;
+        let err = match renderer.render(&render_scene, &camera, too_big, 32, RenderPass::Color) {
+            Ok(_) => panic!("expected render.size_limit"),
+            Err(err) => err,
+        };
+        assert_eq!(err.code, Code::RenderSizeLimit);
+
+        // Render all 5 passes with no lights.
+        for pass in [
+            RenderPass::Color,
+            RenderPass::Depth,
+            RenderPass::Normal,
+            RenderPass::ObjectId,
+            RenderPass::Wireframe,
+        ] {
+            let buf = renderer
+                .render(&render_scene, &camera, 32, 32, pass)
+                .expect("noop render succeeds");
+            match (pass, buf) {
+                (
+                    RenderPass::Depth,
+                    RasterBuffer::Gray16 {
+                        width,
+                        height,
+                        data,
+                    },
+                ) => {
+                    assert_eq!((width, height, data.len()), (32, 32, 32 * 32));
+                }
+                (
+                    _,
+                    RasterBuffer::Rgba8 {
+                        width,
+                        height,
+                        data,
+                    },
+                ) => {
+                    assert_eq!((width, height, data.len()), (32, 32, 32 * 32 * 4));
+                }
+                _ => panic!("unexpected buffer format for pass {pass:?}"),
+            }
+        }
+
+        // Also cover non-empty lights upload path.
+        render_scene.lights.push(RenderLight {
+            position: DVec3::new(2.0, -2.0, 3.0),
+            color: [1.0, 0.9, 0.8],
+            intensity: 1.5,
+        });
+        let lit = renderer
+            .render(&render_scene, &camera, 32, 32, RenderPass::Color)
+            .expect("noop lit render succeeds");
+        assert!(matches!(lit, RasterBuffer::Rgba8 { .. }));
     }
 }
