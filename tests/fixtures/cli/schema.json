@@ -152,7 +152,7 @@
     "annotations": {
       "readOnlyHint": true
     },
-    "description": "Find entities with filters and get chosen fields of them, in pages",
+    "description": "Find entities, meshes, materials or collections with filters and get chosen fields, in pages",
     "inputSchema": {
       "$defs": {
         "Bounds": {
@@ -197,7 +197,9 @@
             "material",
             "transform",
             "world_matrix",
-            "world_bounds"
+            "world_bounds",
+            "visible",
+            "entities"
           ],
           "type": "string"
         },
@@ -213,10 +215,17 @@
                   "type": "null"
                 }
               ],
-              "description": "Entities whose world bounds intersect this box. Touching counts."
+              "description": "Entities whose world bounds intersect this box. Touching counts. Only for entities."
             },
             "collection": {
-              "description": "Members of this collection.",
+              "description": "Members of this collection. Only for entities.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "instance_of": {
+              "description": "Collection-instance entities showing this collection (not its members). Only for entities.",
               "type": [
                 "string",
                 "null"
@@ -231,17 +240,24 @@
                   "type": "null"
                 }
               ],
-              "description": "Entities of this kind. Cubes and planes are of the kind mesh."
+              "description": "Entities of this kind. Cubes and planes are of the kind mesh. Only for entities."
             },
             "material": {
-              "description": "Entities with this material, or with none of their own and it in a slot of their mesh.",
+              "description": "Entities with this material (or in a slot of their mesh), or meshes with it in a slot.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mesh": {
+              "description": "Entities that use this mesh asset. Only for entities.",
               "type": [
                 "string",
                 "null"
               ]
             },
             "name": {
-              "description": "The whole name: * is any text, also none, and ? is one character. Case counts.",
+              "description": "The whole name (entities) or ID (meshes, materials, collections): * is any text, ? is one character. Case counts.",
               "maxLength": 256,
               "type": [
                 "string",
@@ -250,14 +266,14 @@
             },
             "parent": {
               "default": null,
-              "description": "Direct children of this entity, or null for roots.",
+              "description": "Direct children of this entity, or null for roots. Only for entities.",
               "type": [
                 "string",
                 "null"
               ]
             },
             "referenced_by": {
-              "description": "What this refers to: entity/ID, collection/ID, door/ID, annotation/N or active_camera.",
+              "description": "What this refers to: entity/ID, mesh/ID, collection/ID, door/ID, annotation/N or active_camera.",
               "type": [
                 "string",
                 "null"
@@ -273,6 +289,16 @@
             "camera",
             "light",
             "instance"
+          ],
+          "type": "string"
+        },
+        "KindOf": {
+          "description": "What kind of scene item to operate on.",
+          "enum": [
+            "entities",
+            "meshes",
+            "materials",
+            "collections"
           ],
           "type": "string"
         }
@@ -292,7 +318,7 @@
           "type": "integer"
         },
         "fields": {
-          "description": "What each item has. The default is id, name, kind and parent. id is always there.",
+          "description": "What each item has. Default depends on of. id is always there.",
           "items": {
             "$ref": "#/$defs/Field"
           },
@@ -311,6 +337,11 @@
             "null"
           ]
         },
+        "of": {
+          "$ref": "#/$defs/KindOf",
+          "default": "entities",
+          "description": "What to query: entities (default), meshes, materials or collections."
+        },
         "where": {
           "anyOf": [
             {
@@ -320,7 +351,7 @@
               "type": "null"
             }
           ],
-          "description": "Filters. An entity is found if it passes all of them. Without them all are found."
+          "description": "Filters. An item is found if it passes all of them. Without them all are found."
         }
       },
       "type": "object"

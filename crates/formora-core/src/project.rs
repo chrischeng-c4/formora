@@ -122,7 +122,7 @@ pub fn call(
 ///
 /// Retries if another process replaces the project during the read.
 pub fn read<T>(path: &Path, f: impl FnMut(&Scene) -> Result<T>) -> Result<(u64, T)> {
-    read_with(path, f, |folder| folder.is_replaced.get())
+    read_with(path, f, Folder::is_replaced)
 }
 
 fn read_with<T>(
