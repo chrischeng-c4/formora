@@ -658,6 +658,7 @@ dependencies = [
  "arboard",
  "bytemuck",
  "formora-core",
+ "formora-game",
  "formora-mesh",
  "formora-physics",
  "formora-render",
@@ -685,6 +686,19 @@ dependencies = [
  "serde_json",
  "sha2",
  "signal-hook",
+]
+
+[[package]]
+name = "formora-game"
+version = "0.0.0"
+dependencies = [
+ "formora-core",
+ "glam",
+ "libm",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

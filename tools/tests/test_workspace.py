@@ -13,7 +13,8 @@ ALLOWED = {
     'formora-mesh': {'formora-core'},
     'formora-render': {'formora-core', 'formora-mesh'},
     'formora-physics': {'formora-core', 'formora-mesh'},
-    'formora': {'formora-core', 'formora-mesh', 'formora-physics', 'formora-render'},
+    'formora-game': {'formora-core'},
+    'formora': {'formora-core', 'formora-game', 'formora-mesh', 'formora-physics', 'formora-render'},
 }
 WINDOW_AND_GPU = {'wgpu', 'winit', 'pollster', 'arboard'}
 
@@ -216,7 +217,7 @@ class Paths(unittest.TestCase):
         lane = script[script.index('lane_features()'):].split('\n}')[0]
         for option in ['--no-default-features', '--features render', '--features preview',
                        'formora-core', 'formora-mesh', 'formora-render',
-                       'formora-physics']:
+                       'formora-physics', 'formora-game']:
             with self.subTest(option):
                 self.assertIn(option, lane)
 

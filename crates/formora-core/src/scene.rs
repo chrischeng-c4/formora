@@ -1,5 +1,6 @@
 //! Versioned scene data and transactional authoring commands.
 use crate::error::{Code, Error, did_you_mean, quoted, shortened};
+use crate::game::GameData;
 use crate::json::pointer;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::operation;
@@ -231,6 +232,8 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub physics_fields: BTreeMap<String, PhysicsField>,
+    #[serde(default, skip_serializing_if = "GameData::is_empty")]
+    pub game: GameData,
     pub active_camera: Option<String>,
     pub annotations: Vec<Annotation>,
     /// Editor state of the source program. Formora keeps it and does not use it.
@@ -320,6 +323,7 @@ impl Default for Scene {
             physics_colliders: BTreeMap::new(),
             physics_joints: BTreeMap::new(),
             physics_fields: BTreeMap::new(),
+            game: GameData::default(),
             active_camera: None,
             annotations: Vec::new(),
             authoring_context: None,
@@ -588,6 +592,7 @@ impl Scene {
             }
         }
         crate::physics::validate(self)?;
+        crate::game::validate(self)?;
         instances::check(self)
     }
 
@@ -866,6 +871,7 @@ pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
     }
     scene.physics_bodies.remove(id);
     scene.physics_colliders.remove(id);
+    scene.game.components.remove(id);
     forget_placement(&mut scene.object_context, id);
     true
 }

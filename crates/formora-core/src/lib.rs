@@ -8,6 +8,7 @@ pub mod changes;
 pub mod error;
 pub mod evaluated;
 pub mod files;
+pub mod game;
 mod instances;
 pub mod json;
 pub mod mesh;

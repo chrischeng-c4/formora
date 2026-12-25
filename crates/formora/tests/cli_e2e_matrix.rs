@@ -84,7 +84,7 @@ fn rewrite_paths(op: &str, input: &Value, ws: &Workspace, tag: &str) -> Value {
     let Some(obj) = out.as_object_mut() else {
         return out;
     };
-    for key in ["file", "manifest", "a", "b"] {
+    for key in ["file", "manifest", "a", "b", "replay", "input_log"] {
         if let Some(Value::String(rel)) = obj.get(key) {
             if !Path::new(rel).is_absolute() {
                 let candidate = fixtures.join(rel);

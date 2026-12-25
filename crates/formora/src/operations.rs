@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 pub fn registry() -> std::result::Result<Registry, RegistrationError> {
     let mut registry = Registry::new();
     formora_core::operations::register(&mut registry)?;
+    formora_game::operations::register(&mut registry)?;
     formora_mesh::operations::register(&mut registry)?;
     formora_physics::operations::register(&mut registry)?;
     formora_render::operations::register(&mut registry)?;

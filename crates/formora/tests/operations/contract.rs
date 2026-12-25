@@ -1601,6 +1601,104 @@ fn physics_failures(table: &mut Table) {
     );
 }
 
+fn game_failures(table: &mut Table) {
+    let room = Workspace::room();
+    table.run(
+        "game.component_unknown",
+        &room,
+        "game.set_component",
+        &json!({"entity": "floor", "component": "unknown", "value": {}}),
+    );
+    table.run(
+        "play.invalid_tick_rate",
+        &room,
+        "play.run",
+        &json!({"ticks": 10, "tick_rate": 0}),
+    );
+    table.run(
+        "play.tick_limit",
+        &room,
+        "play.run",
+        &json!({"ticks": 1_000_001}),
+    );
+    room.write(
+        "unordered.json",
+        serde_json::to_vec(&json!({
+            "schema_version": 1,
+            "events": [
+                {"tick": 10, "action": "noop"},
+                {"tick": 5, "action": "noop"}
+            ]
+        }))
+        .unwrap(),
+    );
+    table.run(
+        "play.input_unordered",
+        &room,
+        "play.run",
+        &json!({"ticks": 20, "input_log": room.path("unordered.json")}),
+    );
+    room.call(
+        "play.run",
+        &json!({"ticks": 60, "seed": 7, "record": room.path("run.replay.json")}),
+        &[],
+        0,
+    );
+    let mut tampered: Value =
+        serde_json::from_slice(&std::fs::read(room.path("run.replay.json")).unwrap()).unwrap();
+    tampered["final_state_sha256"] = json!("00".repeat(32));
+    room.write(
+        "tampered.replay.json",
+        serde_json::to_vec(&tampered).unwrap(),
+    );
+    let before = room.hashes();
+    let answer = room.call(
+        "play.replay",
+        &json!({"replay": room.path("tampered.replay.json")}),
+        &[],
+        2,
+    );
+    assert_eq!(answer["ok"], true, "{answer}");
+    assert_eq!(answer["result"]["passed"], false, "{answer}");
+    assert_eq!(answer["result"]["code"], "play.replay_mismatch", "{answer}");
+    assert_eq!(room.hashes(), before, "play.replay changed a file");
+    table.0.insert("play.replay_mismatch".into());
+
+    let mut rev_mismatch = tampered;
+    rev_mismatch["project_revision"] = json!(999);
+    room.write(
+        "rev.replay.json",
+        serde_json::to_vec(&rev_mismatch).unwrap(),
+    );
+    table.run(
+        "play.revision_mismatch",
+        &room,
+        "play.replay",
+        &json!({"replay": room.path("rev.replay.json")}),
+    );
+
+    let big = Workspace::room();
+    let mut doc = json!(big.scene(PROJECT));
+    let entities = doc["entities"].as_object_mut().unwrap();
+    for i in 0..=10_000 {
+        entities.insert(
+            format!("e{i}"),
+            json!({
+                "name": "e",
+                "parent": null,
+                "transform": {
+                    "translation": [0.0, 0.0, 0.0],
+                    "rotation": [0.0, 0.0, 0.0, 1.0],
+                    "scale": [1.0, 1.0, 1.0]
+                },
+                "content": {"kind": "empty"}
+            }),
+        );
+    }
+    big.store(PROJECT, &doc);
+    table.run("play.entity_limit", &big, "play.run", &json!({"ticks": 1}));
+}
+
 /// The codes of the contract of a call.
 fn call_failures(table: &mut Table) {
     let room = Workspace::room();
@@ -1670,6 +1768,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     material_failures(&mut table);
     model_failures(&mut table);
     physics_failures(&mut table);
+    game_failures(&mut table);
     call_failures(&mut table);
     let mut covered = table.0;
     covered.extend(WARNINGS.iter().chain(&NOT_RUN).map(ToString::to_string));
