@@ -257,7 +257,7 @@
    "version": "0.1",
    "title": "Create entities, parent them and transform them",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Outliner",
     "url": "https://docs.blender.org/manual/en/5.2/editors/outliner/index.html"
@@ -266,18 +266,30 @@
     "feature": "Actors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/actors-in-unreal-engine?application_version=5.8"
    },
-   "today": "CreateEntity, SetTransform and DeleteEntity. Rotations accept a quaternion, Euler angles or axis-angle. scene inspect --world returns the world matrix.",
-   "gap": "Reparent with the world position kept, recursive delete and relative moves.",
+   "today": "scene.create, scene.set_transform (also relative), scene.reparent (keeps the world placement or says that no transform can), scene.rename and scene.delete (also with the descendants). Rotations accept a quaternion, Euler angles or axis-angle. scene.query returns world matrices and bounds.",
+   "gap": "",
    "issue": 128,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "scene.create",
+    "scene.delete",
+    "scene.reparent",
+    "scene.set_transform"
+   ],
+   "tests": [
+    "crates/formora/tests/scene_operations.rs::reparent_keeps_the_world_placement",
+    "crates/formora/tests/scene_operations.rs::shear_and_a_flat_parent_cannot_be_kept",
+    "crates/formora/tests/scene_operations.rs::reparent_refuses_a_cycle_and_a_missing_entity",
+    "crates/formora/tests/scene_operations.rs::delete_of_a_parent_needs_recursive",
+    "crates/formora/tests/scene_operations.rs::a_relative_transform_adds_turns_and_multiplies",
+    "crates/formora/tests/scene_operations.rs::each_structure_edit_is_undone_exactly"
+   ]
   },
   {
    "id": "scene.rename",
    "version": "0.1",
    "title": "Rename and batch rename",
    "required": true,
-   "status": "missing",
+   "status": "partial",
    "blender": {
     "feature": "Batch Rename",
     "url": "https://docs.blender.org/manual/en/5.2/files/blend/rename.html#bpy-ops-wm-batch-rename"
@@ -286,18 +298,23 @@
     "feature": "Redirectors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-redirectors-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Rename, update every reference when an ID changes, and batch rename.",
+   "today": "scene.rename changes the ID or the name of an entity, and every reference follows a new ID. A batch renames many entities as one step, each by its ID.",
+   "gap": "No rename of many entities by a pattern or by find and replace, and no rename of meshes, materials or collections.",
    "issue": 128,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "scene.rename"
+   ],
+   "tests": [
+    "crates/formora/tests/scene_operations.rs::rename_moves_every_reference",
+    "crates/formora/tests/scene_operations.rs::rename_checks_its_input"
+   ]
   },
   {
    "id": "scene.duplicate",
    "version": "0.1",
    "title": "Duplicate and instance",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Instance Collection",
     "url": "https://docs.blender.org/manual/en/5.2/editors/outliner/editing.html#bpy-ops-outliner-collection-instance"
@@ -306,18 +323,26 @@
     "feature": "Mesh Auto-Instancing",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/using-mesh-auto-instancing-on-mobile-devices-in-unreal-engine?application_version=5.8"
    },
-   "today": "Geometry::Asset lets several entities share one mesh.",
-   "gap": "Independent copies, linked copies and collection instances. GPU instancing is not in this version.",
+   "today": "scene.duplicate copies an entity and its descendants, with its own meshes and materials or linked to the same ones. scene.create makes an instance of a collection, which images, diagnostics and USD show as copies. Copies are drawn one by one: there is no GPU instancing.",
+   "gap": "",
    "issue": 128,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "scene.create",
+    "scene.duplicate"
+   ],
+   "tests": [
+    "crates/formora/tests/scene_operations.rs::duplicate_copies_the_subtree_and_without_linked_its_data",
+    "crates/formora/tests/scene_operations.rs::a_hundred_linked_copies_share_mesh_and_material",
+    "crates/formora/tests/scene_operations.rs::an_instance_places_its_members_in_its_own_frame",
+    "crates/formora/tests/scene_operations.rs::an_image_shows_copies_and_leaves_out_hidden_entities"
+   ]
   },
   {
    "id": "scene.collections",
    "version": "0.1",
    "title": "Collections and groups",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Collections",
     "url": "https://docs.blender.org/manual/en/5.2/editors/outliner/editing.html#editors-outliner-editing-collections"
@@ -326,11 +351,21 @@
     "feature": "Grouping Actors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/grouping-actors-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Create and delete collections, membership and visibility.",
+   "today": "collection.create, collection.link, collection.set_visible and collection.delete. A collection is a named set of entities; a hidden one leaves them out of images, diagnostics and USD. An instance shows a copy of each member.",
+   "gap": "",
    "issue": 128,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "collection.create",
+    "collection.delete",
+    "collection.link",
+    "collection.set_visible"
+   ],
+   "tests": [
+    "crates/formora/tests/scene_operations.rs::collections_have_one_form_and_an_old_project_has_no_new_field",
+    "crates/formora/tests/scene_operations.rs::a_wrong_collection_call_names_the_bad_item_and_changes_nothing",
+    "crates/formora/tests/scene_operations.rs::a_collection_never_contains_itself",
+    "crates/formora/tests/scene_operations.rs::diagnose_has_the_copies_and_not_the_hidden_entities"
+   ]
   },
   {
    "id": "scene.query",
@@ -346,11 +381,18 @@
     "feature": "Asset Registry",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-registry-in-unreal-engine?application_version=5.8"
    },
-   "today": "scene inspect shows the whole scene, one entity or one mesh. It can add world positions or triangles.",
-   "gap": "Filtering, field selection, pagination and reverse references.",
+   "today": "scene.query filters entities by kind, name pattern, collection, parent, material, world bounds and what refers to them, returns chosen fields, also what refers to each one, and pages through the result.",
+   "gap": "Only entities are found. What uses a mesh cannot be asked, and there is no filter for the collection that an instance shows.",
    "issue": 128,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "scene.query"
+   ],
+   "tests": [
+    "crates/formora/tests/scene_operations.rs::pages_of_250_entities_are_100_100_and_50_in_byte_order",
+    "crates/formora/tests/scene_operations.rs::query_filters_combine",
+    "crates/formora/tests/scene_operations.rs::the_material_of_a_slot_and_the_box_of_bounds_are_filters",
+    "crates/formora/tests/scene_operations.rs::a_cursor_belongs_to_one_revision"
+   ]
   },
   {
    "id": "measure.geometry",
