@@ -46,6 +46,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     ] {
         registry.add(operation)?;
     }
+    crate::feedback::register(registry)?;
     Ok(())
 }
 

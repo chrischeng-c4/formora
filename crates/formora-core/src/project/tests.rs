@@ -533,3 +533,83 @@ fn the_files_of_the_history_stay_below_the_limit() {
         .unwrap();
     assert_eq!(steps(&folder), 1);
 }
+
+#[test]
+fn revision_document_covers_undo_redo_branch_and_errors() {
+    let dir = Temporary::new();
+    dir.ok("project.init", json!({}));
+    dir.ok("annotation.add", note("one")); // rev 1
+    dir.ok("annotation.add", note("two")); // rev 2
+    dir.ok("history.undo", json!({})); // rev 3 (state=rev 1, redo=[rev 2])
+    let opened = super::Folder::open(&dir.project(), false).unwrap();
+    // Walk undo to rev 0, walk redo to rev 2, check current base rev 1, missing rev 99.
+    assert_eq!(
+        opened.revision_document(0, "/from").unwrap()["annotations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        opened.revision_document(1, "/from").unwrap()["annotations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        opened.revision_document(2, "/to").unwrap()["annotations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        opened.revision_document(3, "/to").unwrap()["annotations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        opened.revision_document(99, "/to").unwrap_err().code,
+        crate::error::Code::HistoryUnavailable
+    );
+
+    // Non-empty redo with empty undo (single edit undone).
+    let single = Temporary::new();
+    single.ok("project.init", json!({}));
+    single.ok("annotation.add", note("only")); // rev 1
+    single.ok("history.undo", json!({})); // rev 2 (undo=[], redo=[rev 1])
+    let opened_single = super::Folder::open(&single.project(), false).unwrap();
+    assert_eq!(
+        opened_single.revision_document(0, "/from").unwrap()["annotations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        opened_single.revision_document(1, "/to").unwrap()["annotations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Folder::open on absent directory and non-regular project.json.
+    assert_eq!(
+        super::Folder::open(&dir.0.join("missing"), false)
+            .unwrap_err()
+            .code,
+        crate::error::Code::ProjectNotFound
+    );
+    let bad = dir.0.join("bad.formora");
+    fs::create_dir_all(bad.join("project.json")).unwrap();
+    assert_eq!(
+        super::Folder::open(&bad, false).unwrap_err().code,
+        crate::error::Code::ProjectIo
+    );
+    let err = opened.unreadable(&std::io::Error::new(std::io::ErrorKind::Other, "disk"));
+    assert_eq!(err.code, crate::error::Code::ProjectIo);
+}

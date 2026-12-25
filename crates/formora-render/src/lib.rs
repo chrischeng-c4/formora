@@ -8,6 +8,7 @@ pub mod geometry;
 #[cfg(feature = "preview")]
 pub(crate) mod gpu_raster;
 pub mod headless;
+pub mod image_diff;
 pub mod material_project;
 #[cfg(feature = "render")]
 pub mod material_renderer;

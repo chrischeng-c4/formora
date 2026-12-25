@@ -4,6 +4,7 @@ use crate::cpu_raster::{
     RenderEngine, RenderPass, RenderScene, ViewSpec, build_camera, prepare_scene, rasterize_cpu,
 };
 use crate::headless::{DiagnoseRequest, diagnose_with};
+use crate::image_diff::{self, DiffImages, ImageDiff};
 use crate::material_project::{self as project, Failure, Query, Receipt, Success};
 use formora_core::error::{Code, Error};
 use formora_core::operation::{
@@ -80,6 +81,17 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
                 {"entity": "mesh", "face": {"kind": "polygon", "id": "p0001"}, "uv": [0.25, 0.25]}
             ]}),
         ),
+        Operation::query(
+            "diff.images",
+            "Compare two PNG images pixel by pixel with a channel tolerance",
+            diff_images,
+        )
+        .without_project()
+        .example(json!({
+            "a": "texture/four-colors.png",
+            "b": "texture/four-colors.png",
+            "tolerance": 2
+        })),
         Operation::external(
             "material.import",
             "Check a material project and copy it to a new folder",
@@ -830,6 +842,12 @@ fn material_import(_: &mut ExternalContext, input: Import) -> Result<Success> {
     }))
 }
 
+// ---- diff.images ----
+
+fn diff_images(_: &mut QueryContext, input: DiffImages) -> Result<ImageDiff> {
+    image_diff::compare_pngs(&input.a, &input.b, input.tolerance)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -846,5 +864,36 @@ mod tests {
             );
         }
         assert_eq!(names.len(), 20);
+    }
+
+    #[cfg(feature = "preview")]
+    #[test]
+    fn render_helpers_report_expected_codes() {
+        assert_eq!(
+            render_error("other failure".into(), crate::pbr_renderer::gpu::NO_ADAPTER).code,
+            Code::RenderFailed
+        );
+        let glb = RenderGlb {
+            file: PathBuf::from("/nonexistent_dir_129/model.glb"),
+            output: PathBuf::from("/nonexistent_dir_129/out.png"),
+            overwrite: true,
+            width: 32,
+            height: 32,
+            azimuth_degrees: 0.0,
+            elevation_degrees: 0.0,
+            distance_scale: 1.0,
+            focal_mm: 42.0,
+            sun_azimuth_degrees: 0.0,
+            sun_elevation_degrees: 45.0,
+            sun_intensity: 1.0,
+            sky_strength: 1.0,
+            exposure: 0.0,
+            ocean_horizon: false,
+            focus_core: false,
+            ssao: false,
+            backdrop: Backdrop::Studio,
+        };
+        let err = draw_glb(glb).err().expect("missing glb fails");
+        assert_eq!(err.code, Code::RenderInputInvalid);
     }
 }

@@ -430,6 +430,58 @@ impl Folder {
         Ok((scene, history, operations))
     }
 
+    /// Reconstructs the document at `target` revision by walking saved undo/redo steps.
+    pub(crate) fn revision_document(&self, target: u64, path: &str) -> Result<Value> {
+        let current = document::of(&self.scene);
+        if target == self.scene.revision {
+            return Ok(current);
+        }
+        let history = self.history();
+        let current_base = history
+            .undo
+            .last()
+            .and_then(|e| self.step(e))
+            .map(|s| s.revision)
+            .or_else(|| {
+                history
+                    .redo
+                    .last()
+                    .and_then(|e| self.step(e))
+                    .map(|s| s.revision.saturating_sub(1))
+            });
+        if current_base == Some(target) {
+            return Ok(current);
+        }
+        let mut doc = current.clone();
+        let undo_steps: Vec<_> = history
+            .undo
+            .iter()
+            .rev()
+            .map_while(|e| self.step(e))
+            .collect();
+        for (i, step) in undo_steps.iter().enumerate() {
+            if step.apply(&mut doc, Direction::Undo).is_none() {
+                break;
+            }
+            let prev_rev = undo_steps.get(i + 1).map(|s| s.revision);
+            if step.revision.saturating_sub(1) == target || prev_rev == Some(target) {
+                return Ok(doc);
+            }
+        }
+        let mut doc = current;
+        for step in history.redo.iter().rev().map_while(|e| self.step(e)) {
+            if step.apply(&mut doc, Direction::Redo).is_none() {
+                break;
+            }
+            if step.revision == target {
+                return Ok(doc);
+            }
+        }
+        let message = format!("revision {target} is not in the project history");
+        Err(Error::new(Code::HistoryUnavailable, path, message)
+            .hint("history.list shows the available revisions"))
+    }
+
     /// Saves what a call changed, if anything.
     fn finish(
         &self,

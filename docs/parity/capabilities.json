@@ -418,7 +418,7 @@
    "version": "0.1",
    "title": "Measure distance, angle, area and volume",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Measure",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/toolbar/measure.html"
@@ -427,18 +427,28 @@
     "feature": "Units of Measurement",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/units-of-measurement-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "bounds, distance, angle, area, volume and count.",
+   "today": "measure.bounds, measure.distance (origin, bounds, points), measure.angle (3 points or object axes with libm), and measure.mesh (world f64 area, volume with mesh.not_closed warning, counts, Euler characteristic) read EvaluatedScene.",
+   "gap": "",
    "issue": 129,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "measure.angle",
+    "measure.bounds",
+    "measure.distance",
+    "measure.mesh"
+   ],
+   "tests": [
+    "crates/formora/tests/feedback.rs::box_2x3x4_bounds_area_volume_and_rotated_30_deg",
+    "crates/formora/tests/feedback.rs::regular_icosahedron_edge_1_volume_area_euler",
+    "crates/formora/tests/feedback.rs::measure_mesh_open_warns_and_multi_object_sums_volume",
+    "crates/formora/tests/feedback.rs::measure_distance_and_angle"
+   ]
   },
   {
    "id": "validate.data",
    "version": "0.1",
    "title": "Scene and mesh data validation",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Mesh Analysis",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/mesh_analysis.html"
@@ -447,11 +457,15 @@
     "feature": "Data Validation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/data-validation-in-unreal-engine?application_version=5.8"
    },
-   "today": "Scene::validate and MeshAsset::validate block bad data on save and name the element. scene apply reports tessellation diagnostics.",
-   "gap": "A separate run that lists every problem: non-manifold, normals, UVs and budgets.",
+   "today": "validate.run (alias validate) checks broken_reference, non_manifold_edge, inconsistent_winding, inverted_normals, degenerate_triangle, uv_overlap, and budget_exceeded on EvaluatedScene, capped at 1000 issues with exit code 2 on failure.",
+   "gap": "",
    "issue": 129,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "validate.run"
+   ],
+   "tests": [
+    "crates/formora/tests/feedback.rs::validate_clean_demo_room_and_all_seven_bad_data_cases"
+   ]
   },
   {
    "id": "render.views",
@@ -514,17 +528,23 @@
    "version": "0.1",
    "title": "Compare two revisions or two images",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Automation Test Framework",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-test-framework-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A list of differences between revisions, and image differences with a tolerance.",
+   "today": "diff.revisions compares two saved project revisions from history/ (failing with history.unavailable when out of range) and diff.images compares two PNG files in formora-render with a 0..=255 per-channel tolerance (failing with image.size_mismatch on different sizes). Both exit with code 2 when differences are found.",
+   "gap": "",
    "issue": 129,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "diff.images",
+    "diff.revisions"
+   ],
+   "tests": [
+    "crates/formora/tests/feedback.rs::diff_revisions_single_moved_entity_and_unavailable",
+    "crates/formora/tests/feedback.rs::diff_images_identical_modified_and_size_mismatch"
+   ]
   },
   {
    "id": "scene.units",
