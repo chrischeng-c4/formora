@@ -2,6 +2,7 @@
 mod common;
 use common::*;
 use formora_physics::*;
+use rmpv::Value;
 use sha2::{Digest, Sha256};
 use std::process::{Command, Stdio};
 
@@ -133,6 +134,188 @@ fn a_damaged_snapshot_is_refused() {
     }
 }
 
+/// The snapshot with its payload changed and sealed again.
+fn altered(bytes: &[u8], change: impl FnOnce(&mut Value)) -> Vec<u8> {
+    let mut payload = rmpv::decode::read_value(&mut &bytes[48..]).unwrap();
+    change(&mut payload);
+    let mut altered = bytes[..48].to_vec();
+    rmpv::encode::write_value(&mut altered, &payload).unwrap();
+    seal(&mut altered);
+    altered
+}
+
+fn list(value: &mut Value) -> &mut Vec<Value> {
+    match value {
+        Value::Array(items) => items,
+        other => panic!("{other} is not a list"),
+    }
+}
+
+/// The parts of the payload: fields of the state in their order.
+const SETTINGS: usize = 0;
+const BODIES: usize = 2;
+const COLLIDERS: usize = 3;
+const RECORDS: usize = 8;
+
+/// The slots of the arena of bodies or colliders: the first list of the arena, which is the
+/// first field of the set.
+fn slots(payload: &mut Value, part: usize) -> &mut Vec<Value> {
+    let set = list(&mut list(payload)[part]);
+    let arena = list(&mut set[0]);
+    list(&mut arena[0])
+}
+
+#[test]
+fn a_small_snapshot_cannot_claim_many_slots() {
+    let free = Value::Map(vec![("Free".into(), Value::Array(vec![Value::Nil]))]);
+    let bytes = saved();
+    assert_eq!(altered(&bytes, |_| {}), bytes);
+    for (part, count) in [(BODIES, 200_000), (COLLIDERS, 300_000)] {
+        let padded = altered(&bytes, |payload| {
+            slots(payload, part).extend(vec![free.clone(); count]);
+        });
+        assert!(padded.len() < 4 << 20);
+        assert_eq!(code(&padded), Code::SnapshotInvalid, "{part}");
+    }
+    // Neither may a set be written by the names of its fields, which the decoder also takes.
+    let named = altered(&bytes, |payload| {
+        let set = &mut list(payload)[BODIES];
+        let mut fields = list(set).clone();
+        list(&mut list(&mut fields[0])[0]).extend(vec![free.clone(); 200_000]);
+        let names = ["bodies", "modified_bodies"].map(Value::from);
+        *set = Value::Map(names.into_iter().zip(fields).collect());
+    });
+    assert_eq!(code(&named), Code::SnapshotInvalid);
+}
+
+#[test]
+fn a_world_that_had_many_bodies_is_restored() {
+    let mut world = world(vec![floor()]);
+    for i in 0..5000 {
+        let body = body(
+            &format!("s{i}"),
+            BodyKind::Static,
+            [f64::from(i) * 3.0, 0.0, 5.0],
+            sphere(0.5),
+        );
+        world.add_body(&body).unwrap();
+    }
+    for i in 0..5000 {
+        world.remove_body(&format!("s{i}")).unwrap();
+    }
+    World::restore(&world.snapshot().unwrap()).unwrap();
+}
+
+#[test]
+fn the_settings_of_a_payload_are_checked() {
+    let bytes = saved();
+    let nan = altered(&bytes, |payload| {
+        let settings = list(&mut list(payload)[SETTINGS]);
+        list(&mut settings[0])[2] = Value::F64(f64::NAN);
+    });
+    assert_eq!(code(&nan), Code::SnapshotInvalid);
+    let endless = altered(&bytes, |payload| {
+        list(&mut list(payload)[SETTINGS])[2] = u32::MAX.into();
+    });
+    assert_eq!(code(&endless), Code::SnapshotInvalid);
+}
+
+/// Replaces the vertex 2 of each triangle `[0, 1, 2]` with one that does not exist.
+fn break_triangles(value: &mut Value) {
+    let triangle: Vec<Value> = [0, 1, 2].map(Value::from).to_vec();
+    match value {
+        Value::Array(items) if *items == triangle => items[2] = 60_000.into(),
+        Value::Array(items) => items.iter_mut().for_each(break_triangles),
+        Value::Map(entries) => entries.iter_mut().for_each(|(_, v)| break_triangles(v)),
+        _ => {}
+    }
+}
+
+#[test]
+fn a_query_of_a_broken_mesh_fails_and_does_not_panic() {
+    let sheet = Shape::Trimesh {
+        vertices: vec![[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]],
+        triangles: vec![[0, 1, 2]],
+    };
+    let bytes = world(vec![body("sheet", BodyKind::Static, [0.0; 3], sheet)])
+        .snapshot()
+        .unwrap();
+    let broken = altered(&bytes, break_triangles);
+    assert_ne!(broken, bytes);
+    let world = World::restore(&broken).unwrap();
+    let all = Filter::default();
+    let (above, below) = ([0.0, 0.0, 2.0], [0.0, 0.0, -2.0]);
+    let down = [0.0, 0.0, -1.0];
+    let ball = sphere(0.5);
+    let codes = [
+        world.raycast(above, down, 5.0, &all).map(drop),
+        world.raycast_all(above, down, 5.0, &all).map(drop),
+        world
+            .shapecast(&ball, UPRIGHT, above, below, &all)
+            .map(drop),
+        world.overlap(&ball, [0.0; 3], UPRIGHT, &all).map(drop),
+        world.closest_point(above, 5.0, &all).map(drop),
+    ]
+    .map(|result| result.unwrap_err().code);
+    assert_eq!(codes, [Code::SnapshotInvalid; 5]);
+}
+
+#[test]
+fn two_records_of_one_body_do_not_panic() {
+    let bytes = world(vec![
+        ball("a", [0.0; 3], 0.5),
+        ball("b", [3.0, 0.0, 0.0], 0.5),
+    ])
+    .snapshot()
+    .unwrap();
+    let twice = altered(&bytes, |payload| {
+        let Value::Map(records) = &mut list(payload)[RECORDS] else {
+            panic!("the records are a map");
+        };
+        records[1].1 = records[0].1.clone();
+    });
+    if let Ok(mut world) = World::restore(&twice) {
+        exercise(&mut world);
+        let _ = world.remove_body("a");
+        let _ = world.state("b");
+        let _ = world.states().count();
+        exercise(&mut world);
+    }
+}
+
+/// Every call that a restored world can get.
+fn exercise(world: &mut World) {
+    let all = Filter::default();
+    let ball = sphere(0.5);
+    let (zero, above) = ([0.0; 3], [0.0, 0.0, 9.0]);
+    let _ = world.raycast(above, [0.0, 0.0, -1.0], 20.0, &all);
+    let _ = world.raycast_all(above, [0.0, 0.0, -1.0], 20.0, &all);
+    let _ = world.shapecast(&ball, UPRIGHT, above, zero, &all);
+    let _ = world.overlap(&ball, zero, UPRIGHT, &all);
+    let _ = world.closest_point(above, 20.0, &all);
+    let _ = world.state("box0");
+    let _ = world.states().count();
+    let _ = world.contacts();
+    let _ = world.teleport("box0", above, UPRIGHT);
+    let _ = world.set_velocity("box1", zero, zero);
+    let _ = world.apply_impulse("box2", above, Some(zero));
+    let _ = world.set_enabled("box3", false);
+    let _ = world.set_enabled("box3", true);
+    let _ = world.remove_joint("link");
+    let _ = world.add_joint(&Joint {
+        id: "other".into(),
+        a: "box4".into(),
+        b: "box5".into(),
+        anchor: None,
+        kind: JointKind::Fixed,
+    });
+    let _ = world.remove_body("box6");
+    let _ = world.add_body(&crate_at("late", zero));
+    let _ = world.remove_field("wind");
+    let _ = world.step();
+    let _ = world.snapshot();
+}
+
 #[test]
 fn a_forged_payload_never_panics() {
     let bytes = saved();
@@ -146,9 +329,24 @@ fn a_forged_payload_never_panics() {
         seal(&mut damaged);
         forged.push(damaged);
     }
+    // And a few single bytes, at places and of values that are the same in each run.
+    let mut random = 1u64;
+    let mut next = |below: usize| {
+        random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
+        (random >> 33) as usize % below
+    };
+    for _ in 0..1500 {
+        let mut damaged = bytes.clone();
+        for _ in 0..1 + next(4) {
+            let at = 48 + next(bytes.len() - 48);
+            damaged[at] = next(256) as u8;
+        }
+        seal(&mut damaged);
+        forged.push(damaged);
+    }
     for bytes in forged {
         if let Ok(mut world) = World::restore(&bytes) {
-            let _ = world.step();
+            exercise(&mut world);
         }
     }
 }

@@ -145,6 +145,165 @@ fn a_shapecast_stops_at_the_first_touch() {
 }
 
 #[test]
+fn a_shapecast_reports_the_point_and_normal_in_the_world() {
+    // A quarter turn about X swaps the Y and Z sizes of the box.
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let mut slab = body(
+        "slab",
+        BodyKind::Static,
+        [10.0, 3.0, 1.0],
+        cuboid(0.5, 1.0, 0.25),
+    );
+    slab.rotation = [half, 0.0, 0.0, half];
+    let world = world(vec![slab]);
+    let hit = world
+        .shapecast(
+            &sphere(0.2),
+            UPRIGHT,
+            [10.0, 3.0, 6.0],
+            [10.0, 3.0, 0.0],
+            &Filter::default(),
+        )
+        .unwrap()
+        .unwrap();
+    near(hit.distance, 3.8, 1e-6);
+    near3(hit.point, [10.0, 3.0, 2.0], 1e-6);
+    near3(hit.normal, [0.0, 0.0, 1.0], 1e-6);
+}
+
+#[test]
+fn a_shapecast_of_a_long_shape_hits_with_its_end() {
+    let world = world(vec![unit_box("box", [5.0, 0.0, 0.0])]);
+    // A rod along X, whose centre passes 5 m beside the box.
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let rod = Shape::Capsule {
+        radius: 0.1,
+        half_height: 5.0,
+    };
+    let hit = world
+        .shapecast(
+            &rod,
+            [0.0, half, 0.0, half],
+            [0.0, 0.0, 4.0],
+            [0.0, 0.0, -4.0],
+            &Filter::default(),
+        )
+        .unwrap()
+        .unwrap();
+    near(hit.distance, 3.4, 1e-3);
+}
+
+#[test]
+fn a_shapecast_among_many_bodies_finds_the_first_of_them() {
+    // Spheres, so that the answer is a formula.
+    let mut random = 1u64;
+    let mut next = move || {
+        random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
+        (random >> 32) as f64 / f64::from(u32::MAX) * 40.0 - 20.0
+    };
+    let centres: Vec<[f64; 3]> = (0..300).map(|_| [next(), next(), next()]).collect();
+    let world = world(
+        centres
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| body(&format!("s{i:03}"), BodyKind::Static, c, sphere(0.8)))
+            .collect(),
+    );
+    let mut hits = 0;
+    for _ in 0..200 {
+        let (from, to) = ([next(), next(), next()], [next(), next(), next()]);
+        let way: [f64; 3] = std::array::from_fn(|i| to[i] - from[i]);
+        let direction: [f64; 3] = std::array::from_fn(|i| way[i] / length(way));
+        let first = centres
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| {
+                let to_centre: [f64; 3] = std::array::from_fn(|k| c[k] - from[k]);
+                let along: f64 = (0..3).map(|k| to_centre[k] * direction[k]).sum();
+                let off = length(to_centre).powi(2) - along * along;
+                let reach = 1.0f64.powi(2) - off;
+                let distance = if length(to_centre) <= 1.0 {
+                    0.0
+                } else if reach >= 0.0 && along > 0.0 {
+                    along - reach.sqrt()
+                } else {
+                    return None;
+                };
+                (distance <= length(way)).then_some((distance, i))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let found = world
+            .shapecast(&sphere(0.2), UPRIGHT, from, to, &Filter::default())
+            .unwrap();
+        match first {
+            Some((distance, i)) => {
+                let found = found.expect("a sphere is on the way");
+                near(found.distance, distance, 1e-4);
+                assert_eq!(found.id, format!("s{i:03}"));
+                hits += 1;
+            }
+            None => assert_eq!(found, None),
+        }
+    }
+    assert!(hits > 50, "{hits}");
+}
+
+#[test]
+fn a_ray_reports_the_nearest_collider_of_each_body() {
+    let mut stack = unit_box("stack", [0.0; 3]);
+    let mut low = stack.colliders[0].clone();
+    low.position = [0.0, 0.0, -2.0];
+    // The farther one first and last, so that the order of the walk does not matter.
+    stack.colliders = vec![low.clone(), stack.colliders[0].clone(), low];
+    let world = world(vec![stack]);
+    let hits = world
+        .raycast_all([0.0, 0.0, 5.0], DOWN, 100.0, &Filter::default())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    near(hits[0].distance, 4.5, 1e-9);
+}
+
+#[test]
+fn a_cylinder_of_a_query_stands_along_z() {
+    let world = world(vec![unit_box("box", [0.0; 3])]);
+    let can = Shape::Cylinder {
+        radius: 0.25,
+        half_height: 1.6,
+    };
+    let ids = world
+        .overlap(&can, [0.0, 0.0, 2.0], UPRIGHT, &Filter::default())
+        .unwrap();
+    assert_eq!(ids, ["box"]);
+}
+
+#[test]
+fn a_triangle_without_area_does_not_break_the_floor() {
+    // Vertex 4 is on the diagonal, as a T-junction leaves it. The second offset rounds away.
+    for offset in [0.0, 1e-17] {
+        let sheet = Shape::Trimesh {
+            vertices: vec![
+                [-5.0, -5.0, 0.0],
+                [5.0, -5.0, 0.0],
+                [5.0, 5.0, 0.0],
+                [-5.0, 5.0, 0.0],
+                [0.0, offset, 0.0],
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3], [0, 4, 2]],
+        };
+        let mut bodies = vec![body("floor", BodyKind::Static, [0.0; 3], sheet)];
+        for i in 0..9 {
+            let x = f64::from(i) - 4.0;
+            bodies.push(ball(&format!("ball{i}"), [x, 3.05 - 0.01 * x, 1.0], 0.3));
+        }
+        let mut world = world(bodies);
+        run(&mut world, 90);
+        for i in 0..9 {
+            near(state(&world, &format!("ball{i}")).position[2], 0.3, 0.005);
+        }
+    }
+}
+
+#[test]
 fn an_overlap_lists_the_ids_in_order() {
     let world = world(vec![
         unit_box("near", [1.4, 0.0, 0.0]),

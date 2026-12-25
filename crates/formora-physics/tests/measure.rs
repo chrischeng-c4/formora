@@ -124,3 +124,29 @@ fn rays_against_a_city_of_100000_triangles() {
     });
     assert_eq!(hits, 10_000);
 }
+
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn long_shapecasts_among_10000_boxes() {
+    let bodies = (0..10_000u32)
+        .map(|i| {
+            let position = [f64::from(i % 100) * 3.0, f64::from(i / 100) * 3.0, 0.5];
+            body(
+                &format!("box{i:05}"),
+                BodyKind::Static,
+                position,
+                cuboid(0.5, 0.5, 0.5),
+            )
+        })
+        .collect();
+    let world = world(bodies);
+    let filter = Filter::default();
+    // Along the diagonal of the whole field, with a hit right at the start.
+    let (from, to) = ([-1.0, -1.0, 0.5], [298.0, 298.0, 0.5]);
+    timed("100 long shapecasts", || {
+        for _ in 0..100 {
+            let hit = world.shapecast(&sphere(0.2), UPRIGHT, from, to, &filter);
+            assert_eq!(hit.unwrap().unwrap().id, "box00000");
+        }
+    });
+}
