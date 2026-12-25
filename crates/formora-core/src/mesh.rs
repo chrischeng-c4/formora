@@ -2,7 +2,7 @@
 //! Component IDs are independent of position and ordering.
 use crate::scene::{Result, SceneError, fail, unique_map, unique_set};
 use schemars::JsonSchema;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -155,13 +155,144 @@ pub struct MeshAsset {
     pub integer_attributes: Option<IntegerAttributes>,
 }
 
+#[derive(Serialize)]
+struct SortedTriangle<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    corner_colors: Option<&'a [[f64; 4]; 3]>,
+    corner_normals: Option<&'a [[f64; 3]; 3]>,
+    material_slot: Option<usize>,
+    uv_layers: &'a BTreeMap<String, [[f64; 2]; 3]>,
+    vertices: &'a [String; 3],
+}
+
+#[derive(Serialize)]
+struct SortedPolygon<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    corner_colors: Option<&'a [[f64; 4]]>,
+    corner_normals: Option<&'a [[f64; 3]]>,
+    material_slot: Option<usize>,
+    normal: Option<&'a [f64; 3]>,
+    smooth: bool,
+    uv_layers: &'a BTreeMap<String, Vec<[f64; 2]>>,
+    vertices: &'a [String],
+}
+
+struct SortedTriangles<'a>(&'a BTreeMap<String, Triangle>);
+
+impl Serialize for SortedTriangles<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(id, triangle)| {
+            (
+                id,
+                SortedTriangle {
+                    corner_colors: triangle.corner_colors.as_ref(),
+                    corner_normals: triangle.corner_normals.as_ref(),
+                    material_slot: triangle.material_slot,
+                    uv_layers: &triangle.uv_layers,
+                    vertices: &triangle.vertices,
+                },
+            )
+        }))
+    }
+}
+
+struct SortedPolygons<'a>(&'a BTreeMap<String, Polygon>);
+
+impl Serialize for SortedPolygons<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(id, polygon)| {
+            (
+                id,
+                SortedPolygon {
+                    corner_colors: polygon.corner_colors.as_deref(),
+                    corner_normals: polygon.corner_normals.as_deref(),
+                    material_slot: polygon.material_slot,
+                    normal: polygon.normal.as_ref(),
+                    smooth: polygon.smooth,
+                    uv_layers: &polygon.uv_layers,
+                    vertices: &polygon.vertices,
+                },
+            )
+        }))
+    }
+}
+
+// Fields are in ASCII alphabetical order to match `serde_json::Value::sort_all_objects`.
+#[derive(Serialize)]
+struct SortedMeshAsset<'a> {
+    #[serde(skip_serializing_if = "is_zero")]
+    active_material_index: usize,
+    #[serde(skip_serializing_if = "is_empty_slice")]
+    diagnostics: &'a [String],
+    #[serde(skip_serializing_if = "is_empty_set")]
+    edge_seams: &'a BTreeSet<String>,
+    #[serde(skip_serializing_if = "is_empty_edges")]
+    edges: &'a BTreeMap<String, [String; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    editing: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    integer_attributes: Option<Value>,
+    material_slots: &'a [Option<String>],
+    #[serde(skip_serializing_if = "is_empty_polygons")]
+    polygons: SortedPolygons<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recipe: Option<Value>,
+    #[serde(skip_serializing_if = "is_empty_set")]
+    smooth_triangles: &'a BTreeSet<String>,
+    triangles: SortedTriangles<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uv_layout: Option<Value>,
+    #[serde(skip_serializing_if = "is_empty_slice")]
+    vertex_groups: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vertex_weights: Option<&'a Named<Named<f64>>>,
+    vertices: &'a BTreeMap<String, [f64; 3]>,
+}
+
+fn sorted_value<T: Serialize>(value: &T) -> Value {
+    let mut json = serde_json::to_value(value).expect("a mesh is JSON");
+    json.sort_all_objects();
+    json
+}
+
+fn is_empty_slice(value: &&[String]) -> bool {
+    value.is_empty()
+}
+
+fn is_empty_set(value: &&BTreeSet<String>) -> bool {
+    value.is_empty()
+}
+
+fn is_empty_edges(value: &&BTreeMap<String, [String; 2]>) -> bool {
+    value.is_empty()
+}
+
+fn is_empty_polygons(value: &SortedPolygons<'_>) -> bool {
+    value.0.is_empty()
+}
+
 /// The content of a mesh as an asset of a project. The same mesh gives the same bytes. Only
 /// this function and [`from_bytes`] know the form, so that another encoding can take its place.
 pub fn to_bytes(mesh: &MeshAsset) -> Vec<u8> {
-    // Every key of a mesh is text.
-    let mut value = serde_json::to_value(mesh).expect("a mesh is JSON");
-    value.sort_all_objects();
-    value.to_string().into_bytes()
+    // Stream mesh geometry directly in sorted field order instead of building a Value tree.
+    let sorted = SortedMeshAsset {
+        active_material_index: mesh.active_material_index,
+        diagnostics: &mesh.diagnostics,
+        edge_seams: &mesh.edge_seams,
+        edges: &mesh.edges,
+        editing: mesh.editing.as_ref().map(sorted_value),
+        integer_attributes: mesh.integer_attributes.as_ref().map(sorted_value),
+        material_slots: &mesh.material_slots,
+        polygons: SortedPolygons(&mesh.polygons),
+        recipe: mesh.recipe.as_ref().map(sorted_value),
+        smooth_triangles: &mesh.smooth_triangles,
+        triangles: SortedTriangles(&mesh.triangles),
+        uv_layout: mesh.uv_layout.as_ref().map(sorted_value),
+        vertex_groups: &mesh.vertex_groups,
+        vertex_weights: mesh.vertex_weights.as_ref(),
+        vertices: &mesh.vertices,
+    };
+    serde_json::to_vec(&sorted).expect("a mesh is JSON")
 }
 
 /// Refuses everything that [`to_bytes`] cannot have written, but does not validate the mesh.
