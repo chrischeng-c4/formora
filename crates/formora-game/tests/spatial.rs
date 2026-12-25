@@ -718,3 +718,72 @@ fn operations_validation_and_remove_paths_for_177() {
     assert_eq!(sight.result["visible"], true);
     assert_eq!(sight.result["at_tick"], 2);
 }
+
+#[test]
+fn review_167_mirrored_negative_scale_wall_and_door_still_block() {
+    let mut scene = Scene::default();
+    // Mirrored wall (negative X scale): front face at x = 2.0 (center 2.1, size 0.2, scale -1.0).
+    let mut wall = cube("Wall", [0.2, 6.0, 2.5], [2.1, 0.0, 1.25]);
+    wall.transform.scale = [-1.0, 1.0, 1.0];
+    scene.entities.insert("wall".into(), wall);
+    // Mirrored plane ground.
+    let mut ground = Entity {
+        name: "Ground".into(),
+        parent: None,
+        transform: Transform::default(),
+        content: EntityKind::Mesh {
+            geometry: Geometry::Plane { size: [10.0, 10.0] },
+            material: None,
+        },
+    };
+    ground.transform.scale = [-1.0, -1.0, 1.0];
+    scene.entities.insert("ground".into(), ground);
+    // Mirrored door.
+    let mut door_ent = cube("Door", [0.12, 1.2, 2.2], [5.0, 0.0, 1.1]);
+    door_ent.transform.scale = [-1.0, -1.0, -1.0];
+    scene.entities.insert("door".into(), door_ent);
+    scene.doors.insert(
+        "d_mirror".into(),
+        Door {
+            entity: "door".into(),
+            closed_rotation: [0.0, 0.0, 0.0, 1.0],
+            open_rotation: [
+                0.0,
+                0.0,
+                libm::sin(std::f64::consts::FRAC_PI_4),
+                libm::cos(std::f64::consts::FRAC_PI_4),
+            ],
+            duration_seconds: 0.5,
+            progress: 0.0,
+            target_open: false,
+            trigger_revision: 0,
+        },
+    );
+    scene
+        .entities
+        .insert("hero".into(), cube("Hero", [0.4, 0.4, 1.6], [0.0, 0.0, 0.0]));
+    scene.game.components.insert(
+        "hero".into(),
+        EntityGameComponents {
+            character: Some(CharacterComponent {
+                radius: 0.3,
+                height: 1.6,
+                speed: 2.0,
+            }),
+            velocity: Some(formora_core::game::VelocityComponent {
+                linear: [300.0, 0.0, 0.0],
+                angular: [0.0, 0.0, 0.0],
+            }),
+            ..EntityGameComponents::default()
+        },
+    );
+    let mut rt = Runtime::from_scene(&scene, 60, 1, 10).unwrap();
+    let door_panel = rt.spatial().doors["d_mirror"].panel();
+    assert!(door_panel.half[0] > 0.0 && door_panel.half[1] > 0.0 && door_panel.height > 0.0);
+    rt.step_tick(&[]);
+    let x = rt.entities()["hero"].position[0];
+    assert!(
+        x <= 2.0 - 0.3 + 1e-6,
+        "hero tunneled through mirrored wall: x={x}"
+    );
+}

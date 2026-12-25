@@ -715,3 +715,65 @@ fn error_codes_177_are_reported_cleanly() {
     let e = run_op(&proj, "play.run", &json!({"ticks": 1}), 1);
     assert_eq!(e["error"]["code"], "character.start_blocked", "{e}");
 }
+
+#[test]
+fn review_167_play_events_validation_and_template_dry_run_writes_nothing() {
+    let dir = Workdir::new("rev167");
+    // 1. play.events must reject unknown actions and out-of-range values when input_map is set.
+    let proj = init_project(&dir, "p.formora");
+    run_op(
+        &proj,
+        "input.set_map",
+        &json!({"actions": {"attack": {"keyboard": ["KeyJ"]}}}),
+        0,
+    );
+    let bad_action = dir.write_json(
+        "bad_action.json",
+        &json!({"schema_version": 1, "events": [{"tick": 0, "action": "teleport", "value": 1.0}]}),
+    );
+    let e = run_op(
+        &proj,
+        "play.events",
+        &json!({"ticks": 5, "input_log": bad_action.to_string_lossy()}),
+        1,
+    );
+    assert_eq!(e["error"]["code"], "input.unknown_action", "{e}");
+
+    let bad_val = dir.write_json(
+        "bad_val.json",
+        &json!({"schema_version": 1, "events": [{"tick": 0, "action": "attack", "value": 2.0}]}),
+    );
+    let e = run_op(
+        &proj,
+        "play.events",
+        &json!({"ticks": 5, "input_log": bad_val.to_string_lossy()}),
+        1,
+    );
+    assert_eq!(e["error"]["code"], "input.value_out_of_range", "{e}");
+
+    // 2. game.template --input-log ... --dry-run must NOT create the project OR the input log file.
+    let dry_proj = dir.path("dry.formora");
+    let dry_log = dir.path("dry.inputs.json");
+    let dry_proj_s = dry_proj.to_string_lossy();
+    let dry_log_s = dry_log.to_string_lossy();
+    let dry_res = run_json(
+        &[
+            "game",
+            "template",
+            "--name",
+            "robot_course",
+            "--project",
+            &dry_proj_s,
+            "--input-log",
+            &dry_log_s,
+            "--dry-run",
+        ],
+        0,
+    );
+    assert_eq!(dry_res["ok"], true, "{dry_res}");
+    assert!(!dry_proj.exists(), "dry-run must not create project folder");
+    assert!(
+        !dry_log.exists(),
+        "dry-run must not write external --input-log file"
+    );
+}
