@@ -145,7 +145,8 @@ A hidden entity is not drawn by `render.image`, is not part of the geometry of `
 |---|---|---|
 | `scene.create` | `kind` can also be `instance`, with `collection` | `id` |
 | `scene.set_transform` | `relative` (`false`) | `id` |
-| `scene.rename` | `id`; `new_id` and `name`, at least one | `id`, the new one |
+| `scene.rename` | `of` (`entities`); `id`; `new_id` and `name`, at least one (`name` is only for `entities`) | `id`, the new one |
+| `scene.rename_many` | `of` (`entities`); `where`; `field` (`name` or `id`); `find` + `replace`, `prefix`, `suffix`, `number` (at least one) | `items` (`id`, `old`, `new`), `count` |
 | `scene.reparent` | `id`; `parent` (none: the entity becomes a root); `keep_world` (`true`) | `id` |
 | `scene.duplicate` | `id`; `new_id`, required; `linked` (`false`); `offset` (0, 0, 0 metres) | `id`; `entities`: each copied ID with the ID of its copy |
 | `scene.delete` | `id`; `recursive` (`false`) | `id` |
@@ -171,10 +172,39 @@ the stored quaternion is given x delta x stored, and the delta rotation is then 
 
 #### Rename
 
-`new_id` moves every reference: `parent` of children, members of collections, the entity of doors and annotations,
-`active_camera`, and `object_context.states`. `authoring_context` is opaque and stays.
-An entry of `object_context.states` that was left over under `new_id` is removed, so that it cannot move the entity.
-`new_id` that another entity has gives `entity.exists`. The own ID changes nothing. Without `new_id` and `name`: `input.invalid`.
+`scene.rename` renames one item of `of` (`entities` by default, `meshes`, `materials`, or `collections`).
+
+- For `entities`, `new_id` moves every reference: `parent` of children, members of collections, the entity of doors and annotations,
+  `active_camera`, and `object_context.states`. `authoring_context` is opaque and stays.
+  An entry of `object_context.states` that was left over under `new_id` is removed, so that it cannot move the entity.
+  Without `new_id` and `name`: `input.invalid`.
+- For `meshes`, `new_id` moves the mesh asset entry and updates every mesh entity that uses it.
+- For `materials`, `new_id` moves the material entry and updates every entity `material` and every mesh asset's `material_slots`.
+- For `collections`, `new_id` moves the collection entry and updates every `instance` entity that shows it.
+- `meshes`, `materials`, and `collections` have no separate display `name`: passing `name` gives `input.invalid` at `/name`, and omitting `new_id` gives `input.invalid` at `/new_id`.
+
+A `new_id` that another item of the same kind already has gives `entity.exists`, `mesh.exists`, `material.exists`, or `collection.exists` at `/new_id`. The own ID changes nothing.
+
+#### Batch rename (`scene.rename_many`)
+
+`scene.rename_many` renames `field` (`name` or `id`) on all items of `of` (`entities` by default, `meshes`, `materials`, or `collections`) that match `where`.
+`where` follows the same rules as [`scene.query`](#scenequery), including rejecting filters inapplicable to `of` with `input.invalid`.
+For `meshes`, `materials`, and `collections`, only `field: "id"` is permitted; `field: "name"` gives `input.invalid` at `/field`.
+
+At least one transform must be given, applied in this order to each matched item (ordered by the bytes of its original ID):
+
+1. `find` and `replace`: case-sensitive literal substring replacement of every occurrence. Regular expressions are not supported. `find` must be non-empty and given together with `replace`.
+2. `prefix`: text prepended to the value.
+3. `suffix`: text appended to the value.
+4. `number`: appends `{separator}{N}` where `N` starts at `start` (default `1`), increments by `1` per matched item in sorted original-ID order, and is zero-padded to at least `digits` width (default `1`, 1 to 20). `separator` defaults to empty text.
+
+At most 1000 matched items can be renamed in one call; matching more fails with `limit.exceeded` at `/where`.
+
+When `field` is `id`, all renames in the batch happen simultaneously and order-independently (for example `a -> b` and `b -> c`, or `a -> b` and `b -> a` both succeed cleanly), updating every reference in the scene in the same step.
+If any computed ID is invalid (`input.invalid`), duplicates an existing non-renamed ID, or collides with another target ID in the batch (`entity.exists`, `mesh.exists`, `material.exists`, or `collection.exists`), the entire batch fails atomically without changing the project and names the offending ID.
+
+The result is `{"items": [{"id": ..., "old": ..., "new": ...}, ...], "count": N}`, listing every changed item in sorted original-ID order.
+The whole batch is one revision and one undo step. `--dry-run` returns the same `result` and `changes` without modifying the project on disk.
 
 #### Reparent
 
@@ -228,7 +258,8 @@ A door, an annotation and the active camera block the deletion of the entity tha
 
 | Referrer | Refers to |
 |---|---|
-| `entity/ID` | its parent, or the collection that it instances |
+| `entity/ID` | its parent, the mesh asset it uses, its own material, or the collection that it instances |
+| `mesh/ID` | the materials in its `material_slots` |
 | `collection/ID` | its members |
 | `door/ID` | its entity |
 | `annotation/N` | its entity; `N` is the position in `annotations` |
@@ -242,10 +273,13 @@ The list is sorted by bytes.
 |---|---|---|
 | `entity.not_found` | the field | No entity has this ID |
 | `entity.exists` | `/id` or `/new_id` | The ID is taken |
-| `collection.not_found` | `/id`, `/collection` or `/where/collection` | No collection has this ID |
-| `collection.exists` | `/id` | The ID is taken |
+| `collection.not_found` | `/id`, `/collection`, `/where/collection` or `/where/instance_of` | No collection has this ID |
+| `collection.exists` | `/id` or `/new_id` | The ID is taken |
 | `door.not_found` | `/where/referenced_by` | No door has this ID |
-| `material.not_found` | `/material` or `/where/material` | No material has this ID |
+| `material.not_found` | `/id`, `/material` or `/where/material` | No material has this ID |
+| `material.exists` | `/new_id` | The ID is taken |
+| `mesh.not_found` | `/id`, `/mesh` or `/where/mesh` | No mesh asset has this ID |
+| `mesh.exists` | `/new_id` | The ID is taken |
 | `input.invalid` | the field, or empty | A value is wrong: see the operations above |
 | `revision.conflict` | `/cursor` | The cursor is of another revision |
 | `scene.parent_cycle` | `/parent` | The new parent is the entity or below it |
@@ -259,39 +293,53 @@ A project that already breaks one of these rules, for example after an edit by h
 
 ### scene.query
 
-A query returns selected fields of the authored entities that pass every filter.
+A query returns selected fields of the authored items of `of` that pass every filter.
 
 | Field | Default | Meaning |
 |---|---|---|
+| `of` | `entities` | What to query: `entities`, `meshes`, `materials` or `collections` |
 | `where` | no filter | An object with the filters below |
-| `fields` | `id`, `name`, `kind`, `parent` | What each item has. `id` is always there. |
+| `fields` | per `of` (see below) | What each item has. `id` is always there. |
 | `limit` | 100 | The most items, 1 to 1000 |
 | `cursor` | none | `next_cursor` of the page before |
 
-| Filter | Keeps an entity |
-|---|---|
-| `kind` | `empty`, `mesh` (also cubes and planes), `camera`, `light` or `instance` |
-| `name` | whose whole name matches. `*` is any text, also none, `?` is one character. Case counts. At most 256 characters. |
-| `collection` | that is a member of this collection |
-| `parent` | that is a direct child of this entity, or a root if `null` |
-| `material` | that has this material, or has none of its own and has it in a slot of its mesh |
-| `bounds` | whose world bounds intersect the box `{"min": [x,y,z], "max": [x,y,z]}` in metres. Touching counts. |
-| `referenced_by` | that this [referrer](#references) refers to |
+| Filter | Applies to | Keeps an item |
+|---|---|---|
+| `name` | all | whose whole `name` (for `entities`) or `id` (for `meshes`, `materials`, `collections`) matches. `*` is any text, also none, `?` is one character. Case counts. At most 256 characters. |
+| `kind` | `entities` | `empty`, `mesh` (also cubes and planes), `camera`, `light` or `instance` |
+| `collection` | `entities` | that is a member of this collection |
+| `parent` | `entities` | that is a direct child of this entity, or a root if `null` |
+| `material` | `entities`, `meshes` | an entity that has this material (or has none of its own and has it in a slot of its mesh), or a mesh that has this material in a slot |
+| `mesh` | `entities` | that uses this mesh asset |
+| `instance_of` | `entities` | that is a collection instance showing this collection (not a member of it) |
+| `bounds` | `entities` | whose world bounds intersect the box `{"min": [x,y,z], "max": [x,y,z]}` in metres. Touching counts. |
+| `referenced_by` | all | that this [referrer](#references) refers to |
 
 Characters are Unicode code points, so `?` matches one Chinese character. The time of a match grows with the length of
 the name times the length of the pattern at most.
 
-| Item field | Value |
-|---|---|
-| `id`, `name` | Text |
-| `kind` | As the filter |
-| `parent` | An entity ID or `null` |
-| `collections` | The IDs of its collections |
-| `referenced_by` | Its referrers |
-| `material` | `{"id", "base_color", "roughness", "metallic"}` of its own material, or `null` |
-| `transform` | The stored transform |
-| `world_matrix` | Four rows; metres |
-| `world_bounds` | `{"min", "max"}` of the vertices of its geometry in world space, of all copies for an instance, or `null` without geometry |
+Default `fields` by `of`:
+- `entities`: `id`, `name`, `kind`, `parent`
+- `meshes`: `id`, `referenced_by`
+- `materials`: `id`, `referenced_by`
+- `collections`: `id`, `visible`, `referenced_by`
+
+| Item field | Applies to | Value |
+|---|---|---|
+| `id` | all | Text |
+| `name` | `entities` | Text |
+| `kind` | `entities` | As the filter |
+| `parent` | `entities` | An entity ID or `null` |
+| `collections` | `entities` | The IDs of its collections |
+| `referenced_by` | all | Its referrers, sorted by bytes |
+| `material` | `entities`, `materials` | `{"id", "base_color", "roughness", "metallic"}` of an entity's own material (or `null`), or of the material itself |
+| `transform` | `entities` | The stored transform |
+| `world_matrix` | `entities` | Four rows; metres |
+| `world_bounds` | `entities` | `{"min", "max"}` of the vertices of its geometry in world space, of all copies for an instance, or `null` without geometry |
+| `visible` | `collections` | Whether the collection is visible |
+| `entities` | `collections` | The sorted IDs of its member entities |
+
+A filter or item field that does not apply to the chosen `of` fails with `input.invalid` and names the field path (`/where/<filter>` or `/fields/N`).
 
 The result is `{"items": [...], "total": N, "next_cursor": TEXT or null}`. `total` counts all matches.
 Items are sorted by the bytes of their IDs, so `Z` comes before `a`, on every platform.
@@ -300,9 +348,9 @@ A cursor belongs to one revision. After an edit it gives `revision.conflict` at 
 A text that is not a cursor gives `input.invalid` at `/cursor`.
 
 `world_bounds` and the filter `bounds` read the [evaluated scene](evaluated-scene.md), so they can give `limit.exceeded`.
-Meshes are read only for them and for the filter `material`.
+Meshes are read only for them, for the filter `material`, and when querying `materials` with `referenced_by`.
 An unknown filter gives `input.unknown_field` and an unknown item field `input.invalid`; the error names the known ones.
-A filter that names a missing entity, collection, material or door gives its `not_found` code. A referrer in another form
+A filter that names a missing entity, collection, material, mesh or door gives its `not_found` code. A referrer in another form
 than [these](#references), an annotation that does not exist and `min` above `max` give `input.invalid`.
 
 ### Example
