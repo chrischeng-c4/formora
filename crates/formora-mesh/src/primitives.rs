@@ -1,7 +1,10 @@
 //! Procedural mesh primitive operations (`mesh.primitive_*`). See `docs/mesh.md#primitives`.
 use formora_core::error::{Code, Error, quoted};
 use formora_core::mesh::MeshHandle;
-use formora_core::mesh::topology::{AttributeType, Domain, Mesh, Value as Attr};
+use formora_core::mesh::topology::{
+    AttributeType, Domain, MAX_CORNERS, MAX_EDGES, MAX_FACE_CORNERS as TOPO_MAX_FACE_CORNERS,
+    MAX_FACES, MAX_VERTICES, Mesh, Value as Attr,
+};
 use formora_core::operation::{EditContext, Operation, RegistrationError, Registry, Result};
 use formora_core::scene::{Entity, EntityKind, Geometry, Transform, check_new_id};
 use schemars::JsonSchema;
@@ -10,7 +13,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
-const MAX_FACE_CORNERS: u32 = 1024;
+const MAX_FACE_CORNERS: u32 = TOPO_MAX_FACE_CORNERS as u32;
 const MIN_SEGMENTS: u32 = 3;
 const MAX_SEGMENTS: u32 = 4096;
 const MIN_RINGS: u32 = 2;
@@ -200,6 +203,38 @@ fn check_u32_range(path: &str, value: u32, min: u32, max: u32, label: &str) -> R
     Ok(())
 }
 
+fn check_mesh_counts(vertices: u64, edges: u64, faces: u64, corners: u64) -> Result<()> {
+    if vertices > MAX_VERTICES as u64 {
+        return Err(Error::new(
+            Code::MeshLimitExceeded,
+            "/mesh",
+            format!("vertex count {vertices} exceeds limit {MAX_VERTICES}"),
+        ));
+    }
+    if edges > MAX_EDGES as u64 {
+        return Err(Error::new(
+            Code::MeshLimitExceeded,
+            "/mesh",
+            format!("edge count {edges} exceeds limit {MAX_EDGES}"),
+        ));
+    }
+    if faces > MAX_FACES as u64 {
+        return Err(Error::new(
+            Code::MeshLimitExceeded,
+            "/mesh",
+            format!("face count {faces} exceeds limit {MAX_FACES}"),
+        ));
+    }
+    if corners > MAX_CORNERS as u64 {
+        return Err(Error::new(
+            Code::MeshLimitExceeded,
+            "/mesh",
+            format!("corner count {corners} exceeds limit {MAX_CORNERS}"),
+        ));
+    }
+    Ok(())
+}
+
 fn check_target_ids(cx: &EditContext, mesh: &str) -> Result<()> {
     check_new_id("/mesh", mesh)?;
     if cx.scene().mesh_assets.contains_key(mesh) {
@@ -375,6 +410,14 @@ fn primitive_plane(cx: &mut EditContext, input: PrimitivePlane) -> Result<Primit
     let [cx_cuts, cy_cuts] = input.cuts;
     let nx = cx_cuts + 1;
     let ny = cy_cuts + 1;
+    let nx64 = u64::from(nx);
+    let ny64 = u64::from(ny);
+    check_mesh_counts(
+        (nx64 + 1) * (ny64 + 1),
+        nx64 * (ny64 + 1) + ny64 * (nx64 + 1),
+        nx64 * ny64,
+        4 * nx64 * ny64,
+    )?;
     let mut positions = Vec::with_capacity(((nx + 1) * (ny + 1)) as usize);
     for j in 0..=ny {
         let y = -0.5 * sy + sy * f64::from(j) / f64::from(ny);
@@ -778,6 +821,14 @@ fn primitive_uv_sphere(cx: &mut EditContext, input: PrimitiveUvSphere) -> Result
     check_u32_range("/rings", input.rings, MIN_RINGS, MAX_RINGS, "rings")?;
     let s = input.segments;
     let r_count = input.rings;
+    let s64 = u64::from(s);
+    let r64 = u64::from(r_count);
+    check_mesh_counts(
+        2 + (r64 - 1) * s64,
+        s64 * (2 * r64 - 1),
+        r64 * s64,
+        (4 * r64 - 2) * s64,
+    )?;
     let radius = input.radius;
     let mut positions = Vec::with_capacity((2 + (r_count - 1) * s) as usize);
     positions.push([0.0, 0.0, -radius]); // south pole = 0
@@ -856,15 +907,15 @@ struct PrimitiveIcoSphere {
     translation: [f64; 3],
 }
 
-fn normalize_to_radius(p: [f64; 3], radius: f64) -> [f64; 3] {
+fn normalize_unit(p: [f64; 3]) -> [f64; 3] {
     let len = libm::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
-    let s = radius / len;
+    let s = 1.0 / len;
     [p[0] * s, p[1] * s, p[2] * s]
 }
 
-fn spherical_uv(p: [f64; 3], radius: f64) -> [f64; 2] {
-    let u = 0.5 + libm::atan2(p[1], p[0]) / (2.0 * PI);
-    let nz = (p[2] / radius).clamp(-1.0, 1.0);
+fn spherical_uv(unit: [f64; 3]) -> [f64; 2] {
+    let u = 0.5 + libm::atan2(unit[1], unit[0]) / (2.0 * PI);
+    let nz = unit[2].clamp(-1.0, 1.0);
     let v = 0.5 + libm::asin(nz) / PI;
     [u.clamp(0.0, 1.0), v.clamp(0.0, 1.0)]
 }
@@ -894,7 +945,7 @@ fn primitive_ico_sphere(
         [-t, 0.0, 1.0],
     ]
     .into_iter()
-    .map(|p| normalize_to_radius(p, r))
+    .map(normalize_unit)
     .collect();
 
     let mut tris: Vec<[u32; 3]> = vec![
@@ -930,14 +981,11 @@ fn primitive_ico_sphere(
             }
             let pa = positions[a as usize];
             let pb = positions[b as usize];
-            let mid = normalize_to_radius(
-                [
-                    0.5 * (pa[0] + pb[0]),
-                    0.5 * (pa[1] + pb[1]),
-                    0.5 * (pa[2] + pb[2]),
-                ],
-                r,
-            );
+            let mid = normalize_unit([
+                0.5 * (pa[0] + pb[0]),
+                0.5 * (pa[1] + pb[1]),
+                0.5 * (pa[2] + pb[2]),
+            ]);
             let idx = positions.len() as u32;
             positions.push(mid);
             cache.insert(key, idx);
@@ -959,9 +1007,18 @@ fn primitive_ico_sphere(
     let mut uvs = Vec::with_capacity(tris.len() * 3);
     for [a, b, c] in tris {
         faces.push(vec![a, b, c]);
-        uvs.push(spherical_uv(positions[a as usize], r));
-        uvs.push(spherical_uv(positions[b as usize], r));
-        uvs.push(spherical_uv(positions[c as usize], r));
+        uvs.push(spherical_uv(positions[a as usize]));
+        uvs.push(spherical_uv(positions[b as usize]));
+        uvs.push(spherical_uv(positions[c as usize]));
+    }
+    for p in &mut positions {
+        *p = [p[0] * r, p[1] * r, p[2] * r];
+        if !p.iter().all(|v| v.is_finite()) {
+            return Err(invalid_param(
+                "/radius",
+                "radius produces non-finite vertex positions",
+            ));
+        }
     }
     let mesh = build_with_uvs(&positions, &faces, &uvs)?;
     commit_primitive(cx, input.mesh, mesh, input.translation)
@@ -1013,6 +1070,14 @@ fn primitive_torus(cx: &mut EditContext, input: PrimitiveTorus) -> Result<Primit
     )?;
     let maj = input.major_segments;
     let min = input.minor_segments;
+    let maj64 = u64::from(maj);
+    let min64 = u64::from(min);
+    check_mesh_counts(
+        maj64 * min64,
+        2 * maj64 * min64,
+        maj64 * min64,
+        4 * maj64 * min64,
+    )?;
     let big_r = input.major_radius;
     let small_r = input.minor_radius;
     let mut positions = Vec::with_capacity((maj * min) as usize);
@@ -1058,5 +1123,20 @@ mod tests {
         let err = check_translation([0.0, f64::INFINITY, 0.0]).unwrap_err();
         assert_eq!(err.code, Code::MeshInvalidParameter);
         assert_eq!(err.path, "/translation");
+    }
+
+    #[test]
+    fn check_mesh_counts_enforces_every_topology_limit() {
+        assert!(check_mesh_counts(10, 10, 10, 10).is_ok());
+        for args in [
+            (MAX_VERTICES as u64 + 1, 0, 0, 0),
+            (0, MAX_EDGES as u64 + 1, 0, 0),
+            (0, 0, MAX_FACES as u64 + 1, 0),
+            (0, 0, 0, MAX_CORNERS as u64 + 1),
+        ] {
+            let err = check_mesh_counts(args.0, args.1, args.2, args.3).unwrap_err();
+            assert_eq!(err.code, Code::MeshLimitExceeded);
+            assert_eq!(err.path, "/mesh");
+        }
     }
 }
