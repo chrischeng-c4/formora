@@ -257,6 +257,15 @@ fn run_example(operation: &Operation, index: usize) -> bool {
     }
     let before = workspace.stored(NEW);
     let output = workspace.formora(&arguments, example.input.to_string().as_bytes());
+    if name == "serve.run" {
+        assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
+        assert!(output.stdout.is_empty(), "{name}: {output:?}");
+        assert!(
+            workspace.stored(NEW) == before,
+            "{name} changed the project"
+        );
+        return true;
+    }
     let answer: Value = serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|error| panic!("{name}: {error}: {output:?}"));
     let code = answer["error"]["code"].as_str().unwrap_or_default();

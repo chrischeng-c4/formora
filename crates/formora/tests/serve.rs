@@ -15,8 +15,14 @@ struct TempProject {
 impl TempProject {
     fn new() -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "formora-serve-test-{}-{}",
+        // Keep path short so Unix socket paths stay well under macOS's 104-byte sun_path limit.
+        let base = if cfg!(unix) {
+            PathBuf::from("/tmp")
+        } else {
+            std::env::temp_dir()
+        };
+        let dir = base.join(format!(
+            "fm-srv-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -110,10 +116,7 @@ impl RunningServer {
     fn stop_with_signal(mut self, signal: &str) -> std::process::Output {
         let child = self.child.take().unwrap();
         let pid = child.id().to_string();
-        let status = Command::new("kill")
-            .args([signal, &pid])
-            .status()
-            .unwrap();
+        let status = Command::new("kill").args([signal, &pid]).status().unwrap();
         assert!(status.success(), "kill {signal} {pid} failed");
         child.wait_with_output().unwrap()
     }
@@ -250,15 +253,15 @@ fn serve_stdio_malformed_oversized_unknown_and_untrusted_requests() {
         "a".repeat(16 * 1024 * 1024 + 128)
     );
     let raw_lines = vec![
-        String::new(),                                                           // blank line ignored
-        "{not json".into(),                                                      // malformed JSON
+        String::new(),      // blank line ignored
+        "{not json".into(), // malformed JSON
         r#"{"id":1,"operation":"project.info","operation":"project.info"}"#.into(), // duplicate key
-        "[]".into(),                                                             // not an object
-        r#"{"id":2}"#.into(),                                                    // missing operation
-        r#"{"id":3,"operation":"project.info","unknown_field":1}"#.into(),       // unknown field
-        r#"{"id":4,"operation":"scene.creat"}"#.into(),                          // unknown op
-        r#"{"id":5,"operation":"serve.run"}"#.into(),                            // recursive serve
-        r#"{"id":6,"operation":"project.init"}"#.into(),                         // ProjectUse::New
+        "[]".into(),        // not an object
+        r#"{"id":2}"#.into(), // missing operation
+        r#"{"id":3,"operation":"project.info","unknown_field":1}"#.into(), // unknown field
+        r#"{"id":4,"operation":"scene.creat"}"#.into(), // unknown op
+        r#"{"id":5,"operation":"serve.run"}"#.into(), // recursive serve
+        r#"{"id":6,"operation":"project.init"}"#.into(), // ProjectUse::New
         r#"{"id":7,"operation":"project.info","expect_revision":"bad"}"#.into(), // invalid expect_revision
         r#"{"id":8,"operation":"project.info","dry_run":"yes"}"#.into(),         // invalid dry_run
         oversized,                                                               // > 16 MiB
@@ -313,10 +316,28 @@ fn serve_stdio_malformed_oversized_unknown_and_untrusted_requests() {
 fn dry_run_invalid_threads_and_startup_expect_revision_rejected() {
     let temp = TempProject::new();
     for (args, expected_code) in [
-        (vec!["serve", "--project", temp.project_str(), "--dry-run"], "input.unsupported"),
-        (vec!["serve", "--project", temp.project_str(), "--threads", "0"], "input.invalid"),
-        (vec!["serve", "--project", temp.project_str(), "--threads", "33"], "input.invalid"),
-        (vec!["serve", "--project", temp.project_str(), "--expect-revision", "5"], "revision.conflict"),
+        (
+            vec!["serve", "--project", temp.project_str(), "--dry-run"],
+            "input.unsupported",
+        ),
+        (
+            vec!["serve", "--project", temp.project_str(), "--threads", "0"],
+            "input.invalid",
+        ),
+        (
+            vec!["serve", "--project", temp.project_str(), "--threads", "33"],
+            "input.invalid",
+        ),
+        (
+            vec![
+                "serve",
+                "--project",
+                temp.project_str(),
+                "--expect-revision",
+                "5",
+            ],
+            "revision.conflict",
+        ),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_formora"))
             .args(&args)
@@ -359,7 +380,10 @@ fn serve_unix_socket_permissions_0600_and_graceful_shutdown() {
         assert_eq!(body["ok"], true, "{body}");
         assert_eq!(body["operation"], "serve.run");
         assert!(body["result"]["requests"].as_u64().unwrap() >= 1);
-        assert!(!sock.exists(), "socket file should be removed on clean shutdown");
+        assert!(
+            !sock.exists(),
+            "socket file should be removed on clean shutdown"
+        );
     }
 }
 
@@ -403,7 +427,10 @@ fn serve_unix_socket_address_in_use_and_stale_socket_cleanup() {
     assert!(stale.exists());
     let server2 = RunningServer::start(&temp.project, stale.clone(), &[]);
     let mut client = server2.connect();
-    assert_eq!(client.call(&json!({"id": 1, "operation": "project.info"}))["ok"], true);
+    assert_eq!(
+        client.call(&json!({"id": 1, "operation": "project.info"}))["ok"],
+        true
+    );
 }
 
 #[cfg(unix)]
@@ -542,7 +569,10 @@ fn thousand_queries_during_continuous_writes_see_consistent_revisions() {
         }
         done.store(true, Ordering::Release);
         let written = writer_handle.join().unwrap();
-        assert!(written > 0, "writer should have committed at least one edit");
+        assert!(
+            written > 0,
+            "writer should have committed at least one edit"
+        );
     });
 }
 
@@ -620,7 +650,10 @@ fn same_connection_query_after_edit_sees_edit_result() {
     let query_resp = responses.iter().find(|r| r["id"] == "query").unwrap();
     assert_eq!(edit_resp["ok"], true, "{edit_resp}");
     assert_eq!(edit_resp["revision"], 1);
-    assert_eq!(query_resp["ok"], true, "query after edit failed: {query_resp}");
+    assert_eq!(
+        query_resp["ok"], true,
+        "query after edit failed: {query_resp}"
+    );
     assert_eq!(query_resp["revision"], 1);
 }
 
@@ -631,11 +664,14 @@ fn seventeenth_connection_gets_serve_busy_without_stopping_server() {
     let sock = temp.socket_path("busy-conn.sock");
     let server = RunningServer::start(&temp.project, sock, &[]);
 
-    let mut clients: Vec<UnixClient> = (0..16).map(|_| server.connect()).collect();
-    // Make sure all 16 connections are accepted by running a quick query on each.
-    for (i, c) in clients.iter_mut().enumerate() {
+    // Let the readiness probe connection finish closing before filling all 16 slots.
+    std::thread::sleep(Duration::from_millis(50));
+    let mut clients = Vec::with_capacity(16);
+    for i in 0..16 {
+        let mut c = server.connect();
         let resp = c.call(&json!({"id": i, "operation": "project.info"}));
         assert_eq!(resp["ok"], true, "{resp}");
+        clients.push(c);
     }
 
     // 17th connection receives serve.busy.

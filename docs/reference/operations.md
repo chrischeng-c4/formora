@@ -50,6 +50,7 @@
 | [`scene.reparent`](#scenereparent) | edit | Move an entity below another parent, or make it a root |
 | [`scene.set_active_camera`](#sceneset_active_camera) | edit | Choose the camera that images use |
 | [`scene.set_transform`](#sceneset_transform) | edit | Move, turn or scale an entity |
+| [`serve.run`](#serverun) | external | Serve JSON-line requests for a project over stdio or a Unix socket |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 
 ## Aliases
@@ -61,6 +62,7 @@ A shorter command for an operation.
 | `batch` | `batch.run` |
 | `query` | `scene.query` |
 | `redo` | `history.redo` |
+| `serve` | `serve.run` |
 | `undo` | `history.undo` |
 
 ## Operations
@@ -1018,6 +1020,25 @@ formora ops run scene.create --project room.formora --input '{"id":"box","kind":
 formora ops run scene.set_transform --project room.formora --input '{"id":"box","rotation_euler_degrees":[0,0,90],"translation":[0,0,1.5]}'
 ```
 
+### serve.run
+
+Serve JSON-line requests for a project over stdio or a Unix socket.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `socket` | string | - | Path of a Unix domain socket to listen on, created with permissions 0600. Without it, uses stdio. |
+| `threads` | integer | `4` | Number of worker threads for parallel queries, from 1 to 32. The default is 4. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `requests` | integer | Total requests handled before shutdown. |
+
+```sh
+formora ops run serve.run --project room.formora --input '{}'
+```
+
 ### usd.export
 
 Write the scene or some entities as a USD ASCII file (.usda).
@@ -1129,6 +1150,8 @@ formora ops run usd.export --project room.formora --input '{"ids":["box"],"outpu
 | `scene.parent_cycle` | The new parent is the entity or below it. |
 | `scene.unrepresentable_transform` | No translation, rotation and scale keep the world placement. |
 | `schema.unsupported_version` | The project has a schema version that this program cannot read. |
+| `serve.address_in_use` | The socket path is already in use. |
+| `serve.busy` | The server has reached its connection or in-flight request limit. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |
 | `usd.invalid_request` | The list of entities is empty. |

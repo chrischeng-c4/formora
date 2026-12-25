@@ -44,6 +44,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     }
     for operation in [
         crate::batch::operation(),
+        crate::serve::operation(),
         Operation::query("ops.list", "List or search the operations", list)
             .without_project()
             .example(json!({"domain": "scene", "search": "parent"})),
