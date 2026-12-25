@@ -258,7 +258,7 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
         if declared_len as u64 > MAX_FILE_BYTES {
             return Err(invalid(format!("buffer {bi} exceeds 1 GiB limit")));
         }
-        let data = match buf.get("uri").and_then(Value::as_str) {
+        let mut data = match buf.get("uri").and_then(Value::as_str) {
             Some(uri) if uri.starts_with("data:") => decode_data_uri(uri)?,
             Some(uri) => {
                 let target = contain_path(base_dir, uri, "/file")?;
@@ -280,6 +280,7 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                 data.len()
             )));
         }
+        data.truncate(declared_len);
         buffers.push(data);
     }
 
@@ -631,6 +632,19 @@ fn parse_node_trs(node: &Value, index: usize) -> Result<NodeTrs, Error> {
             m[i] = val;
         }
         let mat = DMat4::from_cols_array(&m);
+        let det = mat.determinant();
+        let col_lens_ok = [
+            mat.x_axis.truncate(),
+            mat.y_axis.truncate(),
+            mat.z_axis.truncate(),
+        ]
+        .iter()
+        .all(|v| v.length_squared().is_finite() && v.length_squared() > 1e-24);
+        if !det.is_finite() || det.abs() <= 1e-12 || !col_lens_ok {
+            return Err(invalid(format!(
+                "node {index} matrix is singular or degenerate"
+            )));
+        }
         let (s, q, t) = mat.to_scale_rotation_translation();
         if !s.is_finite() || !q.is_finite() || !t.is_finite() {
             return Err(invalid(format!("node {index} matrix cannot be decomposed")));
@@ -1557,5 +1571,145 @@ mod tests {
         )
         .unwrap();
         assert_eq!(zq.nodes[0].rotation, [0.0, 0.0, 0.0, 1.0]);
+
+        // Cover base64 '+' and '/', read_f64_array short fallback, missing POSITION, OOB index,
+        // accessor count limit, vec_f64 non-normalized/bad/NaN, bad index type, and empty mesh write.
+        assert_eq!(decode_data_uri("data:a;base64,+/==").unwrap(), vec![0xfb]);
+        assert_eq!(read_f64_array::<3>(Some(&json!([1.0])), [9.0; 3]), [9.0; 3]);
+        assert!(
+            parse(
+                p,
+                &make_glb(
+                    &json!({"meshes": [{"primitives": [{"attributes": {}}]}]}),
+                    &[]
+                ),
+                Format::Glb
+            )
+            .is_err()
+        );
+        let mut oob_buf = vec![0u8; 48];
+        oob_buf[36..40].copy_from_slice(&9u32.to_le_bytes());
+        let oob_doc = json!({
+            "buffers": [{"byteLength": oob_buf.len()}],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                {"buffer": 0, "byteOffset": 36, "byteLength": 12}
+            ],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 1, "componentType": 5125, "count": 3, "type": "SCALAR"}
+            ],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}]
+        });
+        assert!(parse(p, &make_glb(&oob_doc, &oob_buf), Format::Glb).is_err());
+        let huge_count = json!({
+            "buffers": [{"byteLength": 0}],
+            "bufferViews": [{"buffer": 0, "byteLength": 0}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 40_000_000, "type": "VEC3"}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}]
+        });
+        assert!(parse(p, &make_glb(&huge_count, &[]), Format::Glb).is_err());
+        let acc_u8 = Accessor {
+            data: &[5, 6],
+            count: 1,
+            stride: 2,
+            component_type: 5121,
+            components: 2,
+            normalized: false,
+        };
+        assert_eq!(acc_u8.vec_f64::<2>("U").unwrap(), vec![[5.0, 6.0]]);
+        assert!(acc_u8.vec_f64::<3>("U").is_err());
+        let acc_u16 = Accessor {
+            data: &[7, 0, 8, 0],
+            count: 1,
+            stride: 4,
+            component_type: 5123,
+            components: 2,
+            normalized: false,
+        };
+        assert_eq!(acc_u16.vec_f64::<2>("U").unwrap(), vec![[7.0, 8.0]]);
+        let acc_bad = Accessor {
+            data: &[0; 4],
+            count: 1,
+            stride: 4,
+            component_type: 9999,
+            components: 1,
+            normalized: false,
+        };
+        assert!(acc_bad.vec_f64::<1>("B").is_err());
+        let nan_bytes = f32::NAN.to_le_bytes();
+        let acc_nan = Accessor {
+            data: &nan_bytes,
+            count: 1,
+            stride: 4,
+            component_type: 5126,
+            components: 1,
+            normalized: false,
+        };
+        assert!(acc_nan.vec_f64::<1>("N").is_err());
+        let acc_f32_idx = Accessor {
+            data: &[0; 4],
+            count: 1,
+            stride: 4,
+            component_type: 5126,
+            components: 1,
+            normalized: false,
+        };
+        assert!(acc_f32_idx.indices().is_err());
+        let mut empty_scene = IoScene {
+            meshes: vec![IoMesh::default()],
+            ..IoScene::default()
+        };
+        assert!(write_glb(&mut empty_scene).is_ok());
+
+        // Non-normalized i8 / i16 accessors, embedded image without URI, missing local .bin, singular matrix.
+        let acc_i8 = Accessor {
+            data: &[255],
+            count: 1,
+            stride: 1,
+            component_type: 5120,
+            components: 1,
+            normalized: false,
+        };
+        assert_eq!(acc_i8.vec_f64::<1>("I8").unwrap(), vec![[-1.0]]);
+        let acc_i16 = Accessor {
+            data: &[0xfe, 0xff],
+            count: 1,
+            stride: 2,
+            component_type: 5122,
+            components: 1,
+            normalized: false,
+        };
+        assert_eq!(acc_i16.vec_f64::<1>("I16").unwrap(), vec![[-2.0]]);
+        let img_no_uri = json!({"asset": {"version": "2.0"}, "images": [{"name": "emb"}]});
+        assert_eq!(
+            parse(p, &make_glb(&img_no_uri, &[]), Format::Glb)
+                .unwrap()
+                .loss_report
+                .len(),
+            1
+        );
+        let miss_bin = json!({"asset": {"version": "2.0"}, "buffers": [{"uri": "absent_local.bin", "byteLength": 4}]});
+        assert!(
+            parse(
+                Path::new("./t.gltf"),
+                &serde_json::to_vec(&miss_bin).unwrap(),
+                Format::Gltf
+            )
+            .is_err()
+        );
+        let zero_mat = json!({"nodes": [{"matrix": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1]}]});
+        assert!(parse(p, &make_glb(&zero_mat, &[]), Format::Glb).is_err());
+        assert!(
+            parse(
+                p,
+                &make_glb(
+                    &json!({"asset": {"version": "2.0"}, "extensionsUsed": [123]}),
+                    &[]
+                ),
+                Format::Glb
+            )
+            .is_ok()
+        );
     }
 }

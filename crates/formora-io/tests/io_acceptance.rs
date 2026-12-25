@@ -1160,7 +1160,11 @@ fn review_268_ply_rejects_zero_byte_rows_huge_unknown_element_and_bad_list_lengt
     )
     .unwrap();
     let err = registry
-        .run("io.inspect", json!({"file": zero_row_verts.to_str().unwrap()}), None)
+        .run(
+            "io.inspect",
+            json!({"file": zero_row_verts.to_str().unwrap()}),
+            None,
+        )
         .unwrap_err();
     assert_eq!(err.code, Code::IoInvalidFile);
 
@@ -1171,7 +1175,11 @@ fn review_268_ply_rejects_zero_byte_rows_huge_unknown_element_and_bad_list_lengt
     )
     .unwrap();
     let err = registry
-        .run("io.inspect", json!({"file": bogus_elem.to_str().unwrap()}), None)
+        .run(
+            "io.inspect",
+            json!({"file": bogus_elem.to_str().unwrap()}),
+            None,
+        )
         .unwrap_err();
     assert_eq!(err.code, Code::IoInvalidFile);
 
@@ -1181,7 +1189,11 @@ fn review_268_ply_rejects_zero_byte_rows_huge_unknown_element_and_bad_list_lengt
     bytes.extend_from_slice(&(-1.0f32).to_le_bytes());
     fs::write(&neg_list, bytes).unwrap();
     let err = registry
-        .run("io.inspect", json!({"file": neg_list.to_str().unwrap()}), None)
+        .run(
+            "io.inspect",
+            json!({"file": neg_list.to_str().unwrap()}),
+            None,
+        )
         .unwrap_err();
     assert_eq!(err.code, Code::IoInvalidFile);
 }
@@ -1204,7 +1216,11 @@ fn review_268_gltf_rejects_singular_matrix_and_truncates_buffer_to_declared_len(
     )
     .unwrap();
     let err = registry
-        .run("io.inspect", json!({"file": singular.to_str().unwrap()}), None)
+        .run(
+            "io.inspect",
+            json!({"file": singular.to_str().unwrap()}),
+            None,
+        )
         .unwrap_err();
     assert_eq!(err.code, Code::IoInvalidFile);
 
@@ -1234,7 +1250,11 @@ fn review_268_gltf_rejects_singular_matrix_and_truncates_buffer_to_declared_len(
     glb.extend_from_slice(&bin);
     fs::write(&trailing, glb).unwrap();
     let err = registry
-        .run("io.inspect", json!({"file": trailing.to_str().unwrap()}), None)
+        .run(
+            "io.inspect",
+            json!({"file": trailing.to_str().unwrap()}),
+            None,
+        )
         .unwrap_err();
     assert_eq!(err.code, Code::IoInvalidFile);
 }
@@ -1273,7 +1293,13 @@ fn review_268_export_preserves_bare_uv_layer_and_transform_delta() {
         "scene.create",
         json!({"id": "tri_obj", "kind": "mesh", "mesh": "tri", "translation": [1.0, 0.0, 0.0]}),
     );
-    scene.entities.get_mut("tri_obj").unwrap().transform.delta.translation = [0.0, 5.0, 0.0];
+    scene
+        .entities
+        .get_mut("tri_obj")
+        .unwrap()
+        .transform
+        .delta
+        .translation = [0.0, 5.0, 0.0];
 
     let obj = dir.path("bare_uv.obj");
     run_external(
@@ -1283,8 +1309,14 @@ fn review_268_export_preserves_bare_uv_layer_and_transform_delta() {
         json!({"output": obj.to_str().unwrap(), "format": "obj"}),
     );
     let text = fs::read_to_string(&obj).unwrap();
-    assert!(text.contains("vt 0.1 0.2"), "expected bare uv exported: {text}");
-    assert!(text.contains("v 1 5 0"), "expected transform delta folded: {text}");
+    assert!(
+        text.contains("vt 0.1 0.2"),
+        "expected bare uv exported: {text}"
+    );
+    assert!(
+        text.contains("v 1 5 0"),
+        "expected transform delta folded: {text}"
+    );
 }
 
 // Regression #4 (review #268): ensure_writable must reject dangling symlinks and directories.

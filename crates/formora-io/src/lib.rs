@@ -609,16 +609,28 @@ pub(crate) fn contain_path(
 }
 
 pub(crate) fn ensure_writable(path: &Path, overwrite: bool, err_path: &str) -> Result<(), Error> {
-    if path.exists() && !overwrite {
-        return Err(Error::new(
-            Code::IoOutputExists,
-            err_path,
-            format!(
-                "output file {} already exists",
-                quoted(&path.to_string_lossy())
-            ),
-        )
-        .hint("pass --overwrite true to replace it"));
+    if let Ok(meta) = path.symlink_metadata() {
+        if meta.is_dir() || path.is_dir() {
+            return Err(Error::new(
+                Code::IoInvalidFile,
+                err_path,
+                format!(
+                    "output path {} is a directory",
+                    quoted(&path.to_string_lossy())
+                ),
+            ));
+        }
+        if !overwrite {
+            return Err(Error::new(
+                Code::IoOutputExists,
+                err_path,
+                format!(
+                    "output file {} already exists",
+                    quoted(&path.to_string_lossy())
+                ),
+            )
+            .hint("pass --overwrite true to replace it"));
+        }
     }
     Ok(())
 }
@@ -879,7 +891,11 @@ fn handle_to_io_mesh(
     let layers = mesh.layers();
     let uv_layer_name = layers
         .iter()
-        .find(|l| l.name == "uv:uv" && l.domain == Domain::Corner && l.kind == AttributeType::Vec2)
+        .find(|l| {
+            (l.name == "uv:uv" || l.name == "uv")
+                && l.domain == Domain::Corner
+                && l.kind == AttributeType::Vec2
+        })
         .or_else(|| {
             layers.iter().find(|l| {
                 l.name.starts_with("uv:")
@@ -1232,20 +1248,31 @@ fn scene_to_io(scene: &Scene, ids: Option<&[String]>) -> Result<IoScene, Error> 
             }
         };
 
-        let quat = entity
-            .transform
-            .rotation
-            .quaternion()
-            .normalize()
-            .to_array();
+        let local_mat = formora_core::transforms::local_matrix(&entity.transform)
+            .map_err(|e| Error::new(Code::SceneInvalid, "", e.0))?;
+        let (scale, quat, translation) = if local_mat.determinant().abs() > 1e-12 {
+            let (s, q, t) = local_mat.to_scale_rotation_translation();
+            (s.to_array(), q.normalize().to_array(), t.to_array())
+        } else {
+            (
+                entity.transform.scale,
+                entity
+                    .transform
+                    .rotation
+                    .quaternion()
+                    .normalize()
+                    .to_array(),
+                entity.transform.translation,
+            )
+        };
         let node_idx = io.nodes.len();
         io.nodes.push(IoNode {
             name: id.clone(),
             parent: None,
             mesh: mesh_idx,
-            translation: entity.transform.translation,
+            translation,
             rotation: quat,
-            scale: entity.transform.scale,
+            scale,
         });
         node_index_by_id.insert(id.clone(), node_idx);
     }
@@ -1729,5 +1756,173 @@ mod tests {
         assert_eq!(normalize_vec3([1e200, 0.0, 0.0]), [1.0, 0.0, 0.0]);
         assert_eq!(normalize_vec3([0.0, -1e-200, 0.0]), [0.0, -1.0, 0.0]);
         assert_eq!(normalize_vec3([f64::NAN, 0.0, 0.0]), [0.0, 0.0, 0.0]);
+        assert_eq!(resolve_up_axis(Format::Glb, UpAxisArg::Z), UpAxis::Z);
+        assert_eq!(sanitize_id(&"a".repeat(120), "fb").len(), 96);
+
+        // Plane entity with material exercises scene_to_io plane material assignment.
+        let mut s_plane = Scene::default();
+        s_plane.materials.insert(
+            "pm".into(),
+            Material {
+                base_color: [1.0, 0.5, 0.25, 1.0],
+                roughness: 0.5,
+                metallic: 0.0,
+            },
+        );
+        s_plane.entities.insert(
+            "pl".into(),
+            Entity {
+                name: "pl".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Plane { size: [2.0, 2.0] },
+                    material: Some("pm".into()),
+                },
+            },
+        );
+        let io_pl = scene_to_io(&s_plane, None).unwrap();
+        assert!(io_pl.meshes[0].face_materials.is_some());
+
+        // io_to_scene normalizes all non-finite translation axes cleanly.
+        let mut dst2 = Scene::default();
+        let io_nan = IoScene {
+            nodes: vec![IoNode {
+                name: "nan_node".into(),
+                parent: None,
+                mesh: None,
+                translation: [f64::NAN, f64::INFINITY, f64::NEG_INFINITY],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0, 1.0, 1.0],
+            }],
+            ..IoScene::default()
+        };
+        let r2 = io_to_scene(&mut dst2, &io_nan, None, "/file").unwrap();
+        assert_eq!(
+            dst2.entities[&r2.entities[0]].transform.translation,
+            [0.0, 0.0, 0.0]
+        );
+
+        // Flat (zero-determinant) entity exercises scene_to_io singular fallback & io_to_scene Z scale fallback.
+        let mut flat_scene = Scene::default();
+        flat_scene.entities.insert(
+            "flat".into(),
+            Entity {
+                name: "flat".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [1.0, 2.0, 3.0],
+                    rotation: TransformRotation::Quaternion([0.0, 0.0, 0.0, 1.0]),
+                    scale: [1.0, 1.0, 0.0],
+                    ..Transform::default()
+                },
+                content: EntityKind::Empty,
+            },
+        );
+        let io_flat = scene_to_io(&flat_scene, None).unwrap();
+        assert_eq!(io_flat.nodes[0].scale, [1.0, 1.0, 0.0]);
+        let mut dst3 = Scene::default();
+        let r3 = io_to_scene(&mut dst3, &io_flat, None, "/file").unwrap();
+        assert_eq!(
+            dst3.entities[&r3.entities[0]].transform.scale,
+            [1.0, 1.0, 1.0]
+        );
+
+        // Cover io_mesh_to_handle limit check (small inline helper? test io_mesh_to_handle with
+        // invalid material slot, partial corner arrays, and handle_to_io_mesh with unmapped slot)
+        // plus read_file_bounded_with_limit(0) and contain_path symlink-to-directory error.
+        let mut partial = IoMesh {
+            name: "p".into(),
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            faces: vec![vec![0, 1, 2]],
+            corner_uvs: Some(vec![]),
+            corner_normals: Some(vec![]),
+            corner_colors: Some(vec![]),
+            face_materials: Some(vec![Some(99)]),
+        };
+        let (ph, fc) = io_mesh_to_handle(&partial, &[], "/file").unwrap();
+        assert_eq!(fc, 1);
+        assert!(
+            handle_to_io_mesh("p", &ph, None, &BTreeMap::new())
+                .unwrap()
+                .face_materials
+                .is_none()
+        );
+        partial.corner_uvs = Some(vec![vec![[f64::NAN, 0.0]]]);
+        partial.corner_colors = Some(vec![vec![[f64::NAN, 0.0, 0.0, 1.0]]]);
+        assert!(io_mesh_to_handle(&partial, &[], "/file").is_ok());
+
+        // Test contain_path with absolute path after Windows-style backslash prefix and long name truncation.
+        assert!(contain_path(Path::new("."), "\\abs\\x.bin", "/file").is_err());
+        assert_eq!(unique_id(&"k".repeat(140), &mut BTreeSet::new()).len(), 120);
+        let mut u_set = BTreeSet::new();
+        assert_eq!(unique_id("dup", &mut u_set), "dup");
+        assert_eq!(unique_id("dup", &mut u_set), "dup_2");
+
+        // Test ensure_writable on existing file with overwrite=false and overwrite=true.
+        let tmp_w = std::env::temp_dir().join(format!("formora-io-ew-{}", std::process::id()));
+        fs::write(&tmp_w, b"x").unwrap();
+        assert!(ensure_writable(&tmp_w, false, "/output").is_err());
+        assert!(ensure_writable(&tmp_w, true, "/output").is_ok());
+        let _ = fs::remove_file(&tmp_w);
+
+        // Cover scene_to_io parent/child linking + transform_scene Z->Y->Z + handle_to_io_mesh empty material_slot.
+        let mut s_hier = Scene::default();
+        s_hier.entities.insert(
+            "p".into(),
+            Entity {
+                name: "p".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        );
+        s_hier.entities.insert(
+            "c".into(),
+            Entity {
+                name: "c".into(),
+                parent: Some("p".into()),
+                transform: Transform {
+                    translation: [1.0, 2.0, 3.0],
+                    rotation: TransformRotation::Quaternion([0.0, 0.0, 0.0, 1.0]),
+                    scale: [2.0, 3.0, 4.0],
+                    ..Transform::default()
+                },
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Cube {
+                        size: [1.0, 1.0, 1.0],
+                    },
+                    material: None,
+                },
+            },
+        );
+        let mut io_h = scene_to_io(&s_hier, Some(&["p".into()])).unwrap();
+        assert_eq!(io_h.nodes.len(), 2);
+        transform_scene(&mut io_h, UpAxis::Z, UpAxis::Y, 2.0);
+        let c_idx = io_h.nodes.iter().position(|n| n.name == "c").unwrap();
+        assert_eq!(io_h.nodes[c_idx].translation, [2.0, 6.0, -4.0]);
+        assert_eq!(io_h.nodes[c_idx].scale, [2.0, 4.0, 3.0]);
+        transform_scene(&mut io_h, UpAxis::Y, UpAxis::Z, 0.5);
+        assert_eq!(io_h.nodes[c_idx].translation, [1.0, 2.0, 3.0]);
+        assert_eq!(io_h.nodes[c_idx].scale, [2.0, 3.0, 4.0]);
+        assert!(format_check_args());
+    }
+
+    fn format_check_args() -> bool {
+        let mut empty = IoMesh {
+            name: "e".into(),
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            faces: vec![vec![0, 1, 2]],
+            ..IoMesh::default()
+        };
+        let _ = empty.corner_normals.insert(vec![vec![[0.0, 0.0, 1.0]; 3]]);
+        let (h, _) = io_mesh_to_handle(&empty, &[], "/file").unwrap();
+        assert!(
+            handle_to_io_mesh("e", &h, None, &BTreeMap::new())
+                .unwrap()
+                .corner_normals
+                .is_some()
+        );
+        true
     }
 }

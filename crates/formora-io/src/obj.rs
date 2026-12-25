@@ -551,7 +551,11 @@ mod tests {
         // Empty object/usemtl names and MTL with local map_Kd metadata.
         let tmp = std::env::temp_dir().join(format!("formora-obj-cov-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&tmp);
-        std::fs::write(tmp.join("m.mtl"), "newmtl a\nKd 1 0 0\nmap_Kd tex.png\n").unwrap();
+        std::fs::write(
+            tmp.join("m.mtl"),
+            "# mtl\n\nnewmtl a\nKd 1 0 0\nNs 10\nmap_Kd tex.png\n",
+        )
+        .unwrap();
         let s = parse(
             &tmp.join("x.obj"),
             b"mtllib m.mtl\no\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl\nf 1 2 3\n",
@@ -573,5 +577,35 @@ mod tests {
         assert!(parse(p, b"v 0 0 0\nf 1//99 1 1\n").is_err());
         assert!(parse(p, b"v 0 0 0\nf 1/99 1 1\n").is_err());
         assert!(parse(p, b"v 0 0 0\nvt 0 0\nvn 0 0 1\nf 1/1/1 1/1/1 1/1/1\n").is_ok());
+
+        // Comments, blank lines, empty object, unknown command, and export with normals only (v//vn).
+        let s = parse(
+            p,
+            b"# hi\n\ns off\no empty\no full\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+        )
+        .unwrap();
+        assert_eq!(s.meshes.len(), 1);
+        let mut vn_only = IoScene {
+            nodes: vec![IoNode {
+                name: "n".into(),
+                parent: None,
+                mesh: Some(0),
+                translation: [0.0; 3],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0; 3],
+            }],
+            meshes: vec![IoMesh {
+                name: "m".into(),
+                positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                faces: vec![vec![0, 1, 2]],
+                corner_uvs: None,
+                corner_normals: Some(vec![vec![[0.0, 0.0, 1.0]; 3]]),
+                corner_colors: None,
+                face_materials: None,
+            }],
+            ..IoScene::default()
+        };
+        let (out, _, _) = write(&mut vn_only, "unused.mtl").unwrap();
+        assert!(String::from_utf8(out).unwrap().contains("1//1"));
     }
 }

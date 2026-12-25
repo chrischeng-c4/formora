@@ -109,6 +109,38 @@ struct Element {
     props: Vec<Property>,
 }
 
+fn elem_min_row_bytes(elem: &Element) -> usize {
+    elem.props
+        .iter()
+        .map(|p| match p.kind {
+            PropKind::Scalar(s) => s.byte_size(),
+            PropKind::List(c, _) => c.byte_size(),
+        })
+        .sum()
+}
+
+fn check_non_neg_int(val: f64, what: &str) -> Result<usize, Error> {
+    if !val.is_finite() || val < 0.0 || val.fract() != 0.0 || val > usize::MAX as f64 {
+        return Err(invalid(format!("{what} must be a non-negative integer")));
+    }
+    Ok(val as usize)
+}
+
+fn check_binary_elem_bytes(elem: &Element, remaining: usize, label: &str) -> Result<(), Error> {
+    let row_bytes = elem_min_row_bytes(elem);
+    if row_bytes == 0 && elem.count > 0 {
+        return Err(invalid(format!("PLY {label} element has zero-byte rows")));
+    }
+    let min_needed = elem
+        .count
+        .checked_mul(row_bytes)
+        .ok_or_else(|| invalid(format!("PLY {label} byte count overflow")))?;
+    if min_needed > remaining {
+        return Err(invalid(format!("PLY binary {label} data truncated")));
+    }
+    Ok(())
+}
+
 pub(crate) fn parse(bytes: &[u8]) -> Result<IoScene, Error> {
     let header_end_mark = b"end_header";
     let mut header_end = None;
@@ -238,21 +270,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<IoScene, Error> {
             let mut off = 0usize;
             for elem in &elements {
                 if elem.name == "vertex" {
-                    let row_bytes: usize = elem
-                        .props
-                        .iter()
-                        .map(|p| match p.kind {
-                            PropKind::Scalar(s) => s.byte_size(),
-                            PropKind::List(c, _) => c.byte_size(),
-                        })
-                        .sum();
-                    let min_needed = elem
-                        .count
-                        .checked_mul(row_bytes)
-                        .ok_or_else(|| invalid("PLY vertex byte count overflow"))?;
-                    if min_needed > body.len().saturating_sub(off) {
-                        return Err(invalid("PLY binary vertex data truncated"));
-                    }
+                    check_binary_elem_bytes(elem, body.len().saturating_sub(off), "vertex")?;
                     positions.reserve(elem.count);
                     let prop_names: Vec<_> = elem.props.iter().map(|p| p.name.as_str()).collect();
                     has_vn = prop_names.contains(&"nx")
@@ -283,7 +301,10 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<IoScene, Error> {
                                     );
                                 }
                                 PropKind::List(c, it) => {
-                                    let len = c.read_le(body, &mut off)? as usize;
+                                    let len = check_non_neg_int(
+                                        c.read_le(body, &mut off)?,
+                                        "PLY list length",
+                                    )?;
                                     let skip = len
                                         .checked_mul(it.byte_size())
                                         .ok_or_else(|| invalid("PLY list overflow"))?;
@@ -306,17 +327,17 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<IoScene, Error> {
                         }
                     }
                 } else if elem.name == "face" {
-                    let min_needed = elem.count;
-                    if min_needed > body.len().saturating_sub(off) {
-                        return Err(invalid("PLY binary face data truncated"));
-                    }
+                    check_binary_elem_bytes(elem, body.len().saturating_sub(off), "face")?;
                     faces.reserve(elem.count);
                     for _ in 0..elem.count {
                         let mut face_idx = None;
                         for prop in &elem.props {
                             match &prop.kind {
                                 PropKind::List(c, it) => {
-                                    let len = c.read_le(body, &mut off)? as usize;
+                                    let len = check_non_neg_int(
+                                        c.read_le(body, &mut off)?,
+                                        "PLY face list length",
+                                    )?;
                                     if len > MAX_FACE_CORNERS
                                         || len.saturating_mul(it.byte_size())
                                             > body.len().saturating_sub(off)
@@ -325,8 +346,11 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<IoScene, Error> {
                                     }
                                     let mut list = Vec::with_capacity(len);
                                     for _ in 0..len {
-                                        let v = it.read_le(body, &mut off)?;
-                                        if v < 0.0 || v as usize >= positions.len() {
+                                        let v = check_non_neg_int(
+                                            it.read_le(body, &mut off)?,
+                                            "PLY face vertex index",
+                                        )?;
+                                        if v >= positions.len() {
                                             return Err(invalid(
                                                 "PLY face vertex index out of bounds",
                                             ));
@@ -351,6 +375,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<IoScene, Error> {
                         }
                     }
                 } else {
+                    check_binary_elem_bytes(elem, body.len().saturating_sub(off), &elem.name)?;
                     for _ in 0..elem.count {
                         for prop in &elem.props {
                             match &prop.kind {
@@ -358,7 +383,10 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<IoScene, Error> {
                                     let _ = sc.read_le(body, &mut off)?;
                                 }
                                 PropKind::List(c, it) => {
-                                    let len = c.read_le(body, &mut off)? as usize;
+                                    let len = check_non_neg_int(
+                                        c.read_le(body, &mut off)?,
+                                        "PLY list length",
+                                    )?;
                                     let skip = len
                                         .checked_mul(it.byte_size())
                                         .ok_or_else(|| invalid("PLY list overflow"))?;
@@ -940,5 +968,79 @@ mod tests {
                 .is_err()
         );
         assert!(parse(b"ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nelement face 1\nproperty list uchar int other\nend_header\n0\n3 0 0 0\n").is_ok());
+
+        // Non-finite binary scalar, unknown list item scalar, obj_info header line, truncated binary face list.
+        let mut nan_bin = b"ply\nformat binary_little_endian 1.0\nobj_info test\nelement vertex 1\nproperty float x\nend_header\n".to_vec();
+        nan_bin.extend_from_slice(&f32::NAN.to_le_bytes());
+        assert!(parse(&nan_bin).is_err());
+        assert!(parse(b"ply\nformat ascii 1.0\nelement face 1\nproperty list uchar bogus vi\nend_header\n").is_err());
+        let mut trunc_list = b"ply\nformat binary_little_endian 1.0\nelement vertex 0\nproperty float x\nelement face 1\nproperty list uchar uint vertex_indices\nend_header\n".to_vec();
+        trunc_list.push(255);
+        assert!(parse(&trunc_list).is_err());
+        assert!(check_non_neg_int(-1.0, "x").is_err());
+        assert!(check_non_neg_int(1.5, "x").is_err());
+        assert!(
+            check_binary_elem_bytes(
+                &Element {
+                    name: "e".into(),
+                    count: 1,
+                    props: vec![]
+                },
+                0,
+                "e"
+            )
+            .is_err()
+        );
+        // Binary list with overflowed skip count on vertex & unknown element.
+        let mut bad_vlist = b"ply\nformat binary_little_endian 1.0\nelement vertex 1\nproperty list float uchar p\nend_header\n".to_vec();
+        bad_vlist.extend_from_slice(&(-1.0f32).to_le_bytes());
+        assert!(parse(&bad_vlist).is_err());
+        let mut bad_elist = b"ply\nformat binary_little_endian 1.0\nelement extra 1\nproperty list float uchar p\nend_header\n".to_vec();
+        bad_elist.extend_from_slice(&(-1.0f32).to_le_bytes());
+        assert!(parse(&bad_elist).is_err());
+        let mut bad_fidx = b"ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar float vertex_indices\nend_header\n".to_vec();
+        bad_fidx.extend_from_slice(&[0u8; 36]);
+        bad_fidx.push(3);
+        bad_fidx.extend_from_slice(&(-1.0f32).to_le_bytes());
+        bad_fidx.extend_from_slice(&[0u8; 8]);
+        assert!(parse(&bad_fidx).is_err());
+
+        // Mesh-less node + unreferenced colored vertex on PLY export.
+        let mut io_unused = IoScene {
+            nodes: vec![
+                IoNode {
+                    name: "e".into(),
+                    parent: None,
+                    mesh: None,
+                    translation: [0.0; 3],
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                    scale: [1.0; 3],
+                },
+                IoNode {
+                    name: "m".into(),
+                    parent: None,
+                    mesh: Some(0),
+                    translation: [0.0; 3],
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                    scale: [1.0; 3],
+                },
+            ],
+            meshes: vec![IoMesh {
+                name: "m".into(),
+                positions: vec![
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                    [9.0, 9.0, 9.0],
+                ],
+                faces: vec![vec![0, 1, 2]],
+                corner_colors: Some(vec![vec![[1.0, 0.0, 0.0, 1.0]; 3]]),
+                ..IoMesh::default()
+            }],
+            ..IoScene::default()
+        };
+        let (asc, tris) = write_ascii(&mut io_unused).unwrap();
+        assert_eq!(tris, 1);
+        assert!(String::from_utf8(asc).unwrap().contains("255 255 255 255"));
     }
 }

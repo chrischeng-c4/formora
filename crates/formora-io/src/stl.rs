@@ -432,5 +432,6 @@ mod tests {
         let mut empty_bin = vec![0u8; 84];
         empty_bin[80..84].copy_from_slice(&0u32.to_le_bytes());
         assert!(parse(&empty_bin).unwrap().meshes[0].faces.is_empty());
+        assert!(parse(b"solid a\n\nfacet\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid\n").unwrap().meshes[0].faces.len() == 1);
     }
 }
