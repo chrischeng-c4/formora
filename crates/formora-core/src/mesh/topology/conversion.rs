@@ -6,10 +6,12 @@ use super::*;
 use crate::mesh::editing::Editing;
 use crate::mesh::{IntegerAttributes, MeshAsset, Named, Polygon, PrimitiveRecipe};
 use crate::mesh::{Triangle, UvLayout};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 /// The parts of a [`MeshAsset`] that do not belong to one element each.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct AssetRest {
     pub material_slots: Vec<Option<String>>,
     pub active_material_index: usize,

@@ -32,9 +32,14 @@
 | [`measure.bounds`](#measurebounds) | query | Compute the world-space axis-aligned bounding box of entities |
 | [`measure.distance`](#measuredistance) | query | Measure exact f64 distance between two entities or two 3D points |
 | [`measure.mesh`](#measuremesh) | query | Measure world-space surface area, volume, counts and Euler characteristic of meshes |
+| [`mesh.attribute_remove`](#meshattribute_remove) | edit | Remove a named attribute layer from a mesh |
+| [`mesh.attribute_set`](#meshattribute_set) | edit | Create a named attribute layer or update values on a mesh |
+| [`mesh.create`](#meshcreate) | edit | Create or replace a mesh from vertex positions and face index lists |
 | [`mesh.delete_asset`](#meshdelete_asset) | edit | Delete a mesh asset that no entity uses |
+| [`mesh.query`](#meshquery) | query | Query paginated elements, adjacency, attributes and counts of a mesh |
 | [`mesh.set_asset`](#meshset_asset) | edit | Create or replace a mesh asset with its vertices, faces and attributes |
 | [`mesh.set_vertices`](#meshset_vertices) | edit | Move vertices of a mesh asset by their IDs |
+| [`mesh.validate`](#meshvalidate) | query | Report non-manifold edges, winding, zero-area, duplicate and loose elements |
 | [`model.import`](#modelimport) | external | Check a static model package and copy it to a new folder |
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
@@ -614,6 +619,80 @@ formora ops run scene.create --project room.formora --input '{"id":"floor","kind
 formora ops run measure.mesh --project room.formora --input '{"ids":["floor"]}'
 ```
 
+### mesh.attribute_remove
+
+Remove a named attribute layer from a mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | The mesh asset ID. |
+| `name` | string | required | Attribute layer name to remove. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `mesh` | string | The mesh asset ID. |
+| `name` | string | The removed attribute layer name. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
+formora ops run mesh.attribute_set --project room.formora --input '{"domain":"face","mesh":"tri","name":"smooth","type":"bool","values":{"f0":true}}'
+formora ops run mesh.attribute_remove --project room.formora --input '{"mesh":"tri","name":"smooth"}'
+```
+
+### mesh.attribute_set
+
+Create a named attribute layer or update values on a mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `domain` | "vertex" or "edge" or "face" or "corner" | required | Element domain for this layer. |
+| `mesh` | string | required | The mesh asset ID. |
+| `name` | string | required | Attribute layer name, 1 to 160 bytes, unique across all domains. |
+| `type` | "bool" or "i64" or "f64" or "vec2" or "vec3" or "vec4" or "string" | required | Value type for this layer. |
+| `values` | object | required | Map from element ID to value matching type. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `mesh` | string | The mesh asset ID. |
+| `name` | string | The attribute layer name. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
+formora ops run mesh.attribute_set --project room.formora --input '{"domain":"face","mesh":"tri","name":"smooth","type":"bool","values":{"f0":true}}'
+```
+
+### mesh.create
+
+Create or replace a mesh from vertex positions and face index lists.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `faces` | list of list of integers | required | Faces as counterclockwise lists of vertex indices. Each face has 3 to 1024 corners; at most 2,000,000 faces. |
+| `mesh` | string | required | The mesh asset ID. A new ID has 1 to 128 of A-Z a-z 0-9 _ - |
+| `positions` | list of list of 3 numbers | required | Vertex positions [x, y, z] in metres, right-handed Z up. Finite numbers; at most 8,000,000 vertices. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
+```
+
 ### mesh.delete_asset
 
 Delete a mesh asset that no entity uses.
@@ -631,6 +710,34 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
 formora ops run mesh.delete_asset --project room.formora --input '{"mesh":"tri"}'
+```
+
+### mesh.query
+
+Query paginated elements, adjacency, attributes and counts of a mesh.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `domain` | "vertex" or "edge" or "face" or "corner" | required | Element domain to paginate. |
+| `limit` | integer | `100` | Maximum elements to return, from 1 to 1000. |
+| `mesh` | string | required | The mesh asset ID. |
+| `offset` | integer | `0` | First element index in creation order. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `domain` | "vertex" or "edge" or "face" or "corner" | Queried element domain. |
+| `elements` | list of any JSON | Paginated element records with adjacency and attribute values. |
+| `limit` | integer | Requested limit. |
+| `mesh` | string | The mesh asset ID. |
+| `offset` | integer | Requested offset. |
+| `stats` | object | Counts and layers of the whole mesh. |
+| `total` | integer | Total elements in the queried domain. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
+formora ops run mesh.query --project room.formora --input '{"domain":"face","limit":100,"mesh":"tri"}'
 ```
 
 ### mesh.set_asset
@@ -670,6 +777,30 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
 formora ops run mesh.set_vertices --project room.formora --input '{"mesh":"tri","positions":{"c":[0,2,0]}}'
+```
+
+### mesh.validate
+
+Report non-manifold edges, winding, zero-area, duplicate and loose elements.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `max_findings` | integer | `100` | Maximum findings to return, from 1 to 10000. |
+| `mesh` | string | required | The mesh asset ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `findings` | list of objects | Up to max_findings problems in deterministic order. |
+| `mesh` | string | The mesh asset ID. |
+| `passed` | boolean | True when no validation problems were found. |
+| `stats` | object | Counts and layers of the mesh. |
+| `total` | integer | Total number of findings, including those omitted by max_findings. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
+formora ops run mesh.validate --project room.formora --input '{"mesh":"tri"}'
 ```
 
 ### model.import
@@ -1334,12 +1465,25 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `material.unsupported_producer` | The producer of the material project is not supported. |
 | `material.unsupported_profile` | The profile of the material project is not supported. |
 | `material.unsupported_scene_state` | The scene has content that the profile excludes. |
+| `mesh.attribute_exists` | A layer already has this name. |
+| `mesh.attribute_mismatch` | The value or element does not match the domain or type of the layer. |
+| `mesh.attribute_not_found` | No layer has this name. |
 | `mesh.collapsed_polygon_corners` | Some corners of a polygon are in no triangle. |
 | `mesh.degenerate_polygon` | A polygon has no area. |
+| `mesh.element_in_use` | An edge or face still uses the element. |
 | `mesh.exists` | A mesh asset already has this ID. |
+| `mesh.invalid_asset` | The older mesh asset breaks its own rules. |
+| `mesh.invalid_edit` | The elements do not fit the edit. |
+| `mesh.invalid_encoding` | The bytes are not a mesh in the form that encode writes. |
+| `mesh.invalid_face` | A face has fewer than 3 corners or repeats a vertex in a row. |
+| `mesh.invalid_reference` | An ID, index or removed handle names no element. |
+| `mesh.invalid_value` | A number is not finite or out of range, or a name or text has a wrong length. |
+| `mesh.limit_exceeded` | A limit of a mesh was exceeded. |
 | `mesh.not_closed` | The mesh is not closed, so its volume is not defined. |
 | `mesh.not_found` | No mesh asset has this ID. |
+| `mesh.not_representable` | The older mesh asset format cannot hold the mesh. |
 | `mesh.self_intersecting_polygon` | A polygon crosses itself and has no triangles. |
+| `mesh.unsupported_version` | The encoding has a version that this program cannot read. |
 | `model.closure_mismatch` | The model package does not name exactly the data that it uses. |
 | `model.hash_mismatch` | A file of the model package has another SHA-256. |
 | `model.invalid_manifest` | The manifest is not valid. |

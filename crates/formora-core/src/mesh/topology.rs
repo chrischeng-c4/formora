@@ -47,23 +47,35 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    /// The name that the operations will report.
-    pub const fn as_str(self) -> &'static str {
+    /// The unified operation error code in [`crate::error::Code`].
+    pub const fn as_code(self) -> crate::error::Code {
+        use crate::error::Code;
         match self {
-            Self::AttributeExists => "mesh.attribute_exists",
-            Self::AttributeMismatch => "mesh.attribute_mismatch",
-            Self::AttributeNotFound => "mesh.attribute_not_found",
-            Self::ElementInUse => "mesh.element_in_use",
-            Self::InvalidAsset => "mesh.invalid_asset",
-            Self::InvalidEdit => "mesh.invalid_edit",
-            Self::InvalidEncoding => "mesh.invalid_encoding",
-            Self::InvalidFace => "mesh.invalid_face",
-            Self::InvalidReference => "mesh.invalid_reference",
-            Self::InvalidValue => "mesh.invalid_value",
-            Self::LimitExceeded => "mesh.limit_exceeded",
-            Self::NotRepresentable => "mesh.not_representable",
-            Self::UnsupportedVersion => "mesh.unsupported_version",
+            Self::AttributeExists => Code::MeshAttributeExists,
+            Self::AttributeMismatch => Code::MeshAttributeMismatch,
+            Self::AttributeNotFound => Code::MeshAttributeNotFound,
+            Self::ElementInUse => Code::MeshElementInUse,
+            Self::InvalidAsset => Code::MeshInvalidAsset,
+            Self::InvalidEdit => Code::MeshInvalidEdit,
+            Self::InvalidEncoding => Code::MeshInvalidEncoding,
+            Self::InvalidFace => Code::MeshInvalidFace,
+            Self::InvalidReference => Code::MeshInvalidReference,
+            Self::InvalidValue => Code::MeshInvalidValue,
+            Self::LimitExceeded => Code::MeshLimitExceeded,
+            Self::NotRepresentable => Code::MeshNotRepresentable,
+            Self::UnsupportedVersion => Code::MeshUnsupportedVersion,
         }
+    }
+
+    /// The name that the operations report.
+    pub const fn as_str(self) -> &'static str {
+        self.as_code().as_str()
+    }
+}
+
+impl From<ErrorCode> for crate::error::Code {
+    fn from(code: ErrorCode) -> Self {
+        code.as_code()
     }
 }
 

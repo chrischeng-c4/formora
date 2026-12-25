@@ -1,9 +1,10 @@
 # Mesh
 
 `formora_core::mesh::topology::Mesh` is the mesh that modeling, modifiers, UV tools, importers and renderers work on.
-This page is the design of the library part of [#133](https://github.com/chrischeng-c4/formora/issues/133).
-No operation uses it yet: scenes still store the [older mesh asset](mesh-assets.md), and the operations
-`mesh.create`, `mesh.query`, `mesh.attribute_set`, `mesh.attribute_remove` and `mesh.validate` need the project folder of #127.
+This page is the design of [#133](https://github.com/chrischeng-c4/formora/issues/133), including the five operations
+`mesh.create`, `mesh.query`, `mesh.attribute_set`, `mesh.attribute_remove` and `mesh.validate`, and the binary asset encoding
+used by projects. Scenes still accept the [older mesh asset](mesh-assets.md) via `mesh.set_asset` and legacy JSON v1 files,
+which load and convert without loss.
 
 Positions are f64 in metres, right-handed, Z up. Faces are counterclockwise when seen from the front.
 
@@ -213,11 +214,50 @@ A bad reference or a number that is not finite cannot be a finding, because no `
 `formora_mesh::triangulate` uses the triangulation of [polygon assets](polygon-assets.md#triangulation), with the same rules and diagnostics.
 A triangle is three corners, so its positions, UVs and normals are at hand.
 
+## Operations
+
+The five topology operations are registered once in `crates/formora-mesh/src/operations.rs`.
+Each project stores meshes under `assets/<sha256>` using the deterministic binary encoding (`FORMESH\0`, or `FORASST\0` when
+older `AssetRest` metadata is present). Creating the same mesh twice produces the same SHA-256.
+
+| Operation | Effect | CLI |
+|---|---|---|
+| `mesh.create` | `edit` | `formora mesh create --project P --mesh ID --positions '[[x,y,z],...]' --faces '[[i,j,k,...],...]'` |
+| `mesh.query` | `query` | `formora mesh query --project P --mesh ID --domain vertex\|edge\|face\|corner [--offset N] [--limit N]` |
+| `mesh.attribute_set` | `edit` | `formora mesh attribute-set --project P --mesh ID --name ATTR --domain vertex\|edge\|face\|corner --type bool\|i64\|f64\|vec2\|vec3\|vec4\|string --values '{...}'` |
+| `mesh.attribute_remove` | `edit` | `formora mesh attribute-remove --project P --mesh ID --name ATTR` |
+| `mesh.validate` | `query` | `formora mesh validate --project P --mesh ID [--max-findings N]` |
+
+- `mesh.create` checks element limits (2,000,000 faces; 8,000,000 vertices/edges/corners; 1024 corners per face) before
+  allocating (`mesh.limit_exceeded`). Invalid vertex indices fail with `mesh.invalid_reference`; faces with fewer than 3
+  corners or repeated consecutive vertices fail with `mesh.invalid_face`; non-finite coordinates fail with `mesh.invalid_value`.
+  It returns `mesh`, `asset` (SHA-256), `vertices`, `edges`, `faces`, `corners` and `euler_characteristic` (`V - E + F`).
+- `mesh.query` paginates elements of one domain in creation order (`offset` defaults to `0`, `limit` defaults to `100` in
+  `1..=1000`). It returns mesh `stats` (counts, `euler_characteristic`, `layers`), `total`, `offset`, `limit` and `elements`
+  with adjacency and any attribute values on that domain.
+- `mesh.attribute_set` creates a named layer or updates values in an existing layer with the same `domain` and `type`.
+  A different `domain` or `type`, or a JSON value that does not match `type`, fails with `mesh.attribute_mismatch`.
+  An unknown element ID fails with `mesh.invalid_reference`. A bad layer name, non-finite float or string longer than 1024 bytes
+  fails with `mesh.invalid_value`. Adding a 65th layer fails with `mesh.limit_exceeded`.
+- `mesh.attribute_remove` removes the named layer, or fails with `mesh.attribute_not_found`.
+- `mesh.validate` reports `non_manifold_edge`, `non_manifold_vertex`, `inconsistent_winding`, `zero_area_face`,
+  `duplicate_faces`, `repeated_vertex` and `loose_vertex`. `max_findings` defaults to `100` in `1..=10000`.
+  When `total > 0`, `ok` is `true`, `result.passed` is `false` and the CLI exits with code `2`; when clean, it exits with `0`.
+
 ## Encoding
 
 `encode` gives the same bytes for the same mesh on every platform. All numbers are little-endian, and floats are IEEE 754 binary64 with the sign of zero kept.
 `decode` accepts only what `encode` writes: for each input it either fails, or `encode` of the result gives the input again.
 There is no checksum, because the project stores an asset under its SHA-256.
+
+Project asset storage (`formora_core::mesh::{to_bytes, from_bytes}`) uses these forms:
+
+- Bare `FORMESH\0` bytes (`Mesh::encode`) when there is no legacy `AssetRest` metadata. This is what `mesh.create` writes.
+- A `FORASST\0` envelope (`b"FORASST\0"`, `u32` version `1`, `u64` mesh byte length, exact `FORMESH\0` bytes, and canonical sorted
+  compact JSON of non-default `AssetRest`) when converting a `MeshAsset` that carries `material_slots`, `uv_layout`, `recipe`,
+  `diagnostics`, `editing`, `vertex_groups`, `vertex_weights` or `unknown_seams`.
+- `from_bytes` also reads legacy schema v1 compact sorted JSON mesh assets and converts them without loss (preserving vertex IDs,
+  triangle IDs, UVs, normals, colors and seams).
 
 | Offset | Content |
 |---|---|
@@ -298,4 +338,4 @@ Vertex weights stay outside the layers, because a character can have more than 6
 | `mesh.unsupported_version` | A version of the encoding that this program does not know |
 
 An edge from a vertex to itself is `mesh.invalid_edit`. A message of `from_faces` names the place in the input, for example `faces[1][2]` or `positions[5]`.
-The operations will add these codes to the list of all operations.
+All of these codes live in `crates/formora-core/src/error.rs` and appear in [the operation reference](reference/operations.md).

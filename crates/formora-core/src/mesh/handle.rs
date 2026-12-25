@@ -1,5 +1,9 @@
 //! A mesh that is cheap to copy and that can still be in a file of its project.
-use super::{MeshAsset, from_bytes, to_bytes};
+use super::topology::{AssetRest, Mesh};
+use super::{
+    FORASST_MAGIC, FORMESH_MAGIC, MeshAsset, encode_topology, from_bytes, to_bytes,
+    topology_from_bytes,
+};
 use crate::error::{Code, Error};
 use crate::operation;
 use crate::project::{AssetId, assets};
@@ -13,10 +17,14 @@ use std::sync::{Arc, OnceLock};
 #[derive(Debug, Clone)]
 pub struct MeshHandle(Arc<Shared>);
 
+type TopologyData = (Mesh, Option<AssetRest>);
+
 #[derive(Debug)]
 struct Shared {
-    /// Empty as long as nobody has read the file in `folder`.
+    /// Empty as long as nobody has read the file or converted from `topology`.
     mesh: OnceLock<operation::Result<MeshAsset>>,
+    /// Empty as long as nobody has read the file or converted from `mesh`.
+    topology: OnceLock<operation::Result<TopologyData>>,
     /// Known from the start for a mesh of a project.
     id: OnceLock<AssetId>,
     valid: OnceLock<scene::Result<()>>,
@@ -28,6 +36,7 @@ impl From<MeshAsset> for MeshHandle {
     fn from(mesh: MeshAsset) -> Self {
         Self(Arc::new(Shared {
             mesh: OnceLock::from(Ok(mesh)),
+            topology: OnceLock::new(),
             id: OnceLock::new(),
             valid: OnceLock::new(),
             folder: None,
@@ -35,11 +44,31 @@ impl From<MeshAsset> for MeshHandle {
     }
 }
 
+fn mesh_to_asset(mesh: &Mesh, rest: Option<&AssetRest>) -> operation::Result<MeshAsset> {
+    let default_rest = AssetRest::default();
+    let rest = rest.unwrap_or(&default_rest);
+    mesh.to_asset(rest)
+        .map_err(|error| Error::new(error.code.as_code(), "", error.message))
+}
+
 impl MeshHandle {
+    /// Creates a handle backed directly by a topology [`Mesh`] and optional legacy metadata.
+    pub fn from_topology(mesh: Mesh, rest: Option<AssetRest>) -> Self {
+        let rest = rest.filter(|rest| *rest != AssetRest::default());
+        Self(Arc::new(Shared {
+            mesh: OnceLock::new(),
+            topology: OnceLock::from(Ok((mesh, rest))),
+            id: OnceLock::new(),
+            valid: OnceLock::from(Ok(())),
+            folder: None,
+        }))
+    }
+
     /// The mesh with this name in the project at `folder`. Nothing is read yet.
     pub(crate) fn stored(folder: Arc<Path>, id: AssetId) -> Self {
         Self(Arc::new(Shared {
             mesh: OnceLock::new(),
+            topology: OnceLock::new(),
             id: OnceLock::from(id),
             valid: OnceLock::new(),
             folder: Some(folder),
@@ -50,15 +79,60 @@ impl MeshHandle {
     /// [`scene::Scene::validate`] or [`scene::Scene::mesh`] has checked it.
     pub fn get(&self) -> operation::Result<&MeshAsset> {
         let mesh = self.0.mesh.get_or_init(|| {
+            if let Some(topology) = self.0.topology.get() {
+                let (mesh, rest) = topology.as_ref().map_err(Clone::clone)?;
+                return mesh_to_asset(mesh, rest.as_ref());
+            }
             let folder = self.0.folder.as_deref();
             let folder = folder.expect("only a mesh of a project starts without content");
             let id = self.id();
-            from_bytes(&assets::read(folder, &id)?).map_err(|error| {
+            let bytes = assets::read(folder, &id)?;
+            if bytes.starts_with(FORMESH_MAGIC) || bytes.starts_with(FORASST_MAGIC) {
+                let (mesh, rest) = topology_from_bytes(&bytes).map_err(|error| {
+                    let message = format!("the asset is not a mesh: {error}");
+                    Error::new(Code::ProjectCorrupt, assets::place(&id), message)
+                })?;
+                let asset = mesh_to_asset(&mesh, rest.as_ref())?;
+                let _ = self.0.topology.set(Ok((mesh, rest)));
+                return Ok(asset);
+            }
+            from_bytes(&bytes).map_err(|error| {
                 let message = format!("the asset is not a mesh: {error}");
                 Error::new(Code::ProjectCorrupt, assets::place(&id), message)
             })
         });
         mesh.as_ref().map_err(Clone::clone)
+    }
+
+    /// The topology representation of this mesh, reading or converting lazily.
+    pub fn topology(&self) -> operation::Result<&TopologyData> {
+        let data = self.0.topology.get_or_init(|| {
+            if let Some(mesh) = self.0.mesh.get() {
+                let asset = mesh.as_ref().map_err(Clone::clone)?;
+                let (topo, rest) = Mesh::from_asset(asset)
+                    .map_err(|error| Error::new(error.code.as_code(), "", error.message))?;
+                let rest = (rest != AssetRest::default()).then_some(rest);
+                return Ok((topo, rest));
+            }
+            let folder = self.0.folder.as_deref();
+            let folder = folder.expect("only a mesh of a project starts without content");
+            let id = self.id();
+            let bytes = assets::read(folder, &id)?;
+            topology_from_bytes(&bytes).map_err(|error| {
+                let message = format!("the asset is not a mesh: {error}");
+                Error::new(Code::ProjectCorrupt, assets::place(&id), message)
+            })
+        });
+        data.as_ref().map_err(Clone::clone)
+    }
+
+    /// Encodes the mesh into its canonical project asset bytes.
+    pub(crate) fn to_bytes(&self) -> operation::Result<Vec<u8>> {
+        if let Some(topology) = self.0.topology.get() {
+            let (mesh, rest) = topology.as_ref().map_err(Clone::clone)?;
+            return Ok(encode_topology(mesh, rest.as_ref()));
+        }
+        Ok(to_bytes(self.get()?))
     }
 
     /// The mesh, if it is in memory.
@@ -69,10 +143,14 @@ impl MeshHandle {
     /// The mesh for a change. It is copied first if another handle shares it.
     pub fn make_mut(&mut self) -> operation::Result<&mut MeshAsset> {
         // A handle without a project knows nothing yet about the content that it gets.
-        if self.0.folder.is_some() || Arc::get_mut(&mut self.0).is_none() {
+        if self.0.folder.is_some()
+            || self.0.mesh.get().is_none()
+            || Arc::get_mut(&mut self.0).is_none()
+        {
             *self = self.get()?.clone().into();
         }
         let shared = Arc::get_mut(&mut self.0).expect("nobody else has the new handle");
+        shared.topology = OnceLock::new();
         shared.id = OnceLock::new();
         shared.valid = OnceLock::new();
         let mesh = shared.mesh.get_mut();
@@ -90,8 +168,11 @@ impl MeshHandle {
     }
 
     /// The name that the mesh has as an asset.
-    pub(crate) fn id(&self) -> AssetId {
+    pub fn id(&self) -> AssetId {
         *self.0.id.get_or_init(|| {
+            if let Some(Ok((mesh, rest))) = self.0.topology.get() {
+                return AssetId::of(&encode_topology(mesh, rest.as_ref()));
+            }
             let mesh = self.loaded().expect("a mesh without a name is in memory");
             AssetId::of(&to_bytes(mesh))
         })

@@ -189,7 +189,7 @@ fn all_assets(completed: &Completed, folder: Option<&Path>) -> Result<NewAssets>
     let scene = completed.scene.iter();
     for mesh in scene.flat_map(|scene| scene.mesh_assets.values()) {
         if !folder.is_some_and(|folder| mesh.is_stored_in(folder)) {
-            let bytes = crate::mesh::to_bytes(mesh.get()?);
+            let bytes = mesh.to_bytes()?;
             assets::check_size(&bytes)?;
             assets.insert(mesh.id(), bytes.into());
         }

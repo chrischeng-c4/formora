@@ -998,7 +998,7 @@ const WARNINGS: [&str; 6] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 3] = [
+const NOT_RUN: [&str; 9] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -1010,6 +1010,13 @@ const NOT_RUN: [&str; 3] = [
     },
     // Emitted inside a running serve.run session (tested in serve::tests and tests/serve.rs).
     "serve.busy",
+    // Library-only topology codes not yet exposed by a single operation call.
+    "mesh.attribute_exists",
+    "mesh.element_in_use",
+    "mesh.invalid_asset",
+    "mesh.invalid_edit",
+    "mesh.invalid_encoding",
+    "mesh.unsupported_version",
 ];
 
 #[derive(Default)]
@@ -1150,7 +1157,75 @@ fn scene_failures(table: &mut Table) {
     }
     // These need something that the room does not have, so a batch makes it first.
     let collection = step("collection.create", json!({"id": "a"}));
+    let tri = step(
+        "mesh.create",
+        json!({"mesh": "tri", "positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "faces": [[0, 1, 2]]}),
+    );
+    let weight = step(
+        "mesh.attribute_set",
+        json!({"mesh": "tri", "name": "weight", "domain": "vertex", "type": "f64", "values": {"v0": 0.5}}),
+    );
     for (code, steps) in [
+        (
+            "mesh.invalid_face",
+            vec![step(
+                "mesh.create",
+                json!({"mesh": "f2", "positions": [[0, 0, 0], [1, 0, 0]], "faces": [[0, 1]]}),
+            )],
+        ),
+        (
+            "mesh.invalid_reference",
+            vec![step(
+                "mesh.create",
+                json!({"mesh": "bad", "positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "faces": [[0, 1, 9]]}),
+            )],
+        ),
+        (
+            "mesh.limit_exceeded",
+            vec![step(
+                "mesh.create",
+                json!({
+                    "mesh": "ngon",
+                    "positions": (0..1025).map(|i| [f64::from(i), 0.0, 0.0]).collect::<Vec<_>>(),
+                    "faces": [(0..1025_u32).collect::<Vec<_>>()],
+                }),
+            )],
+        ),
+        (
+            "mesh.invalid_value",
+            vec![
+                tri.clone(),
+                step(
+                    "mesh.attribute_set",
+                    json!({"mesh": "tri", "name": "", "domain": "vertex", "type": "f64", "values": {}}),
+                ),
+            ],
+        ),
+        (
+            "mesh.attribute_not_found",
+            vec![
+                tri.clone(),
+                step(
+                    "mesh.attribute_remove",
+                    json!({"mesh": "tri", "name": "missing"}),
+                ),
+            ],
+        ),
+        (
+            "mesh.attribute_mismatch",
+            vec![
+                tri.clone(),
+                weight.clone(),
+                step(
+                    "mesh.attribute_set",
+                    json!({"mesh": "tri", "name": "weight", "domain": "face", "type": "f64", "values": {}}),
+                ),
+            ],
+        ),
+        (
+            "mesh.not_representable",
+            vec![tri, weight, step("scene.inspect", json!({"mesh": "tri"}))],
+        ),
         (
             "collection.exists",
             vec![collection.clone(), collection.clone()],
