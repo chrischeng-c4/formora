@@ -9,6 +9,7 @@ use crate::transforms::{relative_matrix, world_matrices_validated};
 use glam::{DMat4, DVec3};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, btree_map};
+use std::sync::Arc;
 
 /// The most elements that instances make together.
 pub const MAX_INSTANCED_ELEMENTS: usize = 100_000;
@@ -59,11 +60,19 @@ pub struct EvaluatedScene {
     pub strokes: BTreeMap<String, Stroke>,
 }
 
+fn serialize_str<S: serde::Serializer>(
+    value: &str,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.serialize_str(value)
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Element {
     /// The authored entity that this shows.
     pub entity: String,
-    pub name: String,
+    #[serde(serialize_with = "serialize_str")]
+    pub name: Arc<str>,
     /// The element that this one is placed in.
     pub parent: Option<String>,
     pub local: Rows,
@@ -95,6 +104,7 @@ pub struct EvaluatedMesh {
 #[derive(Debug, Clone, Serialize)]
 pub struct Volume {
     pub world: Rows,
+    pub previous_world: Option<Rows>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -117,24 +127,37 @@ impl EvaluatedScene {
         let copies = self.elements.range(format!("{id}/")..format!("{id}0"));
         let own = self.elements.get(id);
         let mut bounds: Option<(DVec3, DVec3)> = None;
-        for element in own.into_iter().chain(copies.map(|(_, copy)| copy)) {
+        for (element_id, element) in own
+            .into_iter()
+            .map(|element| (id, element))
+            .chain(copies.map(|(copy_id, copy)| (copy_id.as_str(), copy)))
+        {
             let EntityKind::Mesh { geometry, .. } = &element.content else {
                 continue;
             };
             let world = element.world_matrix();
-            let mut include = |point: &[f64; 3]| {
+            let mut include = |point: &[f64; 3]| -> Result<()> {
                 let point = world.transform_point3(DVec3::from_array(*point));
+                if !point.is_finite() {
+                    let message = format!("transform exceeds runtime range: {element_id}");
+                    return Err(scene_invalid(SceneError(message)));
+                }
                 let (low, high) = bounds.unwrap_or((point, point));
                 bounds = Some((low.min(point), high.max(point)));
+                Ok(())
             };
             match geometry {
                 Geometry::Asset { id } => {
                     let mesh = self.meshes.get(id).ok_or_else(|| {
                         scene_invalid(SceneError(format!("missing mesh asset: {id}")))
                     })?;
-                    mesh.mesh.get()?.vertices.values().for_each(&mut include);
+                    mesh.mesh
+                        .get()?
+                        .vertices
+                        .values()
+                        .try_for_each(&mut include)?;
                 }
-                primitive => primitive.corners().iter().for_each(&mut include),
+                primitive => primitive.corners().iter().try_for_each(&mut include)?,
             }
         }
         Ok(bounds.map(|(low, high)| [low.to_array(), high.to_array()]))
@@ -203,7 +226,7 @@ fn expand(scene: &Scene) -> Result<EvaluatedScene> {
         }
         let element = Element {
             entity: id.clone(),
-            name: entity.name.clone(),
+            name: Arc::from(entity.name.as_str()),
             parent: entity.parent.clone(),
             local: rows(relative_matrix(scene, id).map_err(scene_invalid)?),
             world: rows(world[id]),
@@ -227,7 +250,7 @@ fn expand(scene: &Scene) -> Result<EvaluatedScene> {
             }
             let element = Element {
                 entity: member.clone(),
-                name: entity.name.clone(),
+                name: Arc::clone(&elements[member].name),
                 parent: Some(instance.clone()),
                 local: rows(world[member]),
                 world: rows(placed),

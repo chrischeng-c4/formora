@@ -955,10 +955,18 @@ fn rename_and_duplicate_ignore_state_that_was_left_over() {
     let before = folder.world("b");
     folder.ok("scene.rename", json!({"id": "b", "new_id": "c"}));
     same_matrix(&before, &folder.world("c"));
-    assert!(folder.document()["object_context"]["states"].get("c").is_none());
+    assert!(
+        folder.document()["object_context"]["states"]
+            .get("c")
+            .is_none()
+    );
     folder.ok("scene.duplicate", json!({"id": "c", "new_id": "d"}));
     same_matrix(&before, &folder.world("d"));
-    assert!(folder.document()["object_context"]["states"].get("d").is_none());
+    assert!(
+        folder.document()["object_context"]["states"]
+            .get("d")
+            .is_none()
+    );
 }
 
 #[test]
@@ -2317,9 +2325,18 @@ fn fan_mesh(count: usize) -> Value {
 fn render_image_and_diagnose_refuse_too_many_drawn_triangles() {
     let folder = Folder::new();
     let mut steps = vec![
-        step("mesh.set_asset", json!({"mesh": "fan", "asset": fan_mesh(1_000)})),
-        step("scene.create", json!({"id": "part", "kind": "mesh", "mesh": "fan"})),
-        step("scene.create", json!({"id": "eye", "kind": "camera", "translation": [0, 0, 5]})),
+        step(
+            "mesh.set_asset",
+            json!({"mesh": "fan", "asset": fan_mesh(1_000)}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "part", "kind": "mesh", "mesh": "fan"}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "eye", "kind": "camera", "translation": [0, 0, 5]}),
+        ),
         step("scene.set_active_camera", json!({"id": "eye"})),
         step("collection.create", json!({"id": "unit"})),
         step("collection.link", json!({"id": "unit", "add": ["part"]})),
@@ -2331,7 +2348,10 @@ fn render_image_and_diagnose_refuse_too_many_drawn_triangles() {
         row.push(id);
     }
     steps.push(step("collection.create", json!({"id": "hundred"})));
-    steps.push(step("collection.link", json!({"id": "hundred", "add": row})));
+    steps.push(step(
+        "collection.link",
+        json!({"id": "hundred", "add": row}),
+    ));
     // 1 authored + 100 row copies + 40 * 100 nested copies = 4101 * 1000 > 4_000_000 triangles.
     for i in 0..40 {
         steps.push(instance(&format!("g{i:02}"), "hundred", [0.0; 3]));
@@ -2348,8 +2368,7 @@ fn render_image_and_diagnose_refuse_too_many_drawn_triangles() {
     let report = folder.diagnose();
     assert_eq!(report["passed"], false, "{report}");
     assert_eq!(
-        report["checks"][4]["error"]["code"],
-        "diagnose.geometry_limit",
+        report["checks"][4]["error"]["code"], "diagnose.geometry_limit",
         "{report}"
     );
 }
@@ -2359,7 +2378,10 @@ fn query_parent_null_keeps_only_roots() {
     let folder = Folder::with([
         empty("root_a"),
         empty("root_b"),
-        step("scene.create", json!({"id": "child", "kind": "empty", "parent": "root_a"})),
+        step(
+            "scene.create",
+            json!({"id": "child", "kind": "empty", "parent": "root_a"}),
+        ),
     ]);
     assert_eq!(folder.found(json!({"parent": null})), ["root_a", "root_b"]);
     assert_eq!(folder.found(json!({"parent": "root_a"})), ["child"]);
@@ -2382,10 +2404,7 @@ fn query_world_bounds_refuses_non_finite_coordinates() {
 
 #[test]
 fn query_bounds_filter_and_world_bounds_field_return_matching_bounds() {
-    let folder = Folder::with([
-        cube("near", [0.0, 0.0, 0.0]),
-        cube("far", [10.0, 0.0, 0.0]),
-    ]);
+    let folder = Folder::with([cube("near", [0.0, 0.0, 0.0]), cube("far", [10.0, 0.0, 0.0])]);
     let found = folder.ok(
         "scene.query",
         json!({
@@ -2508,7 +2527,10 @@ fn usd_marks_hidden_camera_and_light_on_their_content_prim() {
         step("scene.create", json!({"id": "eye", "kind": "camera"})),
         step("scene.create", json!({"id": "lamp", "kind": "light"})),
         step("collection.create", json!({"id": "off", "visible": false})),
-        step("collection.link", json!({"id": "off", "add": ["eye", "lamp"]})),
+        step(
+            "collection.link",
+            json!({"id": "off", "add": ["eye", "lamp"]}),
+        ),
     ]);
     let (_, text) = folder.export("cam_light.usda");
     assert_eq!(
@@ -2526,10 +2548,16 @@ fn usd_marks_hidden_camera_and_light_on_their_content_prim() {
         .split('}')
         .next()
         .unwrap();
-    assert!(eye_cam.contains("token visibility = \"invisible\""), "{eye_cam}");
+    assert!(
+        eye_cam.contains("token visibility = \"invisible\""),
+        "{eye_cam}"
+    );
 
     let lamp_block = text.split("def Xform \"lamp\"").nth(1).unwrap();
-    let lamp_xform = lamp_block.split("def SphereLight \"Light\"").next().unwrap();
+    let lamp_xform = lamp_block
+        .split("def SphereLight \"Light\"")
+        .next()
+        .unwrap();
     assert!(!lamp_xform.contains("invisible"), "{lamp_xform}");
     let lamp_light = lamp_block
         .split("def SphereLight \"Light\"")
@@ -2633,10 +2661,7 @@ fn usd_xform_transform_of_moved_and_turned_copies_including_nested() {
 
 #[test]
 fn world_bounds_of_instance_with_two_members_and_nested_instance() {
-    let folder = Folder::with([
-        cube("a", [0.0, 0.0, 0.0]),
-        cube("b", [4.0, 2.0, 0.0]),
-    ]);
+    let folder = Folder::with([cube("a", [0.0, 0.0, 0.0]), cube("b", [4.0, 2.0, 0.0])]);
     folder.batch(collection("pair", &["a", "b"]));
     folder.batch([instance("copy", "pair", [10.0, 0.0, 0.0])]);
     let bounds = &folder.item("copy", &["world_bounds"])["world_bounds"];
@@ -2674,9 +2699,18 @@ fn reparent_to_present_parent_keeps_transform_form_and_parent_inverse() {
 #[test]
 fn reparent_keep_world_false_drops_parent_inverse() {
     let folder = Folder::with([
-        step("scene.create", json!({"id": "a", "kind": "empty", "translation": [1.0, 0.0, 0.0]})),
-        step("scene.create", json!({"id": "other", "kind": "empty", "translation": [0.0, 0.0, 5.0]})),
-        step("scene.create", json!({"id": "b", "kind": "empty", "parent": "a", "translation": [0.0, 2.0, 0.0]})),
+        step(
+            "scene.create",
+            json!({"id": "a", "kind": "empty", "translation": [1.0, 0.0, 0.0]}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "other", "kind": "empty", "translation": [0.0, 0.0, 5.0]}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "b", "kind": "empty", "parent": "a", "translation": [0.0, 2.0, 0.0]}),
+        ),
     ]);
     let mut document = folder.document();
     let inverse = json!([[1, 0, 0, 9], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]);
@@ -2688,7 +2722,10 @@ fn reparent_keep_world_false_drops_parent_inverse() {
         "scene.reparent",
         json!({"id": "b", "parent": "other", "keep_world": false}),
     );
-    assert_eq!(folder.document()["entities"]["b"]["transform"], stored_before);
+    assert_eq!(
+        folder.document()["entities"]["b"]["transform"],
+        stored_before
+    );
     assert_eq!(
         folder.document()["object_context"]["states"],
         json!({"b": {"locked": true}})
@@ -2726,7 +2763,10 @@ fn collection_link_names_bad_entry_in_add_when_not_last() {
         let inst = format!("i{level}");
         let prev = format!("d{}", level - 1);
         steps.push(instance(&inst, &prev, [0.0; 3]));
-        steps.push(step("collection.create", json!({"id": format!("d{level}")})));
+        steps.push(step(
+            "collection.create",
+            json!({"id": format!("d{level}")}),
+        ));
         if level < 32 {
             steps.push(step(
                 "collection.link",
@@ -2772,8 +2812,7 @@ fn copy_with_non_finite_placement_fails_query_diagnose_and_usd() {
     let report = folder.diagnose();
     assert_eq!(report["passed"], false, "{report}");
     assert_eq!(
-        report["checks"][4]["error"]["code"],
-        "diagnose.geometry_range",
+        report["checks"][4]["error"]["code"], "diagnose.geometry_range",
         "{report}"
     );
 }
@@ -2784,7 +2823,10 @@ fn duplicate_refuses_derived_mesh_and_material_ids_that_are_too_long() {
     let long_mat = "p".repeat(120);
     let folder = Folder::with([
         material(&long_mat, 0.5),
-        step("mesh.set_asset", json!({"mesh": long_mesh, "asset": triangle()})),
+        step(
+            "mesh.set_asset",
+            json!({"mesh": long_mesh, "asset": triangle()}),
+        ),
         step(
             "scene.create",
             json!({"id": "chair", "kind": "mesh", "mesh": long_mesh, "material": long_mat}),
@@ -2805,7 +2847,10 @@ fn duplicate_refuses_derived_mesh_and_material_ids_that_are_too_long() {
     // Also test material alone (primitive cube with long material ID).
     let folder_mat = Folder::with([
         material(&long_mat, 0.5),
-        step("scene.create", json!({"id": "box", "kind": "cube", "material": long_mat})),
+        step(
+            "scene.create",
+            json!({"id": "box", "kind": "cube", "material": long_mat}),
+        ),
     ]);
     folder_mat.fails(
         "scene.duplicate",

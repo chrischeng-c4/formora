@@ -281,6 +281,23 @@ pub fn world_transforms(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
     crate::transforms::world_matrices(scene)
 }
 
+/// A triangle takes 144 bytes in the vertex stream, so this is 576 MB. Entities that share
+/// a mesh repeat it in the stream, so the size of the scene file does not bound it.
+pub(crate) const MAX_DRAWN_TRIANGLES: usize = 4_000_000;
+
+/// The number of triangles that `scene` will draw, counted before any vertex is made.
+pub(crate) fn drawn_triangles(scene: &Scene) -> Result<usize> {
+    let mut surfaces = Surfaces::new(scene);
+    // Each annotation is a cube.
+    let mut triangles = scene.annotations.len().saturating_mul(12);
+    for entity in scene.entities.values() {
+        if let EntityKind::Mesh { geometry, .. } = &entity.content {
+            triangles = triangles.saturating_add(surfaces.triangles(geometry)?.len());
+        }
+    }
+    Ok(triangles)
+}
+
 /// The elements of an evaluated scene that an image shows, as entities without parents, with
 /// their world matrices, so that one code draws both kinds of scene. It is no valid scene:
 /// the ID of a copy has a `/`.
@@ -302,7 +319,7 @@ pub(crate) fn drawn(evaluated: &EvaluatedScene) -> (Scene, BTreeMap<String, DMat
             continue;
         }
         let entity = Entity {
-            name: element.name.clone(),
+            name: String::new(),
             parent: None,
             transform: Transform::default(),
             content: element.content.clone(),

@@ -31,6 +31,14 @@ pub(super) struct Query {
     cursor: Option<String>,
 }
 
+fn present<'de, D, T>(deserializer: D) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Default, Deserialize, JsonSchema)]
 struct Filters {
     /// Entities of this kind. Cubes and planes are of the kind mesh.
@@ -40,8 +48,9 @@ struct Filters {
     name: Option<String>,
     /// Members of this collection.
     collection: Option<String>,
-    /// Direct children of this entity.
-    parent: Option<String>,
+    /// Direct children of this entity, or null for roots.
+    #[serde(default, deserialize_with = "present")]
+    parent: Option<Option<String>>,
     /// Entities with this material, or with none of their own and it in a slot of their mesh.
     material: Option<String>,
     /// Entities whose world bounds intersect this box. Touching counts.
@@ -181,7 +190,7 @@ pub(super) fn query(cx: &mut QueryContext, input: Query) -> Result<Found> {
         .collection
         .as_deref()
         .map(|id| &scene.collections[id].entities);
-    let mut found: Vec<(&String, &Entity)> = Vec::new();
+    let mut found: Vec<(&String, &Entity, Option<Bounds>)> = Vec::new();
     for (id, entity) in &scene.entities {
         let passes = filters
             .kind
@@ -190,7 +199,10 @@ pub(super) fn query(cx: &mut QueryContext, input: Query) -> Result<Found> {
                 .as_ref()
                 .is_none_or(|pattern| matches_name(pattern, &entity.name))
             && members.is_none_or(|members| members.contains(id))
-            && (filters.parent.is_none() || entity.parent == filters.parent)
+            && filters
+                .parent
+                .as_ref()
+                .is_none_or(|parent| entity.parent == *parent)
             && referred
                 .as_ref()
                 .is_none_or(|referred| referred.contains(id.as_str()));
@@ -202,27 +214,31 @@ pub(super) fn query(cx: &mut QueryContext, input: Query) -> Result<Found> {
                 continue;
             }
         }
-        if let Some(wanted) = filters.bounds {
+        let bounds = if let Some(wanted) = filters.bounds {
             let intersects = |found: Bounds| {
                 (0..3).all(|i| found.min[i] <= wanted.max[i] && found.max[i] >= wanted.min[i])
             };
-            if !bounds_of(id)?.is_some_and(intersects) {
+            let found = bounds_of(id)?;
+            if !found.is_some_and(intersects) {
                 continue;
             }
-        }
-        found.push((id, entity));
+            found
+        } else {
+            None
+        };
+        found.push((id, entity, bounds));
     }
 
     let total = found.len();
     let start = after.map_or(0, |after| {
-        found.partition_point(|(id, _)| id.as_str() <= after)
+        found.partition_point(|(id, _, _)| id.as_str() <= after)
     });
     let limit = input.limit.unwrap_or(DEFAULT_LIMIT);
     let page = &found[start..start + limit.min(total - start)];
     let next_cursor = page
         .last()
         .filter(|_| start + page.len() < total)
-        .map(|(id, _)| format!("{}:{id}", scene.revision));
+        .map(|(id, _, _)| format!("{}:{id}", scene.revision));
 
     let world = asked(Field::WorldMatrix)
         .then(|| world_matrices_validated(scene))
@@ -230,7 +246,7 @@ pub(super) fn query(cx: &mut QueryContext, input: Query) -> Result<Found> {
         .map_err(scene_invalid)?;
     let mut referrers = asked(Field::ReferencedBy).then(|| references::of_entities(scene));
     let mut items = Vec::with_capacity(page.len());
-    for (id, entity) in page {
+    for (id, entity, cached_bounds) in page {
         let material = match &entity.content {
             EntityKind::Mesh { material, .. } => material.as_ref(),
             _ => None,
@@ -260,7 +276,10 @@ pub(super) fn query(cx: &mut QueryContext, input: Query) -> Result<Found> {
             transform: asked(Field::Transform).then(|| entity.transform.clone()),
             world_matrix: world.as_ref().map(|world| rows(world[*id])),
             world_bounds: asked(Field::WorldBounds)
-                .then(|| bounds_of(id))
+                .then(|| match cached_bounds {
+                    Some(bounds) => Ok(Some(*bounds)),
+                    None => bounds_of(id),
+                })
                 .transpose()?,
         });
     }
@@ -281,7 +300,7 @@ fn check_filters(scene: &Scene, filters: &Filters) -> Result<()> {
     if let Some(id) = &filters.collection {
         require_collection(scene, "/where/collection", id)?;
     }
-    if let Some(id) = &filters.parent {
+    if let Some(Some(id)) = &filters.parent {
         require_entity(scene, "/where/parent", id)?;
     }
     if let Some(id) = &filters.material {

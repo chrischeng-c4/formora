@@ -1,10 +1,9 @@
 //! Read-only CPU diagnostics. No window, GPU, session, file access or scene edit.
 use crate::geometry;
-use crate::scene::{EntityKind, Result, Scene, SceneError, fail};
+use crate::scene::{Result, Scene, SceneError, fail};
 use crate::transforms::world_matrices_validated;
 use formora_core::error::Code;
 use formora_core::operation::Registry;
-use formora_mesh::surfaces::Surfaces;
 use glam::DMat4;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -46,10 +45,6 @@ impl Default for DiagnoseRequest {
         }
     }
 }
-
-/// A triangle takes 144 bytes in the vertex stream, so this is 576 MB. Entities that share
-/// a mesh repeat it in the stream, so the size of the scene file does not bound it.
-const MAX_TRIANGLES: usize = 4_000_000;
 
 const CHECKS: [&str; 5] = ["request", "validation", "transforms", "camera", "geometry"];
 
@@ -186,24 +181,15 @@ type Drawn = (Scene, BTreeMap<String, DMat4>);
 /// vertex is made.
 fn prepare((scene, world): Drawn) -> (&'static str, Result<Drawn>) {
     // A polygon that crosses itself passes validation and has its own correction.
-    let mut surfaces = Surfaces::new(&scene);
-    // Each annotation is a cube.
-    let mut triangles = scene.annotations.len().saturating_mul(12);
-    let surface = scene.entities.values().try_for_each(|entity| {
-        if let EntityKind::Mesh { geometry, .. } = &entity.content {
-            triangles = triangles.saturating_add(surfaces.triangles(geometry)?.len());
-        }
-        Ok(())
-    });
-    drop(surfaces);
-    match surface {
+    match geometry::drawn_triangles(&scene) {
         Err(error) => ("diagnose.invalid_surface", Err(error)),
-        Ok(()) if triangles > MAX_TRIANGLES => (
+        Ok(triangles) if triangles > geometry::MAX_DRAWN_TRIANGLES => (
             "diagnose.geometry_limit",
             fail(format!(
-                "the scene has {triangles} triangles and the limit is {MAX_TRIANGLES}"
+                "the scene has {triangles} triangles and the limit is {}",
+                geometry::MAX_DRAWN_TRIANGLES
             )),
         ),
-        Ok(()) => ("diagnose.geometry_range", Ok((scene, world))),
+        Ok(_) => ("diagnose.geometry_range", Ok((scene, world))),
     }
 }
