@@ -9,9 +9,10 @@ use formora_core::operation::{
     EditContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
 use formora_core::physics::{
-    DEFAULT_FPS, DEFAULT_FRICTION, DEFAULT_GRAVITY, DEFAULT_LAYERS, DEFAULT_MASK, MAX_FIELDS,
-    MAX_JOINTS, MAX_SIMULATE_FRAMES, PhysicsBody, PhysicsBodyKind, PhysicsCollider, PhysicsField,
-    PhysicsFieldKind, PhysicsJoint, PhysicsJointKind, PhysicsShape,
+    DEFAULT_FPS, DEFAULT_FRICTION, DEFAULT_GRAVITY, DEFAULT_LAYERS, DEFAULT_MASK,
+    MAX_DYNAMIC_KINEMATIC_BODIES, MAX_FIELDS, MAX_JOINTS, MAX_SIMULATE_FRAMES, MAX_STATIC_BODIES,
+    PhysicsBody, PhysicsBodyKind, PhysicsCollider, PhysicsField, PhysicsFieldKind, PhysicsJoint,
+    PhysicsJointKind, PhysicsShape,
 };
 use formora_core::scene::{EntityKind, Geometry, Scene, check_new_id};
 use formora_core::transforms::decompose;
@@ -290,13 +291,6 @@ fn body_set(cx: &mut EditContext, input: BodySet) -> Result<Target> {
     let mut body = match scene.physics_bodies.get(&input.entity).cloned() {
         Some(existing) => existing,
         None => {
-            if scene.physics_bodies.len() >= 110_000 {
-                return Err(Error::new(
-                    Code::PhysicsLimitExceeded,
-                    "/entity",
-                    "maximum body count exceeded",
-                ));
-            }
             let kind = input.kind.ok_or_else(|| {
                 invalid_value("/kind", "kind is required when creating a rigid body")
             })?;
@@ -305,6 +299,37 @@ fn body_set(cx: &mut EditContext, input: BodySet) -> Result<Target> {
     };
     if let Some(kind) = input.kind {
         body.kind = kind;
+    }
+    let (mut dyn_kin, mut statics) = (0usize, 0usize);
+    for (id, existing) in &scene.physics_bodies {
+        if id == &input.entity {
+            continue;
+        }
+        match existing.kind {
+            PhysicsBodyKind::Static => statics += 1,
+            PhysicsBodyKind::Dynamic | PhysicsBodyKind::Kinematic => dyn_kin += 1,
+        }
+    }
+    match body.kind {
+        PhysicsBodyKind::Static if statics >= MAX_STATIC_BODIES => {
+            return Err(Error::new(
+                Code::PhysicsLimitExceeded,
+                "/kind",
+                format!("at most {MAX_STATIC_BODIES} static bodies are permitted"),
+            ));
+        }
+        PhysicsBodyKind::Dynamic | PhysicsBodyKind::Kinematic
+            if dyn_kin >= MAX_DYNAMIC_KINEMATIC_BODIES =>
+        {
+            return Err(Error::new(
+                Code::PhysicsLimitExceeded,
+                "/kind",
+                format!(
+                    "at most {MAX_DYNAMIC_KINEMATIC_BODIES} dynamic/kinematic bodies are permitted"
+                ),
+            ));
+        }
+        _ => {}
     }
     if let Some(density) = input.density {
         crate::check::positive(density, "/density")?;
@@ -341,6 +366,35 @@ fn body_set(cx: &mut EditContext, input: BodySet) -> Result<Target> {
             "/linear_velocity",
             "only dynamic bodies may have nonzero velocity",
         ));
+    }
+    if body.kind != PhysicsBodyKind::Dynamic {
+        for (jid, joint) in &scene.physics_joints {
+            let other = if joint.a == input.entity {
+                &joint.b
+            } else if joint.b == input.entity {
+                &joint.a
+            } else {
+                continue;
+            };
+            if scene
+                .physics_bodies
+                .get(other)
+                .is_none_or(|b| b.kind != PhysicsBodyKind::Dynamic)
+            {
+                return Err(Error::new(
+                    Code::PhysicsJointInvalid,
+                    "/kind",
+                    format!(
+                        "changing {} to non-dynamic would leave joint {} without a dynamic body",
+                        quoted(&input.entity),
+                        quoted(jid)
+                    ),
+                )
+                .hint(
+                    "remove the joint with physics.joint_set or make the other body dynamic first",
+                ));
+            }
+        }
     }
     if body.kind == PhysicsBodyKind::Dynamic
         && scene
@@ -1114,10 +1168,22 @@ fn to_joint_kind(kind: &PhysicsJointKind) -> JointKind {
         PhysicsJointKind::Hinge {
             axis,
             limits_degrees,
-        } => JointKind::Hinge {
-            axis,
-            limits: limits_degrees.map(|[a, b]| [a * DEG_TO_RAD, b * DEG_TO_RAD]),
-        },
+        } => {
+            const WIDEST_HINGE: f64 = 1.5 * std::f64::consts::PI;
+            let limits = limits_degrees.map(|[a, b]| {
+                let min = (a * DEG_TO_RAD).clamp(-std::f64::consts::PI, std::f64::consts::PI);
+                let mut max = (b * DEG_TO_RAD).clamp(-std::f64::consts::PI, std::f64::consts::PI);
+                if max - min > WIDEST_HINGE {
+                    let excess = (max - min) - WIDEST_HINGE;
+                    max = (max - excess).min(max);
+                    if max - min > WIDEST_HINGE {
+                        max = f64::from_bits(max.to_bits() - 1);
+                    }
+                }
+                [min, max]
+            });
+            JointKind::Hinge { axis, limits }
+        }
         PhysicsJointKind::Slider { axis, limits } => JointKind::Slider { axis, limits },
         PhysicsJointKind::Spring {
             anchor_a,

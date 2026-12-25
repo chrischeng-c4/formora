@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_DYNAMIC_KINEMATIC_BODIES: usize = 10_000;
 pub const MAX_STATIC_BODIES: usize = 100_000;
+pub const MAX_HULL_POINTS: usize = 4_096;
+pub const MAX_TRIANGLES: usize = 1_000_000;
 pub const MAX_JOINTS: usize = 10_000;
 pub const MAX_FIELDS: usize = 64;
 pub const MAX_VALUE: f64 = 1e9;
@@ -438,15 +440,24 @@ fn validate_shape(shape: &PhysicsShape, id: &str) -> Result<(), SceneError> {
             radius,
             half_height,
         } => positive(*radius) && positive(*half_height),
-        PhysicsShape::ConvexHull { points } => points
-            .as_ref()
-            .is_none_or(|pts| pts.iter().all(bounded_vec)),
+        PhysicsShape::ConvexHull { points } => points.as_ref().is_none_or(|pts| {
+            (4..=MAX_HULL_POINTS).contains(&pts.len()) && pts.iter().all(bounded_vec)
+        }),
         PhysicsShape::Trimesh {
             vertices,
             triangles,
         } => match (vertices, triangles) {
             (None, None) => true,
-            (Some(verts), Some(tris)) => verts.iter().all(bounded_vec) && !tris.is_empty(),
+            (Some(verts), Some(tris)) => {
+                !verts.is_empty()
+                    && verts.len() <= MAX_TRIANGLES
+                    && !tris.is_empty()
+                    && tris.len() <= MAX_TRIANGLES
+                    && verts.iter().all(bounded_vec)
+                    && tris
+                        .iter()
+                        .all(|t| t.iter().all(|&idx| (idx as usize) < verts.len()))
+            }
             _ => false,
         },
     };
