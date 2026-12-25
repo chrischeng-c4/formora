@@ -1,9 +1,10 @@
 //! Static USD ASCII export of a scene. See `docs/usd-export.md` for the profile.
 use crate::error::Code;
+use crate::evaluated::Element;
 use crate::json::pointer;
 use crate::mesh::MeshAsset;
-use crate::scene::{Entity, EntityKind, Geometry, Scene};
-use crate::transforms;
+use crate::operation::Registry;
+use crate::scene::{EntityKind, Geometry, Scene};
 use formora_core::files::same_file;
 use glam::{DMat4, DVec3};
 use schemars::JsonSchema;
@@ -181,7 +182,7 @@ fn prim_name(id: &str) -> String {
     let kept = id.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
         && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
         && !id.starts_with("id_")
-        && !["Materials", "Geometry", "Camera", "Light"].contains(&id);
+        && !["Materials", "Geometry", "Camera", "Light", "Instance"].contains(&id);
     if kept { id.to_owned() } else { hex_name(id) }
 }
 
@@ -471,25 +472,31 @@ fn used_slots(asset: &MeshAsset) -> BTreeSet<usize> {
 
 // ---- selection ----
 
-/// The entities of the file as a forest. The roots are placed in world space.
+/// The elements of the file as a forest. The roots are placed in world space.
 struct Selection<'a> {
     roots: Vec<&'a str>,
     children: BTreeMap<&'a str, Vec<&'a str>>,
     all: BTreeSet<&'a str>,
 }
 
-fn select<'a>(scene: &'a Scene, ids: Option<&[String]>) -> Result<Selection<'a>, Error> {
+type Elements = BTreeMap<String, Element>;
+
+/// Whether the element is a copy that an instance makes: no authored ID has a `/`.
+fn is_copy(id: &str) -> bool {
+    id.contains('/')
+}
+
+fn select<'a>(elements: &'a Elements, ids: Option<&[String]>) -> Result<Selection<'a>, Error> {
     let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for (id, entity) in &scene.entities {
-        if let Some(parent) = &entity.parent {
+    for (id, element) in elements {
+        if let Some(parent) = &element.parent {
             children.entry(parent).or_default().push(id);
         }
     }
     let roots: Vec<&str> = match ids {
-        None => scene
-            .entities
+        None => elements
             .iter()
-            .filter(|(_, entity)| entity.parent.is_none())
+            .filter(|(_, element)| element.parent.is_none())
             .map(|(id, _)| id.as_str())
             .collect(),
         Some([]) => {
@@ -503,7 +510,8 @@ fn select<'a>(scene: &'a Scene, ids: Option<&[String]>) -> Result<Selection<'a>,
         Some(ids) => {
             let mut named = BTreeSet::new();
             for (i, id) in ids.iter().enumerate() {
-                let Some((id, _)) = scene.entities.get_key_value(id) else {
+                // The names are entity IDs, so a copy cannot be named by itself.
+                let Some((id, _)) = elements.get_key_value(id).filter(|_| !is_copy(id)) else {
                     return Err(Error::new(
                         Code::EntityNotFound,
                         format!("/ids/{i}"),
@@ -514,12 +522,12 @@ fn select<'a>(scene: &'a Scene, ids: Option<&[String]>) -> Result<Selection<'a>,
                 named.insert(id.as_str());
             }
             let below_another = |id: &str| {
-                let mut parent = scene.entities[id].parent.as_deref();
+                let mut parent = elements[id].parent.as_deref();
                 while let Some(id) = parent {
                     if named.contains(id) {
                         return true;
                     }
-                    parent = scene.entities[id].parent.as_deref();
+                    parent = elements[id].parent.as_deref();
                 }
                 false
             };
@@ -554,19 +562,23 @@ struct UsedAsset<'a> {
 /// it starts here and is done once.
 type UsedAssets<'a> = BTreeMap<&'a str, UsedAsset<'a>>;
 
-/// Reads the meshes that nobody has read yet.
-fn used_assets<'a>(scene: &'a Scene, ids: &BTreeSet<&str>) -> Result<UsedAssets<'a>, Error> {
+/// Reads the meshes that nobody has read yet. `data` has the meshes and materials.
+fn used_assets<'a>(
+    data: &'a Scene,
+    elements: &'a Elements,
+    ids: &BTreeSet<&str>,
+) -> Result<UsedAssets<'a>, Error> {
     let mut used = UsedAssets::new();
     for id in ids {
         if let EntityKind::Mesh {
             geometry: Geometry::Asset { id: asset },
             material,
-        } = &scene.entities[*id].content
+        } = &elements[*id].content
         {
             let used = match used.entry(asset.as_str()) {
                 Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(entry) => entry.insert(UsedAsset {
-                    mesh: scene.mesh(asset).map_err(|error| match error.code {
+                    mesh: data.mesh(asset).map_err(|error| match error.code {
                         Code::SceneInvalid => invalid_scene(error.message),
                         _ => Error::new(error.code, error.path, error.message, error.hint),
                     })?,
@@ -579,15 +591,15 @@ fn used_assets<'a>(scene: &'a Scene, ids: &BTreeSet<&str>) -> Result<UsedAssets<
     Ok(used)
 }
 
-/// The IDs of the materials that the meshes of the entities `ids` bind.
+/// The IDs of the materials that the meshes of the elements `ids` bind.
 fn bound_materials<'a>(
-    scene: &'a Scene,
+    elements: &'a Elements,
     ids: &BTreeSet<&str>,
     used: &UsedAssets<'a>,
 ) -> BTreeSet<&'a str> {
     let mut bound = BTreeSet::new();
     for id in ids {
-        if let EntityKind::Mesh { material, .. } = &scene.entities[*id].content {
+        if let EntityKind::Mesh { material, .. } = &elements[*id].content {
             bound.extend(material.as_deref());
         }
     }
@@ -642,6 +654,7 @@ fn has_other_object_state(context: &Value) -> bool {
 
 fn warnings(
     scene: &Scene,
+    elements: &Elements,
     selection: &Selection<'_>,
     used: &UsedAssets<'_>,
     whole: bool,
@@ -668,7 +681,20 @@ fn warnings(
             "only parent_inverse has an effect; other object state is not written",
         );
     }
-    let exported = |id: &str| selection.all.contains(id);
+    if !scene.collections.is_empty() {
+        found.ignored(
+            None,
+            "collections",
+            "collections are not written; instances are written as their copies",
+        );
+    }
+    // The entities that the file shows, by themselves or as copies.
+    let shown: BTreeSet<&str> = selection
+        .all
+        .iter()
+        .map(|id| elements[*id].entity.as_str())
+        .collect();
+    let exported = |id: &str| shown.contains(id);
     if let Some(camera) = scene.active_camera.as_deref().filter(|id| exported(id)) {
         found.ignored(
             Some(camera),
@@ -691,10 +717,10 @@ fn warnings(
         }
     }
 
-    for id in &selection.all {
-        if scene.entities[*id].name.contains('\0') {
+    for element in selection.all.iter().map(|id| &elements[*id]) {
+        if element.name.contains('\0') {
             found.ignored(
-                Some(id),
+                Some(&element.entity),
                 "name",
                 "USD ends a string at a NUL, so other programs read a shorter name",
             );
@@ -954,9 +980,11 @@ impl Writer {
         mesh: &Mesh<'_>,
         material: Option<&str>,
         slots: &[Option<String>],
+        visible: bool,
     ) -> Result<(), Error> {
         let api = material.map(|_| "MaterialBindingAPI");
         self.open("Mesh", "Geometry", api)?;
+        self.visibility(visible)?;
         if let Some(id) = mesh.asset_id {
             self.line(&format!("custom string formora:meshId = {}", quoted(id)))?;
         }
@@ -1024,20 +1052,37 @@ impl Writer {
         Ok(())
     }
 
+    /// Says that a hidden prim of content is not drawn. USD passes this on to the prims
+    /// below, so it does not stand on the `Xform`.
+    fn visibility(&mut self, visible: bool) -> Result<(), Error> {
+        if visible {
+            return Ok(());
+        }
+        self.line("token visibility = \"invisible\"")
+    }
+
     /// The prim below an entity that holds its mesh, camera or light.
-    fn content(&mut self, scene: &Scene, used: &UsedAssets<'_>, id: &str) -> Result<(), Error> {
+    fn content(
+        &mut self,
+        data: &Scene,
+        used: &UsedAssets<'_>,
+        element: &Element,
+    ) -> Result<(), Error> {
+        let id = &element.entity;
+        let visible = element.visible;
         let path = |field: &str| format!("/entities/{id}/content/{field}");
-        match &scene.entities[id].content {
-            EntityKind::Empty => Ok(()),
+        match &element.content {
+            // The copies of an instance are elements of their own.
+            EntityKind::Empty | EntityKind::Instance { .. } => Ok(()),
             EntityKind::Mesh { geometry, material } => {
                 let material = material.as_deref();
                 match geometry {
                     Geometry::Asset { id: asset_id } => {
                         let asset = used[asset_id.as_str()].mesh;
-                        let mesh = asset_mesh(scene, asset_id, asset, material)?;
-                        self.mesh(&mesh, material, &asset.material_slots)
+                        let mesh = asset_mesh(data, asset_id, asset, material)?;
+                        self.mesh(&mesh, material, &asset.material_slots, visible)
                     }
-                    _ => self.mesh(&primitive(id, geometry)?, material, &[]),
+                    _ => self.mesh(&primitive(id, geometry)?, material, &[], visible),
                 }
             }
             EntityKind::Camera {
@@ -1051,6 +1096,7 @@ impl Writer {
                 let focal = 12.0 / (vertical_fov_degrees.to_radians() * 0.5).tan();
                 let focal = single(focal, || path("vertical_fov_degrees"))?;
                 self.open("Camera", "Camera", None)?;
+                self.visibility(visible)?;
                 self.value("float2 clippingRange", &[near, far])?;
                 self.value("float focalLength", &focal)?;
                 self.line("float horizontalAperture = 36")?;
@@ -1063,6 +1109,7 @@ impl Writer {
                 let color = singles(*color, || path("color"))?;
                 let intensity = single(*intensity, || path("intensity"))?;
                 self.open("SphereLight", "Light", None)?;
+                self.visibility(visible)?;
                 self.value("color3f inputs:color", &color)?;
                 self.value("float inputs:intensity", &intensity)?;
                 self.line("float inputs:radius = 0")?;
@@ -1073,19 +1120,19 @@ impl Writer {
         }
     }
 
-    /// Opens the `Xform` of an entity. The caller writes what is below and closes it.
+    /// Opens the `Xform` of an element. The caller writes what is below and closes it.
     fn entity(
         &mut self,
         name: &str,
         id: &str,
-        entity: &Entity,
+        element: &Element,
         matrix: DMat4,
     ) -> Result<(), Error> {
         self.open("Xform", name, None)?;
         self.line(&format!("custom string formora:id = {}", quoted(id)))?;
         self.line(&format!(
             "custom string formora:name = {}",
-            quoted(&entity.name)
+            quoted(&element.name)
         ))?;
         // USD multiplies row vectors, so its rows are the columns of this matrix.
         let rows = matrix.to_cols_array_2d();
@@ -1105,10 +1152,20 @@ impl Writer {
 /// A step of the walk. It uses a stack, because a hierarchy can be deep.
 enum Step<'a> {
     Materials,
-    /// An entity and whether it is placed in world space.
+    /// An element and whether it is placed in world space.
     Entity(&'a str, bool),
+    /// The copies of an instance.
+    Instance(&'a str),
     Content(&'a str),
     Close,
+}
+
+/// The export reads the evaluated scene, so its errors are those of an evaluation.
+fn not_evaluated(error: crate::error::Error) -> Error {
+    match error.code {
+        Code::SceneInvalid => invalid_scene(error.message),
+        code => Error::new(code, "", error.message, error.hint),
+    }
 }
 
 /// The USD text of the whole scene, or of the entities `ids` with their descendants.
@@ -1117,16 +1174,35 @@ pub fn document(
     ids: Option<&[String]>,
     max_bytes: usize,
 ) -> Result<Document, Error> {
-    scene.validate().map_err(invalid_scene)?;
-    let world = transforms::world_matrices_validated(scene).map_err(invalid_scene)?;
-    let selection = select(scene, ids)?;
+    evaluated_document(&Registry::new(), scene, ids, max_bytes)
+}
+
+/// [`document`] with the evaluators of `registry`.
+fn evaluated_document(
+    registry: &Registry,
+    scene: &Scene,
+    ids: Option<&[String]>,
+    max_bytes: usize,
+) -> Result<Document, Error> {
+    let evaluated = registry.evaluate(scene).map_err(not_evaluated)?;
+    let elements = &evaluated.elements;
+    let meshes = evaluated.meshes.iter();
+    // The meshes and materials alone, so that a mesh is read and checked as one of a scene.
+    let data = Scene {
+        materials: evaluated.materials.clone(),
+        mesh_assets: meshes
+            .map(|(id, mesh)| (id.clone(), mesh.mesh.clone()))
+            .collect(),
+        ..Scene::default()
+    };
+    let selection = select(elements, ids)?;
     let whole = ids.is_none();
 
-    let used = used_assets(scene, &selection.all)?;
+    let used = used_assets(&data, elements, &selection.all)?;
     let materials = if whole {
-        scene.materials.keys().map(String::as_str).collect()
+        data.materials.keys().map(String::as_str).collect()
     } else {
-        bound_materials(scene, &selection.all, &used)
+        bound_materials(elements, &selection.all, &used)
     };
 
     let mut writer = Writer {
@@ -1148,41 +1224,53 @@ pub fn document(
     // Last first, so that the stack gives the prims of one level in name order.
     stack.extend(top.into_iter().rev());
     while let Some((name, step)) = stack.pop() {
+        let children = |id: &str| selection.children.get(id).into_iter().flatten().copied();
         match step {
-            Step::Materials => writer.materials(scene, &materials)?,
-            Step::Content(id) => writer.content(scene, &used, id)?,
+            Step::Materials => writer.materials(&data, &materials)?,
+            Step::Content(id) => writer.content(&data, &used, &elements[id])?,
             Step::Close => writer.close()?,
             Step::Entity(id, root) => {
-                let entity = &scene.entities[id];
+                let element = &elements[id];
                 let matrix = if root {
-                    world[id]
+                    element.world_matrix()
                 } else {
-                    transforms::relative_matrix(scene, id).map_err(invalid_scene)?
+                    element.local_matrix()
                 };
-                writer.entity(&name, id, entity, matrix)?;
-                let mut below: BTreeMap<_, _> = selection
-                    .children
-                    .get(id)
-                    .into_iter()
-                    .flatten()
+                writer.entity(&name, id, element, matrix)?;
+                // The copies of an instance stand one level further down.
+                let mut below: BTreeMap<_, _> = children(id)
+                    .filter(|child| !is_copy(child))
                     .map(|child| (prim_name(child), Step::Entity(child, false)))
                     .collect();
-                let content = match entity.content {
+                let content = match element.content {
                     EntityKind::Empty => None,
-                    EntityKind::Mesh { .. } => Some("Geometry"),
-                    EntityKind::Camera { .. } => Some("Camera"),
-                    EntityKind::Light { .. } => Some("Light"),
+                    EntityKind::Mesh { .. } => Some(("Geometry", Step::Content(id))),
+                    EntityKind::Camera { .. } => Some(("Camera", Step::Content(id))),
+                    EntityKind::Light { .. } => Some(("Light", Step::Content(id))),
+                    EntityKind::Instance { .. } => Some(("Instance", Step::Instance(id))),
                 };
-                if let Some(content) = content {
-                    below.insert(content.into(), Step::Content(id));
+                if let Some((content, step)) = content {
+                    below.insert(content.into(), step);
                 }
                 stack.push((String::new(), Step::Close));
                 stack.extend(below.into_iter().rev());
             }
+            Step::Instance(id) => {
+                writer.open("Xform", "Instance", None)?;
+                let copies: BTreeMap<_, _> = children(id)
+                    .filter(|child| is_copy(child))
+                    .map(|child| {
+                        let name = prim_name(&elements[child].entity);
+                        (name, Step::Entity(child, false))
+                    })
+                    .collect();
+                stack.push((String::new(), Step::Close));
+                stack.extend(copies.into_iter().rev());
+            }
         }
     }
     Ok(Document {
-        warnings: warnings(scene, &selection, &used, whole),
+        warnings: warnings(scene, elements, &selection, &used, whole),
         text: writer.out,
         counts: writer.counts,
     })
@@ -1259,8 +1347,10 @@ pub struct Exported {
     pub sha256: String,
 }
 
-/// Writes the file for a scene. `source` is where the scene is saved, if it is.
+/// Writes the file for a scene, with the evaluators of `registry`. `source` is where the
+/// scene is saved, if it is.
 pub fn write(
+    registry: &Registry,
     scene: &Scene,
     source: Option<&Path>,
     request: &ExportRequest,
@@ -1286,7 +1376,8 @@ pub fn write(
     if !request.overwrite && output.symlink_metadata().is_ok() {
         return Err(output_exists());
     }
-    let document = document(scene, request.ids.as_deref(), MAX_OUTPUT_BYTES)?;
+    let ids = request.ids.as_deref();
+    let document = evaluated_document(registry, scene, ids, MAX_OUTPUT_BYTES)?;
     write_atomic(output, document.text.as_bytes(), request.overwrite)?;
     let exported = Exported {
         counts: document.counts,
@@ -1304,7 +1395,7 @@ fn failure(error: Error) -> Value {
 /// Writes the file for a scene that was read from `source`, and returns the result
 /// document. The scene file does not change.
 pub fn export(scene: &Scene, source: &Path, request: &ExportRequest) -> Value {
-    match write(scene, Some(source), request) {
+    match write(&Registry::new(), scene, Some(source), request) {
         Ok((exported, warnings)) => json!({
             "ok": true,
             "operation": OPERATION,

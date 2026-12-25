@@ -1,12 +1,13 @@
 //! Versioned scene data and transactional authoring commands.
-use crate::error::{Code, Error, quoted, shortened};
+use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::json::pointer;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::operation;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
+use crate::{instances, references};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, OpenOptions};
@@ -73,6 +74,22 @@ pub enum Geometry {
     Asset { id: String },
 }
 
+impl Geometry {
+    /// The corners of a cube or plane: bit 0 of the index selects +X, bit 1 +Y and bit 2 +Z.
+    /// A mesh asset has its vertices in the mesh, so it gives none here.
+    pub fn corners(&self) -> Vec<[f64; 3]> {
+        let (count, size) = match self {
+            Self::Asset { .. } => (0, [0.0; 3]),
+            Self::Cube { size } => (8, *size),
+            Self::Plane { size: [x, y] } => (4, [*x, *y, 0.0]),
+        };
+        let corner = |i: usize| {
+            std::array::from_fn(|axis| size[axis] * if (i >> axis) & 1 == 0 { -0.5 } else { 0.5 })
+        };
+        (0..count).map(corner).collect()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EntityKind {
@@ -90,6 +107,22 @@ pub enum EntityKind {
         color: [f64; 3],
         intensity: f64,
     },
+    /// A copy of each member of a collection, placed by this entity.
+    // The old `scene apply` does not offer it, so its schema stays as it is.
+    #[schemars(skip)]
+    Instance {
+        collection: String,
+    },
+}
+
+/// A set of entities. An instance shows a copy of each one.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Collection {
+    #[serde(deserialize_with = "unique_set")]
+    pub entities: BTreeSet<String>,
+    /// False hides the entities. Their copies in instances are shown.
+    pub visible: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, JsonSchema)]
@@ -127,6 +160,18 @@ impl Door {
     pub fn rotation(&self) -> Rotation {
         interpolate_rotation(self.closed_rotation, self.open_rotation, self.progress)
     }
+
+    /// Whether the entity of the door has the rotation that the progress gives.
+    pub(crate) fn agrees_with(&self, transform: &Transform) -> bool {
+        let alignment = self
+            .rotation()
+            .iter()
+            .zip(transform.rotation.quaternion().to_array())
+            .map(|(a, b)| a * b)
+            .sum::<f64>()
+            .abs();
+        (alignment - 1.0).abs() <= 1e-6
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, JsonSchema)]
@@ -153,6 +198,12 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub mesh_assets: BTreeMap<String, MeshHandle>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub collections: BTreeMap<String, Collection>,
     #[serde(deserialize_with = "unique_map")]
     pub doors: BTreeMap<String, Door>,
     pub active_camera: Option<String>,
@@ -183,6 +234,7 @@ impl Default for Scene {
             entities: BTreeMap::new(),
             materials: BTreeMap::new(),
             mesh_assets: BTreeMap::new(),
+            collections: BTreeMap::new(),
             doors: BTreeMap::new(),
             active_camera: None,
             annotations: Vec::new(),
@@ -353,7 +405,8 @@ impl Scene {
                 return fail(format!("invalid entity ID: {id}"));
             }
             match &entity.content {
-                EntityKind::Empty => {}
+                // The collection is checked with the other references.
+                EntityKind::Empty | EntityKind::Instance { .. } => {}
                 EntityKind::Mesh { geometry, material } => {
                     let sizes: &[f64] = match geometry {
                         Geometry::Cube { size } => size,
@@ -411,6 +464,11 @@ impl Scene {
                 return fail(format!("invalid material: {id}"));
             }
         }
+        if let Some(id) = self.collections.keys().find(|id| !valid_id(id)) {
+            return fail(format!("invalid collection ID: {id}"));
+        }
+        // A missing parent has its own message above.
+        references::check(self)?;
         if let Some(id) = &self.active_camera {
             if !matches!(
                 self.entities.get(id).map(|e| &e.content),
@@ -432,34 +490,16 @@ impl Scene {
             {
                 return fail(format!("invalid door: {id}"));
             }
-            let entity = self
-                .entities
-                .get(&door.entity)
-                .ok_or_else(|| SceneError(format!("missing door entity: {id}")))?;
-            let expected =
-                interpolate_rotation(door.closed_rotation, door.open_rotation, door.progress);
-            let alignment = expected
-                .iter()
-                .zip(entity.transform.rotation.quaternion().to_array())
-                .map(|(a, b)| a * b)
-                .sum::<f64>()
-                .abs();
-            if (alignment - 1.0).abs() > 1e-6 {
+            if !door.agrees_with(&self.entities[&door.entity].transform) {
                 return fail(format!("door rotation disagrees with progress: {id}"));
             }
         }
         for note in &self.annotations {
-            if note.text.trim().is_empty()
-                || !finite(&note.position)
-                || note
-                    .entity
-                    .as_ref()
-                    .is_some_and(|id| !self.entities.contains_key(id))
-            {
+            if note.text.trim().is_empty() || !finite(&note.position) {
                 return fail("invalid annotation");
             }
         }
-        Ok(())
+        instances::check(self)
     }
 
     pub fn load(path: &Path) -> Result<Self> {
@@ -601,18 +641,14 @@ impl Command {
                 }
                 scene.entities.insert(id.clone(), entity.clone());
             }
-            Self::SetTransform { id, transform } => {
-                scene
-                    .entities
-                    .get_mut(id)
-                    .ok_or_else(|| unknown_entity("/id", id))?
-                    .transform = transform.clone()
-            }
+            Self::SetTransform { id, transform } => match scene.entities.get_mut(id) {
+                Some(entity) => entity.transform = transform.clone(),
+                None => return Err(unknown_entity(scene, "/id", id)),
+            },
             Self::DeleteEntity { id } => {
-                if scene.entities.remove(id).is_none() {
-                    return Err(unknown_entity("/id", id));
+                if !remove_entity(scene, id) {
+                    return Err(unknown_entity(scene, "/id", id));
                 }
-                forget_placement(&mut scene.object_context, id);
             }
             Self::SetMaterial { id, material } => {
                 scene.materials.insert(id.clone(), material.clone());
@@ -629,12 +665,10 @@ impl Command {
                     let message = format!("door exists: {id}");
                     return Err(Error::new(Code::DoorExists, "/id", message));
                 }
-                scene
-                    .entities
-                    .get_mut(entity)
-                    .ok_or_else(|| unknown_entity("/entity", entity))?
-                    .transform
-                    .rotation = (*closed_rotation).into();
+                match scene.entities.get_mut(entity) {
+                    Some(entity) => entity.transform.rotation = (*closed_rotation).into(),
+                    None => return Err(unknown_entity(scene, "/entity", entity)),
+                }
                 scene.doors.insert(
                     id.clone(),
                     Door {
@@ -702,9 +736,11 @@ fn invalid(message: &str) -> Error {
     Error::new(Code::SceneInvalid, "", message)
 }
 
-pub fn unknown_entity(path: &str, id: &str) -> Error {
+/// `entity.not_found`, with the closest IDs of the scene in its hint.
+pub fn unknown_entity(scene: &Scene, path: &str, id: &str) -> Error {
     let message = format!("unknown entity: {}", shortened(id));
-    Error::new(Code::EntityNotFound, path, message)
+    let hint = did_you_mean(id, scene.entities.keys().map(String::as_str));
+    Error::new(Code::EntityNotFound, path, message).hint(hint)
 }
 
 pub fn unknown_mesh(path: &str, id: &str) -> Error {
@@ -717,12 +753,30 @@ fn unknown_door(id: &str) -> Error {
     Error::new(Code::DoorNotFound, "/id", message)
 }
 
+/// The object state of each entity, by its ID, if the scene has any.
+pub(crate) fn object_states(context: &mut Option<Value>) -> Option<&mut Map<String, Value>> {
+    context.as_mut()?.get_mut("states")?.as_object_mut()
+}
+
 /// Removes the saved placement of a deleted entity. Otherwise a new entity with the
 /// same ID would take it over.
 pub(crate) fn forget_placement(context: &mut Option<Value>, id: &str) {
-    if let Some(Value::Object(states)) = context.as_mut().and_then(|c| c.get_mut("states")) {
+    if let Some(states) = object_states(context) {
         states.remove(id);
     }
+}
+
+/// Removes an entity, its collection memberships and its saved placement. False if there
+/// is no such entity. Other references stay, and validation refuses them.
+pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
+    if scene.entities.remove(id).is_none() {
+        return false;
+    }
+    for collection in scene.collections.values_mut() {
+        collection.entities.remove(id);
+    }
+    forget_placement(&mut scene.object_context, id);
+    true
 }
 
 #[derive(Debug, Clone)]

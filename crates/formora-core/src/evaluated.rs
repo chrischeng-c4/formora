@@ -1,10 +1,14 @@
 //! What the renderer, the exporters and measurements read: the scene with its instances
 //! expanded and every evaluator applied. See `docs/evaluated-scene.md`.
+use crate::error::{Code, Error};
+use crate::instances::{self, instanced};
 use crate::mesh::MeshHandle;
-use crate::operation::{RegistrationError, Registry, Result};
-use crate::scene::{Annotation, EntityKind, Material, Scene};
+use crate::operation::{RegistrationError, Registry, Result, scene_invalid};
+use crate::scene::{Annotation, EntityKind, Geometry, Material, Scene, SceneError};
+use crate::transforms::{relative_matrix, world_matrices_validated};
+use glam::{DMat4, DVec3};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 /// The most elements that instances make together.
 pub const MAX_INSTANCED_ELEMENTS: usize = 100_000;
@@ -13,6 +17,16 @@ pub const MAX_INSTANCE_DEPTH: usize = 32;
 
 /// The rows of a matrix that acts on column vectors.
 pub type Rows = [[f64; 4]; 4];
+
+pub(crate) fn rows(matrix: DMat4) -> Rows {
+    matrix.transpose().to_cols_array_2d()
+}
+
+fn matrix(rows: &Rows) -> DMat4 {
+    DMat4::from_cols_array_2d(rows).transpose()
+}
+
+pub(crate) type Run = fn(&Scene, &mut EvaluatedScene) -> Result<()>;
 
 /// Evaluators run in the order of these, and within one stage in the order of their names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -59,6 +73,18 @@ pub struct Element {
     pub content: EntityKind,
 }
 
+impl Element {
+    /// The matrix of `local`.
+    pub fn local_matrix(&self) -> DMat4 {
+        matrix(&self.local)
+    }
+
+    /// The matrix of `world`.
+    pub fn world_matrix(&self) -> DMat4 {
+        matrix(&self.world)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct EvaluatedMesh {
     pub mesh: MeshHandle,
@@ -83,17 +109,150 @@ pub struct Stroke {
     pub previous_points: Option<Vec<[f64; 3]>>,
 }
 
+impl EvaluatedScene {
+    /// The box around the vertices of the element `id` in world space, and of all its copies
+    /// if it is an instance: the lowest and the highest corner. `None` without geometry.
+    pub fn world_bounds(&self, id: &str) -> Result<Option<[[f64; 3]; 2]>> {
+        // `0` follows `/`, so the range holds exactly the copies.
+        let copies = self.elements.range(format!("{id}/")..format!("{id}0"));
+        let own = self.elements.get(id);
+        let mut bounds: Option<(DVec3, DVec3)> = None;
+        for element in own.into_iter().chain(copies.map(|(_, copy)| copy)) {
+            let EntityKind::Mesh { geometry, .. } = &element.content else {
+                continue;
+            };
+            let world = element.world_matrix();
+            let mut include = |point: &[f64; 3]| {
+                let point = world.transform_point3(DVec3::from_array(*point));
+                let (low, high) = bounds.unwrap_or((point, point));
+                bounds = Some((low.min(point), high.max(point)));
+            };
+            match geometry {
+                Geometry::Asset { id } => {
+                    let mesh = self.meshes.get(id).ok_or_else(|| {
+                        scene_invalid(SceneError(format!("missing mesh asset: {id}")))
+                    })?;
+                    mesh.mesh.get()?.vertices.values().for_each(&mut include);
+                }
+                primitive => primitive.corners().iter().for_each(&mut include),
+            }
+        }
+        Ok(bounds.map(|(low, high)| [low.to_array(), high.to_array()]))
+    }
+}
+
 impl Registry {
     /// A second evaluator with the same stage and name is refused.
     pub fn add_evaluator(
         &mut self,
-        _evaluator: Evaluator,
+        evaluator: Evaluator,
     ) -> std::result::Result<(), RegistrationError> {
-        todo!("#128: evaluator registration is not implemented")
+        match self.evaluators.entry((evaluator.stage, evaluator.name)) {
+            btree_map::Entry::Vacant(entry) => {
+                entry.insert(evaluator.run);
+                Ok(())
+            }
+            btree_map::Entry::Occupied(_) => {
+                Err(RegistrationError::DuplicateName(evaluator.name.into()))
+            }
+        }
     }
 
     /// The scene at its time, with every registered evaluator applied.
-    pub fn evaluate(&self, _scene: &Scene) -> Result<EvaluatedScene> {
-        todo!("#128: evaluation is not implemented")
+    pub fn evaluate(&self, scene: &Scene) -> Result<EvaluatedScene> {
+        scene.validate().map_err(scene_invalid)?;
+        let mut evaluated = expand(scene)?;
+        for run in self.evaluators.values() {
+            run(scene, &mut evaluated)?;
+        }
+        Ok(evaluated)
     }
+}
+
+/// A valid scene with its instances expanded, before any evaluator.
+fn expand(scene: &Scene) -> Result<EvaluatedScene> {
+    // Counted before the first copy is made: a small scene can describe billions.
+    let unfolded = instances::unfold(scene)
+        .map_err(|id| scene_invalid(SceneError(format!("instance cycle: {id}"))))?;
+    let copies = scene
+        .entities
+        .keys()
+        .filter_map(|id| instanced(scene, id))
+        .fold(0_u64, |sum, collection| {
+            sum.saturating_add(unfolded[collection].copies)
+        });
+    if copies > MAX_INSTANCED_ELEMENTS as u64 {
+        let message = format!("the instances make more than {MAX_INSTANCED_ELEMENTS} copies");
+        return Err(Error::new(Code::LimitExceeded, "", message)
+            .hint("delete instances, or take some out of their collections"));
+    }
+    let world = world_matrices_validated(scene).map_err(scene_invalid)?;
+    let hidden: BTreeSet<&String> = scene
+        .collections
+        .values()
+        .filter(|collection| !collection.visible)
+        .flat_map(|collection| &collection.entities)
+        .collect();
+    let mut elements = BTreeMap::new();
+    // The instances whose copies are not made yet.
+    let mut open = Vec::new();
+    for (id, entity) in &scene.entities {
+        let visible = !hidden.contains(id);
+        if let EntityKind::Instance { collection } = &entity.content {
+            open.push((id.clone(), collection, world[id], visible));
+        }
+        let element = Element {
+            entity: id.clone(),
+            name: entity.name.clone(),
+            parent: entity.parent.clone(),
+            local: rows(relative_matrix(scene, id).map_err(scene_invalid)?),
+            world: rows(world[id]),
+            previous_world: None,
+            visible,
+            content: entity.content.clone(),
+        };
+        elements.insert(id.clone(), element);
+    }
+    while let Some((instance, collection, placement, visible)) = open.pop() {
+        for member in &scene.collections[collection].entities {
+            let id = format!("{instance}/{member}");
+            let entity = &scene.entities[member];
+            let placed = placement * world[member];
+            if !placed.is_finite() {
+                let message = format!("transform exceeds runtime range: {id}");
+                return Err(scene_invalid(SceneError(message)));
+            }
+            if let EntityKind::Instance { collection } = &entity.content {
+                open.push((id.clone(), collection, placed, visible));
+            }
+            let element = Element {
+                entity: member.clone(),
+                name: entity.name.clone(),
+                parent: Some(instance.clone()),
+                local: rows(world[member]),
+                world: rows(placed),
+                previous_world: None,
+                visible,
+                content: entity.content.clone(),
+            };
+            elements.insert(id, element);
+        }
+    }
+    let meshes = scene.mesh_assets.iter().map(|(id, mesh)| {
+        let mesh = EvaluatedMesh {
+            mesh: mesh.clone(),
+            previous_positions: None,
+        };
+        (id.clone(), mesh)
+    });
+    Ok(EvaluatedScene {
+        elements,
+        meshes: meshes.collect(),
+        materials: scene.materials.clone(),
+        active_camera: scene.active_camera.clone(),
+        annotations: scene.annotations.clone(),
+        volumes: BTreeMap::new(),
+        particles: BTreeMap::new(),
+        strokes: BTreeMap::new(),
+    })
 }

@@ -105,7 +105,7 @@ fn inspect(cx: &mut QueryContext, input: Inspect) -> Result<Inspection> {
         .as_ref()
         .filter(|id| !scene.entities.contains_key(*id))
     {
-        return Err(unknown_entity("/id", id));
+        return Err(unknown_entity(scene, "/id", id));
     }
     if let Some(id) = input
         .mesh
@@ -157,7 +157,8 @@ fn export_usd(cx: &mut ExternalContext, input: ExportRequest) -> Result<Exported
         return Err(Error::new(Code::UsdOutputIsSource, "/output", message)
             .hint("choose a place outside the project"));
     }
-    let (exported, warnings) = usd::write(cx.scene()?, None, &input).map_err(|e| {
+    let written = usd::write(cx.registry(), cx.scene()?, None, &input);
+    let (exported, warnings) = written.map_err(|e| {
         let code = Code::from_name(e.code).expect("the export makes its errors from codes");
         // These paths lead into the scene, not into the input.
         let in_scene = matches!(code, Code::SceneInvalid | Code::UsdValueOutOfRange);

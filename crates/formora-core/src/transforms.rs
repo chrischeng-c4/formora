@@ -2,7 +2,7 @@
 //!
 //! Matrices act on column vectors: a point `p` in an entity goes to `matrix * p` in the world.
 use crate::scene::{Entity, Result, Scene, SceneError, Transform};
-use glam::{DMat4, DQuat, DVec3};
+use glam::{DMat3, DMat4, DQuat, DVec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use std::collections::BTreeMap;
@@ -289,6 +289,17 @@ impl Delta {
     }
 }
 
+impl Transform {
+    /// The rotation that the transform gives, with its delta.
+    pub(crate) fn turn(&self) -> DQuat {
+        let turn = self.rotation.quaternion();
+        if self.delta.is_identity() {
+            return turn;
+        }
+        (self.rotation.delta(&self.delta) * turn).normalize()
+    }
+}
+
 /// The matrix of one transform, without its parents: scale, then rotation, then translation.
 pub fn local_matrix(transform: &Transform) -> Result<DMat4> {
     let Transform {
@@ -303,13 +314,9 @@ pub fn local_matrix(transform: &Transform) -> Result<DMat4> {
             "rotation needs finite values, and a unit quaternion or a nonzero axis".into(),
         ));
     }
-    let mut turn = rotation.quaternion();
-    if !delta.is_identity() {
-        turn = (rotation.delta(delta) * turn).normalize();
-    }
     let matrix = DMat4::from_scale_rotation_translation(
         DVec3::from_array(*scale) * DVec3::from_array(delta.scale),
-        turn,
+        transform.turn(),
         DVec3::from_array(*translation) + DVec3::from_array(delta.translation),
     );
     if !matrix.is_finite() {
@@ -318,6 +325,42 @@ pub fn local_matrix(transform: &Transform) -> Result<DMat4> {
         ));
     }
     Ok(matrix)
+}
+
+/// Translation, rotation and scale that give `matrix`, if any do. A shear is lost, so compare
+/// the matrix of the result. A scale takes the sign that `like` has on its axis, unless the
+/// matrix needs a mirror that `like` does not have.
+pub(crate) fn decompose(matrix: DMat4, like: DVec3) -> (DVec3, DQuat, DVec3) {
+    let columns = [matrix.x_axis, matrix.y_axis, matrix.z_axis].map(|c| c.truncate());
+    let like = like.to_array();
+    let direction = |i: usize| columns[i] * if like[i] < 0.0 { -1.0 } else { 1.0 };
+    // The longest column gives the most exact direction, so it comes first.
+    let mut order = [0, 1, 2];
+    order.sort_by(|&a, &b| {
+        let size = |i: usize| columns[i].abs().max_element();
+        size(b).total_cmp(&size(a))
+    });
+    let [first, second, third] = order;
+    let mut axes = [DVec3::X, DVec3::Y, DVec3::Z];
+    if let Some(a) = unit(direction(first)) {
+        let v = direction(second) / columns[first].abs().max_element();
+        let across = v - a * v.dot(a);
+        // Less than rounding leaves: a column without a direction of its own.
+        let b = if across.length() > 1e-12 {
+            across.normalize()
+        } else {
+            a.any_orthonormal_vector()
+        };
+        (axes[first], axes[second], axes[third]) = (a, b, a.cross(b));
+        // A rotation is right-handed, so a mirror goes into the scale of the last axis.
+        if DMat3::from_cols(axes[0], axes[1], axes[2]).determinant() < 0.0 {
+            axes[third] = -axes[third];
+        }
+    }
+    let [x, y, z] = axes;
+    let rotation = DQuat::from_mat3(&DMat3::from_cols(x, y, z)).normalize();
+    let scale = std::array::from_fn(|i| columns[i].dot(axes[i]));
+    (matrix.w_axis.truncate(), rotation, DVec3::from_array(scale))
 }
 
 /// Every entity ID, parents before their children.
@@ -435,4 +478,53 @@ pub fn world_matrix(scene: &Scene, id: &str) -> Result<DMat4> {
     world_matrices(scene)?
         .remove(id)
         .ok_or_else(|| SceneError(format!("unknown entity: {id}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decomposed_parts_give_the_matrix_again_also_with_mirrors_and_flat_axes() {
+        let rotations = [
+            DQuat::IDENTITY,
+            DQuat::from_xyzw(0.5, -0.5, 0.5, 0.5),
+            DQuat::from_xyzw(0.3, -0.1, 0.7, 0.2).normalize(),
+        ];
+        let scales = [
+            [2.0, 2.0, 2.0],
+            [0.001, 3.0, 700.0],
+            [-1.0, 2.0, 3.0],
+            [-1.0, -2.0, -3.0],
+            [0.0, 1.0, 2.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -4.0],
+            [0.0, 0.0, 0.0],
+        ];
+        let translation = DVec3::new(1.0, -2.0, 3.0);
+        for rotation in rotations {
+            for scale in scales.map(DVec3::from_array) {
+                let matrix = DMat4::from_scale_rotation_translation(scale, rotation, translation);
+                // The signs of `like` are kept when they can be, and it may also be wrong.
+                for like in [scale, DVec3::ONE, -DVec3::ONE] {
+                    let (t, r, s) = decompose(matrix, like);
+                    let again = DMat4::from_scale_rotation_translation(s, r, t);
+                    let error = (again - matrix).to_cols_array().map(f64::abs);
+                    let largest = error.into_iter().fold(0.0, f64::max);
+                    let limit = 1e-12 * scale.abs().max_element().max(1.0);
+                    assert!(largest <= limit, "{rotation} {scale} {like}: {largest}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_shear_does_not_come_back_from_its_parts() {
+        let matrix = DMat4::from_cols_array(&[
+            1.0, 0.0, 0.0, 0.0, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ]);
+        let (t, r, s) = decompose(matrix, DVec3::ONE);
+        let again = DMat4::from_scale_rotation_translation(s, r, t);
+        assert!(!again.abs_diff_eq(matrix, 0.1), "{again}");
+    }
 }
