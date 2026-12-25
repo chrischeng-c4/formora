@@ -358,6 +358,18 @@ pub(super) fn duplicate(cx: &mut EditContext, input: Duplicate) -> Result<Duplic
         })
         .collect();
     scene.physics_colliders.extend(collider_copies);
+    let game_copies: Vec<_> = ids
+        .iter()
+        .filter_map(|(old, new)| {
+            scene
+                .game
+                .components
+                .get(old)
+                .cloned()
+                .map(|c| (new.clone(), c))
+        })
+        .collect();
+    scene.game.components.extend(game_copies);
     if let Some(states) = object_states(&mut scene.object_context) {
         for (old, new) in &ids {
             // State that was left over under the new ID would move the copy.

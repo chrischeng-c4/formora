@@ -1,0 +1,894 @@
+//! Fixed-tick deterministic runtime, state extension trait, and canonical state hashing.
+use crate::replay::{InputEvent, Replay, ReplayCheckpoint, validate_input_order};
+use crate::rng::DeterministicRng;
+use formora_core::error::{Code, Error};
+use formora_core::game::{
+    CHECKPOINT_INTERVAL, EndCondition, GameValue, MAX_ENTITIES, MAX_TICK_RATE, MAX_TICKS,
+    MIN_TICK_RATE, REPLAY_SCHEMA_VERSION, normalize_f64,
+};
+use formora_core::operation::Result;
+use formora_core::scene::Scene;
+use glam::DQuat;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+/// Outcome produced when a game end condition triggers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GameOutcome {
+    /// ID of the end condition that triggered.
+    pub condition: String,
+    /// Configured outcome label (e.g. "win", "lose", "ended").
+    pub outcome: String,
+    /// Completed tick count at which the condition triggered.
+    pub tick: u64,
+}
+
+/// Runtime state of a single entity at a given tick.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EntityRuntimeState {
+    /// Position in metres (right-handed Z-up).
+    pub position: [f64; 3],
+    /// Unit quaternion rotation [x, y, z, w].
+    pub rotation: [f64; 4],
+    /// Linear velocity in metres per second.
+    pub linear_velocity: [f64; 3],
+    /// Angular velocity in radians per second.
+    pub angular_velocity: [f64; 3],
+    /// Latest sample from the entity's `random` component, if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_value: Option<f64>,
+    /// Per-entity game variables.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variables: BTreeMap<String, GameValue>,
+    /// Anchor position for exact linear displacement integration under constant velocity.
+    #[serde(skip)]
+    base_position: [f64; 3],
+    /// Tick index when `base_position` was captured.
+    #[serde(skip)]
+    base_tick: u64,
+}
+
+impl EntityRuntimeState {
+    fn from_scene_entity(
+        pos: [f64; 3],
+        rot: [f64; 4],
+        lin: [f64; 3],
+        ang: [f64; 3],
+        variables: BTreeMap<String, GameValue>,
+    ) -> Self {
+        let pos = pos.map(normalize_f64);
+        let rot = rot.map(normalize_f64);
+        let lin = lin.map(normalize_f64);
+        let ang = ang.map(normalize_f64);
+        Self {
+            position: pos,
+            rotation: rot,
+            linear_velocity: lin,
+            angular_velocity: ang,
+            random_value: None,
+            variables,
+            base_position: pos,
+            base_tick: 0,
+        }
+    }
+
+    /// Updates linear velocity and rebases the displacement anchor to avoid drift.
+    pub fn set_linear_velocity(&mut self, linear: [f64; 3], current_tick: u64) {
+        self.base_position = self.position;
+        self.base_tick = current_tick;
+        self.linear_velocity = linear.map(normalize_f64);
+    }
+}
+
+/// Context passed to every registered [`RuntimeSystem`] once per tick.
+pub struct TickContext<'a> {
+    /// Zero-based tick index currently executing.
+    pub tick: u64,
+    /// Fixed tick rate in Hz.
+    pub tick_rate: u32,
+    /// Explicit PRNG seed of the run.
+    pub seed: u64,
+    /// All entities ordered by ID.
+    pub entities: &'a mut BTreeMap<String, EntityRuntimeState>,
+    /// Global game variables ordered by name.
+    pub variables: &'a mut BTreeMap<String, GameValue>,
+    /// Input events scheduled for this tick in log order.
+    pub inputs: &'a [InputEvent],
+    /// Authored end conditions ordered by ID.
+    pub end_conditions: &'a BTreeMap<String, EndCondition>,
+    /// Set when an end condition triggers.
+    pub ended: &'a mut Option<GameOutcome>,
+    /// Total number of input events applied so far.
+    pub input_count: &'a mut u64,
+    /// Rolling SHA-256 digest of all input events applied so far.
+    pub input_digest: &'a mut [u8; 32],
+}
+
+/// Extension trait allowing future subsystems (events, scripts, AI, audio, UI, physics)
+/// to execute deterministically each tick and participate in snapshots and state hashing.
+pub trait RuntimeSystem: Send + Sync {
+    /// Unique stable system name used in snapshots and canonical state hashes.
+    fn name(&self) -> &str;
+    /// Runs once per fixed tick in registered order.
+    fn tick(&mut self, ctx: &mut TickContext<'_>);
+    /// Returns deterministic JSON representing this system's current state.
+    fn snapshot(&self) -> Value;
+    /// Restores internal state from a snapshot produced by [`RuntimeSystem::snapshot`].
+    fn restore(&mut self, state: &Value) -> Result<()>;
+}
+
+/// Summary returned by `play.run`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RunSummary {
+    /// Fixed tick rate in Hz.
+    pub tick_rate: u32,
+    /// Requested maximum ticks.
+    pub ticks: u64,
+    /// Number of ticks actually completed (may be less than `ticks` if an end condition triggered).
+    pub completed_ticks: u64,
+    /// Simulated time in seconds (`completed_ticks / tick_rate`).
+    pub time_seconds: f64,
+    /// Explicit seed used for the run.
+    pub seed: u64,
+    /// Number of entities simulated.
+    pub entity_count: usize,
+    /// Number of input events applied.
+    pub input_count: u64,
+    /// Number of 60-tick checkpoints recorded.
+    pub checkpoints: usize,
+    /// Lowercase hex SHA-256 of the canonical final runtime state.
+    pub final_state_sha256: String,
+    /// End condition outcome if the run ended early.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<GameOutcome>,
+    /// Path where the replay file was written, if `--record` was specified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recorded_to: Option<String>,
+}
+
+/// State returned by `play.state`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StateQueryResult {
+    /// Completed tick count represented by this state.
+    pub tick: u64,
+    /// Fixed tick rate in Hz.
+    pub tick_rate: u32,
+    /// Simulated time in seconds (`tick / tick_rate`).
+    pub time_seconds: f64,
+    /// Explicit seed used.
+    pub seed: u64,
+    /// Total entities matching the filter before pagination.
+    pub total_entities: usize,
+    /// Entities returned after filter and pagination, keyed by sorted ID.
+    pub entities: BTreeMap<String, EntityRuntimeState>,
+    /// Global game variables keyed by sorted name.
+    pub variables: BTreeMap<String, GameValue>,
+    /// Registered extension snapshots keyed by system name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub systems: BTreeMap<String, Value>,
+    /// Canonical state SHA-256 at this tick.
+    pub state_sha256: String,
+    /// End condition outcome if the run ended at or before this tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<GameOutcome>,
+}
+
+/// Check result returned by `play.replay`.
+/// When `passed` is `false`, `ok` remains `true` and the CLI exits with code 2.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ReplayResult {
+    /// True if all checkpoints and final hash matched.
+    pub passed: bool,
+    /// Present when `passed` is false: `"play.replay_mismatch"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// First tick where the replay hash differed from the computed hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<u64>,
+    /// Expected SHA-256 at the mismatch tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_sha256: Option<String>,
+    /// Actual computed SHA-256 at the mismatch tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actual_sha256: Option<String>,
+    /// Number of checkpoints verified before passing or failing.
+    pub checkpoints_checked: usize,
+    /// Total checkpoints present in the replay file.
+    pub checkpoints_total: usize,
+    /// Canonical state SHA-256 at the end of replay execution.
+    pub final_state_sha256: String,
+}
+
+/// Validates tick rate, tick count, and entity count against runtime limits.
+pub fn validate_limits(scene: &Scene, tick_rate: u32, ticks: u64) -> Result<()> {
+    if !(MIN_TICK_RATE..=MAX_TICK_RATE).contains(&tick_rate) {
+        return Err(Error::new(
+            Code::PlayInvalidTickRate,
+            "/tick_rate",
+            format!("tick_rate {tick_rate} is outside {MIN_TICK_RATE}..={MAX_TICK_RATE} Hz"),
+        ));
+    }
+    if ticks > MAX_TICKS {
+        return Err(Error::new(
+            Code::PlayTickLimit,
+            "/ticks",
+            format!("ticks {ticks} exceeds limit of {MAX_TICKS}"),
+        ));
+    }
+    if scene.entities.len() > MAX_ENTITIES {
+        return Err(Error::new(
+            Code::PlayEntityLimit,
+            "",
+            format!(
+                "scene has {} entities, exceeding runtime limit of {MAX_ENTITIES}",
+                scene.entities.len()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn hex_sha256(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push(hex_digit(byte >> 4));
+        out.push(hex_digit(byte & 0x0f));
+    }
+    out
+}
+
+fn hex_digit(n: u8) -> char {
+    match n {
+        0..=9 => (b'0' + n) as char,
+        _ => (b'a' + (n - 10)) as char,
+    }
+}
+
+fn hex_bytes(bytes: &[u8; 32]) -> String {
+    let mut out = String::with_capacity(64);
+    for byte in bytes {
+        out.push(hex_digit(byte >> 4));
+        out.push(hex_digit(byte & 0x0f));
+    }
+    out
+}
+
+/// Recursively normalizes `-0.0` floats to `0.0` and sorts object keys inside JSON values.
+fn normalize_json(value: &mut Value) {
+    match value {
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64() {
+                if f == 0.0 && f.is_sign_negative() {
+                    *value = json!(0.0);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                normalize_json(item);
+            }
+        }
+        Value::Object(map) => {
+            for v in map.values_mut() {
+                normalize_json(v);
+            }
+        }
+        _ => {}
+    }
+    value.sort_all_objects();
+}
+
+/// Deterministic fixed-tick simulation runtime.
+pub struct Runtime {
+    tick_rate: u32,
+    seed: u64,
+    completed_ticks: u64,
+    entities: BTreeMap<String, EntityRuntimeState>,
+    random_specs: BTreeMap<String, formora_core::game::RandomComponent>,
+    variables: BTreeMap<String, GameValue>,
+    end_conditions: BTreeMap<String, EndCondition>,
+    ended: Option<GameOutcome>,
+    input_count: u64,
+    input_digest: [u8; 32],
+    extensions: Vec<Box<dyn RuntimeSystem>>,
+}
+
+impl Runtime {
+    /// Builds a runtime initialized from `scene`, enforcing runtime limits.
+    pub fn from_scene(scene: &Scene, tick_rate: u32, seed: u64, max_ticks: u64) -> Result<Self> {
+        validate_limits(scene, tick_rate, max_ticks)?;
+        let mut entities = BTreeMap::new();
+        let mut random_specs = BTreeMap::new();
+        for (id, entity) in &scene.entities {
+            let comps = scene.game.components.get(id);
+            let (lin, ang) = comps
+                .and_then(|c| c.velocity.as_ref())
+                .map_or(([0.0; 3], [0.0; 3]), |v| (v.linear, v.angular));
+            let vars = comps
+                .map(|c| {
+                    c.variables
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.normalized()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(rng) = comps.and_then(|c| c.random.as_ref()) {
+                random_specs.insert(id.clone(), rng.clone());
+            }
+            let rot = entity.transform.rotation.quaternion().to_array();
+            entities.insert(
+                id.clone(),
+                EntityRuntimeState::from_scene_entity(
+                    entity.transform.translation,
+                    rot,
+                    lin,
+                    ang,
+                    vars,
+                ),
+            );
+        }
+        let variables = scene
+            .game
+            .rules
+            .variables
+            .iter()
+            .map(|(k, v)| (k.clone(), v.normalized()))
+            .collect();
+        let end_conditions = scene.game.rules.end_conditions.clone();
+        Ok(Self {
+            tick_rate,
+            seed,
+            completed_ticks: 0,
+            entities,
+            random_specs,
+            variables,
+            end_conditions,
+            ended: None,
+            input_count: 0,
+            input_digest: [0_u8; 32],
+            extensions: Vec::new(),
+        })
+    }
+
+    /// Registers a custom [`RuntimeSystem`] extension executed after built-in systems.
+    pub fn register_system(&mut self, system: Box<dyn RuntimeSystem>) {
+        self.extensions.push(system);
+    }
+
+    pub fn completed_ticks(&self) -> u64 {
+        self.completed_ticks
+    }
+
+    pub fn ended(&self) -> Option<&GameOutcome> {
+        self.ended.as_ref()
+    }
+
+    /// Executes one fixed tick (`tick = self.completed_ticks`) in documented system order:
+    /// 1. `input`, 2. `random`, 3. `motion`, 4. `rules`, 5. registered `RuntimeSystem`s.
+    pub fn step_tick(&mut self, tick_inputs: &[InputEvent]) {
+        if self.ended.is_some() {
+            return;
+        }
+        let tick = self.completed_ticks;
+        let tick_rate = self.tick_rate;
+        let seed = self.seed;
+
+        // 1. Input system.
+        apply_inputs(
+            tick_inputs,
+            tick,
+            &mut self.entities,
+            &mut self.variables,
+            &mut self.input_count,
+            &mut self.input_digest,
+        );
+
+        // 2. Random system (entities processed in sorted ID order).
+        for (entity_id, spec) in &self.random_specs {
+            let mut rng = DeterministicRng::for_tick(seed, &spec.stream_id, entity_id, tick);
+            let sample = normalize_f64(rng.next_range_f64(spec.min, spec.max));
+            if let Some(state) = self.entities.get_mut(entity_id) {
+                state.random_value = Some(sample);
+            }
+            if let Some(var) = &spec.variable {
+                self.variables.insert(var.clone(), GameValue::Float(sample));
+            }
+        }
+
+        // 3. Motion system (entities processed in sorted ID order).
+        let inv_rate = 1.0 / f64::from(tick_rate);
+        let completed = tick + 1;
+        for state in self.entities.values_mut() {
+            let elapsed_steps = (completed - state.base_tick) as f64;
+            for axis in 0..3 {
+                if state.linear_velocity[axis] != 0.0 {
+                    let disp = (state.linear_velocity[axis] * elapsed_steps) / f64::from(tick_rate);
+                    state.position[axis] = normalize_f64(state.base_position[axis] + disp);
+                }
+            }
+            if state.angular_velocity != [0.0, 0.0, 0.0] {
+                integrate_angular(&mut state.rotation, state.angular_velocity, inv_rate);
+            }
+        }
+
+        // 4. Rules system (end conditions evaluated in sorted ID order).
+        self.ended = evaluate_end_conditions(
+            &self.end_conditions,
+            &self.entities,
+            &self.variables,
+            completed,
+        );
+
+        // 5. Custom registered RuntimeSystem extensions.
+        for system in &mut self.extensions {
+            let mut ctx = TickContext {
+                tick,
+                tick_rate,
+                seed,
+                entities: &mut self.entities,
+                variables: &mut self.variables,
+                inputs: tick_inputs,
+                end_conditions: &self.end_conditions,
+                ended: &mut self.ended,
+                input_count: &mut self.input_count,
+                input_digest: &mut self.input_digest,
+            };
+            system.tick(&mut ctx);
+        }
+
+        self.completed_ticks = completed;
+    }
+
+    /// Runs up to `ticks` ticks applying ordered `inputs`, collecting checkpoints every 60 ticks.
+    pub fn run(&mut self, ticks: u64, inputs: &[InputEvent]) -> Result<Vec<ReplayCheckpoint>> {
+        validate_input_order(inputs, "/input_log")?;
+        if ticks > MAX_TICKS {
+            return Err(Error::new(
+                Code::PlayTickLimit,
+                "/ticks",
+                format!("ticks {ticks} exceeds limit of {MAX_TICKS}"),
+            ));
+        }
+        let mut cursor = 0_usize;
+        let mut checkpoints = Vec::new();
+        for tick in 0..ticks {
+            if self.ended.is_some() {
+                break;
+            }
+            let start = cursor;
+            while cursor < inputs.len() && inputs[cursor].tick == tick {
+                cursor += 1;
+            }
+            // Skip events before `tick` if the caller reused a runtime that started later.
+            let slice = &inputs[start..cursor];
+            self.step_tick(slice);
+            if self.completed_ticks % CHECKPOINT_INTERVAL == 0 {
+                checkpoints.push(ReplayCheckpoint {
+                    tick: self.completed_ticks,
+                    state_sha256: self.state_sha256(),
+                });
+            }
+        }
+        Ok(checkpoints)
+    }
+
+    /// Returns the deterministic snapshots of all registered extension systems.
+    pub fn extension_snapshots(&self) -> BTreeMap<String, Value> {
+        let mut map = BTreeMap::new();
+        for system in &self.extensions {
+            let mut snap = system.snapshot();
+            normalize_json(&mut snap);
+            map.insert(system.name().to_owned(), snap);
+        }
+        map
+    }
+
+    /// Restores extension system states from a snapshot map produced by [`Self::extension_snapshots`].
+    pub fn restore_extensions(&mut self, snapshots: &BTreeMap<String, Value>) -> Result<()> {
+        for system in &mut self.extensions {
+            if let Some(state) = snapshots.get(system.name()) {
+                system.restore(state)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Builds the canonical normalized JSON value representing the current runtime state.
+    pub fn canonical_state_value(&self) -> Value {
+        let mut entities_map = Map::new();
+        for (id, state) in &self.entities {
+            let mut obj = Map::new();
+            obj.insert("angular_velocity".into(), json!(state.angular_velocity));
+            obj.insert("linear_velocity".into(), json!(state.linear_velocity));
+            obj.insert("position".into(), json!(state.position));
+            if let Some(rv) = state.random_value {
+                obj.insert("random_value".into(), json!(normalize_f64(rv)));
+            }
+            obj.insert("rotation".into(), json!(state.rotation));
+            if !state.variables.is_empty() {
+                let vars: Map<String, Value> = state
+                    .variables
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.to_canonical_json()))
+                    .collect();
+                obj.insert("variables".into(), Value::Object(vars));
+            }
+            entities_map.insert(id.clone(), Value::Object(obj));
+        }
+        let vars_map: Map<String, Value> = self
+            .variables
+            .iter()
+            .map(|(k, v)| (k.clone(), v.to_canonical_json()))
+            .collect();
+        let systems_map: Map<String, Value> = self.extension_snapshots().into_iter().collect();
+        let mut root = json!({
+            "ended": self.ended,
+            "entities": entities_map,
+            "input_count": self.input_count,
+            "input_digest": hex_bytes(&self.input_digest),
+            "seed": self.seed,
+            "systems": systems_map,
+            "tick": self.completed_ticks,
+            "tick_rate": self.tick_rate,
+            "time_seconds": normalize_f64((self.completed_ticks as f64) / f64::from(self.tick_rate)),
+            "variables": vars_map,
+        });
+        normalize_json(&mut root);
+        root
+    }
+
+    /// Computes the lowercase hex SHA-256 of the canonical runtime state.
+    pub fn state_sha256(&self) -> String {
+        canonical_state_sha256(&self.canonical_state_value())
+    }
+
+    /// Produces a [`RunSummary`] after calling [`Self::run`].
+    pub fn summary(
+        &self,
+        requested_ticks: u64,
+        checkpoints: usize,
+        recorded_to: Option<String>,
+    ) -> RunSummary {
+        RunSummary {
+            tick_rate: self.tick_rate,
+            ticks: requested_ticks,
+            completed_ticks: self.completed_ticks,
+            time_seconds: normalize_f64((self.completed_ticks as f64) / f64::from(self.tick_rate)),
+            seed: self.seed,
+            entity_count: self.entities.len(),
+            input_count: self.input_count,
+            checkpoints,
+            final_state_sha256: self.state_sha256(),
+            ended: self.ended.clone(),
+            recorded_to,
+        }
+    }
+
+    /// Builds a [`Replay`] record from a completed run.
+    pub fn to_replay(
+        &self,
+        project_revision: u64,
+        inputs: Vec<InputEvent>,
+        checkpoints: Vec<ReplayCheckpoint>,
+    ) -> Replay {
+        Replay {
+            schema_version: REPLAY_SCHEMA_VERSION,
+            project_revision,
+            tick_rate: self.tick_rate,
+            ticks: self.completed_ticks,
+            seed: self.seed,
+            inputs,
+            checkpoints,
+            final_state_sha256: self.state_sha256(),
+        }
+    }
+
+    /// Produces a filtered and paginated [`StateQueryResult`].
+    pub fn query_state(
+        &self,
+        entity_filter: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> StateQueryResult {
+        let matched: Vec<(&String, &EntityRuntimeState)> = self
+            .entities
+            .iter()
+            .filter(|(id, _)| entity_filter.is_none_or(|f| id.as_str() == f))
+            .collect();
+        let total_entities = matched.len();
+        let entities = matched
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|(id, state)| (id.clone(), state.clone()))
+            .collect();
+        StateQueryResult {
+            tick: self.completed_ticks,
+            tick_rate: self.tick_rate,
+            time_seconds: normalize_f64((self.completed_ticks as f64) / f64::from(self.tick_rate)),
+            seed: self.seed,
+            total_entities,
+            entities,
+            variables: self.variables.clone(),
+            systems: self.extension_snapshots(),
+            state_sha256: self.state_sha256(),
+            ended: self.ended.clone(),
+        }
+    }
+}
+
+/// Computes the lowercase hex SHA-256 of a canonical JSON state value.
+pub fn canonical_state_sha256(state: &Value) -> String {
+    let mut normalized = state.clone();
+    normalize_json(&mut normalized);
+    let bytes = serde_json::to_vec(&normalized).expect("canonical JSON serializes");
+    hex_sha256(&bytes)
+}
+
+/// Replays `replay` against `scene` and verifies every checkpoint and final hash.
+pub fn verify_replay(scene: &Scene, replay: &Replay) -> Result<ReplayResult> {
+    if replay.project_revision != scene.revision {
+        return Err(Error::new(
+            Code::PlayRevisionMismatch,
+            "/replay",
+            format!(
+                "replay recorded for project revision {}, but current revision is {}",
+                replay.project_revision, scene.revision
+            ),
+        )
+        .hint("re-record the replay against the current project revision"));
+    }
+    validate_input_order(&replay.inputs, "/replay")?;
+    let mut runtime = Runtime::from_scene(scene, replay.tick_rate, replay.seed, replay.ticks)?;
+    let checkpoints_total = replay.checkpoints.len();
+    let mut cp_idx = 0_usize;
+    let mut input_idx = 0_usize;
+
+    for tick in 0..replay.ticks {
+        if runtime.ended().is_some() {
+            break;
+        }
+        let start = input_idx;
+        while input_idx < replay.inputs.len() && replay.inputs[input_idx].tick == tick {
+            input_idx += 1;
+        }
+        runtime.step_tick(&replay.inputs[start..input_idx]);
+
+        if cp_idx < checkpoints_total
+            && runtime.completed_ticks() == replay.checkpoints[cp_idx].tick
+        {
+            let expected = &replay.checkpoints[cp_idx].state_sha256;
+            let actual = runtime.state_sha256();
+            let checked = cp_idx + 1;
+            if actual != *expected {
+                return Ok(ReplayResult {
+                    passed: false,
+                    code: Some(Code::PlayReplayMismatch.as_str().to_owned()),
+                    tick: Some(runtime.completed_ticks()),
+                    expected_sha256: Some(expected.clone()),
+                    actual_sha256: Some(actual.clone()),
+                    checkpoints_checked: checked,
+                    checkpoints_total,
+                    final_state_sha256: actual,
+                });
+            }
+            cp_idx = checked;
+        }
+    }
+
+    let final_hash = runtime.state_sha256();
+    if cp_idx < checkpoints_total {
+        let missing = &replay.checkpoints[cp_idx];
+        return Ok(ReplayResult {
+            passed: false,
+            code: Some(Code::PlayReplayMismatch.as_str().to_owned()),
+            tick: Some(missing.tick),
+            expected_sha256: Some(missing.state_sha256.clone()),
+            actual_sha256: Some(final_hash.clone()),
+            checkpoints_checked: cp_idx,
+            checkpoints_total,
+            final_state_sha256: final_hash,
+        });
+    }
+    if final_hash != replay.final_state_sha256 {
+        return Ok(ReplayResult {
+            passed: false,
+            code: Some(Code::PlayReplayMismatch.as_str().to_owned()),
+            tick: Some(runtime.completed_ticks()),
+            expected_sha256: Some(replay.final_state_sha256.clone()),
+            actual_sha256: Some(final_hash.clone()),
+            checkpoints_checked: cp_idx,
+            checkpoints_total,
+            final_state_sha256: final_hash,
+        });
+    }
+    Ok(ReplayResult {
+        passed: true,
+        code: None,
+        tick: None,
+        expected_sha256: None,
+        actual_sha256: None,
+        checkpoints_checked: cp_idx,
+        checkpoints_total,
+        final_state_sha256: final_hash,
+    })
+}
+
+fn integrate_angular(rotation: &mut [f64; 4], angular: [f64; 3], dt: f64) {
+    let wx = angular[0];
+    let wy = angular[1];
+    let wz = angular[2];
+    let speed = libm::sqrt(wx * wx + wy * wy + wz * wz);
+    if speed <= 0.0 {
+        return;
+    }
+    let half = 0.5 * speed * dt;
+    let s = libm::sin(half) / speed;
+    let c = libm::cos(half);
+    let delta = DQuat::from_xyzw(wx * s, wy * s, wz * s, c);
+    let current = DQuat::from_xyzw(rotation[0], rotation[1], rotation[2], rotation[3]);
+    let next = (delta * current).normalize();
+    *rotation = next.to_array().map(normalize_f64);
+}
+
+fn parse_vec3(value: &Value) -> Option<[f64; 3]> {
+    let arr = value.as_array()?;
+    if arr.len() != 3 {
+        return None;
+    }
+    let x = arr[0].as_f64()?;
+    let y = arr[1].as_f64()?;
+    let z = arr[2].as_f64()?;
+    if x.is_finite() && y.is_finite() && z.is_finite() {
+        Some([x, y, z])
+    } else {
+        None
+    }
+}
+
+fn apply_inputs(
+    inputs: &[InputEvent],
+    tick: u64,
+    entities: &mut BTreeMap<String, EntityRuntimeState>,
+    variables: &mut BTreeMap<String, GameValue>,
+    input_count: &mut u64,
+    input_digest: &mut [u8; 32],
+) {
+    for event in inputs {
+        *input_count += 1;
+        let mut hasher = Sha256::new();
+        hasher.update(*input_digest);
+        let mut encoded = serde_json::to_value(event).expect("input event serializes");
+        normalize_json(&mut encoded);
+        hasher.update(serde_json::to_vec(&encoded).expect("normalized event serializes"));
+        *input_digest = hasher.finalize().into();
+
+        match event.action.as_str() {
+            "set_velocity" => {
+                if let (Some(entity_id), Some(payload)) = (&event.entity, &event.value) {
+                    if let Some(state) = entities.get_mut(entity_id) {
+                        if let Some(lin) = parse_vec3(payload) {
+                            state.set_linear_velocity(lin, tick);
+                        } else if let Some(obj) = payload.as_object() {
+                            if let Some(lin) = obj.get("linear").and_then(parse_vec3) {
+                                state.set_linear_velocity(lin, tick);
+                            }
+                            if let Some(ang) = obj.get("angular").and_then(parse_vec3) {
+                                state.angular_velocity = ang.map(normalize_f64);
+                            }
+                        }
+                    }
+                }
+            }
+            "add_velocity" => {
+                if let (Some(entity_id), Some(payload)) = (&event.entity, &event.value) {
+                    if let (Some(state), Some(delta)) =
+                        (entities.get_mut(entity_id), parse_vec3(payload))
+                    {
+                        let next = [
+                            state.linear_velocity[0] + delta[0],
+                            state.linear_velocity[1] + delta[1],
+                            state.linear_velocity[2] + delta[2],
+                        ];
+                        state.set_linear_velocity(next, tick);
+                    }
+                }
+            }
+            "set_variable" => {
+                if let Some(obj) = event.value.as_ref().and_then(Value::as_object) {
+                    if let (Some(name), Some(raw_val)) =
+                        (obj.get("name").and_then(Value::as_str), obj.get("value"))
+                    {
+                        if let Ok(val) = GameValue::from_json(raw_val) {
+                            if let Some(entity_id) = &event.entity {
+                                if let Some(state) = entities.get_mut(entity_id) {
+                                    state.variables.insert(name.to_owned(), val);
+                                }
+                            } else {
+                                variables.insert(name.to_owned(), val);
+                            }
+                        }
+                    }
+                }
+            }
+            "add_variable" => {
+                if let Some(obj) = event.value.as_ref().and_then(Value::as_object) {
+                    if let (Some(name), Some(delta)) = (
+                        obj.get("name").and_then(Value::as_str),
+                        obj.get("delta").and_then(Value::as_f64),
+                    ) {
+                        if delta.is_finite() {
+                            let target = if let Some(entity_id) = &event.entity {
+                                entities.get_mut(entity_id).map(|s| &mut s.variables)
+                            } else {
+                                Some(&mut *variables)
+                            };
+                            if let Some(map) = target {
+                                let cur = map.get(name).and_then(GameValue::as_f64).unwrap_or(0.0);
+                                map.insert(
+                                    name.to_owned(),
+                                    GameValue::Float(normalize_f64(cur + delta)),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn evaluate_end_conditions(
+    conditions: &BTreeMap<String, EndCondition>,
+    entities: &BTreeMap<String, EntityRuntimeState>,
+    variables: &BTreeMap<String, GameValue>,
+    completed_ticks: u64,
+) -> Option<GameOutcome> {
+    for (id, cond) in conditions {
+        let (triggered, outcome) = match cond {
+            EndCondition::MaxTicks { ticks, outcome } => (completed_ticks >= *ticks, outcome),
+            EndCondition::VariableEquals {
+                variable,
+                value,
+                outcome,
+            } => (variables.get(variable) == Some(value), outcome),
+            EndCondition::VariableCompare {
+                variable,
+                op,
+                value,
+                outcome,
+            } => {
+                let hit = variables
+                    .get(variable)
+                    .and_then(GameValue::as_f64)
+                    .is_some_and(|lhs| op.evaluate(lhs, *value));
+                (hit, outcome)
+            }
+            EndCondition::EntityPosition {
+                entity,
+                axis,
+                op,
+                value,
+                outcome,
+            } => {
+                let hit = entities
+                    .get(entity)
+                    .is_some_and(|e| op.evaluate(e.position[axis.index()], *value));
+                (hit, outcome)
+            }
+        };
+        if triggered {
+            return Some(GameOutcome {
+                condition: id.clone(),
+                outcome: outcome.clone(),
+                tick: completed_ticks,
+            });
+        }
+    }
+    None
+}

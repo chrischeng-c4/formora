@@ -90,11 +90,7 @@ impl Workspace {
     }
 
     fn write_json(&self, rel: &str, value: &Value) {
-        fs::write(
-            self.path(rel),
-            serde_json::to_vec_pretty(value).unwrap(),
-        )
-        .unwrap();
+        fs::write(self.path(rel), serde_json::to_vec_pretty(value).unwrap()).unwrap();
     }
 
     fn read_json(&self, rel: &str) -> Value {
@@ -275,7 +271,10 @@ fn replay_600_ticks_has_10_checkpoints_and_passes_exit_0() {
     ]);
     let after_sha = ws.project_sha256();
     assert_eq!(exit, 0, "{run}");
-    assert_eq!(before_sha, after_sha, "play.run must not modify project.json");
+    assert_eq!(
+        before_sha, after_sha,
+        "play.run must not modify project.json"
+    );
 
     let replay = ws.read_json("run.replay.json");
     assert_eq!(replay["schema_version"], 1);
@@ -373,11 +372,7 @@ fn invalid_tick_rate_and_tick_limit_and_unknown_component_and_unordered_inputs()
         json!({"ticks": 60, "tick_rate": 241}),
         "play.invalid_tick_rate",
     );
-    ws.op_err(
-        "play.run",
-        json!({"ticks": 1_000_001}),
-        "play.tick_limit",
-    );
+    ws.op_err("play.run", json!({"ticks": 1_000_001}), "play.tick_limit");
     ws.op_err(
         "play.state",
         json!({"at_tick": 1_000_001}),
@@ -494,14 +489,8 @@ fn end_conditions_variables_and_references_and_old_project_compat() {
     ws.op_err("scene.delete", json!({"id": "crate"}), "scene.in_use");
 
     // Rename follows references and game components.
-    ws.op(
-        "scene.rename",
-        json!({"id": "crate", "new_id": "runner"}),
-    );
-    let state = ws.op(
-        "play.state",
-        json!({"at_tick": 60, "entity": "runner"}),
-    );
+    ws.op("scene.rename", json!({"id": "crate", "new_id": "runner"}));
+    let state = ws.op("play.state", json!({"at_tick": 60, "entity": "runner"}));
     assert_eq!(state["result"]["ended"]["outcome"], "win", "{state}");
     assert_eq!(state["result"]["variables"]["score"], 42, "{state}");
 

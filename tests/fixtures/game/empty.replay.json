@@ -1,0 +1,10 @@
+{
+  "checkpoints": [],
+  "final_state_sha256": "c652f8ae1d6bc9d46cbfe7083d2e75d7888c4b94aa011deaa61490846762a7c9",
+  "inputs": [],
+  "project_revision": 1,
+  "schema_version": 1,
+  "seed": 0,
+  "tick_rate": 60,
+  "ticks": 0
+}

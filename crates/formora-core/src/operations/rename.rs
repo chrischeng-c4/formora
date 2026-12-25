@@ -85,6 +85,7 @@ fn apply_id_renames(
             move_keys(&mut scene.entities, renames);
             move_keys(&mut scene.physics_bodies, renames);
             move_keys(&mut scene.physics_colliders, renames);
+            move_keys(&mut scene.game.components, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Entity {
                     if let Some(new_id) = renames.get(reference.as_str()) {

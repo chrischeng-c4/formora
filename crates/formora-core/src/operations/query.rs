@@ -688,6 +688,13 @@ fn referred<'a>(scene: &'a Scene, of: KindOf, text: &str) -> Result<BTreeSet<&'a
             }
             Some(Referrer::PhysicsJoint(id))
         }
+        Some(("game_end_condition", id)) if !id.is_empty() => {
+            if !scene.game.rules.end_conditions.contains_key(id) {
+                let message = format!("there is no game end condition {}", quoted(id));
+                return Err(Error::new(Code::InputInvalid, PATH, message));
+            }
+            Some(Referrer::GameEndCondition(id))
+        }
         Some(("annotation", index)) => index
             .parse()
             .ok()
@@ -698,7 +705,7 @@ fn referred<'a>(scene: &'a Scene, of: KindOf, text: &str) -> Result<BTreeSet<&'a
     let Some(wanted) = wanted else {
         let message = format!("{} names no referrer", quoted(text));
         return Err(invalid(PATH, message).hint(
-            "use entity/ID, mesh/ID, collection/ID, door/ID, physics_joint/ID, annotation/N or active_camera",
+            "use entity/ID, mesh/ID, collection/ID, door/ID, physics_joint/ID, game_end_condition/ID, annotation/N or active_camera",
         ));
     };
     let target = of.named();

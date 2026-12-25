@@ -2832,51 +2832,72 @@
    "version": "0.6",
    "title": "Fixed-tick simulation and headless play",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Gameplay Framework",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-framework-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "crates/formora/src/runtime.rs only reads scene snapshots. Time does not advance.",
+   "today": "crates/formora-game runs a deterministic fixed-tick loop (1..=240 Hz, up to 1,000,000 ticks, 10,000 entities) with RuntimeSystem extensions via play.run and play.state.",
+   "gap": "",
    "issue": 175,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "game.set_component",
+    "play.run",
+    "play.state"
+   ],
+   "tests": [
+    "crates/formora/tests/game_operations.rs::velocity_displacement_1_5_mps_at_60hz_for_600_ticks_is_15_metres",
+    "crates/formora/tests/game_operations.rs::deterministic_across_processes_and_seed_changes_hash_with_random_component",
+    "crates/formora-game/tests/runtime.rs::runtime_motion_angular_inputs_random_and_extension_system"
+   ]
   },
   {
    "id": "game.rules",
    "version": "0.6",
    "title": "Game rules and game state (win, lose, restart)",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Game Mode and Game State",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/game-mode-and-game-state-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No game state or end conditions.",
+   "today": "Global and per-entity variables plus max_ticks, variable_equals, variable_compare, and entity_position end conditions authored via game.set_component and evaluated each tick.",
+   "gap": "",
    "issue": 175,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "game.set_component",
+    "play.state"
+   ],
+   "tests": [
+    "crates/formora/tests/game_operations.rs::end_conditions_variables_and_references_and_old_project_compat",
+    "crates/formora-core/tests/game_data.rs::validates_rules_and_components"
+   ]
   },
   {
    "id": "game.replay",
    "version": "0.6",
    "title": "Input recording, replay and state hashes",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Automation Test Framework",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-test-framework-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No input log. Two runs cannot be compared.",
+   "today": "Ordered input logs, canonical SHA-256 state hashes every 60 ticks, replay recording via play.run --record, and replay verification via play.replay (exit 2 on play.replay_mismatch).",
+   "gap": "",
    "issue": 175,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "play.run",
+    "play.replay"
+   ],
+   "tests": [
+    "crates/formora/tests/game_operations.rs::replay_600_ticks_has_10_checkpoints_and_passes_exit_0",
+    "crates/formora/tests/game_operations.rs::tampered_input_at_tick_300_returns_exit_2_mismatch_between_301_and_360",
+    "crates/formora-game/tests/runtime.rs::replay_and_input_log_io_and_validation_errors"
+   ]
   },
   {
    "id": "game.events",

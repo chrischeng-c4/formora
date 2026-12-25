@@ -20,6 +20,7 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
+| [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random) or rule (variable, end_condition) |
 | [`history.list`](#historylist) | query | List the steps that can be undone or done again, the newest first |
 | [`history.redo`](#historyredo) | edit | Do edits again that were undone |
 | [`history.undo`](#historyundo) | edit | Undo the last edits. Each edit and each batch is one step |
@@ -52,6 +53,9 @@
 | [`physics.raycast`](#physicsraycast) | query | Cast a ray against physics colliders in the evaluated scene |
 | [`physics.shapecast`](#physicsshapecast) | query | Sweep a non-trimesh shape against physics colliders in the evaluated scene |
 | [`physics.simulate`](#physicssimulate) | query | Simulate N fixed frames without modifying the project and return body states |
+| [`play.replay`](#playreplay) | query | Replay a recorded file and verify every 60-tick checkpoint hash |
+| [`play.run`](#playrun) | external | Run fixed ticks without modifying the project and optionally record a replay file |
+| [`play.state`](#playstate) | query | Query entities and game variables at a given tick with filtering and pagination |
 | [`project.info`](#projectinfo) | query | Show the version, revision and sizes of a project, also of a damaged one |
 | [`project.init`](#projectinit) | edit | Make a new project without entities |
 | [`project.migrate`](#projectmigrate) | edit | Make a new project from a scene file of version 1, which stays as it is |
@@ -321,6 +325,32 @@ Effect: edit. Needs `--project`.
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run door.create --project room.formora --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
 formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
+```
+
+### game.set_component
+
+Set or remove an entity game component (velocity, random) or rule (variable, end_condition).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `component` | string | required | Component or rule name: velocity, random, variable, or end_condition. |
+| `entity` | string | - | Target entity ID. Required for velocity and random; optional for variable; omitted for end_condition. |
+| `name` | string | - | Optional rule/variable name when not embedded inside value. |
+| `remove` | boolean | `false` | True removes the component or rule. |
+| `value` | any JSON | - | Component or rule value. Pass null (or remove: true) to remove it. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `component` | string | Component or rule name that was modified. |
+| `entity` | string | Target entity ID, when scoped to an entity. |
+| `name` | string | Variable or end condition name, when applicable. |
+| `removed` | boolean | True if the component or rule was removed. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run game.set_component --project room.formora --input '{"component":"velocity","entity":"crate","value":{"linear":[1.5,0.0,0.0]}}'
 ```
 
 ### history.list
@@ -1137,6 +1167,100 @@ formora ops run physics.collider_set --project room.formora --input '{"entity":"
 formora ops run physics.simulate --project room.formora --input '{"frames":60,"ids":["ball"],"seed":1}'
 ```
 
+### play.replay
+
+Replay a recorded file and verify every 60-tick checkpoint hash.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `replay` | string | required | Path to the recorded replay JSON file. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `actual_sha256` | string | Actual computed SHA-256 at the mismatch tick. |
+| `checkpoints_checked` | integer | Number of checkpoints verified before passing or failing. |
+| `checkpoints_total` | integer | Total checkpoints present in the replay file. |
+| `code` | string | Present when `passed` is false: `"play.replay_mismatch"`. |
+| `expected_sha256` | string | Expected SHA-256 at the mismatch tick. |
+| `final_state_sha256` | string | Canonical state SHA-256 at the end of replay execution. |
+| `passed` | boolean | True if all checkpoints and final hash matched. |
+| `tick` | integer | First tick where the replay hash differed from the computed hash. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run play.replay --project room.formora --input '{"replay":"game/empty.replay.json"}'
+```
+
+### play.run
+
+Run fixed ticks without modifying the project and optionally record a replay file.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `overwrite` | boolean | `false` | Allow overwriting an existing replay file. Defaults to false. |
+| `record` | string | - | Optional output path for the replay JSON file (must be outside the project folder). |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | required | Number of fixed ticks to run (0..=1,000,000). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `checkpoints` | integer | Number of 60-tick checkpoints recorded. |
+| `completed_ticks` | integer | Number of ticks actually completed (may be less than `ticks` if an end condition triggered). |
+| `ended` | object | End condition outcome if the run ended early. |
+| `entity_count` | integer | Number of entities simulated. |
+| `final_state_sha256` | string | Lowercase hex SHA-256 of the canonical final runtime state. |
+| `input_count` | integer | Number of input events applied. |
+| `recorded_to` | string | Path where the replay file was written, if `--record` was specified. |
+| `seed` | integer | Explicit seed used for the run. |
+| `tick_rate` | integer | Fixed tick rate in Hz. |
+| `ticks` | integer | Requested maximum ticks. |
+| `time_seconds` | number | Simulated time in seconds (`completed_ticks / tick_rate`). |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run play.run --project room.formora --input '{"seed":7,"ticks":60}'
+```
+
+### play.state
+
+Query entities and game variables at a given tick with filtering and pagination.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | required | Completed tick index to inspect (0..=1,000,000). |
+| `entity` | string | - | Optional entity ID filter. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `limit` | integer | `100` | Maximum number of entities to return. Defaults to 100. |
+| `offset` | integer | `0` | Pagination offset in sorted entity ID order. Defaults to 0. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `ended` | object | End condition outcome if the run ended at or before this tick. |
+| `entities` | object | Entities returned after filter and pagination, keyed by sorted ID. |
+| `seed` | integer | Explicit seed used. |
+| `state_sha256` | string | Canonical state SHA-256 at this tick. |
+| `systems` | object | Registered extension snapshots keyed by system name. |
+| `tick` | integer | Completed tick count represented by this state. |
+| `tick_rate` | integer | Fixed tick rate in Hz. |
+| `time_seconds` | number | Simulated time in seconds (`tick / tick_rate`). |
+| `total_entities` | integer | Total entities matching the filter before pagination. |
+| `variables` | object | Global game variables keyed by sorted name. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run play.state --project room.formora --input '{"at_tick":120,"entity":"crate","seed":7}'
+```
+
 ### project.info
 
 Show the version, revision and sizes of a project, also of a damaged one.
@@ -1720,6 +1844,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `door.not_found` | No door has this ID. |
 | `entity.exists` | An entity already has this ID. |
 | `entity.not_found` | No entity has this ID. |
+| `game.component_unknown` | No game component or rule has this name. |
 | `history.empty` | There are not that many steps to undo or redo. |
 | `history.unavailable` | The requested revision is not in the project history. |
 | `image.invalid` | The image file cannot be read or is not a valid PNG. |
@@ -1799,6 +1924,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `physics.snapshot_invalid` | A physics snapshot is damaged or too large, or the world state is damaged. |
 | `physics.snapshot_unsupported` | A physics snapshot has another version. |
 | `physics.wrong_kind` | The change does not apply to a body of this kind. |
+| `play.entity_limit` | The scene has more entities than the runtime limit of 10,000. |
+| `play.input_unordered` | Input log events are not in non-decreasing tick order. |
+| `play.invalid_tick_rate` | The tick rate is outside 1 to 240 Hz. |
+| `play.replay_mismatch` | A replay checkpoint hash did not match the recorded hash. |
+| `play.revision_mismatch` | The replay was recorded for a different project revision. |
+| `play.tick_limit` | The requested tick count exceeds the runtime limit of 1,000,000. |
 | `project.corrupt` | The project document is not a scene, or an asset is damaged. |
 | `project.exists` | Something is already at the path of the new project. |
 | `project.io` | The file system refused to read or save the project. |
