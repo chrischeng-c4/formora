@@ -201,7 +201,10 @@ fn unit_cube_counts_and_euler_characteristic() {
     // Stored asset must be exact FORMESH\0 binary encoding.
     let asset_sha = result["asset"].as_str().unwrap();
     let bytes = ws.asset_bytes(asset_sha);
-    assert!(bytes.starts_with(b"FORMESH\0"), "expected FORMESH\\0 header");
+    assert!(
+        bytes.starts_with(b"FORMESH\0"),
+        "expected FORMESH\\0 header"
+    );
     assert_eq!(sha256(&bytes), asset_sha);
 
     // Query stats match.
@@ -239,8 +242,8 @@ fn unit_cube_counts_and_euler_characteristic() {
 #[test]
 fn schema_v1_triangle_fixture_migrates_losslessly_to_binary_asset() {
     let ws = Workspace::init();
-    let tri_raw = fs::read_to_string(Path::new(ROOT).join("tests/fixtures/triangle-asset.json"))
-        .unwrap();
+    let tri_raw =
+        fs::read_to_string(Path::new(ROOT).join("tests/fixtures/triangle-asset.json")).unwrap();
     let original: MeshAsset = serde_json::from_str(&tri_raw).unwrap();
     let v1_scene = json!({
         "schema_version": 1,
@@ -292,7 +295,10 @@ fn schema_v1_triangle_fixture_migrates_losslessly_to_binary_asset() {
     let restored: MeshAsset =
         serde_json::from_value(inspected["result"]["mesh_asset"].clone()).unwrap();
     assert_eq!(restored.vertices, original.vertices);
-    assert_eq!(restored.triangles.keys().collect::<Vec<_>>(), original.triangles.keys().collect::<Vec<_>>());
+    assert_eq!(
+        restored.triangles.keys().collect::<Vec<_>>(),
+        original.triangles.keys().collect::<Vec<_>>()
+    );
     for (id, orig_tri) in &original.triangles {
         let got_tri = &restored.triangles[id];
         assert_eq!(got_tri.vertices, orig_tri.vertices);
@@ -474,7 +480,12 @@ fn attribute_set_query_update_and_remove_all_types_and_domains() {
         ("weight", "vertex", "f64", json!({"v1": 0.5})),
         ("uv", "corner", "vec2", json!({"c0": [0.25, 0.75]})),
         ("nrm", "vertex", "vec3", json!({"v0": [0.0, 0.0, 1.0]})),
-        ("col", "corner", "vec4", json!({"c1": [1.0, 0.5, 0.25, 1.0]})),
+        (
+            "col",
+            "corner",
+            "vec4",
+            json!({"c1": [1.0, 0.5, 0.25, 1.0]}),
+        ),
         ("tag", "face", "string", json!({"f0": "front"})),
     ];
     for (name, domain, kind, values) in cases {
@@ -552,7 +563,11 @@ fn attribute_set_query_update_and_remove_all_types_and_domains() {
     assert_eq!(c0["attributes"]["uv"], json!([0.25, 0.75]));
 
     // Custom layers are not representable in legacy MeshAsset.
-    let err = ws.op_error("scene.inspect", &json!({"mesh": "tri"}), "mesh.not_representable");
+    let err = ws.op_error(
+        "scene.inspect",
+        &json!({"mesh": "tri"}),
+        "mesh.not_representable",
+    );
     assert!(err["message"].as_str().unwrap().contains("layer"));
 
     // Remove attribute layer.
@@ -591,7 +606,10 @@ fn mesh_operation_error_codes_and_validation_findings() {
     for (op, input) in [
         ("mesh.query", json!({"mesh": "ghost", "domain": "vertex"})),
         ("mesh.validate", json!({"mesh": "ghost"})),
-        ("mesh.attribute_remove", json!({"mesh": "ghost", "name": "a"})),
+        (
+            "mesh.attribute_remove",
+            json!({"mesh": "ghost", "name": "a"}),
+        ),
         (
             "mesh.attribute_set",
             json!({"mesh": "ghost", "name": "a", "domain": "vertex", "type": "f64", "values": {}}),
@@ -708,7 +726,11 @@ fn mesh_operation_error_codes_and_validation_findings() {
             ]
         }),
     );
-    let report = ws.op_exit("mesh.validate", &json!({"mesh": "broken", "max_findings": 2}), 2);
+    let report = ws.op_exit(
+        "mesh.validate",
+        &json!({"mesh": "broken", "max_findings": 2}),
+        2,
+    );
     assert_eq!(report["result"]["passed"], false);
     assert!(report["result"]["total"].as_u64().unwrap() > 2);
     assert_eq!(report["result"]["findings"].as_array().unwrap().len(), 2);
@@ -841,9 +863,96 @@ fn binary_encoding_round_trips_formesh_forasst_and_legacy_json() {
         .clone();
     assert!(layers.is_empty());
     ws.ok(&["redo", "--project", PROJECT]);
-    let mut m = Mesh::from_faces(&[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], &[[0, 1, 2]]).unwrap();
-    m.add_layer("weight", Domain::Vertex, AttributeType::F64).unwrap();
-    m.set_value("weight", m.vertex("v0").unwrap(), TopoValue::F64(0.25)).unwrap();
+    let mut m =
+        Mesh::from_faces(&[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], &[[0, 1, 2]]).unwrap();
+    m.add_layer("weight", Domain::Vertex, AttributeType::F64)
+        .unwrap();
+    m.set_value("weight", m.vertex("v0").unwrap(), TopoValue::F64(0.25))
+        .unwrap();
     let vq = ws.op_ok("mesh.query", &json!({"mesh": "tri", "domain": "vertex"}));
     assert_eq!(vq["result"]["elements"][0]["attributes"]["weight"], 0.25);
+}
+
+#[test]
+fn topology_decoding_and_handle_error_paths_are_covered() {
+    use formora::mesh::{MeshHandle, topology_from_bytes};
+
+    // Corrupt FORMESH\0 directly.
+    assert!(topology_from_bytes(b"FORMESH\0bad").is_err());
+
+    // Valid legacy polygon asset and canonical/non-canonical JSON forms.
+    let poly_raw = fs::read(Path::new(ROOT).join("tests/fixtures/polygon-asset.json")).unwrap();
+    let poly: MeshAsset = serde_json::from_slice(&poly_raw).unwrap();
+    let legacy = legacy_json_bytes(&poly);
+    let (topo, rest) = topology_from_bytes(&legacy).unwrap();
+    assert!(rest.is_some());
+    assert_eq!(topo.count(Domain::Face), 1);
+
+    let mut non_canonical_legacy = legacy.clone();
+    non_canonical_legacy.push(b' ');
+    assert!(from_bytes(&non_canonical_legacy).is_err());
+    assert!(topology_from_bytes(&non_canonical_legacy).is_err());
+
+    // FORASST\0 with non-canonical metadata JSON and corrupt embedded FORMESH\0.
+    let encoded = to_bytes(&poly);
+    let mut non_canonical_forasst = encoded.clone();
+    non_canonical_forasst.push(b' ');
+    assert!(topology_from_bytes(&non_canonical_forasst).is_err());
+
+    let bad_mesh = b"FORMESH\0bad";
+    let mut bad_forasst = Vec::new();
+    bad_forasst.extend_from_slice(b"FORASST\0");
+    bad_forasst.extend_from_slice(&1_u32.to_le_bytes());
+    bad_forasst.extend_from_slice(&(bad_mesh.len() as u64).to_le_bytes());
+    bad_forasst.extend_from_slice(bad_mesh);
+    bad_forasst.extend_from_slice(b"{\"active_material_index\":1}");
+    assert!(topology_from_bytes(&bad_forasst).is_err());
+
+    // FORASST\0 with invalid JSON metadata.
+    let plain =
+        Mesh::from_faces(&[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], &[[0, 1, 2]]).unwrap();
+    let plain_bytes = plain.encode();
+    let mut bad_rest_json = Vec::new();
+    bad_rest_json.extend_from_slice(b"FORASST\0");
+    bad_rest_json.extend_from_slice(&1_u32.to_le_bytes());
+    bad_rest_json.extend_from_slice(&(plain_bytes.len() as u64).to_le_bytes());
+    bad_rest_json.extend_from_slice(&plain_bytes);
+    bad_rest_json.extend_from_slice(b"{not json");
+    assert!(topology_from_bytes(&bad_rest_json).is_err());
+
+    // MeshHandle::topology() on an in-memory MeshAsset handle (valid and invalid).
+    let in_mem = MeshHandle::from(poly.clone());
+    let (in_mem_topo, in_mem_rest) = in_mem.topology().unwrap();
+    assert_eq!(in_mem_topo.count(Domain::Face), 1);
+    assert!(in_mem_rest.is_some());
+
+    let mut invalid_asset = poly.clone();
+    invalid_asset.vertices.get_mut("v0").unwrap()[0] = f64::NAN;
+    let invalid_handle = MeshHandle::from(invalid_asset);
+    assert_eq!(
+        invalid_handle.topology().unwrap_err().code,
+        Code::MeshInvalidAsset
+    );
+
+    // MeshHandle::from_topology with default AssetRest normalizes to None.
+    let h = MeshHandle::from_topology(plain, Some(Default::default()));
+    assert!(h.topology().unwrap().1.is_none());
+
+    // Corrupt FORMESH\0 asset whose bytes DO match its SHA-256 -> project.corrupt on both get() and topology().
+    let ws = Workspace::init();
+    let bad_bytes = b"FORMESH\0broken";
+    let bad_sha = sha256(bad_bytes);
+    let assets_dir = ws.path(PROJECT).join("assets");
+    fs::create_dir_all(&assets_dir).unwrap();
+    fs::write(assets_dir.join(&bad_sha), bad_bytes).unwrap();
+    let mut doc = ws.document();
+    doc["mesh_assets"] = json!({"bad": {"asset": bad_sha}});
+    fs::write(ws.path(PROJECT).join("project.json"), doc.to_string()).unwrap();
+
+    ws.op_error("scene.inspect", &json!({"mesh": "bad"}), "project.corrupt");
+    ws.op_error(
+        "mesh.query",
+        &json!({"mesh": "bad", "domain": "vertex"}),
+        "project.corrupt",
+    );
 }

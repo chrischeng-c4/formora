@@ -632,7 +632,7 @@
    "version": "0.2",
    "title": "Polygon mesh topology",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Mesh Structure",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/structure.html"
@@ -641,18 +641,29 @@
     "feature": "Static Meshes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/static-meshes?application_version=5.8"
    },
-   "today": "Mesh assets store polygons with 3 to 1024 corners, triangles and loose edges. Polygons are triangulated with diagnostics. scene inspect --tessellate shows the result.",
-   "gap": "No topology queries such as neighbors or edge loops. No operations that edit single elements.",
+   "today": "Topology meshes store vertices, edges, faces (3 to 1024 corners) and corners with stable non-reused IDs, deterministic FORMESH/FORASST binary asset encoding, lossless legacy v1 asset conversion, pagination queries, adjacency, validation findings and reproducible triangulation.",
+   "gap": "",
    "issue": 133,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.create",
+    "mesh.query",
+    "mesh.validate"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_operations.rs::unit_cube_counts_and_euler_characteristic",
+    "crates/formora/tests/mesh_operations.rs::three_faces_sharing_one_edge_returns_exit_2_with_one_non_manifold_edge",
+    "crates/formora/tests/mesh_operations.rs::face_referencing_missing_vertex_fails_without_changing_revision",
+    "crates/formora/tests/mesh_operations.rs::same_input_created_twice_produces_identical_asset_sha256",
+    "crates/formora/tests/mesh_operations.rs::concave_pentagon_triangulates_to_three_triangles_with_exact_area",
+    "crates/formora/tests/mesh_operations.rs::more_than_two_million_faces_returns_limit_exceeded"
+   ]
   },
   {
    "id": "mesh.attributes",
    "version": "0.2",
    "title": "Attribute layers (vertex, edge, face, corner)",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Attributes",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/attributes_reference.html"
@@ -661,11 +672,18 @@
     "feature": "Geometry Scripting",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
-   "today": "Mesh assets store named UV layers, corner normals, corner colors and named integer attributes on vertices, edges, polygons and triangles.",
-   "gap": "No attribute types other than these, such as named float or vector layers. No interpolation.",
+   "today": "Named attribute layers on vertex, edge, face and corner domains support bool, i64, f64, vec2, vec3, vec4 and string (up to 64 layers) with deterministic interpolation/copy rules on topology edits and CLI create/update/remove/query operations. Legacy v1 UV layers, corner normals, corner colors and integer attributes convert without loss.",
+   "gap": "",
    "issue": 133,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.attribute_remove",
+    "mesh.attribute_set",
+    "mesh.query"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_operations.rs::attribute_set_query_update_and_remove_all_types_and_domains",
+    "crates/formora/tests/mesh_operations.rs::schema_v1_triangle_fixture_migrates_losslessly_to_binary_asset"
+   ]
   },
   {
    "id": "mesh.primitives",

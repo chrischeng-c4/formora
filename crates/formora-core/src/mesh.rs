@@ -271,9 +271,20 @@ fn is_empty_polygons(value: &SortedPolygons<'_>) -> bool {
     value.0.is_empty()
 }
 
-/// The content of a mesh as an asset of a project. The same mesh gives the same bytes. Only
-/// this function and [`from_bytes`] know the form, so that another encoding can take its place.
-pub fn to_bytes(mesh: &MeshAsset) -> Vec<u8> {
+const FORMESH_MAGIC: &[u8; 8] = b"FORMESH\0";
+const FORASST_MAGIC: &[u8; 8] = b"FORASST\0";
+const FORASST_VERSION: u32 = 1;
+const FORASST_HEADER: usize = 8 + 4 + 8;
+
+/// Canonical sorted compact JSON bytes of [`topology::AssetRest`].
+fn rest_to_bytes(rest: &topology::AssetRest) -> Vec<u8> {
+    let mut value = serde_json::to_value(rest).expect("asset metadata is JSON");
+    value.sort_all_objects();
+    value.to_string().into_bytes()
+}
+
+/// Canonical sorted compact JSON bytes of a legacy [`MeshAsset`].
+fn legacy_to_bytes(mesh: &MeshAsset) -> Vec<u8> {
     // Stream mesh geometry directly in sorted field order instead of building a Value tree.
     let sorted = SortedMeshAsset {
         active_material_index: mesh.active_material_index,
@@ -295,13 +306,92 @@ pub fn to_bytes(mesh: &MeshAsset) -> Vec<u8> {
     serde_json::to_vec(&sorted).expect("a mesh is JSON")
 }
 
-/// Refuses everything that [`to_bytes`] cannot have written, but does not validate the mesh.
-pub fn from_bytes(bytes: &[u8]) -> Result<MeshAsset> {
+/// Binary encoding of a topology [`topology::Mesh`] with optional non-default [`topology::AssetRest`].
+/// Bare `FORMESH\0` bytes are emitted when `rest` is absent or default.
+pub fn encode_topology(mesh: &topology::Mesh, rest: Option<&topology::AssetRest>) -> Vec<u8> {
+    let mesh_bytes = mesh.encode();
+    let Some(rest) = rest.filter(|rest| **rest != topology::AssetRest::default()) else {
+        return mesh_bytes;
+    };
+    let rest_bytes = rest_to_bytes(rest);
+    let mut out = Vec::with_capacity(FORASST_HEADER + mesh_bytes.len() + rest_bytes.len());
+    out.extend_from_slice(FORASST_MAGIC);
+    out.extend_from_slice(&FORASST_VERSION.to_le_bytes());
+    out.extend_from_slice(&(mesh_bytes.len() as u64).to_le_bytes());
+    out.extend_from_slice(&mesh_bytes);
+    out.extend_from_slice(&rest_bytes);
+    out
+}
+
+/// Decodes a `FORMESH\0`, `FORASST\0`, or canonical legacy JSON v1 mesh asset into topology form.
+pub fn topology_from_bytes(bytes: &[u8]) -> Result<(topology::Mesh, Option<topology::AssetRest>)> {
+    if bytes.starts_with(FORMESH_MAGIC) {
+        let mesh = topology::Mesh::decode(bytes).map_err(|error| SceneError(error.to_string()))?;
+        return Ok((mesh, None));
+    }
+    if bytes.starts_with(FORASST_MAGIC) {
+        let (header, body) = bytes
+            .split_at_checked(FORASST_HEADER)
+            .ok_or_else(|| SceneError("the mesh asset header ends too early".into()))?;
+        let version = u32::from_le_bytes(header[8..12].try_into().expect("4 bytes"));
+        if version != FORASST_VERSION {
+            return fail(format!(
+                "unsupported mesh asset version {version}, expected {FORASST_VERSION}"
+            ));
+        }
+        let mesh_len = u64::from_le_bytes(header[12..20].try_into().expect("8 bytes"));
+        let mesh_len = usize::try_from(mesh_len)
+            .map_err(|_| SceneError("the embedded mesh length does not fit".into()))?;
+        let (mesh_bytes, rest_bytes) = body
+            .split_at_checked(mesh_len)
+            .ok_or_else(|| SceneError("the embedded mesh ends too early".into()))?;
+        let mesh =
+            topology::Mesh::decode(mesh_bytes).map_err(|error| SceneError(error.to_string()))?;
+        let rest: topology::AssetRest =
+            serde_json::from_slice(rest_bytes).map_err(|error| SceneError(error.to_string()))?;
+        if rest == topology::AssetRest::default() {
+            return fail("a mesh asset without metadata must use FORMESH encoding");
+        }
+        if rest_to_bytes(&rest) != rest_bytes {
+            return fail("the mesh asset metadata is not in canonical form");
+        }
+        return Ok((mesh, Some(rest)));
+    }
+    let mesh = legacy_from_bytes(bytes)?;
+    let (topology, rest) =
+        topology::Mesh::from_asset(&mesh).map_err(|error| SceneError(error.to_string()))?;
+    let rest = (rest != topology::AssetRest::default()).then_some(rest);
+    Ok((topology, rest))
+}
+
+fn legacy_from_bytes(bytes: &[u8]) -> Result<MeshAsset> {
     let mesh = serde_json::from_slice(bytes).map_err(|error| SceneError(error.to_string()))?;
-    if to_bytes(&mesh) != bytes {
+    if legacy_to_bytes(&mesh) != bytes {
         return fail("the mesh is not in the form in which Formora writes it");
     }
     Ok(mesh)
+}
+
+/// The content of a mesh as an asset of a project. The same mesh gives the same bytes.
+/// Valid meshes use the binary encoding of [`topology::Mesh`]; invalid meshes fall back to
+/// canonical JSON so content-addressing and rule-checking readers still see them.
+pub fn to_bytes(mesh: &MeshAsset) -> Vec<u8> {
+    match topology::Mesh::from_asset(mesh) {
+        Ok((topology, rest)) => encode_topology(&topology, Some(&rest)),
+        Err(_) => legacy_to_bytes(mesh),
+    }
+}
+
+/// Reads binary `FORMESH\0` / `FORASST\0` mesh assets or canonical legacy JSON v1 mesh assets.
+pub fn from_bytes(bytes: &[u8]) -> Result<MeshAsset> {
+    if bytes.starts_with(FORMESH_MAGIC) || bytes.starts_with(FORASST_MAGIC) {
+        let (mesh, rest) = topology_from_bytes(bytes)?;
+        let rest = rest.unwrap_or_default();
+        return mesh
+            .to_asset(&rest)
+            .map_err(|error| SceneError(error.to_string()));
+    }
+    legacy_from_bytes(bytes)
 }
 
 fn is_zero(value: &usize) -> bool {
