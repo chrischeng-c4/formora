@@ -16,7 +16,7 @@ pub use events::{EventFsmScriptSystem, GameEvent};
 pub use occluders::Occluders;
 pub use play_window::{
     DEFAULT_MOUSE_SENSITIVITY, DeviceEvent, GamepadSource, MAX_FRAME_DT, NullGamepadSource,
-    PlaySession, PlayWindowConfig, PlayWindowSummary,
+    PlaySession, PlayWindowConfig, PlayWindowSummary, check_tick_limit,
 };
 pub use replay::{
     InputEvent, InputLog, Replay, ReplayCheckpoint, load_input_log, load_replay,

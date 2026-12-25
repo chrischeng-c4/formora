@@ -1,9 +1,11 @@
-//! Thin OS window runner for `play.window` (#210).
+//! Headless controller and validation for `play.window` (#210).
 //! All simulation, accumulation, interpolation, and input recording live in `formora_game::play_window`.
+//! The minimal `winit` event-loop adapter lives in `play_window/winit_shell.rs`.
 use formora_core::error::{Code, Error};
 use formora_core::operation::Result;
 use formora_core::scene::Scene;
-use formora_game::play_window::{PlayWindowConfig, PlayWindowSummary};
+use formora_game::play_window::{PlaySession, PlayWindowConfig, PlayWindowSummary};
+use formora_game::replay::write_input_log;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -17,7 +19,23 @@ pub fn validate_record_path(path: &Path, in_project: bool, overwrite: bool) -> R
         )
         .hint("choose a path outside --project"));
     }
-    if path.exists() && !overwrite {
+    if path.as_os_str().is_empty() || path.file_name().is_none() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/record",
+            "record path needs a filename",
+        )
+        .hint("choose a file path outside --project"));
+    }
+    if path.is_dir() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/record",
+            format!("record path is a directory: {}", path.display()),
+        )
+        .hint("choose a file path, not a directory"));
+    }
+    if path.symlink_metadata().is_ok() && !overwrite {
         return Err(Error::new(
             Code::InputInvalid,
             "/record",
@@ -26,6 +44,29 @@ pub fn validate_record_path(path: &Path, in_project: bool, overwrite: bool) -> R
         .hint("pass overwrite: true or choose a new path"));
     }
     Ok(())
+}
+
+/// Finalizes a finished play session, returning any fatal window/renderer error or writing
+/// `--record` with errors mapped to JSON pointer `"/record"`.
+pub fn finish_session(
+    session: &PlaySession,
+    failure: Option<Error>,
+    record: Option<&Path>,
+    overwrite: bool,
+) -> Result<PlayWindowSummary> {
+    if let Some(err) = failure {
+        return Err(err);
+    }
+    let recorded_to = if let Some(path) = record {
+        write_input_log(path, &session.input_log(), overwrite).map_err(|mut err| {
+            err.path = "/record".into();
+            err
+        })?;
+        Some(path.to_string_lossy().into_owned())
+    } else {
+        None
+    };
+    Ok(session.summary(recorded_to))
 }
 
 /// Runs the interactive play window and optionally writes the recorded input log on close.
@@ -44,24 +85,20 @@ pub fn run_window(
 }
 
 #[cfg(feature = "preview")]
-pub use imp::run_window;
+mod winit_shell;
 
 #[cfg(feature = "preview")]
-mod imp {
-    use super::*;
-    use crate::preview::Renderer;
-    use formora_game::play_window::{DeviceEvent, NullGamepadSource, PlaySession};
-    use formora_game::replay::write_input_log;
-    use std::sync::Arc;
-    use std::time::Instant;
-    use winit::application::ApplicationHandler;
-    use winit::dpi::LogicalSize;
-    use winit::event::{DeviceEvent as WinitDeviceEvent, ElementState, MouseButton, WindowEvent};
-    use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-    use winit::keyboard::PhysicalKey;
-    use winit::window::{CursorGrabMode, Window, WindowId};
+pub use winit_shell::run_window;
 
-    fn classify_renderer_error(message: &str) -> Code {
+#[cfg(feature = "preview")]
+pub(crate) mod controller {
+    use super::*;
+    use formora_game::play_window::{DeviceEvent, NullGamepadSource};
+    use std::time::Instant;
+    use winit::event::{DeviceEvent as WinitDeviceEvent, ElementState, MouseButton, WindowEvent};
+    use winit::keyboard::PhysicalKey;
+
+    pub(crate) fn classify_renderer_error(message: &str) -> Code {
         let lower = message.to_ascii_lowercase();
         if lower.contains("adapter") || lower.contains("no compatible") {
             Code::RenderNoAdapter
@@ -70,7 +107,7 @@ mod imp {
         }
     }
 
-    fn mouse_button_code(button: MouseButton) -> String {
+    pub(crate) fn mouse_button_code(button: MouseButton) -> String {
         match button {
             MouseButton::Left => "MouseLeft".into(),
             MouseButton::Right => "MouseRight".into(),
@@ -81,7 +118,7 @@ mod imp {
         }
     }
 
-    fn map_key_state(key: PhysicalKey, state: ElementState) -> Option<DeviceEvent> {
+    pub(crate) fn map_key_state(key: PhysicalKey, state: ElementState) -> Option<DeviceEvent> {
         let PhysicalKey::Code(key) = key else {
             return None;
         };
@@ -92,7 +129,7 @@ mod imp {
         })
     }
 
-    fn map_window_event(event: &WindowEvent) -> Option<DeviceEvent> {
+    pub(crate) fn map_window_event(event: &WindowEvent) -> Option<DeviceEvent> {
         match event {
             WindowEvent::CloseRequested => Some(DeviceEvent::CloseRequested),
             WindowEvent::Focused(false) => Some(DeviceEvent::FocusLost),
@@ -111,7 +148,7 @@ mod imp {
         }
     }
 
-    trait PlayHost {
+    pub(crate) trait PlayHost {
         fn set_cursor_grab(&mut self, locked: bool) -> std::result::Result<(), ()>;
         fn set_cursor_visible(&mut self, visible: bool);
         fn resize(&mut self, width: u32, height: u32) -> Result<()>;
@@ -120,16 +157,16 @@ mod imp {
         fn exit(&mut self);
     }
 
-    struct Controller {
-        session: PlaySession,
+    pub(crate) struct Controller {
+        pub(crate) session: PlaySession,
         gamepad: NullGamepadSource,
-        last_frame: Instant,
+        pub(crate) last_frame: Instant,
         grab_applied: bool,
-        failure: Option<Error>,
+        pub(crate) failure: Option<Error>,
     }
 
     impl Controller {
-        fn new(session: PlaySession) -> Self {
+        pub(crate) fn new(session: PlaySession) -> Self {
             Self {
                 session,
                 gamepad: NullGamepadSource,
@@ -139,7 +176,7 @@ mod imp {
             }
         }
 
-        fn sync_cursor_grab(&mut self, host: &mut dyn PlayHost) {
+        pub(crate) fn sync_cursor_grab(&mut self, host: &mut dyn PlayHost) {
             let want = self.session.cursor_grabbed();
             if want == self.grab_applied {
                 return;
@@ -151,7 +188,7 @@ mod imp {
             self.grab_applied = want;
         }
 
-        fn on_window_event(&mut self, host: &mut dyn PlayHost, event: &WindowEvent) {
+        pub(crate) fn on_window_event(&mut self, host: &mut dyn PlayHost, event: &WindowEvent) {
             if let Some(dev) = map_window_event(event) {
                 self.session.handle_event(dev);
                 self.sync_cursor_grab(host);
@@ -177,7 +214,7 @@ mod imp {
             }
         }
 
-        fn on_tick_and_draw(&mut self, host: &mut dyn PlayHost, dt: f64) {
+        pub(crate) fn on_tick_and_draw(&mut self, host: &mut dyn PlayHost, dt: f64) {
             self.session.poll_gamepad(&mut self.gamepad);
             if let Err(err) = self.session.advance_frame(dt) {
                 self.failure = Some(err);
@@ -192,7 +229,7 @@ mod imp {
             }
         }
 
-        fn on_device_event(&mut self, event: &WinitDeviceEvent) {
+        pub(crate) fn on_device_event(&mut self, event: &WinitDeviceEvent) {
             if let WinitDeviceEvent::MouseMotion { delta: (dx, dy) } = event {
                 if self.session.cursor_grabbed() || self.session.focused() {
                     self.session
@@ -201,7 +238,7 @@ mod imp {
             }
         }
 
-        fn on_wait(&self, host: &mut dyn PlayHost) {
+        pub(crate) fn on_wait(&self, host: &mut dyn PlayHost) {
             if self.session.should_close() {
                 host.exit();
             } else {
@@ -210,180 +247,12 @@ mod imp {
         }
     }
 
-    struct WinitHost<'a> {
-        window: Option<&'a Window>,
-        renderer: Option<&'a mut Renderer>,
-        event_loop: &'a ActiveEventLoop,
-    }
-
-    impl PlayHost for WinitHost<'_> {
-        fn set_cursor_grab(&mut self, locked: bool) -> std::result::Result<(), ()> {
-            let Some(window) = self.window else {
-                return Ok(());
-            };
-            let mode = if locked {
-                CursorGrabMode::Locked
-            } else {
-                CursorGrabMode::None
-            };
-            window
-                .set_cursor_grab(mode)
-                .or_else(|_| {
-                    if locked {
-                        window.set_cursor_grab(CursorGrabMode::Confined)
-                    } else {
-                        Ok(())
-                    }
-                })
-                .map_err(|_| ())
-        }
-        fn set_cursor_visible(&mut self, visible: bool) {
-            if let Some(window) = self.window {
-                window.set_cursor_visible(visible);
-            }
-        }
-        fn resize(&mut self, width: u32, height: u32) -> Result<()> {
-            if let Some(renderer) = self.renderer.as_mut() {
-                renderer
-                    .resize(width, height)
-                    .map_err(|e| Error::new(Code::RenderFailed, "", e.0))?;
-            }
-            Ok(())
-        }
-        fn draw(&mut self, scene: &Scene) -> Result<()> {
-            if let Some(renderer) = self.renderer.as_mut() {
-                renderer
-                    .draw(scene)
-                    .map_err(|e| Error::new(Code::RenderFailed, "", e.0))?;
-            }
-            Ok(())
-        }
-        fn request_redraw(&mut self) {
-            if let Some(window) = self.window {
-                window.request_redraw();
-            }
-        }
-        fn exit(&mut self) {
-            self.event_loop.exit();
-        }
-    }
-
-    struct PlayWindowApp {
-        ctrl: Controller,
-        window: Option<Arc<Window>>,
-        renderer: Option<Renderer>,
-    }
-
-    impl ApplicationHandler for PlayWindowApp {
-        fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-            if self.window.is_some() {
-                return;
-            }
-            let init = (|| -> Result<()> {
-                let window = Arc::new(
-                    event_loop
-                        .create_window(
-                            Window::default_attributes()
-                                .with_title("Formora — Play (Esc releases cursor)")
-                                .with_inner_size(LogicalSize::new(1280.0, 800.0)),
-                        )
-                        .map_err(|e| Error::new(Code::RenderFailed, "", e.to_string()))?,
-                );
-                let size = window.inner_size();
-                let renderer = pollster::block_on(Renderer::new(
-                    Some(window.clone()),
-                    size.width.max(1),
-                    size.height.max(1),
-                ))
-                .map_err(|e| Error::new(classify_renderer_error(&e.0), "", e.0))?;
-                self.window = Some(window);
-                self.renderer = Some(renderer);
-                self.ctrl.last_frame = Instant::now();
-                self.ctrl.session.set_cursor_grabbed(true);
-                let mut host = WinitHost {
-                    window: self.window.as_deref(),
-                    renderer: self.renderer.as_mut(),
-                    event_loop,
-                };
-                self.ctrl.sync_cursor_grab(&mut host);
-                Ok(())
-            })();
-            if let Err(err) = init {
-                self.ctrl.failure = Some(err);
-                event_loop.exit();
-            }
-        }
-
-        fn window_event(
-            &mut self,
-            event_loop: &ActiveEventLoop,
-            _id: WindowId,
-            event: WindowEvent,
-        ) {
-            let mut host = WinitHost {
-                window: self.window.as_deref(),
-                renderer: self.renderer.as_mut(),
-                event_loop,
-            };
-            self.ctrl.on_window_event(&mut host, &event);
-        }
-
-        fn device_event(
-            &mut self,
-            _event_loop: &ActiveEventLoop,
-            _id: winit::event::DeviceId,
-            event: WinitDeviceEvent,
-        ) {
-            self.ctrl.on_device_event(&event);
-        }
-
-        fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-            event_loop.set_control_flow(ControlFlow::Poll);
-            let mut host = WinitHost {
-                window: self.window.as_deref(),
-                renderer: self.renderer.as_mut(),
-                event_loop,
-            };
-            self.ctrl.on_wait(&mut host);
-        }
-    }
-
-    /// Opens the OS play window, drives [`PlaySession`] until closed, and writes `--record` if requested.
-    pub fn run_window(
-        scene: &Scene,
-        script_assets: &BTreeMap<String, Vec<u8>>,
-        config: PlayWindowConfig,
-        record: Option<&Path>,
-        overwrite: bool,
-    ) -> Result<PlayWindowSummary> {
-        let session = PlaySession::from_scene(scene, script_assets, config)?;
-        let event_loop =
-            EventLoop::new().map_err(|e| Error::new(Code::RenderFailed, "", e.to_string()))?;
-        let mut app = PlayWindowApp {
-            ctrl: Controller::new(session),
-            window: None,
-            renderer: None,
-        };
-        event_loop
-            .run_app(&mut app)
-            .map_err(|e| Error::new(Code::RenderFailed, "", e.to_string()))?;
-        if let Some(err) = app.ctrl.failure {
-            return Err(err);
-        }
-        let recorded_to = if let Some(path) = record {
-            write_input_log(path, &app.ctrl.session.input_log(), overwrite)?;
-            Some(path.to_string_lossy().into_owned())
-        } else {
-            None
-        };
-        Ok(app.ctrl.session.summary(recorded_to))
-    }
-
     #[cfg(test)]
     mod tests {
         use super::*;
         use winit::dpi::PhysicalSize;
         use winit::event::DeviceId;
+        use winit::keyboard::{KeyCode, NativeKeyCode};
 
         #[derive(Default)]
         struct MockHost {
@@ -497,7 +366,6 @@ mod imp {
 
         #[test]
         fn mouse_button_and_window_event_mapping_is_headless() {
-            use winit::keyboard::{KeyCode, NativeKeyCode};
             assert_eq!(
                 map_key_state(PhysicalKey::Code(KeyCode::KeyW), ElementState::Pressed),
                 Some(DeviceEvent::KeyDown {
@@ -569,11 +437,9 @@ mod imp {
             let mut ctrl = Controller::new(session);
             let mut host = MockHost::default();
 
-            // Zero-size resize is ignored.
             ctrl.on_window_event(&mut host, &WindowEvent::Resized(PhysicalSize::new(0, 0)));
             assert!(host.resizes.is_empty());
 
-            // Unfocused & ungrabbed mouse motion is ignored.
             ctrl.on_window_event(&mut host, &WindowEvent::Focused(false));
             ctrl.on_device_event(&WinitDeviceEvent::MouseMotion {
                 delta: (20.0, 20.0),
@@ -581,10 +447,9 @@ mod imp {
             ctrl.on_tick_and_draw(&mut host, 1.0 / 60.0);
             assert!(ctrl.session.input_log().events.is_empty());
 
-            // Re-grab then release syncs grab state and cursor visibility cleanly.
             ctrl.session.set_cursor_grabbed(true);
             ctrl.sync_cursor_grab(&mut host);
-            ctrl.sync_cursor_grab(&mut host); // idempotent no-op
+            ctrl.sync_cursor_grab(&mut host);
             ctrl.session.set_cursor_grabbed(false);
             ctrl.sync_cursor_grab(&mut host);
             assert_eq!(host.grabs, vec![true, false]);

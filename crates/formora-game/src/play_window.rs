@@ -3,13 +3,14 @@
 use crate::events::EventFsmScriptSystem;
 use crate::replay::{InputEvent, InputLog};
 use crate::runtime::{GameOutcome, Runtime};
+use formora_core::error::{Code, Error};
 use formora_core::game::{
     DEFAULT_TICK_RATE, INPUT_LOG_SCHEMA_VERSION, InputBindingCodes, MAX_TICKS, normalize_f64,
 };
 use formora_core::operation::Result;
 use formora_core::scene::Scene;
-use formora_core::transforms::Delta;
-use glam::{DMat4, DQuat, DVec3};
+use formora_core::transforms::{Delta, decompose, world_matrices_validated};
+use glam::{DQuat, DVec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -151,9 +152,22 @@ fn interpolate_pose(prev: Pose, curr: Pose, alpha: f64) -> Pose {
     Pose { position, rotation }
 }
 
+/// Enforces the runtime tick limit before executing another simulation tick.
+pub fn check_tick_limit(completed_ticks: u64) -> Result<()> {
+    if completed_ticks >= MAX_TICKS {
+        return Err(Error::new(
+            Code::PlayTickLimit,
+            "",
+            format!("completed ticks reached limit of {MAX_TICKS}"),
+        ));
+    }
+    Ok(())
+}
+
 /// Headless simulation loop controller backing both automated tests and the `winit` shell.
 pub struct PlaySession {
     base_scene: Scene,
+    world_scales: BTreeMap<String, [f64; 3]>,
     runtime: Runtime,
     system: EventFsmScriptSystem,
     use_system: bool,
@@ -183,9 +197,24 @@ impl PlaySession {
         script_assets: &BTreeMap<String, Vec<u8>>,
         config: PlayWindowConfig,
     ) -> Result<Self> {
-        let runtime = Runtime::from_scene(scene, config.tick_rate, config.seed, MAX_TICKS)?;
+        let mut runtime = Runtime::from_scene(scene, config.tick_rate, config.seed, MAX_TICKS)?;
         let system = EventFsmScriptSystem::from_scene(scene, script_assets)?;
         let use_system = system.has_active_components() || runtime.has_spatial();
+        if use_system {
+            runtime.set_extra_snapshots(system.system_snapshots());
+        }
+        let world_matrices =
+            world_matrices_validated(scene).map_err(|e| Error::new(Code::SceneInvalid, "", e.0))?;
+        let world_scales = scene
+            .entities
+            .iter()
+            .map(|(id, entity)| {
+                let scale_hint = DVec3::from_array(entity.transform.scale)
+                    * DVec3::from_array(entity.transform.delta.scale);
+                let (_, _, scale) = decompose(world_matrices[id], scale_hint);
+                (id.clone(), scale.to_array().map(normalize_f64))
+            })
+            .collect();
         let poses = capture_poses(&runtime);
         let safe_config = PlayWindowConfig {
             mouse_sensitivity: if config.mouse_sensitivity.is_finite() {
@@ -202,6 +231,7 @@ impl PlaySession {
         };
         Ok(Self {
             base_scene: scene.clone(),
+            world_scales,
             runtime,
             system,
             use_system,
@@ -434,6 +464,7 @@ impl PlaySession {
             return Ok(());
         }
         let tick = self.runtime.completed_ticks();
+        check_tick_limit(tick)?;
         let tick_events = self.collect_tick_events(tick);
         self.prev_poses = self.curr_poses.clone();
         if self.use_system {
@@ -527,55 +558,22 @@ impl PlaySession {
     }
 
     /// Produces a display-only [`Scene`] interpolated at an explicit `alpha` in `[0.0, 1.0]`.
+    /// Flattens interpolated entities to world space (`parent = None`) preserving effective
+    /// world scale so scaled parents and `delta.scale` never double-apply.
     pub fn display_scene_at(&self, alpha: f64) -> Scene {
         let mut scene = self.base_scene.clone();
-        let interpolated: BTreeMap<String, Pose> = self
-            .curr_poses
-            .iter()
-            .map(|(id, curr)| {
-                let prev = self.prev_poses.get(id).unwrap_or(curr);
-                (id.clone(), interpolate_pose(*prev, *curr, alpha))
-            })
-            .collect();
-        let parent_map: BTreeMap<String, Option<String>> = scene
-            .entities
-            .iter()
-            .map(|(id, e)| (id.clone(), e.parent.clone()))
-            .collect();
         for (id, entity) in &mut scene.entities {
-            let Some(pose) = interpolated.get(id) else {
+            let Some(curr) = self.curr_poses.get(id) else {
                 continue;
             };
-            if let Some(parent_id) = parent_map.get(id).and_then(Option::as_deref) {
-                if let Some(parent_pose) = interpolated.get(parent_id) {
-                    let parent_mat = DMat4::from_rotation_translation(
-                        DQuat::from_xyzw(
-                            parent_pose.rotation[0],
-                            parent_pose.rotation[1],
-                            parent_pose.rotation[2],
-                            parent_pose.rotation[3],
-                        ),
-                        DVec3::from_array(parent_pose.position),
-                    );
-                    let world_mat = DMat4::from_rotation_translation(
-                        DQuat::from_xyzw(
-                            pose.rotation[0],
-                            pose.rotation[1],
-                            pose.rotation[2],
-                            pose.rotation[3],
-                        ),
-                        DVec3::from_array(pose.position),
-                    );
-                    let local = parent_mat.inverse() * world_mat;
-                    let (_, rot, trans) = local.to_scale_rotation_translation();
-                    entity.transform.translation = trans.to_array().map(normalize_f64);
-                    entity.transform.rotation = rot.to_array().map(normalize_f64).into();
-                    entity.transform.delta = Delta::default();
-                    continue;
-                }
-            }
+            let prev = self.prev_poses.get(id).unwrap_or(curr);
+            let pose = interpolate_pose(*prev, *curr, alpha);
+            entity.parent = None;
             entity.transform.translation = pose.position;
             entity.transform.rotation = pose.rotation.into();
+            if let Some(&scale) = self.world_scales.get(id) {
+                entity.transform.scale = scale;
+            }
             entity.transform.delta = Delta::default();
         }
         scene
