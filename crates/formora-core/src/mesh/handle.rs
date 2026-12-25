@@ -306,4 +306,43 @@ mod tests {
         assert_ne!(invalid.id(), expected_id);
         assert!(invalid.0.topology.get().is_none());
     }
+
+    #[test]
+    fn to_bytes_falls_back_when_cached_topology_is_limit_exceeded() {
+        use super::super::{Triangle, UvLayout};
+        use std::collections::BTreeMap;
+
+        let mut asset = MeshAsset::default();
+        asset.vertices.insert("a".into(), [0.0, 0.0, 0.0]);
+        asset.vertices.insert("b".into(), [1.0, 0.0, 0.0]);
+        asset.vertices.insert("c".into(), [0.0, 1.0, 0.0]);
+        let mut uv_layers = BTreeMap::new();
+        let mut layout_layers = Vec::new();
+        for i in 0..65 {
+            let name = format!("uv{i}");
+            uv_layers.insert(name.clone(), [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+            layout_layers.push(name);
+        }
+        asset.triangles.insert(
+            "t".into(),
+            Triangle {
+                vertices: ["a".into(), "b".into(), "c".into()],
+                uv_layers,
+                corner_normals: None,
+                corner_colors: None,
+                material_slot: None,
+            },
+        );
+        asset.uv_layout = Some(UvLayout {
+            layers: layout_layers,
+            active: None,
+        });
+
+        let handle = MeshHandle::from(asset);
+        handle.validate().unwrap();
+        let id = handle.id();
+        assert!(matches!(handle.0.topology.get(), Some(Err(_))));
+        let bytes = handle.to_bytes().unwrap();
+        assert_eq!(AssetId::of(&bytes), id);
+    }
 }
