@@ -118,6 +118,21 @@ pub fn call(
     )
 }
 
+/// Reads the latest revision of a project without taking a lock.
+///
+/// Retries if another process replaces the project during the read.
+pub fn read<T>(path: &Path, mut f: impl FnMut(&Scene) -> Result<T>) -> Result<(u64, T)> {
+    for _ in 0..MAX_READS {
+        let folder = Folder::open(path, false)?;
+        let value = f(folder.scene());
+        if !folder.is_replaced.get() {
+            return value.map(|v| (folder.scene().revision, v));
+        }
+    }
+    let message = "other processes change the project all the time";
+    Err(Error::new(Code::ProjectLocked, "", message).hint("repeat the call later"))
+}
+
 pub(crate) fn call_with(
     registry: &Registry,
     name: &str,

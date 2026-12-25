@@ -346,17 +346,158 @@ struct Image {
     object_ids: Option<BTreeMap<String, String>>,
 }
 
-fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
-    check_size(
-        [("width", input.width), ("height", input.height)],
-        MIN_IMAGE_SIDE,
-        MAX_IMAGE_SIDE,
-    )?;
-    let pass = single_pass(&input.passes)?;
-    check_output_folder(cx, &input.output, input.overwrite)?;
+/// An in-memory rendered PNG paired with its JSON summary.
+pub struct RenderedBytes {
+    pub png: Vec<u8>,
+    pub summary: Value,
+}
 
-    let evaluated = cx.registry().evaluate(cx.scene()?)?;
-    let view_spec = match &input.view {
+/// Parameters for rendering a single view in memory (shared by CLI and MCP).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageBytesRequest {
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub view: Option<String>,
+    #[serde(default = "default_passes")]
+    pub passes: Vec<RenderPass>,
+    #[serde(default)]
+    pub engine: RenderEngine,
+}
+
+/// Parameters for rendering a contact sheet in memory (shared by CLI and MCP).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContactSheetBytesRequest {
+    #[serde(default = "default_contact_views")]
+    pub views: Vec<String>,
+    #[serde(default)]
+    pub cell_size: Option<u32>,
+    #[serde(default = "default_passes")]
+    pub passes: Vec<RenderPass>,
+    #[serde(default)]
+    pub engine: RenderEngine,
+}
+
+/// Render one view and pass into PNG bytes using the same pipeline as `render.image`.
+pub fn render_image_bytes(
+    registry: &Registry,
+    scene: &formora_core::scene::Scene,
+    req: ImageBytesRequest,
+    default_side: u32,
+    max_side: u32,
+) -> Result<RenderedBytes> {
+    let width = req.width.unwrap_or(default_side);
+    let height = req.height.unwrap_or(default_side);
+    let (buffer, meta) = render_image_buffer(
+        registry,
+        scene,
+        width,
+        height,
+        req.view.as_deref(),
+        &req.passes,
+        req.engine,
+        max_side,
+    )?;
+    let png = buffer.encode_png()?;
+    let mut summary = json!({
+        "width": width,
+        "height": height,
+        "view": meta.view,
+        "pass": meta.pass,
+        "engine": meta.engine,
+        "png_bytes": png.len(),
+    });
+    if let Some(gpu) = meta.gpu {
+        summary["gpu"] = json!(gpu);
+    }
+    if let Some(near) = meta.near {
+        summary["near"] = json!(near);
+    }
+    if let Some(far) = meta.far {
+        summary["far"] = json!(far);
+    }
+    if let Some(object_ids) = meta.object_ids {
+        summary["object_ids"] = json!(object_ids);
+    }
+    Ok(RenderedBytes { png, summary })
+}
+
+/// Render a contact sheet into PNG bytes using the same pipeline as `render.contact_sheet`.
+pub fn render_contact_sheet_bytes(
+    registry: &Registry,
+    scene: &formora_core::scene::Scene,
+    req: ContactSheetBytesRequest,
+    default_max_side: u32,
+    max_side: u32,
+) -> Result<RenderedBytes> {
+    let (columns, rows) = grid_dimensions(req.views.len().max(1));
+    let cell_size = req
+        .cell_size
+        .unwrap_or_else(|| default_max_side / columns.max(rows));
+    let (sheet, meta) = render_contact_sheet_buffer(
+        registry,
+        scene,
+        &req.views,
+        cell_size,
+        &req.passes,
+        req.engine,
+        max_side,
+        None,
+    )?;
+    let png = sheet.encode_png()?;
+    let mut summary = json!({
+        "width": meta.width,
+        "height": meta.height,
+        "cell_size": meta.cell_size,
+        "columns": meta.columns,
+        "rows": meta.rows,
+        "views": meta.views,
+        "pass": meta.pass,
+        "engine": meta.engine,
+        "png_bytes": png.len(),
+    });
+    if let Some(gpu) = meta.gpu {
+        summary["gpu"] = json!(gpu);
+    }
+    if let Some(object_ids) = meta.object_ids {
+        summary["object_ids"] = json!(object_ids);
+    }
+    Ok(RenderedBytes { png, summary })
+}
+
+struct ImageMeta {
+    view: String,
+    pass: RenderPass,
+    engine: String,
+    gpu: Option<String>,
+    near: Option<f64>,
+    far: Option<f64>,
+    object_ids: Option<BTreeMap<String, String>>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_image_buffer(
+    registry: &Registry,
+    scene: &formora_core::scene::Scene,
+    width: u32,
+    height: u32,
+    view: Option<&str>,
+    passes: &[RenderPass],
+    engine: RenderEngine,
+    max_side: u32,
+) -> Result<(RasterBuffer, ImageMeta)> {
+    check_size(
+        [("width", width), ("height", height)],
+        MIN_IMAGE_SIDE,
+        max_side,
+    )?;
+    let pass = single_pass(passes)?;
+    let evaluated = registry.evaluate(scene)?;
+    let view_spec = match view {
         Some(text) => ViewSpec::parse(text, "/view")?,
         None => match &evaluated.active_camera {
             Some(id) => ViewSpec::Camera(id.clone()),
@@ -368,25 +509,161 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
         &evaluated,
         render_scene.bounds,
         &view_spec,
-        input.width,
-        input.height,
+        width,
+        height,
         "/view",
     )?;
-    let backend = ResolvedBackend::acquire(input.engine)?;
-    let buffer = backend.render(&render_scene, &camera, input.width, input.height, pass)?;
-    buffer.write_png(&input.output)?;
+    let backend = ResolvedBackend::acquire(engine)?;
+    let buffer = backend.render(&render_scene, &camera, width, height, pass)?;
+    Ok((
+        buffer,
+        ImageMeta {
+            view: view_spec.canonical_name(),
+            pass,
+            engine: backend.engine_name().into(),
+            gpu: backend.gpu_name(),
+            near: (pass == RenderPass::Depth).then_some(camera.near),
+            far: (pass == RenderPass::Depth).then_some(camera.far),
+            object_ids: (pass == RenderPass::ObjectId).then_some(render_scene.object_ids),
+        },
+    ))
+}
 
+struct ContactSheetMeta {
+    width: u32,
+    height: u32,
+    cell_size: u32,
+    columns: u32,
+    rows: u32,
+    views: Vec<String>,
+    pass: RenderPass,
+    engine: String,
+    gpu: Option<String>,
+    object_ids: Option<BTreeMap<String, String>>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_contact_sheet_buffer(
+    registry: &Registry,
+    scene: &formora_core::scene::Scene,
+    views: &[String],
+    cell_size: u32,
+    passes: &[RenderPass],
+    engine: RenderEngine,
+    max_side: u32,
+    output_check: Option<(&ExternalContext, &Path, bool)>,
+) -> Result<(RasterBuffer, ContactSheetMeta)> {
+    if views.is_empty() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/views",
+            "contact sheet requires at least 1 view",
+        ));
+    }
+    if views.len() > MAX_CONTACT_SHEET_VIEWS {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "/views",
+            format!(
+                "contact sheet has {} views and the limit is {MAX_CONTACT_SHEET_VIEWS}",
+                views.len()
+            ),
+        ));
+    }
+    check_size(
+        [("cell_size", cell_size), ("cell_size", cell_size)],
+        MIN_IMAGE_SIDE,
+        max_side,
+    )?;
+    let (columns, rows) = grid_dimensions(views.len());
+    let width = columns.saturating_mul(cell_size);
+    let height = rows.saturating_mul(cell_size);
+    if width > max_side || height > max_side {
+        return Err(Error::new(
+            Code::RenderSizeLimit,
+            "/cell_size",
+            format!(
+                "contact sheet size {width}x{height} exceeds the {max_side}x{max_side} pixel limit"
+            ),
+        )
+        .hint("reduce cell_size or the number of views"));
+    }
+    let pass = single_pass(passes)?;
+    let mut specs = Vec::with_capacity(views.len());
+    for (i, text) in views.iter().enumerate() {
+        specs.push(ViewSpec::parse(text, &format!("/views/{i}"))?);
+    }
+    if let Some((cx, output, overwrite)) = output_check {
+        check_output_folder(cx, output, overwrite)?;
+    }
+    let evaluated = registry.evaluate(scene)?;
+    let render_scene = prepare_scene(&evaluated)?;
+    let mut cameras = Vec::with_capacity(specs.len());
+    for (i, spec) in specs.iter().enumerate() {
+        cameras.push(build_camera(
+            &evaluated,
+            render_scene.bounds,
+            spec,
+            cell_size,
+            cell_size,
+            &format!("/views/{i}"),
+        )?);
+    }
+    let backend = ResolvedBackend::acquire(engine)?;
+    let mut sheet = RasterBuffer::blank(width, height, pass);
+    for (idx, camera) in cameras.iter().enumerate() {
+        let cell = backend.render(&render_scene, camera, cell_size, cell_size, pass)?;
+        let col = (idx as u32) % columns;
+        let row = (idx as u32) / columns;
+        cell.blit_into(&mut sheet, col * cell_size, row * cell_size);
+    }
+    Ok((
+        sheet,
+        ContactSheetMeta {
+            width,
+            height,
+            cell_size,
+            columns,
+            rows,
+            views: specs.iter().map(ViewSpec::canonical_name).collect(),
+            pass,
+            engine: backend.engine_name().into(),
+            gpu: backend.gpu_name(),
+            object_ids: (pass == RenderPass::ObjectId).then_some(render_scene.object_ids),
+        },
+    ))
+}
+
+fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
+    check_size(
+        [("width", input.width), ("height", input.height)],
+        MIN_IMAGE_SIDE,
+        MAX_IMAGE_SIDE,
+    )?;
+    let _ = single_pass(&input.passes)?;
+    check_output_folder(cx, &input.output, input.overwrite)?;
+    let (buffer, meta) = render_image_buffer(
+        cx.registry(),
+        cx.scene()?,
+        input.width,
+        input.height,
+        input.view.as_deref(),
+        &input.passes,
+        input.engine,
+        MAX_IMAGE_SIDE,
+    )?;
+    buffer.write_png(&input.output)?;
     Ok(Image {
         output: input.output,
         width: input.width,
         height: input.height,
-        view: view_spec.canonical_name(),
-        pass,
-        engine: backend.engine_name().into(),
-        gpu: backend.gpu_name(),
-        near: (pass == RenderPass::Depth).then_some(camera.near),
-        far: (pass == RenderPass::Depth).then_some(camera.far),
-        object_ids: (pass == RenderPass::ObjectId).then_some(render_scene.object_ids),
+        view: meta.view,
+        pass: meta.pass,
+        engine: meta.engine,
+        gpu: meta.gpu,
+        near: meta.near,
+        far: meta.far,
+        object_ids: meta.object_ids,
     })
 }
 
@@ -455,93 +732,29 @@ fn render_contact_sheet(
     cx: &mut ExternalContext,
     input: RenderContactSheet,
 ) -> Result<ContactSheet> {
-    if input.views.is_empty() {
-        return Err(Error::new(
-            Code::InputInvalid,
-            "/views",
-            "contact sheet requires at least 1 view",
-        ));
-    }
-    if input.views.len() > MAX_CONTACT_SHEET_VIEWS {
-        return Err(Error::new(
-            Code::LimitExceeded,
-            "/views",
-            format!(
-                "contact sheet has {} views and the limit is {MAX_CONTACT_SHEET_VIEWS}",
-                input.views.len()
-            ),
-        ));
-    }
-    check_size(
-        [
-            ("cell_size", input.cell_size),
-            ("cell_size", input.cell_size),
-        ],
-        MIN_IMAGE_SIDE,
+    let (sheet, meta) = render_contact_sheet_buffer(
+        cx.registry(),
+        cx.scene()?,
+        &input.views,
+        input.cell_size,
+        &input.passes,
+        input.engine,
         MAX_IMAGE_SIDE,
+        Some((cx, &input.output, input.overwrite)),
     )?;
-    let (columns, rows) = grid_dimensions(input.views.len());
-    let width = columns.saturating_mul(input.cell_size);
-    let height = rows.saturating_mul(input.cell_size);
-    if width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE {
-        return Err(Error::new(
-            Code::RenderSizeLimit,
-            "/cell_size",
-            format!(
-                "contact sheet size {width}x{height} exceeds the {MAX_IMAGE_SIDE}x{MAX_IMAGE_SIDE} pixel limit"
-            ),
-        )
-        .hint("reduce cell_size or the number of views"));
-    }
-    let pass = single_pass(&input.passes)?;
-    let mut specs = Vec::with_capacity(input.views.len());
-    for (i, text) in input.views.iter().enumerate() {
-        specs.push(ViewSpec::parse(text, &format!("/views/{i}"))?);
-    }
-    check_output_folder(cx, &input.output, input.overwrite)?;
-
-    let evaluated = cx.registry().evaluate(cx.scene()?)?;
-    let render_scene = prepare_scene(&evaluated)?;
-    let mut cameras = Vec::with_capacity(specs.len());
-    for (i, spec) in specs.iter().enumerate() {
-        cameras.push(build_camera(
-            &evaluated,
-            render_scene.bounds,
-            spec,
-            input.cell_size,
-            input.cell_size,
-            &format!("/views/{i}"),
-        )?);
-    }
-
-    let backend = ResolvedBackend::acquire(input.engine)?;
-    let mut sheet = RasterBuffer::blank(width, height, pass);
-    for (idx, camera) in cameras.iter().enumerate() {
-        let cell = backend.render(
-            &render_scene,
-            camera,
-            input.cell_size,
-            input.cell_size,
-            pass,
-        )?;
-        let col = (idx as u32) % columns;
-        let row = (idx as u32) / columns;
-        cell.blit_into(&mut sheet, col * input.cell_size, row * input.cell_size);
-    }
     sheet.write_png(&input.output)?;
-
     Ok(ContactSheet {
         output: input.output,
-        width,
-        height,
-        cell_size: input.cell_size,
-        columns,
-        rows,
-        views: specs.iter().map(ViewSpec::canonical_name).collect(),
-        pass,
-        engine: backend.engine_name().into(),
-        gpu: backend.gpu_name(),
-        object_ids: (pass == RenderPass::ObjectId).then_some(render_scene.object_ids),
+        width: meta.width,
+        height: meta.height,
+        cell_size: meta.cell_size,
+        columns: meta.columns,
+        rows: meta.rows,
+        views: meta.views,
+        pass: meta.pass,
+        engine: meta.engine,
+        gpu: meta.gpu,
+        object_ids: meta.object_ids,
     })
 }
 

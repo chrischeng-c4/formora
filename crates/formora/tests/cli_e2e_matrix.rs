@@ -94,21 +94,19 @@ fn rewrite_paths(op: &str, input: &Value, ws: &Workspace, tag: &str) -> Value {
             }
         }
     }
-    if op == "project.migrate" {
-        if obj.get("file").is_some() {
-            let legacy = ws.path(&format!("{tag}-legacy.scene.json"));
-            if !legacy.exists() {
-                let out = ws.run_str(&[
-                    "scene",
-                    "init",
-                    "--scene",
-                    legacy.to_str().unwrap(),
-                    "--demo-room",
-                ]);
-                assert!(out.status.success());
-            }
-            obj.insert("file".into(), json!(legacy.to_str().unwrap()));
+    if op == "project.migrate" && obj.get("file").is_some() {
+        let legacy = ws.path(&format!("{tag}-legacy.scene.json"));
+        if !legacy.exists() {
+            let out = ws.run_str(&[
+                "scene",
+                "init",
+                "--scene",
+                legacy.to_str().unwrap(),
+                "--demo-room",
+            ]);
+            assert!(out.status.success());
         }
+        obj.insert("file".into(), json!(legacy.to_str().unwrap()));
     }
     if let Some(Value::String(rel)) = obj.get("output") {
         let unique = ws.path(&format!("{tag}-{rel}"));
@@ -124,9 +122,7 @@ fn encode_flag_value(v: &Value) -> String {
         Value::Number(n) => n.to_string(),
         Value::Array(items)
             if !items.is_empty()
-                && items
-                    .iter()
-                    .all(|i| i.is_string() || i.is_number())
+                && items.iter().all(|i| i.is_string() || i.is_number())
                 && !items.iter().any(|i| i.to_string().contains(',')) =>
         {
             items
@@ -194,18 +190,30 @@ fn matrix_every_registered_operation_describe_help_ops_run_and_cli_flags() {
         // Domain --help (once per domain).
         if seen_domains.insert(cli_domain.clone()) {
             let dh = ws.run_str(&[&cli_domain, "--help"]);
-            assert_eq!(dh.status.code(), Some(0), "help failed for domain {cli_domain}");
+            assert_eq!(
+                dh.status.code(),
+                Some(0),
+                "help failed for domain {cli_domain}"
+            );
             assert!(String::from_utf8_lossy(&dh.stdout).contains(&format!("formora {cli_domain}")));
         }
 
         // Verb --help.
         let vh = ws.run_str(&[&cli_domain, &cli_verb, "--help"]);
-        assert_eq!(vh.status.code(), Some(0), "help failed for {cli_domain} {cli_verb}");
+        assert_eq!(
+            vh.status.code(),
+            Some(0),
+            "help failed for {cli_domain} {cli_verb}"
+        );
         assert!(String::from_utf8_lossy(&vh.stdout).contains(name));
 
         // ops describe schema validity.
         let desc_out = ws.run_str(&["ops", "describe", name]);
-        assert_eq!(desc_out.status.code(), Some(0), "ops describe failed for {name}");
+        assert_eq!(
+            desc_out.status.code(),
+            Some(0),
+            "ops describe failed for {name}"
+        );
         let desc = json_out(&desc_out);
         assert_eq!(desc["ok"], true);
         let spec = &desc["result"];
@@ -274,10 +282,13 @@ fn matrix_every_registered_operation_describe_help_ops_run_and_cli_flags() {
             let ops_json = json_out(&ops_out);
             ran_examples += 1;
 
-            // Handle render.glb when built without `preview` feature.
+            // Handle render.glb when built without `preview` or without a GPU adapter.
             let allowed_unavailable = name == "render.glb"
                 && ops_out.status.code() == Some(1)
-                && ops_json["error"]["code"] == "render.unavailable";
+                && matches!(
+                    ops_json["error"]["code"].as_str(),
+                    Some("render.unavailable" | "render.no_adapter")
+                );
             if !allowed_unavailable {
                 assert_eq!(
                     ops_out.status.code(),
@@ -286,12 +297,14 @@ fn matrix_every_registered_operation_describe_help_ops_run_and_cli_flags() {
                 );
                 assert_eq!(ops_json["ok"], true, "{name}: {ops_json}");
                 assert_eq!(ops_json["operation"], name);
+            } else {
+                eprintln!(
+                    "skipping {name} example {ex_idx}: {}",
+                    ops_json["error"]["code"]
+                );
             }
 
-            if raw_input
-                .as_object()
-                .is_some_and(can_pass_as_flags)
-            {
+            if raw_input.as_object().is_some_and(can_pass_as_flags) {
                 let (flag_out, flag_proj) = run_once("cli", true);
                 let mut flag_json = json_out(&flag_out);
                 let mut cmp_ops = ops_json.clone();
@@ -460,7 +473,14 @@ fn matrix_exit_codes_legacy_commands_and_untrusted_inputs() {
         vec!["--no-such-flag"],
         vec!["ops", "run"],
         vec!["scene", "create"],
-        vec!["scene", "create", "--project", "p", "--expect-revision", "nope"],
+        vec![
+            "scene",
+            "create",
+            "--project",
+            "p",
+            "--expect-revision",
+            "nope",
+        ],
         vec!["ops", "list", "--project", "p"],
     ] {
         let out = ws.run_str(&args);
@@ -508,17 +528,35 @@ fn matrix_exit_codes_legacy_commands_and_untrusted_inputs() {
     // Legacy top-level commands.
     let legacy_scene = ws.path("legacy.scene.json");
     assert!(
-        ws.run_str(&["scene", "init", "--scene", legacy_scene.to_str().unwrap(), "--demo-room"])
-            .status
-            .success()
+        ws.run_str(&[
+            "scene",
+            "init",
+            "--scene",
+            legacy_scene.to_str().unwrap(),
+            "--demo-room"
+        ])
+        .status
+        .success()
     );
     assert!(
-        ws.run_str(&["scene", "inspect", "--scene", legacy_scene.to_str().unwrap()])
-            .status
-            .success()
+        ws.run_str(&[
+            "scene",
+            "inspect",
+            "--scene",
+            legacy_scene.to_str().unwrap()
+        ])
+        .status
+        .success()
     );
     let apply_out = ws.run_stdin(
-        &["scene", "apply", "--scene", legacy_scene.to_str().unwrap(), "--request", "-"],
+        &[
+            "scene",
+            "apply",
+            "--scene",
+            legacy_scene.to_str().unwrap(),
+            "--request",
+            "-",
+        ],
         br#"{"expected_revision":1,"commands":[{"operation":"advance","seconds":0.5}]}"#,
     );
     assert!(apply_out.status.success());

@@ -227,8 +227,8 @@ fn mcp_uses_the_same_import_receipts_and_preserves_the_open_scene() {
     let requests = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"model-import-test","version":"1"}}}),
         json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"model_import","arguments":params(&"0".repeat(64))}}),
-        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"model_import","arguments":params(&f.manifest_hash)}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ops_run","arguments":{"operation":"model.import","input":params(&"0".repeat(64))}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ops_run","arguments":{"operation":"model.import","input":params(&f.manifest_hash)}}}),
     ];
     let mut child = Command::new(env!("CARGO_BIN_EXE_formora"))
         .args(["mcp", "--scene"])

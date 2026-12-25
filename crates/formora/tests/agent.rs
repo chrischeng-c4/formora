@@ -148,7 +148,13 @@ fn decode_png_pixels(bytes: &[u8]) -> (u32, u32, png::ColorType, png::BitDepth, 
     let mut buf = vec![0; reader.output_buffer_size().unwrap()];
     let info = reader.next_frame(&mut buf).unwrap();
     buf.truncate(info.buffer_size());
-    (info.width, info.height, info.color_type, info.bit_depth, buf)
+    (
+        info.width,
+        info.height,
+        info.color_type,
+        info.bit_depth,
+        buf,
+    )
 }
 
 fn read_png_pixels(path: &Path) -> (u32, u32, png::ColorType, png::BitDepth, Vec<u8>) {
@@ -247,9 +253,7 @@ fn duplicate_mesh_ids_in_raw_native_and_mcp_messages_cannot_mutate_the_scene() {
         let before = fs::read(project.scene()).unwrap();
         let input = if mcp {
             requests(&[initialize(), initialized()])
-                + &format!(
-                    r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"ops_run","arguments":{{"operation":"mesh.set_asset","input":{{"id":"duplicate","asset":{{"vertices":{{"a":[0,0,0],"a":[9,0,0]}},"triangles":{{}},"material_slots":[]}}}}}}}}}}"#
-                )
+                + r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ops_run","arguments":{"operation":"mesh.set_asset","input":{"id":"duplicate","asset":{"vertices":{"a":[0,0,0],"a":[9,0,0]},"triangles":{},"material_slots":[]}}}}}"#
                 + "\n"
         } else {
             format!(r#"{{"id":1,"name":"scene_apply","arguments":{arguments}}}"#) + "\n"
@@ -388,7 +392,15 @@ fn mcp_handshake_lists_six_registry_tools_under_16kib() {
         let props = render["inputSchema"]["properties"].as_object().unwrap();
         assert!(!props.contains_key("output"));
         assert!(!props.contains_key("overwrite"));
-        for key in ["views", "view", "passes", "engine", "cell_size", "width", "height"] {
+        for key in [
+            "views",
+            "view",
+            "passes",
+            "engine",
+            "cell_size",
+            "width",
+            "height",
+        ] {
             assert!(props.contains_key(key), "render schema missing {key}");
         }
         assert_eq!(props["width"]["maximum"], 2048);
@@ -408,7 +420,10 @@ fn mcp_handshake_lists_six_registry_tools_under_16kib() {
         ]),
     );
     assert!(output.status.success());
-    let tools = lines(&output)[1]["result"]["tools"].as_array().unwrap().clone();
+    let tools = lines(&output)[1]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .clone();
     assert_eq!(tools.len(), 6);
 }
 
@@ -437,7 +452,10 @@ fn mcp_ops_search_finds_scene_reparent() {
     );
     let described = &responses[2]["result"];
     assert_eq!(described["isError"], false);
-    assert_eq!(described["structuredContent"]["result"]["name"], "scene.reparent");
+    assert_eq!(
+        described["structuredContent"]["result"]["name"],
+        "scene.reparent"
+    );
     assert!(described["structuredContent"]["result"]["input"]["properties"]["parent"].is_object());
 }
 
@@ -554,12 +572,12 @@ fn mcp_and_cli_apply_ten_edits_with_identical_project_json() {
         call(
             3,
             "ops_run",
-            json!({"operation":"scene.delete","input":{"id":"cube_a"},"dry_run":true,"expect_revision":1}),
+            json!({"operation":"scene.set_transform","input":{"id":"cube_a","translation":[1,2,3]},"dry_run":true,"expect_revision":1}),
         ),
         call(
             4,
             "ops_run",
-            json!({"operation":"scene.delete","input":{"id":"cube_a"},"expect_revision":99}),
+            json!({"operation":"scene.set_transform","input":{"id":"cube_a","translation":[1,2,3]},"expect_revision":99}),
         ),
         call(
             5,
@@ -689,7 +707,10 @@ fn mcp_render_returns_png_matching_cli_contact_sheet_pixels() {
     assert_eq!(default_sheet["isError"], false, "{default_sheet}");
     assert_eq!(default_sheet["structuredContent"]["result"]["width"], 768);
     assert_eq!(default_sheet["structuredContent"]["result"]["height"], 768);
-    assert_eq!(default_sheet["structuredContent"]["result"]["cell_size"], 384);
+    assert_eq!(
+        default_sheet["structuredContent"]["result"]["cell_size"],
+        384
+    );
 
     // object_id pass carries object_ids map of 5 entities.
     let obj_id = &replies[4]["result"];
@@ -728,11 +749,19 @@ fn mcp_errors_and_check_results_follow_is_error_rules() {
         initialize(),
         initialized(),
         // Unknown operation -> isError=true, op.not_found.
-        call(2, "ops_run", json!({"operation": "no.such_op", "input": {}})),
+        call(
+            2,
+            "ops_run",
+            json!({"operation": "no.such_op", "input": {}}),
+        ),
         // Unknown tool -> JSON-RPC -32602.
         call(3, "scene_apply", json!({})),
         // Unknown field on ops_run -> isError=true.
-        call(4, "ops_run", json!({"operation": "ops.list", "bogus": true})),
+        call(
+            4,
+            "ops_run",
+            json!({"operation": "ops.list", "bogus": true}),
+        ),
         // Missing operation field on ops_run -> isError=true.
         call(5, "ops_run", json!({})),
         // Check operation returning passed=false on empty scene (wait: write broken ref below).
@@ -741,10 +770,7 @@ fn mcp_errors_and_check_results_follow_is_error_rules() {
     assert!(output.status.success());
     let replies = lines(&output);
     assert_eq!(replies[1]["result"]["isError"], true);
-    assert_eq!(
-        replies[1]["result"]["structuredContent"]["ok"],
-        false
-    );
+    assert_eq!(replies[1]["result"]["structuredContent"]["ok"], false);
     assert_eq!(
         replies[1]["result"]["structuredContent"]["error"]["code"],
         "op.not_found"
@@ -764,7 +790,11 @@ fn mcp_errors_and_check_results_follow_is_error_rules() {
     let out = broken.mcp_project(&requests(&[
         initialize(),
         initialized(),
-        call(2, "ops_run", json!({"operation": "scene.diagnose", "input": {}})),
+        call(
+            2,
+            "ops_run",
+            json!({"operation": "scene.diagnose", "input": {}}),
+        ),
     ]));
     assert!(out.status.success());
     let diag = &lines(&out)[1]["result"];
@@ -956,7 +986,10 @@ fn mcp_unit_render_png_size_limit_returns_limit_exceeded() {
         16,
     );
     assert_eq!(reply["isError"], true);
-    assert_eq!(reply["structuredContent"]["error"]["code"], "limit.exceeded");
+    assert_eq!(
+        reply["structuredContent"]["error"]["code"],
+        "limit.exceeded"
+    );
 }
 
 #[test]
@@ -1005,5 +1038,290 @@ fn mcp_unit_protocol_edge_cases_are_handled_cleanly() {
     assert_eq!(
         handle(json!({"jsonrpc":"2.0","id":4,"method":"resources/list"})).unwrap()["error"]["code"],
         -32601
+    );
+
+    // Invalid wrapper arguments on ops_run, ops_batch, project_query, and render.
+    let err_cases = [
+        ("ops_run", json!([]), "input.invalid"),
+        (
+            "ops_run",
+            json!({"operation":"ops.list","dry_run":"yes"}),
+            "input.invalid",
+        ),
+        (
+            "ops_run",
+            json!({"operation":"ops.list","expect_revision":-1}),
+            "input.invalid",
+        ),
+        (
+            "ops_run",
+            json!({"operation":"ops.list","expect_revision":"x"}),
+            "input.invalid",
+        ),
+        ("ops_batch", json!([]), "input.invalid"),
+        ("project_query", json!([]), "input.invalid"),
+        ("render", json!([]), "input.invalid"),
+        ("render", json!({"bogus":1}), "input.unknown_field"),
+        (
+            "render",
+            json!({"cell_size":64,"width":64}),
+            "input.invalid",
+        ),
+        ("render", json!({"width":"bad"}), "input.invalid"),
+        ("render", json!({"width":64,"height":128}), "input.invalid"),
+        ("render", json!({"width":65,"height":65}), "input.invalid"),
+        ("render", json!({"views":[]}), "input.invalid"),
+        (
+            "render",
+            json!({"view":"front","width":"bad"}),
+            "input.invalid",
+        ),
+        (
+            "render",
+            json!({"views":["iso"],"width":64,"passes":"bad"}),
+            "input.invalid",
+        ),
+        (
+            "render",
+            json!({"views":["front","right"],"passes":"bad"}),
+            "input.invalid",
+        ),
+    ];
+    for (i, (tool, args, code)) in err_cases.iter().enumerate() {
+        let reply = handle(call(10 + i as u64, tool, args.clone())).unwrap();
+        assert_eq!(reply["result"]["isError"], true, "{tool} {args}");
+        assert_eq!(
+            reply["result"]["structuredContent"]["error"]["code"], *code,
+            "{tool} {args}: {reply}"
+        );
+    }
+
+    // Create a cube so render width/height variants succeed.
+    let created = handle(call(
+        30,
+        "ops_run",
+        json!({"operation":"scene.create","input":{"id":"cube","kind":"cube"}}),
+    ))
+    .unwrap();
+    assert_eq!(created["result"]["isError"], false);
+
+    // Single-view via views:[iso] + width/height, and 4-view via width/height variants.
+    for args in [
+        json!({"views":["iso"],"width":64,"height":64,"engine":"cpu"}),
+        json!({"views":["front","right","top","iso"],"width":128,"height":128,"engine":"cpu"}),
+        json!({"width":128,"engine":"cpu"}),
+        json!({"height":128,"engine":"cpu"}),
+    ] {
+        let reply = handle(call(40, "render", args.clone())).unwrap();
+        assert_eq!(reply["result"]["isError"], false, "{args}: {reply}");
+        assert!(
+            reply["result"]["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["type"] == "image")
+        );
+    }
+
+    // --project + --preview exits with 64.
+    let both = project.cli_project(&[
+        "mcp",
+        "--project",
+        project.folder().to_str().unwrap(),
+        "--preview",
+    ]);
+    assert_eq!(both.status.code(), Some(64));
+}
+
+#[test]
+fn mcp_legacy_session_and_shared_server_cover_all_tools_and_dispatch() {
+    let project = Project::new();
+    project.create();
+    let mut session = Session::open(&project.scene()).unwrap();
+    let mut server = formora::agent::McpServer::default();
+    let _ = server.handle(&mut session, initialize());
+    let _ = server.handle(&mut session, initialized());
+
+    // All 6 tools on legacy Session.
+    assert_eq!(
+        server
+            .handle(
+                &mut session,
+                call(2, "ops_search", json!({"search":"parent"}))
+            )
+            .unwrap()["result"]["isError"],
+        false
+    );
+    assert_eq!(
+        server
+            .handle(
+                &mut session,
+                call(3, "ops_describe", json!({"name":"scene.create"}))
+            )
+            .unwrap()["result"]["isError"],
+        false
+    );
+    assert_eq!(
+        server
+            .handle(&mut session, call(4, "project_query", json!({})))
+            .unwrap()["result"]["isError"],
+        false
+    );
+    let edit_rejected = server
+        .handle(
+            &mut session,
+            call(
+                5,
+                "ops_run",
+                json!({"operation":"scene.create","input":{"id":"x","kind":"cube"}}),
+            ),
+        )
+        .unwrap();
+    assert_eq!(edit_rejected["result"]["isError"], true);
+    assert_eq!(
+        edit_rejected["result"]["structuredContent"]["error"]["code"],
+        "input.unsupported"
+    );
+    let batch_query = server
+        .handle(
+            &mut session,
+            call(
+                6,
+                "ops_batch",
+                json!({"operations":[{"operation":"scene.query","input":{}}]}),
+            ),
+        )
+        .unwrap();
+    assert_eq!(batch_query["result"]["isError"], true);
+    assert_eq!(
+        batch_query["result"]["structuredContent"]["error"]["code"],
+        "input.unsupported"
+    );
+    let rendered = server
+        .handle(
+            &mut session,
+            call(
+                7,
+                "render",
+                json!({"view":"front","width":64,"height":64,"engine":"cpu"}),
+            ),
+        )
+        .unwrap();
+    assert_eq!(rendered["result"]["isError"], false);
+    assert_eq!(
+        server
+            .handle(&mut session, call(8, "render", json!({"bogus":true})))
+            .unwrap()["result"]["isError"],
+        true
+    );
+    assert_eq!(
+        server
+            .handle(
+                &mut session,
+                call(
+                    9,
+                    "render",
+                    json!({"view":"front","width":2049,"engine":"cpu"})
+                )
+            )
+            .unwrap()["result"]["isError"],
+        true
+    );
+
+    // mcp_serve_shared handles stdio round-trip.
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(session));
+    let wire = requests(&[
+        initialize(),
+        initialized(),
+        json!({"jsonrpc":"2.0","id":2,"method":"ping"}),
+    ]);
+    let mut out = Vec::new();
+    formora::agent::mcp_serve_shared(
+        shared.clone(),
+        std::io::Cursor::new(wire.as_bytes()),
+        &mut out,
+    )
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(text.lines().count(), 2);
+
+    // mcp_serve and mcp_serve_project handle stdio round-trips directly.
+    let mut guard = shared.lock().unwrap();
+    let mut legacy_out = Vec::new();
+    formora::agent::mcp_serve(
+        &mut guard,
+        std::io::Cursor::new(wire.as_bytes()),
+        &mut legacy_out,
+    )
+    .unwrap();
+    assert_eq!(String::from_utf8(legacy_out).unwrap().lines().count(), 2);
+
+    let proj = Project::new();
+    proj.init_project();
+    let mut proj_out = Vec::new();
+    formora::agent::mcp_serve_project(
+        &proj.folder(),
+        std::io::Cursor::new(wire.as_bytes()),
+        &mut proj_out,
+    )
+    .unwrap();
+    assert_eq!(String::from_utf8(proj_out).unwrap().lines().count(), 2);
+
+    // Legacy dispatch() arms for `scene serve` compatibility.
+    assert!(formora::agent::dispatch(&mut guard, "material_project_schema", json!({})).is_ok());
+    assert!(formora::agent::dispatch(&mut guard, "model_package_schema", json!({})).is_ok());
+    assert!(formora::agent::dispatch(&mut guard, "material_inspect", json!({})).is_err());
+    assert!(formora::agent::dispatch(&mut guard, "material_sample", json!({})).is_err());
+    assert!(formora::agent::dispatch(&mut guard, "material_import", json!({})).is_err());
+    assert!(formora::agent::dispatch(&mut guard, "model_import", json!({})).is_err());
+    assert!(formora::agent::dispatch(&mut guard, "usd_export", json!({})).is_err());
+    assert!(formora::agent::dispatch(&mut guard, "scene_diagnose", json!({})).is_ok());
+    assert!(formora::agent::dispatch(&mut guard, "scene_inspect", json!({})).is_ok());
+    assert!(
+        formora::agent::dispatch(&mut guard, "scene_undo", json!({"expected_revision":1})).is_err()
+    );
+    assert!(formora::agent::dispatch(&mut guard, "no_such_legacy", json!({})).is_err());
+
+    // native_serve handles malformed JSON and missing name/arguments.
+    let mut native_out = Vec::new();
+    let native_in = "not json\n{\"id\":1}\n";
+    formora::agent::native_serve(
+        &mut guard,
+        std::io::Cursor::new(native_in.as_bytes()),
+        &mut native_out,
+    )
+    .unwrap();
+    let native_lines: Vec<Value> = String::from_utf8(native_out)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(native_lines[0]["ok"], false);
+    assert_eq!(native_lines[1]["ok"], false);
+
+    // Material & model dispatch with valid shape returns structured receipt.
+    let missing_manifest = project.0.join("missing.json");
+    let imported = formora::agent::dispatch(
+        &mut guard,
+        "model_import",
+        json!({"manifest":missing_manifest,"expected_manifest_sha256":"0".repeat(64),"output":project.0.join("unused")}),
+    )
+    .unwrap();
+    assert_eq!(imported["ok"], false);
+    let mat_req = json!({"project":missing_manifest,"expected_project_sha256":"0".repeat(64)});
+    assert_eq!(
+        formora::agent::dispatch(&mut guard, "material_inspect", mat_req.clone()).unwrap()["ok"],
+        false
+    );
+    assert_eq!(formora::agent::dispatch(&mut guard, "material_sample", json!({"project":missing_manifest,"expected_project_sha256":"0".repeat(64),"samples":[{"entity":"m","face":{"kind":"polygon","id":"p0"},"uv":[0,0]}]})).unwrap()["ok"], false);
+    assert_eq!(formora::agent::dispatch(&mut guard, "material_import", json!({"project":missing_manifest,"expected_project_sha256":"0".repeat(64),"output":project.0.join("unused_mat")})).unwrap()["ok"], false);
+    assert_eq!(
+        formora::agent::dispatch(
+            &mut guard,
+            "usd_export",
+            json!({"output":project.0.join("out.usda")})
+        )
+        .unwrap()["ok"],
+        true
     );
 }

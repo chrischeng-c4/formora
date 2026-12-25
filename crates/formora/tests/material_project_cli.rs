@@ -349,11 +349,21 @@ fn mcp_shares_polygon_sampler_and_does_not_change_the_open_game_scene() {
     let game = f.root.join("open.scene.json");
     formora::scene::Scene::default().save(&game).unwrap();
     let before = fs::read(&game).unwrap();
+    let mut sample_input = f.sample_request();
+    let project_file = sample_input
+        .as_object_mut()
+        .unwrap()
+        .remove("project")
+        .unwrap();
+    sample_input
+        .as_object_mut()
+        .unwrap()
+        .insert("file".into(), project_file);
     let calls = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"material-test","version":"1"}}}),
         json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"material_sample","arguments":{"samples":[]}}}),
-        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"material_sample","arguments":f.sample_request()}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ops_run","arguments":{"operation":"material.sample","input":{"samples":[]}}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ops_run","arguments":{"operation":"material.sample","input":sample_input}}}),
     ];
     let mut child = Command::new(env!("CARGO_BIN_EXE_formora"))
         .args(["mcp", "--scene"])
@@ -379,9 +389,12 @@ fn mcp_shares_polygon_sampler_and_does_not_change_the_open_game_scene() {
         .collect();
     assert_eq!(values.len(), 3);
     assert_eq!(values[1]["result"]["isError"], true);
-    assert!(values[1]["result"].get("structuredContent").is_none());
+    assert_eq!(values[1]["result"]["structuredContent"]["ok"], false);
     assert_eq!(values[2]["result"]["isError"], false);
-    assert_eq!(colors(&values[2]["result"]["structuredContent"]), goldens());
+    assert_eq!(
+        colors(&values[2]["result"]["structuredContent"]["result"]),
+        goldens()
+    );
     assert_eq!(fs::read(&game).unwrap(), before);
     f.protected();
 }

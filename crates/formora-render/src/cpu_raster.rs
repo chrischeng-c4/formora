@@ -607,6 +607,13 @@ impl RasterBuffer {
         }
     }
 
+    /// Encode this buffer as PNG bytes in memory.
+    pub fn encode_png(&self) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        self.encode_png_to(&mut out)?;
+        Ok(out)
+    }
+
     /// Encode this buffer to a PNG file on disk.
     pub fn write_png(&self, path: &Path) -> Result<()> {
         let file = std::fs::File::create(path).map_err(|e| {
@@ -616,13 +623,17 @@ impl RasterBuffer {
                 format!("cannot write {}: {e}", path.display()),
             )
         })?;
+        self.encode_png_to(std::io::BufWriter::new(file))
+    }
+
+    fn encode_png_to<W: std::io::Write>(&self, out: W) -> Result<()> {
         match self {
             Self::Rgba8 {
                 width,
                 height,
                 data,
             } => {
-                let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), *width, *height);
+                let mut encoder = png::Encoder::new(out, *width, *height);
                 encoder.set_color(png::ColorType::Rgba);
                 encoder.set_depth(png::BitDepth::Eight);
                 let mut writer = encoder
@@ -644,7 +655,7 @@ impl RasterBuffer {
                 for &v in data {
                     bytes.extend_from_slice(&v.to_be_bytes());
                 }
-                let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), *width, *height);
+                let mut encoder = png::Encoder::new(out, *width, *height);
                 encoder.set_color(png::ColorType::Grayscale);
                 encoder.set_depth(png::BitDepth::Sixteen);
                 let mut writer = encoder
