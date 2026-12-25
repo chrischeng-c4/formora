@@ -240,17 +240,27 @@
    "version": "0.1",
    "title": "Concurrent users and conflict detection",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Multi-User Editing in Unreal Engine",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/multi-user-editing-in-unreal-engine?application_version=5.8"
    },
-   "today": "Every call with a project takes --expect-revision and answers revision.conflict. An edit holds the writer lock from the read to the save; a session of scene serve or mcp holds it until the process ends.",
-   "gap": "A long-running serve and parallel reads. Live collaborative merging is not planned.",
+   "today": "serve.run (formora serve) serves JSON-line requests over stdio or a 0600 Unix domain socket with a fixed-size parallel read pool on immutable snapshots, serialized edits with short writer locks, disk reload on external edits, and --expect-revision / revision.conflict detection.",
+   "gap": "",
    "issue": 131,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "serve.run"
+   ],
+   "tests": [
+    "crates/formora-core/src/serve.rs::two_queries_run_simultaneously_with_barrier",
+    "crates/formora-core/src/serve.rs::sixty_fifth_in_flight_request_returns_serve_busy",
+    "crates/formora/tests/serve.rs::two_clients_same_expect_revision_one_succeeds_one_conflicts",
+    "crates/formora/tests/serve.rs::eight_clients_hundred_edits_each_with_retry_lose_nothing",
+    "crates/formora/tests/serve.rs::thousand_queries_during_continuous_writes_see_consistent_revisions",
+    "crates/formora/tests/serve.rs::external_cli_edit_while_serving_is_reloaded_on_next_request",
+    "crates/formora/tests/serve.rs::serve_unix_socket_permissions_0600_and_graceful_shutdown"
+   ]
   },
   {
    "id": "scene.hierarchy",

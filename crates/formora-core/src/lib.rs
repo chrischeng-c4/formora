@@ -18,4 +18,5 @@ mod references;
 pub mod scene;
 pub mod scene_store;
 pub mod schema;
+pub mod serve;
 pub mod transforms;

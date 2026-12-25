@@ -314,11 +314,18 @@ fn parse(
 
 fn execute(registry: &Registry, operation: &Operation, call: Call) -> ExitCode {
     let options = call.options;
+    let mut stdio_serve = false;
     let outcome = (|| {
         let input = input(operation, &call)?;
+        if operation.name() == "serve.run" && input.get("socket").is_none_or(Value::is_null) {
+            stdio_serve = true;
+        }
         let path = call.project.as_ref().map(Path::new);
         project::call(registry, operation.name(), input, path, options)
     })();
+    if stdio_serve && outcome.is_ok() {
+        return ExitCode::SUCCESS;
+    }
     answer(operation.name(), options.dry_run, outcome)
 }
 

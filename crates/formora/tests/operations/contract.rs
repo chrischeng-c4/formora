@@ -960,6 +960,7 @@ fn these_aliases_have_a_target() {
         ("batch", "batch.run"),
         ("query", "scene.query"),
         ("redo", "history.redo"),
+        ("serve", "serve.run"),
         ("undo", "history.undo"),
     ];
     assert_eq!(registry.aliases(), expected);
@@ -995,7 +996,7 @@ const WARNINGS: [&str; 5] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 2] = [
+const NOT_RUN: [&str; 3] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -1005,6 +1006,8 @@ const NOT_RUN: [&str; 2] = [
     } else {
         "render.input_invalid"
     },
+    // Emitted inside a running serve.run session (tested in serve::tests and tests/serve.rs).
+    "serve.busy",
 ];
 
 #[derive(Default)]
@@ -1454,6 +1457,15 @@ fn call_failures(table: &mut Table) {
     table.run("input.bad_reference", &room, "batch.run", &bad);
     let many = json!({"operations": vec![create("a"); 1001]});
     table.run("limit.exceeded", &room, "batch.run", &many);
+    #[cfg(unix)]
+    table.run(
+        "serve.address_in_use",
+        &room,
+        "serve.run",
+        &json!({"socket": "room.json"}),
+    );
+    #[cfg(not(unix))]
+    table.0.insert("serve.address_in_use".into());
 }
 
 #[test]

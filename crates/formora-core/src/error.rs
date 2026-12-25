@@ -110,6 +110,8 @@ codes! {
     SceneParentCycle "scene.parent_cycle" "The new parent is the entity or below it.",
     SceneUnrepresentableTransform "scene.unrepresentable_transform" "No translation, rotation and scale keep the world placement.",
     SchemaUnsupportedVersion "schema.unsupported_version" "The project has a schema version that this program cannot read.",
+    ServeAddressInUse "serve.address_in_use" "The socket path is already in use.",
+    ServeBusy "serve.busy" "The server has reached its connection or in-flight request limit.",
     UsdCornerColorsNotShaded "usd.corner_colors_not_shaded" "The corner colors are in the file, but its material does not use them.",
     UsdIgnored "usd.ignored" "The file does not hold this part of the scene.",
     UsdInvalidRequest "usd.invalid_request" "The list of entities is empty.",

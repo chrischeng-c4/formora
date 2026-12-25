@@ -21,5 +21,8 @@ sha2.workspace = true
 [target.'cfg(all(target_arch = "aarch64", unix))'.dependencies]
 sha2 = { workspace = true, features = ["asm"] }
 
+[target.'cfg(unix)'.dependencies]
+signal-hook.workspace = true
+
 [lints]
 workspace = true

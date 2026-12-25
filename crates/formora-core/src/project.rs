@@ -9,13 +9,12 @@ use crate::scene::Scene;
 use history::{Direction, Entry, History, Step};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::cell::{Cell, OnceCell};
 use std::fmt;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 pub(crate) mod assets;
 mod disk;
@@ -151,7 +150,7 @@ pub(crate) fn call_with(
     for _ in 0..MAX_READS {
         let folder = Folder::open(path, writes)?;
         let completed = registry.complete(name, input.clone(), Some(folder.project()), options);
-        if !folder.is_replaced.get() {
+        if !folder.is_replaced() {
             return folder.finish(name, completed?, options, limits);
         }
     }
@@ -252,10 +251,10 @@ pub struct Folder {
     path: Arc<Path>,
     /// The exact content of `project.json`.
     document: Vec<u8>,
-    hash: OnceCell<AssetId>,
+    hash: OnceLock<AssetId>,
     scene: Scene,
     /// Whether another process has saved since this one read the document, and that was noticed.
-    is_replaced: Cell<bool>,
+    is_replaced: AtomicBool,
     /// Keeps other writers out until the call has saved its change.
     lock: Option<FileLock>,
 }
@@ -306,13 +305,34 @@ impl Folder {
             scene: document::from_bytes(&document, &path)?,
             path,
             document,
-            hash: OnceCell::new(),
-            is_replaced: Cell::new(false),
+            hash: OnceLock::new(),
+            is_replaced: AtomicBool::new(false),
             lock,
         })
     }
 
-    fn project(&self) -> Project<'_> {
+    pub(crate) fn open_unlocked(path: &Path) -> Result<Self> {
+        Self::open(path, false)
+    }
+
+    pub(crate) fn take_lock(path: &Path) -> Result<FileLock> {
+        FileLock::take(&path.join(LOCK))
+    }
+
+    pub(crate) fn document_path(&self) -> PathBuf {
+        self.path.join(document::NAME)
+    }
+
+    pub(crate) fn is_replaced(&self) -> bool {
+        self.is_replaced.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mark_replaced(&self) {
+        self.is_replaced.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn project(&self) -> Project<'_> {
         Project {
             scene: &self.scene,
             path: Some(&self.path),
@@ -353,7 +373,7 @@ impl Folder {
     fn miss(&self) {
         let is_same = || read_document(&self.path).is_ok_and(|now| now == self.document);
         if self.lock.is_none() && !is_same() {
-            self.is_replaced.set(true);
+            self.is_replaced.store(true, Ordering::Relaxed);
         }
     }
 
@@ -414,19 +434,31 @@ impl Folder {
     fn finish(
         &self,
         name: &str,
-        mut completed: Completed,
+        completed: Completed,
         options: Options,
         limits: HistoryLimits,
     ) -> Result<Completed> {
+        let (completed, _) = self.save_and_advance(name, completed, options, limits)?;
+        Ok(completed)
+    }
+
+    /// Saves what a call changed and returns the updated unlocked snapshot if `project.json` changed.
+    pub(crate) fn save_and_advance(
+        &self,
+        name: &str,
+        mut completed: Completed,
+        options: Options,
+        limits: HistoryLimits,
+    ) -> Result<(Completed, Option<Self>)> {
         let Some([before, after]) = completed.documents.take() else {
-            return Ok(completed);
+            return Ok((completed, None));
         };
         let document = document::to_bytes(&after)?;
         let new = all_assets(&completed, Some(&self.path))?;
         if options.dry_run {
             completed.scene = None;
             completed.assets = NewAssets::new();
-            return Ok(completed);
+            return Ok((completed, None));
         }
         let (history, step) = match completed.history.take() {
             Some(history) => (history, None),
@@ -452,7 +484,19 @@ impl Folder {
         if !new.is_empty() {
             assets::clean(&self.path);
         }
-        Ok(completed)
+        let next = completed.scene.clone().map(|scene| {
+            let cell = OnceLock::new();
+            let _ = cell.set(hash);
+            Self {
+                path: Arc::clone(&self.path),
+                document,
+                hash: cell,
+                scene,
+                is_replaced: AtomicBool::new(false),
+                lock: None,
+            }
+        });
+        Ok((completed, next))
     }
 }
 
