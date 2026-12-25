@@ -65,17 +65,32 @@
    "version": "0.1",
    "title": "MCP interface",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Unreal MCP",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor?application_version=5.8"
    },
-   "today": "crates/formora/src/agent.rs has a stdio MCP server with nine tools. The list is written twice.",
-   "gap": "Six fixed tools that cover every operation and return images.",
+   "today": "crates/formora/src/agent.rs serves six fixed MCP tools (ops_search, ops_describe, ops_run, ops_batch, project_query, render) generated from the operation registry. render returns base64 PNG image content and summary without requiring an output path. With --project, reads take no lock and every call sees the latest revision.",
+   "gap": "",
    "issue": 130,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ops.list",
+    "ops.describe",
+    "batch.run",
+    "scene.query",
+    "render.contact_sheet",
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/agent.rs::mcp_handshake_lists_six_registry_tools_under_16kib",
+    "crates/formora/tests/agent.rs::mcp_ops_search_finds_scene_reparent",
+    "crates/formora/tests/agent.rs::mcp_and_cli_apply_ten_edits_with_identical_project_json",
+    "crates/formora/tests/agent.rs::mcp_render_returns_png_matching_cli_contact_sheet_pixels",
+    "crates/formora/tests/agent.rs::mcp_errors_and_check_results_follow_is_error_rules",
+    "crates/formora/tests/agent.rs::mcp_reads_latest_revision_after_concurrent_cli_edit",
+    "crates/formora/tests/agent.rs::mcp_rejects_message_over_16_mib_with_exit_1"
+   ]
   },
   {
    "id": "core.batch",

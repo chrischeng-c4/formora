@@ -41,7 +41,8 @@ A test keeps this table equal to the data.
 Everything here is partial, except the rows that are done. Much of the runtime code has no command, so an agent cannot use it yet.
 
 - **Operation core.** An agent can find, read and run every operation on the command line, and each is registered once
-  (`core.cli-automation`, `core.scripting-api`). The MCP tools are still written by hand (`core.mcp`). A batch changes many things at once and `--dry-run` previews it
+  (`core.cli-automation`, `core.scripting-api`), and the MCP server exposes six fixed tools generated from the same registry
+  (`core.mcp`). A batch changes many things at once and `--dry-run` previews it
   (`core.batch`). A project is a folder with a sorted document and content-addressed assets (`project.storage`), and an old scene file becomes one
   (`project.migration`). Each edit is saved safely against a crash (`project.recovery`) and can be undone in a later process (`project.undo`).
   A lock and a revision check protect against stale edits (`project.concurrency`). Entities form a hierarchy in
@@ -84,7 +85,7 @@ In the order of the roadmap. Each version builds on the ones before it.
 
 ### 0.1 Operation core
 
-The base for every later version. The MCP tools are still written by hand.
+The base for every later version. All core operations, feedback tools, headless rendering, persistent serving, and the six fixed MCP tools are in place.
 
 ### 0.2 Modeling
 
