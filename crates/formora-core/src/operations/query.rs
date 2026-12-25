@@ -695,6 +695,13 @@ fn referred<'a>(scene: &'a Scene, of: KindOf, text: &str) -> Result<BTreeSet<&'a
             }
             Some(Referrer::GameEndCondition(id))
         }
+        Some(("state_machine", id)) if !id.is_empty() => {
+            if !scene.game.state_machines.contains_key(id) {
+                let message = format!("there is no state machine {}", quoted(id));
+                return Err(Error::new(Code::InputInvalid, PATH, message));
+            }
+            Some(Referrer::StateMachine(id))
+        }
         Some(("annotation", index)) => index
             .parse()
             .ok()
@@ -705,7 +712,7 @@ fn referred<'a>(scene: &'a Scene, of: KindOf, text: &str) -> Result<BTreeSet<&'a
     let Some(wanted) = wanted else {
         let message = format!("{} names no referrer", quoted(text));
         return Err(invalid(PATH, message).hint(
-            "use entity/ID, mesh/ID, collection/ID, door/ID, physics_joint/ID, game_end_condition/ID, annotation/N or active_camera",
+            "use entity/ID, mesh/ID, collection/ID, door/ID, physics_joint/ID, game_end_condition/ID, state_machine/ID, annotation/N or active_camera",
         ));
     };
     let target = of.named();

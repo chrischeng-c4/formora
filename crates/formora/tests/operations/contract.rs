@@ -1697,6 +1697,140 @@ fn game_failures(table: &mut Table) {
     }
     big.store(PROJECT, &doc);
     table.run("play.entity_limit", &big, "play.run", &json!({"ticks": 1}));
+
+    // #176: state_machine.*, script.*, and event.cascade_limit.
+    table.run(
+        "state_machine.unknown_state",
+        &room,
+        "state_machine.set",
+        &json!({
+            "id": "bad_sm",
+            "entity": "floor",
+            "initial": "missing",
+            "states": [{"name": "closed"}],
+            "transitions": []
+        }),
+    );
+    table.run(
+        "state_machine.invalid_condition",
+        &room,
+        "state_machine.set",
+        &json!({
+            "id": "bad_cond",
+            "entity": "floor",
+            "initial": "closed",
+            "states": [{"name": "closed"}, {"name": "open"}],
+            "transitions": [{"from": "closed", "to": "open", "variable": {"name": "v", "op": "~=", "value": 1}}]
+        }),
+    );
+
+    room.write("bad.wat", b"(module (func))");
+    table.run(
+        "script.invalid_module",
+        &room,
+        "script.add",
+        &json!({"id": "bad_mod", "file": room.path("bad.wat"), "entity": "floor"}),
+    );
+    room.write(
+        "wasi.wat",
+        br#"(module
+          (import "wasi_snapshot_preview1" "fd_write" (func (param i32 i32 i32 i32) (result i32)))
+          (func (export "on_tick"))
+          (func (export "on_event")))"#,
+    );
+    table.run(
+        "script.forbidden_import",
+        &room,
+        "script.add",
+        &json!({"id": "wasi_mod", "file": room.path("wasi.wat"), "entity": "floor"}),
+    );
+    room.write("huge.wasm", vec![0u8; 4 * MIB + 1]);
+    table.run(
+        "script.too_large",
+        &room,
+        "script.add",
+        &json!({"id": "huge_mod", "file": room.path("huge.wasm"), "entity": "floor"}),
+    );
+
+    let spin_ws = Workspace::room();
+    spin_ws.write(
+        "spin.wat",
+        br#"(module (func (export "on_tick") (loop $l (br $l))) (func (export "on_event")))"#,
+    );
+    spin_ws.call(
+        "script.add",
+        &json!({"id": "spin", "file": spin_ws.path("spin.wat"), "entity": "floor"}),
+        &[],
+        0,
+    );
+    table.run(
+        "script.fuel_exhausted",
+        &spin_ws,
+        "play.run",
+        &json!({"ticks": 1}),
+    );
+
+    let mem_ws = Workspace::room();
+    mem_ws.write(
+        "grow.wat",
+        br#"(module (memory (export "memory") 1) (func (export "on_tick") (drop (memory.grow (i32.const 271)))) (func (export "on_event")))"#,
+    );
+    mem_ws.call(
+        "script.add",
+        &json!({"id": "grow", "file": mem_ws.path("grow.wat"), "entity": "floor"}),
+        &[],
+        0,
+    );
+    table.run(
+        "script.memory_limit",
+        &mem_ws,
+        "play.run",
+        &json!({"ticks": 1}),
+    );
+
+    let trap_ws = Workspace::room();
+    trap_ws.write(
+        "trap.wat",
+        br#"(module (import "formora" "set_position" (func $sp (param i32 f64))) (func (export "on_tick") (call $sp (i32.const 0) (f64.const nan))) (func (export "on_event")))"#,
+    );
+    trap_ws.call(
+        "script.add",
+        &json!({"id": "trap", "file": trap_ws.path("trap.wat"), "entity": "floor"}),
+        &[],
+        0,
+    );
+    table.run("script.trap", &trap_ws, "play.run", &json!({"ticks": 1}));
+
+    let cascade_ws = Workspace::room();
+    cascade_ws.call(
+        "state_machine.set",
+        &json!({
+            "id": "ping_sm",
+            "entity": "floor",
+            "initial": "a",
+            "states": [{"name": "a"}, {"name": "b"}],
+            "transitions": [
+                {"from": "a", "to": "b", "event": "ping", "emit": "ping"},
+                {"from": "b", "to": "a", "event": "ping", "emit": "ping"}
+            ]
+        }),
+        &[],
+        0,
+    );
+    cascade_ws.write(
+        "ping.json",
+        serde_json::to_vec(&json!({
+            "schema_version": 1,
+            "events": [{"tick": 0, "action": "emit_event", "entity": "floor", "value": {"name": "ping"}}]
+        }))
+        .unwrap(),
+    );
+    table.run(
+        "event.cascade_limit",
+        &cascade_ws,
+        "play.events",
+        &json!({"ticks": 1, "input_log": cascade_ws.path("ping.json")}),
+    );
 }
 
 /// The codes of the contract of a call.

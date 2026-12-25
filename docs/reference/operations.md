@@ -53,9 +53,10 @@
 | [`physics.raycast`](#physicsraycast) | query | Cast a ray against physics colliders in the evaluated scene |
 | [`physics.shapecast`](#physicsshapecast) | query | Sweep a non-trimesh shape against physics colliders in the evaluated scene |
 | [`physics.simulate`](#physicssimulate) | query | Simulate N fixed frames without modifying the project and return body states |
+| [`play.events`](#playevents) | query | Run fixed ticks and list emitted events with optional name/entity filters and pagination |
 | [`play.replay`](#playreplay) | query | Replay a recorded file and verify every 60-tick checkpoint hash |
 | [`play.run`](#playrun) | external | Run fixed ticks without modifying the project and optionally record a replay file |
-| [`play.state`](#playstate) | query | Query entities and game variables at a given tick with filtering and pagination |
+| [`play.state`](#playstate) | query | Query entities, game variables, and system snapshots at a given tick with filtering and pagination |
 | [`project.info`](#projectinfo) | query | Show the version, revision and sizes of a project, also of a damaged one |
 | [`project.init`](#projectinit) | edit | Make a new project without entities |
 | [`project.migrate`](#projectmigrate) | edit | Make a new project from a scene file of version 1, which stays as it is |
@@ -76,7 +77,10 @@
 | [`scene.reparent`](#scenereparent) | edit | Move an entity below another parent, or make it a root |
 | [`scene.set_active_camera`](#sceneset_active_camera) | edit | Choose the camera that images use |
 | [`scene.set_transform`](#sceneset_transform) | edit | Move, turn or scale an entity |
+| [`script.add`](#scriptadd) | edit | Import a WASM or WAT script as a content-addressed asset and optionally attach it to an entity |
+| [`script.check`](#scriptcheck) | query | Validate a script's syntax, exports, imports, and size without executing it |
 | [`serve.run`](#serverun) | external | Serve JSON-line requests for a project over stdio or a Unix socket |
+| [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
 
@@ -1167,6 +1171,39 @@ formora ops run physics.collider_set --project room.formora --input '{"entity":"
 formora ops run physics.simulate --project room.formora --input '{"frames":60,"ids":["ball"],"seed":1}'
 ```
 
+### play.events
+
+Run fixed ticks and list emitted events with optional name/entity filters and pagination.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | - | Optional exact source entity ID filter. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `limit` | integer | `100` | Maximum number of events to return. Defaults to 100. |
+| `name` | string | - | Optional exact event name filter. |
+| `offset` | integer | `0` | Pagination offset. Defaults to 0. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | required | Number of fixed ticks to run (0..=1,000,000). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `completed_ticks` | integer |  |
+| `ended` | object |  |
+| `events` | list of objects |  |
+| `seed` | integer |  |
+| `state_sha256` | string |  |
+| `tick_rate` | integer |  |
+| `ticks` | integer |  |
+| `total_events` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run play.events --project room.formora --input '{"seed":7,"ticks":60}'
+```
+
 ### play.replay
 
 Replay a recorded file and verify every 60-tick checkpoint hash.
@@ -1229,7 +1266,7 @@ formora ops run play.run --project room.formora --input '{"seed":7,"ticks":60}'
 
 ### play.state
 
-Query entities and game variables at a given tick with filtering and pagination.
+Query entities, game variables, and system snapshots at a given tick with filtering and pagination.
 
 Effect: query. Needs `--project`.
 
@@ -1759,6 +1796,59 @@ formora ops run scene.create --project room.formora --input '{"id":"box","kind":
 formora ops run scene.set_transform --project room.formora --input '{"id":"box","rotation_euler_degrees":[0,0,90],"translation":[0,0,1.5]}'
 ```
 
+### script.add
+
+Import a WASM or WAT script as a content-addressed asset and optionally attach it to an entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | - | Optional entity ID to attach the script to. |
+| `file` | string | required | Path to a `.wasm` binary or `.wat` text file (<= 4 MiB). |
+| `fuel_limit` | integer | `1000000` | Per-call fuel limit (1..=100,000,000). Defaults to 1,000,000. |
+| `id` | string | required | Script ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `entity` | string |  |
+| `exports` | list of strings |  |
+| `fuel_limit` | integer |  |
+| `id` | string |  |
+| `imports` | list of strings |  |
+| `size_bytes` | integer |  |
+| `source_format` | string |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run script.add --project room.formora --input '{"entity":"crate","file":"game/noop.wat","id":"noop"}'
+```
+
+### script.check
+
+Validate a script's syntax, exports, imports, and size without executing it.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | - | Local `.wasm` or `.wat` file to validate without importing. |
+| `id` | string | - | Existing script ID stored in the project. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `exports` | list of strings | Sorted list of exports. |
+| `imports` | list of strings | Sorted list of imports (`module.name`). |
+| `passed` | boolean | True when no problems were found. |
+| `problems` | list of objects | Validation problems; empty when `passed` is true. |
+| `size_bytes` | integer | Size of the checked source or compiled WASM bytes. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run script.check --project room.formora --input '{"file":"game/noop.wat"}'
+```
+
 ### serve.run
 
 Serve JSON-line requests for a project over stdio or a Unix socket.
@@ -1776,6 +1866,32 @@ Effect: external. Needs `--project`.
 
 ```sh
 formora ops run serve.run --project room.formora --input '{}'
+```
+
+### state_machine.set
+
+Create or replace a JSON state machine document and optionally bind it to an entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | - | Optional entity ID to bind this state machine to. |
+| `id` | string | required | State machine ID. |
+| `initial` | string | required | Initial state name (must exist in `states`). |
+| `states` | list of objects | required | Ordered list of states. |
+| `transitions` | list of objects | `[]` | Ordered list of transitions (first match wins). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `id` | string |  |
+| `state_count` | integer |  |
+| `transition_count` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run state_machine.set --project room.formora --input '{"entity":"crate","id":"door_sm","initial":"closed","states":[{"name":"closed"},{"name":"open"}],"transitions":[{"event":"door.open","from":"closed","to":"open"}]}'
 ```
 
 ### usd.export
@@ -1844,6 +1960,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `door.not_found` | No door has this ID. |
 | `entity.exists` | An entity already has this ID. |
 | `entity.not_found` | No entity has this ID. |
+| `event.cascade_limit` | Event processing exceeded the per-tick cascade limit of 64. |
 | `game.component_unknown` | No game component or rule has this name. |
 | `history.empty` | There are not that many steps to undo or redo. |
 | `history.unavailable` | The requested revision is not in the project history. |
@@ -1952,8 +2069,16 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `scene.parent_cycle` | The new parent is the entity or below it. |
 | `scene.unrepresentable_transform` | No translation, rotation and scale keep the world placement. |
 | `schema.unsupported_version` | The project has a schema version that this program cannot read. |
+| `script.forbidden_import` | The WASM module imports a function outside the permitted formora host module. |
+| `script.fuel_exhausted` | Script execution exceeded the per-call fuel limit. |
+| `script.invalid_module` | The WASM or WAT module is malformed or missing required exports. |
+| `script.memory_limit` | The WASM module attempted to use or grow linear memory beyond 16 MiB. |
+| `script.too_large` | The script source or module exceeds the 4 MiB limit. |
+| `script.trap` | Script execution trapped or wrote an invalid value. |
 | `serve.address_in_use` | The socket path is already in use. |
 | `serve.busy` | The server has reached its connection or in-flight request limit. |
+| `state_machine.invalid_condition` | A state machine transition condition is invalid. |
+| `state_machine.unknown_state` | A state machine references a state that does not exist. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |
 | `usd.invalid_request` | The list of entities is empty. |

@@ -14,6 +14,7 @@ pub(crate) enum Referrer<'a> {
     Door(&'a str),
     PhysicsJoint(&'a str),
     GameEndCondition(&'a str),
+    StateMachine(&'a str),
     /// The position in `annotations`.
     Annotation(usize),
     ActiveCamera,
@@ -29,6 +30,7 @@ impl fmt::Display for Referrer<'_> {
             Self::Door(id) => write!(f, "door/{id}"),
             Self::PhysicsJoint(id) => write!(f, "physics_joint/{id}"),
             Self::GameEndCondition(id) => write!(f, "game_end_condition/{id}"),
+            Self::StateMachine(id) => write!(f, "state_machine/{id}"),
             Self::Annotation(index) => write!(f, "annotation/{index}"),
             Self::ActiveCamera => f.write_str("active_camera"),
         }
@@ -95,6 +97,11 @@ macro_rules! references {
         for (id, cond) in $scene.game.rules.end_conditions.$iter() {
             if let crate::game::EndCondition::EntityPosition { entity, .. } = cond {
                 $visit(Referrer::GameEndCondition(id), Named::Entity, entity);
+            }
+        }
+        for (id, sm) in $scene.game.state_machines.$iter() {
+            if let Some(entity) = & $($mutable)? sm.entity {
+                $visit(Referrer::StateMachine(id), Named::Entity, entity);
             }
         }
         for (index, annotation) in $scene.annotations.$iter().enumerate() {

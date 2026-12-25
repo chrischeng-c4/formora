@@ -32,6 +32,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 signal-hook = { version = "0.4", default-features = false }
+wasmi = "=0.46.0"
+wat = "=1.258.3"
 wgpu = { version = "26.0.1", default-features = false, features = ["std", "parking_lot", "metal", "vulkan", "dx12", "wgsl"] }
 winit = "0.30.12"
 
