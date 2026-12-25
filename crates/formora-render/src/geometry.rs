@@ -1,8 +1,9 @@
 //! CPU preview geometry, camera and picking. It needs no GPU and no window.
 use crate::mesh::{MeshAsset, MeshHandle};
-use crate::scene::{EntityKind, Geometry, Material, Result, Scene, SceneError};
+use crate::scene::{Entity, EntityKind, Geometry, Material, Result, Scene, SceneError, Transform};
 use crate::scene_store::{SceneStore, ValueStamp};
 use crate::transforms::world_matrices_validated;
+use formora_core::evaluated::EvaluatedScene;
 use formora_mesh::surfaces::{SurfaceTriangle, Surfaces};
 use glam::{DMat4, DVec3, DVec4};
 use std::collections::BTreeMap;
@@ -74,9 +75,6 @@ fn vertex_bits(asset: &MeshAsset) -> impl Iterator<Item = u64> + '_ {
 
 type Materials = BTreeMap<String, Material>;
 
-/// The vertex stream of a scene and its world matrices.
-type Frame = (Arc<Vec<Vertex>>, BTreeMap<String, DMat4>);
-
 /// Entity ID to its vertex range in the stream.
 #[cfg(feature = "preview")]
 pub(crate) type MeshRanges = BTreeMap<String, Range<u32>>;
@@ -95,13 +93,18 @@ fn same_materials(a: &Materials, b: &Materials) -> bool {
 impl GeometryCache {
     /// The same result as [`vertices`].
     pub fn vertices(&mut self, scene: &Scene) -> Result<Arc<Vec<Vertex>>> {
-        Ok(self.vertices_and_world(scene)?.0)
+        scene.validate()?;
+        self.placed(scene, &world_matrices_validated(scene)?)
     }
 
-    /// [`GeometryCache::vertices`], with the world matrices that it used.
-    pub(crate) fn vertices_and_world(&mut self, scene: &Scene) -> Result<Frame> {
-        scene.validate()?;
-        self.update(scene, |_, asset, old| {
+    /// [`GeometryCache::vertices`] for entities whose world matrices the caller made. The
+    /// meshes are checked as they are read; nothing else is.
+    pub(crate) fn placed(
+        &mut self,
+        scene: &Scene,
+        world: &BTreeMap<String, DMat4>,
+    ) -> Result<Arc<Vec<Vertex>>> {
+        self.update(scene, world, |_, asset, old| {
             let source = match old {
                 Some(old) if same_asset(&old.source, asset) => old.source.clone(),
                 _ => asset.clone(),
@@ -115,15 +118,15 @@ impl GeometryCache {
 
     /// Uses the stamps of the store in place of a comparison of the mesh data.
     pub fn vertices_store(&mut self, store: &SceneStore) -> Result<Arc<Vec<Vertex>>> {
-        let (vertices, _) = self.update(store.scene(), |id, asset, old| {
+        let world = world_matrices_validated(store.scene())?;
+        self.update(store.scene(), &world, |id, asset, old| {
             let stamp = store.mesh_stamp(id);
             let source = match old {
                 Some(old) if old.stamp == stamp => old.source.clone(),
                 _ => asset.clone(),
             };
             CachedAsset { source, stamp }
-        })?;
-        Ok(vertices)
+        })
     }
 
     /// The vertex range of each mesh entity in ID order, then the range of the annotations.
@@ -149,9 +152,9 @@ impl GeometryCache {
     fn update(
         &mut self,
         scene: &Scene,
+        world: &BTreeMap<String, DMat4>,
         cached_asset: impl Fn(&str, &MeshHandle, Option<&CachedAsset>) -> CachedAsset,
-    ) -> Result<Frame> {
-        let world = world_matrices_validated(scene)?;
+    ) -> Result<Arc<Vec<Vertex>>> {
         let materials = if same_materials(&self.materials, &scene.materials) {
             Arc::clone(&self.materials)
         } else {
@@ -244,7 +247,7 @@ impl GeometryCache {
         self.meshes = meshes;
         self.note_positions = note_positions;
         self.notes = notes;
-        Ok((Arc::clone(&self.combined), world))
+        Ok(Arc::clone(&self.combined))
     }
 }
 
@@ -278,6 +281,38 @@ pub fn world_transforms(scene: &Scene) -> Result<BTreeMap<String, DMat4>> {
     crate::transforms::world_matrices(scene)
 }
 
+/// The elements of an evaluated scene that an image shows, as entities without parents, with
+/// their world matrices, so that one code draws both kinds of scene. It is no valid scene:
+/// the ID of a copy has a `/`.
+pub(crate) fn drawn(evaluated: &EvaluatedScene) -> (Scene, BTreeMap<String, DMat4>) {
+    let meshes = evaluated.meshes.iter();
+    let mut scene = Scene {
+        materials: evaluated.materials.clone(),
+        mesh_assets: meshes
+            .map(|(id, mesh)| (id.clone(), mesh.mesh.clone()))
+            .collect(),
+        active_camera: evaluated.active_camera.clone(),
+        annotations: evaluated.annotations.clone(),
+        ..Scene::default()
+    };
+    let mut world = BTreeMap::new();
+    for (id, element) in &evaluated.elements {
+        // A hidden camera still looks.
+        if !element.visible && evaluated.active_camera.as_ref() != Some(id) {
+            continue;
+        }
+        let entity = Entity {
+            name: element.name.clone(),
+            parent: None,
+            transform: Transform::default(),
+            content: element.content.clone(),
+        };
+        scene.entities.insert(id.clone(), entity);
+        world.insert(id.clone(), element.world_matrix());
+    }
+    (scene, world)
+}
+
 pub fn camera(scene: &Scene, width: u32, height: u32) -> Result<Camera> {
     if width == 0 || height == 0 {
         return Err(SceneError("preview size must be nonzero".into()));
@@ -293,13 +328,15 @@ pub(crate) fn camera_in(
     height: u32,
 ) -> Result<Camera> {
     let (view, fov, near, far, position) = if let Some(id) = &scene.active_camera {
-        let EntityKind::Camera {
+        let Some(&EntityKind::Camera {
             vertical_fov_degrees,
             near,
             far,
-        } = scene.entities[id].content
+        }) = scene.entities.get(id).map(|entity| &entity.content)
         else {
-            unreachable!("validated camera")
+            return Err(SceneError(format!(
+                "the active camera {id} is not a camera"
+            )));
         };
         let matrix = world[id];
         (
@@ -427,7 +464,14 @@ fn append_annotations(
 }
 
 pub fn vertices(scene: &Scene) -> Result<Vec<Vertex>> {
-    let world = world_transforms(scene)?;
+    vertices_placed(scene, &world_transforms(scene)?)
+}
+
+/// [`vertices`] for entities whose world matrices the caller made.
+pub(crate) fn vertices_placed(
+    scene: &Scene,
+    world: &BTreeMap<String, DMat4>,
+) -> Result<Vec<Vertex>> {
     let mut result = Vec::new();
     let mut surfaces = Surfaces::new(scene);
     for (id, entity) in &scene.entities {

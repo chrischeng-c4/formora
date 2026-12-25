@@ -1,14 +1,17 @@
 //! Images, diagnostics and material projects as operations. See `docs/operations.md`.
-use crate::headless::{DiagnoseRequest, diagnose};
+use crate::geometry;
+use crate::headless::{DiagnoseRequest, diagnose_with};
 use crate::material_project::{self as project, Failure, Query, Receipt, Success};
 use crate::scene::{EntityKind, Geometry, Scene};
 use formora_core::error::{Code, Error};
 use formora_core::operation::{
     ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
+use glam::DMat4;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Calls [`Registry::add`] for each operation of this crate.
@@ -99,7 +102,7 @@ fn diagnose_scene(cx: &mut QueryContext, input: DiagnoseRequest) -> Result<Diagn
     let scene = cx.scene()?;
     // A damaged file is not a finding about the scene, so it has its own error.
     scene.read_meshes()?;
-    Ok(Diagnosis(diagnose(scene, &input)))
+    Ok(Diagnosis(diagnose_with(cx.registry(), scene, &input)))
 }
 
 // ---- images ----
@@ -202,7 +205,7 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
             Error::new(Code::RenderFailed, "/output", message).hint("make the folder first")
         );
     }
-    let scene = cx.scene()?;
+    let (scene, world) = geometry::drawn(&cx.registry().evaluate(cx.scene()?)?);
     // The renderer has no code for a damaged asset.
     for entity in scene.entities.values() {
         if let EntityKind::Mesh {
@@ -213,7 +216,7 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
             scene.mesh(id)?;
         }
     }
-    let gpu = draw_scene(scene, &input)?;
+    let gpu = draw_scene(&scene, &world, &input)?;
     Ok(Image {
         output: input.output,
         width: input.width,
@@ -223,13 +226,23 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
 }
 
 #[cfg(feature = "preview")]
-fn draw_scene(scene: &Scene, input: &RenderImage) -> Result<String> {
-    crate::preview::render_png(scene, &input.output, input.width, input.height)
+fn draw_scene(
+    scene: &Scene,
+    world: &BTreeMap<String, DMat4>,
+    input: &RenderImage,
+) -> Result<String> {
+    let RenderImage {
+        output,
+        width,
+        height,
+        ..
+    } = input;
+    crate::preview::render_placed_png(scene, world, output, *width, *height)
         .map_err(|error| render_error(error.0, crate::preview::NO_ADAPTER))
 }
 
 #[cfg(not(feature = "preview"))]
-fn draw_scene(_: &Scene, _: &RenderImage) -> Result<String> {
+fn draw_scene(_: &Scene, _: &BTreeMap<String, DMat4>, _: &RenderImage) -> Result<String> {
     unavailable()
 }
 

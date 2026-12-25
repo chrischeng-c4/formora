@@ -2128,6 +2128,83 @@ fn drawing_and_export_read_what_the_evaluators_made() {
     assert!(render(operations(), "gone.png").unwrap() == hidden);
 }
 
+#[test]
+fn a_hidden_camera_still_looks() {
+    let folder = Folder::with([
+        cube("box", [0.0; 3]),
+        step(
+            "scene.create",
+            json!({"id": "eye", "kind": "camera", "translation": [0, 0, 6]}),
+        ),
+        step("scene.set_active_camera", json!({"id": "eye"})),
+    ]);
+    let render = |name: &str| -> Option<Vec<u8>> {
+        let output = folder.0.join(name);
+        let input = json!({"output": output, "width": 64, "height": 64});
+        match folder.try_run("render.image", input) {
+            Ok(_) => Some(fs::read(output).unwrap()),
+            Err(error)
+                if ["render.no_adapter", "render.unavailable"].contains(&error.code.as_str()) =>
+            {
+                eprintln!("skipped: {error}");
+                None
+            }
+            Err(error) => panic!("{error}"),
+        }
+    };
+    let shown = render("shown.png");
+    folder.ok("collection.create", json!({"id": "off", "visible": false}));
+    folder.ok("collection.link", json!({"id": "off", "add": ["eye"]}));
+    assert!(folder.diagnose()["passed"] == true);
+    let Some(shown) = shown else {
+        return;
+    };
+    assert!(render("hidden.png").unwrap() == shown);
+}
+
+fn refuse(_: &Scene, _: &mut EvaluatedScene) -> formora::operation::Result<()> {
+    let code = formora::error::Code::SceneInvalid;
+    Err(Error::new(code, "", "this evaluator always fails"))
+}
+
+#[test]
+fn an_evaluator_error_is_a_finding_of_diagnose_and_an_error_of_the_export() {
+    let mut with_evaluator = registry().unwrap();
+    with_evaluator
+        .add_evaluator(Evaluator {
+            stage: Stage::Modifier,
+            name: "refuse",
+            run: refuse,
+        })
+        .unwrap();
+    let folder = Folder::with([cube("box", [0.0; 3])]);
+    let path = folder.project();
+    let run = |name: &str, input: Value| {
+        call(
+            &with_evaluator,
+            name,
+            input,
+            Some(&path),
+            Options::default(),
+        )
+    };
+    let report = run("scene.diagnose", json!({"geometry": true})).unwrap();
+    assert_eq!(report.result["passed"], false, "{}", report.result);
+    assert!(
+        report
+            .result
+            .to_string()
+            .contains("diagnose.geometry_range"),
+        "{}",
+        report.result
+    );
+    let output = folder.0.join("no.usda");
+    let error = run("usd.export", json!({"output": output})).unwrap_err();
+    assert_eq!(error.code.as_str(), "scene.invalid", "{error}");
+    assert!(error.message.contains("always fails"), "{error}");
+    assert!(!output.exists());
+}
+
 // ---- the command line ----
 
 /// The words of a shell command. A quoted word has single quotes around all of it.

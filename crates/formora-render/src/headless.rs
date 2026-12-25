@@ -1,12 +1,16 @@
 //! Read-only CPU diagnostics. No window, GPU, session, file access or scene edit.
 use crate::geometry;
-use crate::scene::{EntityKind, Result, Scene, fail};
+use crate::scene::{EntityKind, Result, Scene, SceneError, fail};
 use crate::transforms::world_matrices_validated;
+use formora_core::error::Code;
+use formora_core::operation::Registry;
 use formora_mesh::surfaces::Surfaces;
+use glam::DMat4;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 fn default_width() -> u32 {
     1280
@@ -75,12 +79,21 @@ fn hex(digest: Sha256) -> String {
 
 /// The report of `scene diagnose`. See `docs/scene-diagnose.md`.
 pub fn diagnose(scene: &Scene, request: &DiagnoseRequest) -> Value {
+    diagnose_with(&Registry::new(), scene, request)
+}
+
+/// [`diagnose`] with the evaluators of `registry` in the geometry.
+pub(crate) fn diagnose_with(
+    registry: &Registry,
+    scene: &Scene,
+    request: &DiagnoseRequest,
+) -> Value {
     let mut report = json!({"schema_version":1,"passed":false,"revision":scene.revision,
         "counts":{"entities":scene.entities.len(),"mesh_assets":scene.mesh_assets.len(),
             "materials":scene.materials.len(),"annotations":scene.annotations.len()},
         "checks":null,"world_sha256":null,"world_matrices":null,"camera":null,"geometry":null});
     let mut checks = Checks(Vec::new());
-    report["passed"] = json!(run(scene, request, &mut report, &mut checks).is_some());
+    report["passed"] = json!(run(registry, scene, request, &mut report, &mut checks).is_some());
     for name in &CHECKS[checks.0.len()..] {
         let status = if *name == "geometry" && !request.geometry {
             "not_requested"
@@ -95,6 +108,7 @@ pub fn diagnose(scene: &Scene, request: &DiagnoseRequest) -> Value {
 
 /// Fills the report until the first check fails.
 fn run(
+    registry: &Registry,
     scene: &Scene,
     request: &DiagnoseRequest,
     report: &mut Value,
@@ -134,27 +148,20 @@ fn run(
     report["camera"] = json!({"position":camera.position.to_array(),
         "view_projection":camera.view_projection.transpose().to_cols_array_2d()});
     if request.geometry {
-        // A polygon that crosses itself passes validation and has its own correction.
-        let mut surfaces = Surfaces::new(scene);
-        // Each annotation is a cube.
-        let mut triangles = scene.annotations.len().saturating_mul(12);
-        let surface = scene.entities.values().try_for_each(|entity| {
-            if let EntityKind::Mesh { geometry, .. } = &entity.content {
-                triangles = triangles.saturating_add(surfaces.triangles(geometry)?.len());
+        let (code, drawn) = match registry.evaluate(scene) {
+            Ok(evaluated) => prepare(geometry::drawn(&evaluated)),
+            Err(error) => {
+                let code = match error.code {
+                    Code::LimitExceeded => "diagnose.geometry_limit",
+                    _ => "diagnose.geometry_range",
+                };
+                (code, Err(SceneError::from(error)))
             }
-            Ok(())
-        });
-        let (code, surface) = match surface {
-            Err(error) => ("diagnose.invalid_surface", Err(error)),
-            Ok(()) if triangles > MAX_TRIANGLES => (
-                "diagnose.geometry_limit",
-                fail(format!(
-                    "the scene has {triangles} triangles and the limit is {MAX_TRIANGLES}"
-                )),
-            ),
-            Ok(()) => ("diagnose.geometry_range", Ok(())),
         };
-        let vertices = checks.run(code, || surface.and_then(|()| geometry::vertices(scene)))?;
+        let vertices = checks.run(code, || {
+            let (scene, world) = drawn?;
+            geometry::vertices_placed(&scene, &world)
+        })?;
         let bounds = vertices.first().map(|first| {
             let start = (first.position, first.position);
             let (min, max) = vertices.iter().fold(start, |(min, max), vertex| {
@@ -170,4 +177,33 @@ fn run(
             "sha256":hex(Sha256::new_with_prefix(bytemuck::cast_slice::<_, u8>(&vertices)))});
     }
     Some(())
+}
+
+/// What the renderer draws, and the matrix of each part.
+type Drawn = (Scene, BTreeMap<String, DMat4>);
+
+/// The code of the geometry check for what is drawn, and the reason to fail before any
+/// vertex is made.
+fn prepare((scene, world): Drawn) -> (&'static str, Result<Drawn>) {
+    // A polygon that crosses itself passes validation and has its own correction.
+    let mut surfaces = Surfaces::new(&scene);
+    // Each annotation is a cube.
+    let mut triangles = scene.annotations.len().saturating_mul(12);
+    let surface = scene.entities.values().try_for_each(|entity| {
+        if let EntityKind::Mesh { geometry, .. } = &entity.content {
+            triangles = triangles.saturating_add(surfaces.triangles(geometry)?.len());
+        }
+        Ok(())
+    });
+    drop(surfaces);
+    match surface {
+        Err(error) => ("diagnose.invalid_surface", Err(error)),
+        Ok(()) if triangles > MAX_TRIANGLES => (
+            "diagnose.geometry_limit",
+            fail(format!(
+                "the scene has {triangles} triangles and the limit is {MAX_TRIANGLES}"
+            )),
+        ),
+        Ok(()) => ("diagnose.geometry_range", Ok((scene, world))),
+    }
 }
