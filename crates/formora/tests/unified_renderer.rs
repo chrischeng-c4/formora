@@ -145,7 +145,11 @@ fn ac2_only_formora_render_creates_pipelines_and_old_shaders_are_deleted() {
 
     let mut hits = Vec::new();
     for file in rs_files {
-        let rel = file.strip_prefix(&root).unwrap().to_string_lossy();
+        let rel = file
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         if rel.starts_with("crates/formora-render/")
             || rel == "crates/formora/tests/unified_renderer.rs"
         {
@@ -153,7 +157,7 @@ fn ac2_only_formora_render_creates_pipelines_and_old_shaders_are_deleted() {
         }
         let text = fs::read_to_string(&file).unwrap();
         if text.contains("create_render_pipeline") {
-            hits.push(rel.into_owned());
+            hits.push(rel);
         }
     }
     assert!(
