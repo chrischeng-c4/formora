@@ -1,0 +1,834 @@
+//! End-to-end tests for issue #129: measure.*, validate.run, diff.revisions, diff.images.
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+struct TestDir(PathBuf);
+
+impl TestDir {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "formora-feedback-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    fn run(&self, args: &[&str]) -> (i32, Value) {
+        let output: Output = Command::new(env!("CARGO_BIN_EXE_formora"))
+            .args(args)
+            .current_dir(&self.0)
+            .output()
+            .unwrap();
+        let code = output.status.code().unwrap_or(-1);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let doc: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            panic!("invalid JSON (exit {code}): {e}\nstdout: {stdout}\nstderr: {stderr}");
+        });
+        (code, doc)
+    }
+
+    fn init_project(&self, name: &str) {
+        let (code, doc) = self.run(&["project", "init", "--project", name]);
+        assert_eq!(code, 0, "{doc}");
+        assert_eq!(doc["ok"], true);
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn assert_close(actual: f64, expected: f64, tol: f64, label: &str) {
+    let diff = (actual - expected).abs();
+    assert!(
+        diff <= tol,
+        "{label}: expected {expected}, got {actual} (diff {diff} > {tol})"
+    );
+}
+
+fn write_rgba_png(path: &Path, width: u32, height: u32, rgba: &[u8]) {
+    let file = std::fs::File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(file, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(rgba).unwrap();
+}
+
+/// Builds a regular icosahedron MeshAsset JSON with exact edge length 1.0 and outward normals.
+fn regular_icosahedron_asset() -> Value {
+    // Standard icosahedron has vertices at cyclic permutations of (0, ±1, ±phi) with edge length 2.
+    // Scaling by 0.5 gives exact edge length 1.0.
+    let phi = (1.0 + 5.0_f64.sqrt()) / 2.0;
+    let s = 0.5;
+    let raw = [
+        [-s, phi * s, 0.0],
+        [s, phi * s, 0.0],
+        [-s, -phi * s, 0.0],
+        [s, -phi * s, 0.0],
+        [0.0, -s, phi * s],
+        [0.0, s, phi * s],
+        [0.0, -s, -phi * s],
+        [0.0, s, -phi * s],
+        [phi * s, 0.0, -s],
+        [phi * s, 0.0, s],
+        [-phi * s, 0.0, -s],
+        [-phi * s, 0.0, s],
+    ];
+    let faces: [[usize; 3]; 20] = [
+        [0, 11, 5],
+        [0, 5, 1],
+        [0, 1, 7],
+        [0, 7, 10],
+        [0, 10, 11],
+        [1, 5, 9],
+        [5, 11, 4],
+        [11, 10, 2],
+        [10, 7, 6],
+        [7, 1, 8],
+        [3, 9, 4],
+        [3, 4, 2],
+        [3, 2, 6],
+        [3, 6, 8],
+        [3, 8, 9],
+        [4, 9, 5],
+        [2, 4, 11],
+        [6, 2, 10],
+        [8, 6, 7],
+        [9, 8, 1],
+    ];
+    let mut vertices = BTreeMap::new();
+    for (i, pos) in raw.iter().enumerate() {
+        vertices.insert(format!("v{i:02}"), *pos);
+    }
+    let mut triangles = BTreeMap::new();
+    for (i, [a, b, c]) in faces.iter().enumerate() {
+        triangles.insert(
+            format!("t{i:02}"),
+            json!({
+                "vertices": [format!("v{a:02}"), format!("v{b:02}"), format!("v{c:02}")],
+                "uv_layers": {},
+                "corner_normals": null,
+                "material_slot": null
+            }),
+        );
+    }
+    json!({
+        "vertices": vertices,
+        "triangles": triangles,
+        "material_slots": []
+    })
+}
+
+#[test]
+fn box_2x3x4_bounds_area_volume_and_rotated_30_deg() {
+    let dir = TestDir::new();
+    dir.init_project("p.formora");
+    let (code, doc) = dir.run(&[
+        "scene",
+        "create",
+        "--project",
+        "p.formora",
+        "--id",
+        "box",
+        "--kind",
+        "cube",
+        "--size",
+        "2,3,4",
+    ]);
+    assert_eq!(code, 0, "{doc}");
+
+    let (code, bounds) = dir.run(&[
+        "measure",
+        "bounds",
+        "--project",
+        "p.formora",
+        "--ids",
+        "box",
+    ]);
+    assert_eq!(code, 0, "{bounds}");
+    assert_eq!(bounds["ok"], true);
+    let size = bounds["result"]["size"].as_array().unwrap();
+    assert_close(size[0].as_f64().unwrap(), 2.0, 1e-9, "bounds.x");
+    assert_close(size[1].as_f64().unwrap(), 3.0, 1e-9, "bounds.y");
+    assert_close(size[2].as_f64().unwrap(), 4.0, 1e-9, "bounds.z");
+
+    let (code, mesh) = dir.run(&["measure", "mesh", "--project", "p.formora", "--ids", "box"]);
+    assert_eq!(code, 0, "{mesh}");
+    assert_close(mesh["result"]["volume"].as_f64().unwrap(), 24.0, 1e-9, "vol");
+    assert_close(mesh["result"]["area"].as_f64().unwrap(), 52.0, 1e-9, "area");
+    assert_eq!(mesh["result"]["closed"], true);
+    assert_eq!(mesh["result"]["euler_characteristic"], 2);
+    assert_eq!(mesh["warnings"].as_array().unwrap().len(), 0);
+
+    // Rotate 30 degrees around Z and re-check volume & area invariance
+    let (code, doc) = dir.run(&[
+        "scene",
+        "set-transform",
+        "--project",
+        "p.formora",
+        "--id",
+        "box",
+        "--rotation-euler-degrees",
+        "0,0,30",
+    ]);
+    assert_eq!(code, 0, "{doc}");
+
+    let (code, mesh_rot) = dir.run(&["measure", "mesh", "--project", "p.formora", "--ids", "box"]);
+    assert_eq!(code, 0, "{mesh_rot}");
+    assert_close(
+        mesh_rot["result"]["volume"].as_f64().unwrap(),
+        24.0,
+        1e-9,
+        "rotated vol",
+    );
+    assert_close(
+        mesh_rot["result"]["area"].as_f64().unwrap(),
+        52.0,
+        1e-9,
+        "rotated area",
+    );
+}
+
+#[test]
+fn regular_icosahedron_edge_1_volume_area_euler() {
+    let dir = TestDir::new();
+    dir.init_project("p.formora");
+    let set_input = json!({"mesh": "ico", "asset": regular_icosahedron_asset()}).to_string();
+    let (code, doc) = dir.run(&[
+        "ops",
+        "run",
+        "mesh.set_asset",
+        "--project",
+        "p.formora",
+        "--input",
+        &set_input,
+    ]);
+    assert_eq!(code, 0, "{doc}");
+    let (code, doc) = dir.run(&[
+        "scene",
+        "create",
+        "--project",
+        "p.formora",
+        "--id",
+        "ico_ent",
+        "--kind",
+        "mesh",
+        "--mesh",
+        "ico",
+    ]);
+    assert_eq!(code, 0, "{doc}");
+
+    let (code, mesh) = dir.run(&[
+        "measure",
+        "mesh",
+        "--project",
+        "p.formora",
+        "--ids",
+        "ico_ent",
+    ]);
+    assert_eq!(code, 0, "{mesh}");
+    assert_close(
+        mesh["result"]["volume"].as_f64().unwrap(),
+        2.181694990624912,
+        1e-9,
+        "icosahedron volume",
+    );
+    assert_close(
+        mesh["result"]["area"].as_f64().unwrap(),
+        8.660254037844386,
+        1e-9,
+        "icosahedron area",
+    );
+    assert_eq!(mesh["result"]["vertices"], 12);
+    assert_eq!(mesh["result"]["edges"], 30);
+    assert_eq!(mesh["result"]["faces"], 20);
+    assert_eq!(mesh["result"]["triangles"], 20);
+    assert_eq!(mesh["result"]["euler_characteristic"], 2);
+    assert_eq!(mesh["result"]["closed"], true);
+}
+
+#[test]
+fn measure_mesh_open_warns_and_multi_object_sums_volume() {
+    let dir = TestDir::new();
+    dir.init_project("p.formora");
+    let (code, _) = dir.run(&[
+        "scene",
+        "create",
+        "--project",
+        "p.formora",
+        "--id",
+        "sheet",
+        "--kind",
+        "plane",
+        "--size",
+        "2,3",
+    ]);
+    assert_eq!(code, 0);
+
+    let (code, open) = dir.run(&[
+        "measure",
+        "mesh",
+        "--project",
+        "p.formora",
+        "--ids",
+        "sheet",
+    ]);
+    assert_eq!(code, 0, "{open}");
+    assert_eq!(open["result"]["volume"], Value::Null);
+    assert_eq!(open["result"]["closed"], false);
+    assert_close(open["result"]["area"].as_f64().unwrap(), 6.0, 1e-9, "plane area");
+    let warnings = open["warnings"].as_array().unwrap();
+    assert!(
+        warnings.iter().any(|w| w["code"] == "mesh.not_closed"),
+        "expected mesh.not_closed warning: {open}"
+    );
+
+    // Two overlapping 2x3x4 boxes sum volumes (48), no boolean union
+    for id in ["b1", "b2"] {
+        let (code, _) = dir.run(&[
+            "scene",
+            "create",
+            "--project",
+            "p.formora",
+            "--id",
+            id,
+            "--kind",
+            "cube",
+            "--size",
+            "2,3,4",
+        ]);
+        assert_eq!(code, 0);
+    }
+    let (code, sum) = dir.run(&[
+        "measure",
+        "mesh",
+        "--project",
+        "p.formora",
+        "--ids",
+        "b1,b2",
+    ]);
+    assert_eq!(code, 0, "{sum}");
+    assert_close(
+        sum["result"]["volume"].as_f64().unwrap(),
+        48.0,
+        1e-9,
+        "sum volume",
+    );
+}
+
+#[test]
+fn measure_distance_and_angle() {
+    let dir = TestDir::new();
+    dir.init_project("p.formora");
+    let (code, _) = dir.run(&[
+        "scene",
+        "create",
+        "--project",
+        "p.formora",
+        "--id",
+        "a",
+        "--kind",
+        "cube",
+        "--size",
+        "2,2,2",
+        "--translation",
+        "0,0,0",
+    ]);
+    assert_eq!(code, 0);
+    let (code, _) = dir.run(&[
+        "scene",
+        "create",
+        "--project",
+        "p.formora",
+        "--id",
+        "b",
+        "--kind",
+        "cube",
+        "--size",
+        "2,2,2",
+        "--translation",
+        "5,0,0",
+        "--rotation-euler-degrees",
+        "0,0,90",
+    ]);
+    assert_eq!(code, 0);
+
+    // Origin distance = 5.0
+    let (code, dist_origin) = dir.run(&[
+        "measure",
+        "distance",
+        "--project",
+        "p.formora",
+        "--from",
+        "a",
+        "--to",
+        "b",
+        "--mode",
+        "origin",
+    ]);
+    assert_eq!(code, 0, "{dist_origin}");
+    assert_close(
+        dist_origin["result"]["distance"].as_f64().unwrap(),
+        5.0,
+        1e-9,
+        "origin distance",
+    );
+
+    // Bounds distance = 3.0 (a is [-1,1], b is [4,6])
+    let (code, dist_bounds) = dir.run(&[
+        "measure",
+        "distance",
+        "--project",
+        "p.formora",
+        "--from",
+        "a",
+        "--to",
+        "b",
+        "--mode",
+        "bounds",
+    ]);
+    assert_eq!(code, 0, "{dist_bounds}");
+    assert_close(
+        dist_bounds["result"]["distance"].as_f64().unwrap(),
+        3.0,
+        1e-9,
+        "bounds distance",
+    );
+
+    // Point distance
+    let (code, dist_pts) = dir.run(&[
+        "measure",
+        "distance",
+        "--project",
+        "p.formora",
+        "--points",
+        "[[0,0,0],[3,4,0]]",
+    ]);
+    assert_eq!(code, 0, "{dist_pts}");
+    assert_close(
+        dist_pts["result"]["distance"].as_f64().unwrap(),
+        5.0,
+        1e-9,
+        "point distance",
+    );
+
+    // Angle between 3 points = 90 degrees
+    let (code, ang_pts) = dir.run(&[
+        "measure",
+        "angle",
+        "--project",
+        "p.formora",
+        "--points",
+        "[[1,0,0],[0,0,0],[0,1,0]]",
+    ]);
+    assert_eq!(code, 0, "{ang_pts}");
+    assert_close(
+        ang_pts["result"]["degrees"].as_f64().unwrap(),
+        90.0,
+        1e-9,
+        "angle degrees",
+    );
+    assert_close(
+        ang_pts["result"]["radians"].as_f64().unwrap(),
+        std::f64::consts::FRAC_PI_2,
+        1e-9,
+        "angle radians",
+    );
+
+    // Angle between object axes (a has identity, b is rotated 90 deg around Z)
+    let (code, ang_obj) = dir.run(&[
+        "measure",
+        "angle",
+        "--project",
+        "p.formora",
+        "--from",
+        "a",
+        "--to",
+        "b",
+    ]);
+    assert_eq!(code, 0, "{ang_obj}");
+    assert_close(
+        ang_obj["result"]["degrees"].as_f64().unwrap(),
+        90.0,
+        1e-9,
+        "object axis angle",
+    );
+}
+
+#[test]
+fn validate_clean_demo_room_and_all_seven_bad_data_cases() {
+    let dir = TestDir::new();
+
+    // 0. Clean demo room -> 0 issues, exit 0
+    let room = formora::scene::room_demo().unwrap();
+    let room_json = dir.path("demo.scene.json");
+    room.save(&room_json).unwrap();
+    let (code, doc) = dir.run(&[
+        "project",
+        "migrate",
+        "--file",
+        room_json.to_str().unwrap(),
+        "--project",
+        "room.formora",
+    ]);
+    assert_eq!(code, 0, "{doc}");
+    let (code, val) = dir.run(&["validate", "--project", "room.formora"]);
+    assert_eq!(code, 0, "{val}");
+    assert_eq!(val["ok"], true);
+    assert_eq!(val["result"]["passed"], true);
+    assert_eq!(val["result"]["total"], 0);
+    assert_eq!(val["result"]["truncated"], false);
+
+    // Helper to check a specific problem code on a project
+    let expect_code = |proj: &str, extra: &[&str], expected_code: &str| {
+        let mut args = vec!["validate", "--project", proj];
+        args.extend_from_slice(extra);
+        let (code, doc) = dir.run(&args);
+        assert_eq!(code, 2, "expected exit 2 for {expected_code}: {doc}");
+        assert_eq!(doc["ok"], true);
+        assert_eq!(doc["result"]["passed"], false);
+        let problems = doc["result"]["problems"].as_array().unwrap();
+        assert!(
+            problems.iter().any(|p| p["code"] == expected_code),
+            "expected problem {expected_code} in {doc}"
+        );
+        for p in problems {
+            assert!(p.get("code").is_some());
+            assert!(p.get("entity").is_some());
+            assert!(p.get("element").is_some());
+            assert!(p.get("severity").is_some());
+        }
+    };
+
+    // 1. broken_reference
+    dir.init_project("broken.formora");
+    let (code, _) = dir.run(&[
+        "scene",
+        "create",
+        "--project",
+        "broken.formora",
+        "--id",
+        "box",
+        "--kind",
+        "cube",
+    ]);
+    assert_eq!(code, 0);
+    let doc_path = dir.path("broken.formora/project.json");
+    let mut raw: Value = serde_json::from_slice(&std::fs::read(&doc_path).unwrap()).unwrap();
+    raw["entities"]["box"]["parent"] = json!("missing_parent");
+    std::fs::write(&doc_path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+    expect_code("broken.formora", &[], "broken_reference");
+
+    // 2. non_manifold_edge (3 triangles sharing edge v0-v1)
+    dir.init_project("nm.formora");
+    let nm_asset = json!({
+        "mesh": "nm",
+        "asset": {
+            "vertices": {
+                "v0": [0, 0, 0], "v1": [1, 0, 0],
+                "v2": [0, 1, 0], "v3": [0, -1, 0], "v4": [0, 0, 1]
+            },
+            "triangles": {
+                "t0": {"vertices": ["v0", "v1", "v2"], "uv_layers": {}, "corner_normals": null, "material_slot": null},
+                "t1": {"vertices": ["v1", "v0", "v3"], "uv_layers": {}, "corner_normals": null, "material_slot": null},
+                "t2": {"vertices": ["v0", "v1", "v4"], "uv_layers": {}, "corner_normals": null, "material_slot": null}
+            },
+            "material_slots": []
+        }
+    })
+    .to_string();
+    assert_eq!(
+        dir.run(&["ops", "run", "mesh.set_asset", "--project", "nm.formora", "--input", &nm_asset]).0,
+        0
+    );
+    assert_eq!(
+        dir.run(&["scene", "create", "--project", "nm.formora", "--id", "m", "--kind", "mesh", "--mesh", "nm"]).0,
+        0
+    );
+    expect_code("nm.formora", &[], "non_manifold_edge");
+
+    // 3. inconsistent_winding (2 triangles sharing v0->v1 in the same direction)
+    dir.init_project("wind.formora");
+    let wind_asset = json!({
+        "mesh": "wind",
+        "asset": {
+            "vertices": {"v0": [0, 0, 0], "v1": [1, 0, 0], "v2": [0, 1, 0], "v3": [0, -1, 0]},
+            "triangles": {
+                "t0": {"vertices": ["v0", "v1", "v2"], "uv_layers": {}, "corner_normals": null, "material_slot": null},
+                "t1": {"vertices": ["v0", "v1", "v3"], "uv_layers": {}, "corner_normals": null, "material_slot": null}
+            },
+            "material_slots": []
+        }
+    })
+    .to_string();
+    assert_eq!(
+        dir.run(&["ops", "run", "mesh.set_asset", "--project", "wind.formora", "--input", &wind_asset]).0,
+        0
+    );
+    assert_eq!(
+        dir.run(&["scene", "create", "--project", "wind.formora", "--id", "m", "--kind", "mesh", "--mesh", "wind"]).0,
+        0
+    );
+    expect_code("wind.formora", &[], "inconsistent_winding");
+
+    // 4. inverted_normals (closed tetrahedron with inward-pointing faces -> negative signed volume)
+    dir.init_project("inv.formora");
+    let inv_asset = json!({
+        "mesh": "inv",
+        "asset": {
+            "vertices": {"v0": [0, 0, 0], "v1": [1, 0, 0], "v2": [0, 1, 0], "v3": [0, 0, 1]},
+            "triangles": {
+                "t0": {"vertices": ["v0", "v1", "v2"], "uv_layers": {}, "corner_normals": null, "material_slot": null},
+                "t1": {"vertices": ["v0", "v3", "v1"], "uv_layers": {}, "corner_normals": null, "material_slot": null},
+                "t2": {"vertices": ["v1", "v3", "v2"], "uv_layers": {}, "corner_normals": null, "material_slot": null},
+                "t3": {"vertices": ["v2", "v3", "v0"], "uv_layers": {}, "corner_normals": null, "material_slot": null}
+            },
+            "material_slots": []
+        }
+    })
+    .to_string();
+    assert_eq!(
+        dir.run(&["ops", "run", "mesh.set_asset", "--project", "inv.formora", "--input", &inv_asset]).0,
+        0
+    );
+    assert_eq!(
+        dir.run(&["scene", "create", "--project", "inv.formora", "--id", "m", "--kind", "mesh", "--mesh", "inv"]).0,
+        0
+    );
+    expect_code("inv.formora", &[], "inverted_normals");
+
+    // 5. degenerate_triangle (collinear vertices -> area 0)
+    dir.init_project("deg.formora");
+    let deg_asset = json!({
+        "mesh": "deg",
+        "asset": {
+            "vertices": {"v0": [0, 0, 0], "v1": [1, 0, 0], "v2": [2, 0, 0]},
+            "triangles": {
+                "t0": {"vertices": ["v0", "v1", "v2"], "uv_layers": {}, "corner_normals": null, "material_slot": null}
+            },
+            "material_slots": []
+        }
+    })
+    .to_string();
+    assert_eq!(
+        dir.run(&["ops", "run", "mesh.set_asset", "--project", "deg.formora", "--input", &deg_asset]).0,
+        0
+    );
+    assert_eq!(
+        dir.run(&["scene", "create", "--project", "deg.formora", "--id", "m", "--kind", "mesh", "--mesh", "deg"]).0,
+        0
+    );
+    expect_code("deg.formora", &[], "degenerate_triangle");
+
+    // 6. uv_overlap (two triangles with overlapping UV interiors)
+    dir.init_project("uv.formora");
+    let uv_asset = json!({
+        "mesh": "uv",
+        "asset": {
+            "vertices": {
+                "v0": [0, 0, 0], "v1": [1, 0, 0], "v2": [0, 1, 0],
+                "v3": [2, 0, 0], "v4": [3, 0, 0], "v5": [2, 1, 0]
+            },
+            "triangles": {
+                "t0": {
+                    "vertices": ["v0", "v1", "v2"],
+                    "uv_layers": {"uv0": [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]},
+                    "corner_normals": null, "material_slot": null
+                },
+                "t1": {
+                    "vertices": ["v3", "v4", "v5"],
+                    "uv_layers": {"uv0": [[0.1, 0.1], [0.8, 0.1], [0.1, 0.8]]},
+                    "corner_normals": null, "material_slot": null
+                }
+            },
+            "material_slots": []
+        }
+    })
+    .to_string();
+    assert_eq!(
+        dir.run(&["ops", "run", "mesh.set_asset", "--project", "uv.formora", "--input", &uv_asset]).0,
+        0
+    );
+    assert_eq!(
+        dir.run(&["scene", "create", "--project", "uv.formora", "--id", "m", "--kind", "mesh", "--mesh", "uv"]).0,
+        0
+    );
+    expect_code("uv.formora", &[], "uv_overlap");
+
+    // 7. budget_exceeded (cube has 12 triangles, max-triangles 10)
+    dir.init_project("budget.formora");
+    assert_eq!(
+        dir.run(&["scene", "create", "--project", "budget.formora", "--id", "box", "--kind", "cube"]).0,
+        0
+    );
+    expect_code("budget.formora", &["--max-triangles", "10"], "budget_exceeded");
+}
+
+#[test]
+fn diff_revisions_single_moved_entity_and_unavailable() {
+    let dir = TestDir::new();
+    dir.init_project("p.formora");
+    assert_eq!(
+        dir.run(&["scene", "create", "--project", "p.formora", "--id", "a", "--kind", "cube"]).0,
+        0
+    );
+    assert_eq!(
+        dir.run(&["scene", "create", "--project", "p.formora", "--id", "b", "--kind", "cube"]).0,
+        0
+    );
+    assert_eq!(
+        dir.run(&[
+            "scene",
+            "set-transform",
+            "--project",
+            "p.formora",
+            "--id",
+            "a",
+            "--translation",
+            "1,2,3"
+        ])
+        .0,
+        0
+    );
+
+    // Move 1 entity (rev 2 -> rev 3): only "a" listed, exit 2
+    let (code, diff) = dir.run(&[
+        "diff",
+        "revisions",
+        "--project",
+        "p.formora",
+        "--from",
+        "2",
+        "--to",
+        "3",
+    ]);
+    assert_eq!(code, 2, "{diff}");
+    assert_eq!(diff["ok"], true);
+    assert_eq!(diff["result"]["passed"], false);
+    assert_eq!(diff["result"]["changes"], json!({"entities": {"changed": ["a"]}}));
+
+    // Identical revision -> exit 0, passed true
+    let (code, same) = dir.run(&[
+        "diff",
+        "revisions",
+        "--project",
+        "p.formora",
+        "--from",
+        "3",
+        "--to",
+        "3",
+    ]);
+    assert_eq!(code, 0, "{same}");
+    assert_eq!(same["result"]["passed"], true);
+    assert_eq!(same["result"]["changes"], json!({}));
+
+    // Out-of-range revision -> history.unavailable, exit 1
+    let (code, err) = dir.run(&[
+        "diff",
+        "revisions",
+        "--project",
+        "p.formora",
+        "--from",
+        "0",
+        "--to",
+        "99",
+    ]);
+    assert_eq!(code, 1, "{err}");
+    assert_eq!(err["ok"], false);
+    assert_eq!(err["error"]["code"], "history.unavailable");
+}
+
+#[test]
+fn diff_images_identical_modified_and_size_mismatch() {
+    let dir = TestDir::new();
+    let img_a = dir.path("a.png");
+    let img_b = dir.path("b.png");
+    let img_small = dir.path("small.png");
+
+    let base = vec![
+        100, 120, 140, 255, 50, 60, 70, 255, // row 0
+        10, 20, 30, 255, 200, 210, 220, 255, // row 1
+    ];
+    let mut modified = base.clone();
+    modified[0] += 10; // 1 pixel changed by 10
+
+    write_rgba_png(&img_a, 2, 2, &base);
+    write_rgba_png(&img_b, 2, 2, &modified);
+    write_rgba_png(&img_small, 1, 1, &[100, 120, 140, 255]);
+
+    // Same PNG -> 0 different pixels, exit 0
+    let (code, same) = dir.run(&[
+        "diff",
+        "images",
+        "--a",
+        img_a.to_str().unwrap(),
+        "--b",
+        img_a.to_str().unwrap(),
+        "--tolerance",
+        "2",
+    ]);
+    assert_eq!(code, 0, "{same}");
+    assert_eq!(same["ok"], true);
+    assert_eq!(same["result"]["passed"], true);
+    assert_eq!(same["result"]["different_pixels"], 0);
+    assert_eq!(same["result"]["max_diff"], 0);
+
+    // 1 pixel changed by 10, tolerance 2 -> 1 different pixel, exit 2, passed=false
+    let (code, diff) = dir.run(&[
+        "diff",
+        "images",
+        "--a",
+        img_a.to_str().unwrap(),
+        "--b",
+        img_b.to_str().unwrap(),
+        "--tolerance",
+        "2",
+    ]);
+    assert_eq!(code, 2, "{diff}");
+    assert_eq!(diff["ok"], true);
+    assert_eq!(diff["result"]["passed"], false);
+    assert_eq!(diff["result"]["different_pixels"], 1);
+    assert_eq!(diff["result"]["max_diff"], 10);
+
+    // Same 1 pixel changed by 10, tolerance 10 -> 0 different pixels, exit 0
+    let (code, within) = dir.run(&[
+        "diff",
+        "images",
+        "--a",
+        img_a.to_str().unwrap(),
+        "--b",
+        img_b.to_str().unwrap(),
+        "--tolerance",
+        "10",
+    ]);
+    assert_eq!(code, 0, "{within}");
+    assert_eq!(within["result"]["passed"], true);
+    assert_eq!(within["result"]["different_pixels"], 0);
+
+    // Size mismatch -> image.size_mismatch, exit 1
+    let (code, mismatch) = dir.run(&[
+        "diff",
+        "images",
+        "--a",
+        img_a.to_str().unwrap(),
+        "--b",
+        img_small.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1, "{mismatch}");
+    assert_eq!(mismatch["ok"], false);
+    assert_eq!(mismatch["error"]["code"], "image.size_mismatch");
+}
