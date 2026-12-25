@@ -180,3 +180,210 @@ fn is_zero(value: &usize) -> bool {
 fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 128
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::time::Instant;
+
+    fn reference_to_bytes(mesh: &MeshAsset) -> Vec<u8> {
+        let mut value = serde_json::to_value(mesh).expect("a mesh is JSON");
+        value.sort_all_objects();
+        value.to_string().into_bytes()
+    }
+
+    fn grid_mesh(side: usize) -> MeshAsset {
+        let vertices: BTreeMap<String, [f64; 3]> = (0..=side)
+            .flat_map(|x| (0..=side).map(move |y| (format!("v{x}_{y}"), [x as f64, y as f64, 0.0])))
+            .collect();
+        let triangles: BTreeMap<String, Triangle> = (0..side)
+            .flat_map(|x| (0..side).map(move |y| (x, y)))
+            .map(|(x, y)| {
+                let corners = [(x, y), (x + 1, y), (x, y + 1)].map(|(x, y)| format!("v{x}_{y}"));
+                let triangle = Triangle {
+                    vertices: corners,
+                    uv_layers: BTreeMap::new(),
+                    corner_normals: None,
+                    corner_colors: None,
+                    material_slot: None,
+                };
+                (format!("t{x}_{y}"), triangle)
+            })
+            .collect();
+        MeshAsset {
+            vertices,
+            triangles,
+            ..MeshAsset::default()
+        }
+    }
+
+    #[test]
+    fn to_bytes_matches_sorted_json_value_for_all_field_combinations() {
+        // 1. Default empty mesh
+        let empty = MeshAsset::default();
+        assert_eq!(to_bytes(&empty), reference_to_bytes(&empty));
+        assert_eq!(from_bytes(&to_bytes(&empty)).unwrap(), empty);
+
+        // 2. Minimal triangle and polygon (optional fields None / false / empty / zero)
+        let mut minimal = MeshAsset::default();
+        minimal.vertices.insert("v0".into(), [0.0, 0.0, 0.0]);
+        minimal.vertices.insert("v1".into(), [-0.0, 1.0, 1e-12]);
+        minimal.vertices.insert("v2".into(), [0.5, 0.5, -2.5]);
+        minimal.triangles.insert(
+            "t0".into(),
+            Triangle {
+                vertices: ["v0".into(), "v1".into(), "v2".into()],
+                uv_layers: BTreeMap::new(),
+                corner_normals: None,
+                corner_colors: None,
+                material_slot: None,
+            },
+        );
+        minimal.polygons.insert(
+            "p0".into(),
+            Polygon {
+                vertices: vec!["v0".into(), "v1".into(), "v2".into()],
+                uv_layers: BTreeMap::new(),
+                corner_normals: None,
+                corner_colors: None,
+                normal: None,
+                smooth: false,
+                material_slot: None,
+            },
+        );
+        minimal.material_slots.push(None);
+        minimal.active_material_index = 0;
+        assert_eq!(to_bytes(&minimal), reference_to_bytes(&minimal));
+        assert_eq!(from_bytes(&to_bytes(&minimal)).unwrap(), minimal);
+
+        // 3. Fully populated mesh exercising every field and skip_serializing_if branch
+        let mut full = MeshAsset::default();
+        full.vertices.insert("vb".into(), [1.0, -0.0, 3.25]);
+        full.vertices.insert("va".into(), [0.0, 0.0, 0.0]);
+        full.vertices.insert("vc".into(), [0.0, 1.0, 0.0]);
+        full.edges.insert("e1".into(), ["vb".into(), "vc".into()]);
+        full.edges.insert("e0".into(), ["va".into(), "vb".into()]);
+
+        let mut tri_uvs = BTreeMap::new();
+        tri_uvs.insert("UV1".into(), [[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]]);
+        tri_uvs.insert("UV0".into(), [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+        full.triangles.insert(
+            "t0".into(),
+            Triangle {
+                vertices: ["va".into(), "vb".into(), "vc".into()],
+                uv_layers: tri_uvs,
+                corner_normals: Some([[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]]),
+                corner_colors: Some([
+                    [1.0, 0.0, 0.0, 1.0],
+                    [0.0, 1.0, 0.0, 0.5],
+                    [0.0, 0.0, 1.0, 1.0],
+                ]),
+                material_slot: Some(1),
+            },
+        );
+
+        let mut poly_uvs = BTreeMap::new();
+        poly_uvs.insert("UV1".into(), vec![[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]]);
+        poly_uvs.insert("UV0".into(), vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+        full.polygons.insert(
+            "p0".into(),
+            Polygon {
+                vertices: vec!["va".into(), "vb".into(), "vc".into()],
+                uv_layers: poly_uvs,
+                corner_normals: Some(vec![[0.0, 0.0, 1.0]; 3]),
+                corner_colors: Some(vec![[0.2, 0.4, 0.6, 1.0]; 3]),
+                normal: Some([0.0, 0.0, 1.0]),
+                smooth: true,
+                material_slot: Some(0),
+            },
+        );
+
+        full.uv_layout = Some(UvLayout {
+            layers: vec!["UV0".into(), "UV1".into()],
+            active: Some("UV0".into()),
+        });
+        full.material_slots = vec![Some("mat_a".into()), None];
+        full.active_material_index = 1;
+        full.recipe = Some(PrimitiveRecipe {
+            primitive: json!({"z": 1, "a": {"y": 2, "b": 3}}),
+            max_components: 16,
+            edited: true,
+            creation_frame: Some(json!({"z": [1, 2], "a": 0})),
+        });
+        full.diagnostics = vec!["warn.b".into(), "warn.a".into()];
+        full.editing = Some(editing::Editing {
+            preview: false,
+            mode: BTreeSet::from([editing::Domain::Edge, editing::Domain::Face]),
+            selected: editing::Elements {
+                vertices: BTreeSet::from(["vb".into(), "va".into()]),
+                edges: BTreeSet::from(["e0".into()]),
+                faces: BTreeSet::from([editing::FaceRef::Triangle("t0".into())]),
+            },
+            hidden: editing::Elements::default(),
+            history: vec![
+                editing::Component::Vertex { id: "va".into() },
+                editing::Component::Edge { id: "e0".into() },
+                editing::Component::Face {
+                    face: editing::FaceRef::Polygon("p0".into()),
+                },
+            ],
+            active_face: Some(editing::FaceRef::Polygon("p0".into())),
+        });
+        full.vertex_groups = vec!["g1".into(), "g0".into()];
+        let mut weights_va = BTreeMap::new();
+        weights_va.insert("g1".into(), 0.25);
+        weights_va.insert("g0".into(), 0.75);
+        let mut weights = BTreeMap::new();
+        weights.insert("va".into(), Named(weights_va));
+        full.vertex_weights = Some(Named(weights));
+        full.edge_seams = BTreeSet::from(["e1".into(), "e0".into()]);
+        full.smooth_triangles = BTreeSet::from(["t0".into()]);
+
+        let mut attr_v = BTreeMap::new();
+        attr_v.insert("va".into(), 1);
+        attr_v.insert("vb".into(), 2);
+        let mut attr_e = BTreeMap::new();
+        attr_e.insert("e0".into(), 3);
+        let mut attr_p = BTreeMap::new();
+        attr_p.insert("p0".into(), 4);
+        let mut attr_t = BTreeMap::new();
+        attr_t.insert("t0".into(), 5);
+        full.integer_attributes = Some(IntegerAttributes {
+            vertices: Named(BTreeMap::from([("id".into(), Named(attr_v))])),
+            edges: Named(BTreeMap::from([("id".into(), Named(attr_e))])),
+            polygons: Named(BTreeMap::from([("id".into(), Named(attr_p))])),
+            triangles: Named(BTreeMap::from([("id".into(), Named(attr_t))])),
+        });
+
+        let bytes = to_bytes(&full);
+        assert_eq!(bytes, reference_to_bytes(&full));
+        assert_eq!(from_bytes(&bytes).unwrap(), full);
+
+        // Also cover editing.preview == true (omitted) and recipe.creation_frame == None (omitted)
+        let mut alt = full.clone();
+        alt.editing.as_mut().unwrap().preview = true;
+        alt.recipe.as_mut().unwrap().creation_frame = None;
+        alt.uv_layout.as_mut().unwrap().active = None;
+        let alt_bytes = to_bytes(&alt);
+        assert_eq!(alt_bytes, reference_to_bytes(&alt));
+        assert_eq!(from_bytes(&alt_bytes).unwrap(), alt);
+    }
+
+    #[test]
+    fn to_bytes_is_fast_in_debug_on_a_3600_triangle_mesh() {
+        let mesh = grid_mesh(60);
+        assert_eq!(mesh.triangles.len(), 3600);
+        let expected = reference_to_bytes(&mesh);
+        let start = Instant::now();
+        let actual = to_bytes(&mesh);
+        let elapsed = start.elapsed();
+        assert_eq!(actual, expected);
+        // On a 3,600-triangle mesh, the old Value-tree path takes tens of ms per call in debug;
+        // direct streaming takes only a few ms. Keep generous headroom while still catching regressions.
+        assert!(
+            elapsed.as_millis() < 25,
+            "to_bytes took {elapsed:?} on 3600 triangles"
+        );
+    }
+}
