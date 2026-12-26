@@ -17,7 +17,9 @@ use crate::uv::math::{
 };
 use formora_core::error::{Code, Error};
 use formora_core::mesh::MeshHandle;
-use formora_core::mesh::topology::{Corner, Domain, Edge, Face, Mesh, MeshError, Vertex};
+use formora_core::mesh::topology::{
+    Corner, Domain, Edge, Face, Mesh, MeshError, Value as Attr, Vertex,
+};
 use formora_core::operation::{EditContext, Operation, RegistrationError, Registry, Result};
 use formora_core::scene::{Scene, SelectionDomain, unknown_mesh};
 use schemars::JsonSchema;
@@ -787,4 +789,119 @@ pub fn angle_between_unit(a: [f64; 3], b: [f64; 3]) -> f64 {
 #[inline]
 pub fn signed_distance_plane(p: [f64; 3], point: [f64; 3], unit_normal: [f64; 3]) -> f64 {
     dot3(sub3(p, point), unit_normal)
+}
+
+/// Snapshot of all attribute layer values for a single element.
+pub type AttrSnapshot = Vec<(String, Attr)>;
+
+/// Captures every `Domain::Face` attribute layer value on `face`.
+pub fn snapshot_face_layers(mesh: &Mesh, face: Face) -> AttrSnapshot {
+    mesh.layers()
+        .into_iter()
+        .filter(|l| l.domain == Domain::Face)
+        .filter_map(|l| mesh.value(&l.name, face).ok().map(|v| (l.name, v)))
+        .collect()
+}
+
+/// Captures every `Domain::Corner` attribute layer value on `corner`.
+pub fn snapshot_corner_layers(mesh: &Mesh, corner: Corner) -> AttrSnapshot {
+    mesh.layers()
+        .into_iter()
+        .filter(|l| l.domain == Domain::Corner)
+        .filter_map(|l| mesh.value(&l.name, corner).ok().map(|v| (l.name, v)))
+        .collect()
+}
+
+/// Applies captured layer values to `face`.
+pub fn apply_face_attrs(mesh: &mut Mesh, face: Face, attrs: &AttrSnapshot) {
+    for (name, val) in attrs {
+        let _ = mesh.set_value(name, face, val.clone());
+    }
+}
+
+/// Applies captured layer values to `corner`.
+pub fn apply_corner_attrs(mesh: &mut Mesh, corner: Corner, attrs: &AttrSnapshot) {
+    for (name, val) in attrs {
+        let _ = mesh.set_value(name, corner, val.clone());
+    }
+}
+
+/// Blends corner/element attribute snapshots using `0.2-01` topology rules:
+/// weighted mean for float/vec types; first positive-weight source for bool/i64/string.
+pub fn blend_attr_snapshots(sources: &[(&AttrSnapshot, f64)]) -> AttrSnapshot {
+    let mut weight_sum = 0.0;
+    let mut first_pos = None;
+    for (idx, &(_, w)) in sources.iter().enumerate() {
+        if w > 0.0 && w.is_finite() {
+            weight_sum += w;
+            if first_pos.is_none() {
+                first_pos = Some(idx);
+            }
+        }
+    }
+    let Some(first_idx) = first_pos else {
+        return Vec::new();
+    };
+    let template = sources[first_idx].0;
+    let mut out = Vec::with_capacity(template.len());
+    for (layer_idx, (name, base_val)) in template.iter().enumerate() {
+        let blended = match base_val {
+            Attr::Bool(_) | Attr::I64(_) | Attr::String(_) => base_val.clone(),
+            Attr::F64(_) => {
+                let mut acc = 0.0;
+                for &(snap, w) in sources {
+                    if w > 0.0 && w.is_finite() {
+                        if let Some((_, Attr::F64(v))) = snap.get(layer_idx) {
+                            acc += v * (w / weight_sum);
+                        }
+                    }
+                }
+                Attr::F64(acc)
+            }
+            Attr::Vec2(_) => {
+                let mut acc = [0.0; 2];
+                for &(snap, w) in sources {
+                    if w > 0.0 && w.is_finite() {
+                        let wn = w / weight_sum;
+                        if let Some((_, Attr::Vec2(v))) = snap.get(layer_idx) {
+                            acc[0] += v[0] * wn;
+                            acc[1] += v[1] * wn;
+                        }
+                    }
+                }
+                Attr::Vec2(acc)
+            }
+            Attr::Vec3(_) => {
+                let mut acc = [0.0; 3];
+                for &(snap, w) in sources {
+                    if w > 0.0 && w.is_finite() {
+                        let wn = w / weight_sum;
+                        if let Some((_, Attr::Vec3(v))) = snap.get(layer_idx) {
+                            acc[0] += v[0] * wn;
+                            acc[1] += v[1] * wn;
+                            acc[2] += v[2] * wn;
+                        }
+                    }
+                }
+                Attr::Vec3(acc)
+            }
+            Attr::Vec4(_) => {
+                let mut acc = [0.0; 4];
+                for &(snap, w) in sources {
+                    if w > 0.0 && w.is_finite() {
+                        let wn = w / weight_sum;
+                        if let Some((_, Attr::Vec4(v))) = snap.get(layer_idx) {
+                            acc[0] += v[0] * wn;
+                            acc[1] += v[1] * wn;
+                            acc[2] += v[2] * wn;
+                            acc[3] += v[3] * wn;
+                        }
+                    }
+                }
+                Attr::Vec4(acc)
+            }
+        };
+        out.push((name.clone(), blended));
+    }
+    out
 }
