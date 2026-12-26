@@ -40,7 +40,8 @@ pub fn apply_motion_blur(
             let v = velocity[sidx];
             let vx = f64::from(v[0]) * shutter_scale;
             let vy = f64::from(v[1]) * shutter_scale;
-            let mag = (vx * vx + vy * vy).sqrt().min(MAX_BLUR_LEN_PX);
+            let raw_mag = libm::sqrt(vx * vx + vy * vy);
+            let mag = raw_mag.min(MAX_BLUR_LEN_PX);
 
             if mag < 0.5 {
                 accum[sidx][0] += f64::from(src[0]);
@@ -51,7 +52,6 @@ pub fn apply_motion_blur(
                 continue;
             }
 
-            let raw_mag = (vx * vx + vy * vy).sqrt();
             let dir_x = vx / raw_mag;
             let dir_y = vy / raw_mag;
             let steps = (libm::round(mag) as usize).max(1);

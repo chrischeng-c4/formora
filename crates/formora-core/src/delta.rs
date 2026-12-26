@@ -272,6 +272,12 @@ impl SceneUndo {
         self.step_delta.characters.insert(entity_id.to_owned());
     }
 
+    pub fn record_camera_lens(&mut self, scene: &Scene, entity_id: &str) {
+        record_map_key!(self, scene, camera_lens, was_empty_camera_lens, entity_id);
+        self.delta.camera_lens.insert(entity_id.to_owned());
+        self.step_delta.camera_lens.insert(entity_id.to_owned());
+    }
+
     #[cfg(test)]
     pub fn record_ragdoll(&mut self, scene: &Scene, id: &str) {
         record_map_key!(self, scene, ragdolls, was_empty_ragdolls, id);

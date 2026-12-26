@@ -654,57 +654,77 @@ fn render_image_buffer(
         "/view",
     )?;
     let backend = ResolvedBackend::acquire(engine)?;
-    let mut buffer = backend.render(&render_scene, &camera, width, height, pass)?;
-    if pass == RenderPass::Color {
-        let lens = match &view_spec {
-            ViewSpec::Camera(id) => evaluated.camera_lens.get(id),
-            _ => None,
-        };
-        let postfx_cfg = crate::postfx::PostFxConfig::from_settings(
-            evaluated.render_settings.as_ref(),
-            lens,
-            false,
-        );
-        if postfx_cfg.has_pixel_postfx() {
-            if let RasterBuffer::Rgba8 {
-                width: bw,
-                height: bh,
-                data: ref mut pixels,
-            } = buffer
-            {
-                let hdr_color: Vec<[f32; 4]> = pixels
-                    .chunks_exact(4)
-                    .map(|p| {
-                        [
-                            srgb_u8_to_linear(p[0]),
-                            srgb_u8_to_linear(p[1]),
-                            srgb_u8_to_linear(p[2]),
-                            f32::from(p[3]) / 255.0,
-                        ]
-                    })
-                    .collect();
-                let depth = vec![f32::INFINITY; hdr_color.len()];
-                let velocity = vec![[0.0_f32, 0.0]; hdr_color.len()];
-                let frame = crate::postfx::HdrFrame {
-                    width: bw,
-                    height: bh,
-                    color: hdr_color,
-                    depth,
-                    velocity,
-                };
-                if let Some(modified) = crate::postfx::apply_pixel_postfx(&frame, &postfx_cfg) {
-                    *pixels = crate::postfx::encode_srgb_rgba8(&modified);
+    let lens = match &view_spec {
+        ViewSpec::Camera(id) => evaluated.camera_lens.get(id),
+        _ => None,
+    };
+    let postfx_cfg =
+        crate::postfx::PostFxConfig::from_settings(evaluated.render_settings.as_ref(), lens, false);
+    let any_active = pass == RenderPass::Color
+        && (postfx_cfg.taa.enabled
+            || postfx_cfg.dof.enabled
+            || (postfx_cfg.motion_blur.enabled && !postfx_cfg.subframe_accumulation)
+            || (postfx_cfg.bloom.enabled && postfx_cfg.bloom.intensity > 0.0));
+    let (buffer, engine_name, gpu_name) = if any_active {
+        let mut frame = if postfx_cfg.taa.enabled {
+            let n = postfx_cfg.taa.samples.max(1);
+            let mut samples = Vec::with_capacity(n as usize);
+            let mut base_frame: Option<crate::postfx::HdrFrame> = None;
+            for i in 0..n {
+                let jitter = crate::postfx::taa::halton_jitter(i);
+                let f = crate::cpu_raster::rasterize_hdr_cpu(
+                    &render_scene,
+                    &camera,
+                    width,
+                    height,
+                    jitter,
+                );
+                samples.push(f.color.clone());
+                if base_frame.is_none() {
+                    base_frame = Some(f);
                 }
             }
+            let mut combined = base_frame.expect("at least 1 TAA sample");
+            combined.color = crate::postfx::taa::accumulate_taa(&samples);
+            combined
+        } else {
+            crate::cpu_raster::rasterize_hdr_cpu(&render_scene, &camera, width, height, (0.0, 0.0))
+        };
+        let modified = crate::postfx::apply_pixel_postfx(&frame, &postfx_cfg);
+        let only_bloom = !postfx_cfg.taa.enabled
+            && !postfx_cfg.dof.enabled
+            && !(postfx_cfg.motion_blur.enabled && !postfx_cfg.subframe_accumulation);
+        if only_bloom && modified.is_none() {
+            // Bloom was a no-op (intensity == 0 or threshold >= max HDR value):
+            // return the untouched backend render for byte-identical AC4 compliance.
+            let buf = backend.render(&render_scene, &camera, width, height, pass)?;
+            (buf, backend.engine_name().into(), backend.gpu_name())
+        } else {
+            if let Some(m) = modified {
+                frame.color = m;
+            }
+            let data = crate::postfx::encode_srgb_rgba8(&frame.color);
+            (
+                RasterBuffer::Rgba8 {
+                    width,
+                    height,
+                    data,
+                },
+                "cpu".into(),
+                None,
+            )
         }
-    }
+    } else {
+        let buf = backend.render(&render_scene, &camera, width, height, pass)?;
+        (buf, backend.engine_name().into(), backend.gpu_name())
+    };
     Ok((
         buffer,
         ImageMeta {
             view: view_spec.canonical_name(),
             pass,
-            engine: backend.engine_name().into(),
-            gpu: backend.gpu_name(),
+            engine: engine_name,
+            gpu: gpu_name,
             near: (pass == RenderPass::Depth).then_some(camera.near),
             far: (pass == RenderPass::Depth).then_some(camera.far),
             object_ids: (pass == RenderPass::ObjectId).then_some(render_scene.object_ids),
@@ -1171,16 +1191,6 @@ fn render_info(_: &mut QueryContext, _: Nothing) -> Result<InfoReport> {
                 .collect(),
         })
     }
-}
-
-fn srgb_u8_to_linear(v: u8) -> f32 {
-    let s = f64::from(v) / 255.0;
-    let lin = if s <= 0.040_45 {
-        s / 12.92
-    } else {
-        libm::pow((s + 0.055) / 1.055, 2.4)
-    };
-    lin as f32
 }
 
 #[derive(Deserialize, JsonSchema)]

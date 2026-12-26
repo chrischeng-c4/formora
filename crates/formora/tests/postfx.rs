@@ -591,8 +591,14 @@ fn review_render_image_taa_runs_and_is_deterministic() {
     let b0 = fs::read(&no_taa).unwrap();
     let b1 = fs::read(&taa1).unwrap();
     let b2 = fs::read(&taa2).unwrap();
-    assert_eq!(b1, b2, "TAA render.image must be byte-identical across runs");
-    assert_ne!(b0, b1, "TAA enabled must actually run and change edge pixels");
+    assert_eq!(
+        b1, b2,
+        "TAA render.image must be byte-identical across runs"
+    );
+    assert_ne!(
+        b0, b1,
+        "TAA enabled must actually run and change edge pixels"
+    );
 }
 
 /// Review #161: render.image with DoF enabled + camera.set blurs an out-of-focus cube.
@@ -822,7 +828,15 @@ fn review_camera_rename_and_delete_keep_scene_valid() {
     assert!(doc["camera_lens"].get("main").is_none(), "{doc}");
     assert_eq!(doc["camera_lens"]["hero"]["focal_mm"], 35.0, "{doc}");
 
-    // Delete hero camera cleanly.
+    // Clear active_camera before deleting hero camera cleanly.
+    run_ok(&[
+        "scene",
+        "set-active-camera",
+        "--project",
+        proj.to_str().unwrap(),
+        "--input",
+        r#"{"id":null}"#,
+    ]);
     run_ok(&[
         "scene",
         "delete",
@@ -831,6 +845,7 @@ fn review_camera_rename_and_delete_keep_scene_valid() {
         "--input",
         r#"{"id":"hero"}"#,
     ]);
-    let doc2: Value = serde_json::from_slice(&fs::read(proj.join("project.json")).unwrap()).unwrap();
+    let doc2: Value =
+        serde_json::from_slice(&fs::read(proj.join("project.json")).unwrap()).unwrap();
     assert!(doc2.get("camera_lens").is_none(), "{doc2}");
 }

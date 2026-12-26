@@ -22,26 +22,34 @@ pub fn halton_jitter(sample_idx: u32) -> (f64, f64) {
 }
 
 /// Accumulate equally weighted linear HDR sample buffers into one frame.
+/// Samples with mismatched lengths are skipped defensively to avoid panicking.
 pub fn accumulate_taa(samples: &[Vec<[f32; 4]>]) -> Vec<[f32; 4]> {
-    if samples.is_empty() {
+    let Some(first) = samples.first() else {
+        return Vec::new();
+    };
+    let len = first.len();
+    let valid_count = samples.iter().filter(|s| s.len() == len).count();
+    if valid_count == 0 {
         return Vec::new();
     }
-    let len = samples[0].len();
-    let inv_n = 1.0_f64 / samples.len() as f64;
+    let inv_n = 1.0_f64 / valid_count as f64;
     let mut out = vec![[0.0_f32; 4]; len];
-    for px_idx in 0..len {
+    for (px_idx, dst) in out.iter_mut().enumerate() {
         let mut r = 0.0_f64;
         let mut g = 0.0_f64;
         let mut b = 0.0_f64;
         let mut a = 0.0_f64;
         for sample in samples {
-            let p = sample[px_idx];
-            r += f64::from(p[0]);
-            g += f64::from(p[1]);
-            b += f64::from(p[2]);
-            a += f64::from(p[3]);
+            if let Some(p) = sample.get(px_idx) {
+                if sample.len() == len {
+                    r += f64::from(p[0]);
+                    g += f64::from(p[1]);
+                    b += f64::from(p[2]);
+                    a += f64::from(p[3]);
+                }
+            }
         }
-        out[px_idx] = [
+        *dst = [
             (r * inv_n) as f32,
             (g * inv_n) as f32,
             (b * inv_n) as f32,

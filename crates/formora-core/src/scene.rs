@@ -1098,6 +1098,9 @@ impl Command {
                     if scene.characters.contains_key(id) {
                         u.record_character(scene, id);
                     }
+                    if scene.camera_lens.contains_key(id) {
+                        u.record_camera_lens(scene, id);
+                    }
                     if scene.game.components.contains_key(id) {
                         u.record_game(scene);
                     }
@@ -1296,6 +1299,7 @@ pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
     scene.physics_bodies.remove(id);
     scene.physics_colliders.remove(id);
     scene.characters.remove(id);
+    scene.camera_lens.remove(id);
     scene.game.components.remove(id);
     forget_placement(&mut scene.object_context, id);
     true
