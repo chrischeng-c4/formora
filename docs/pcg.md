@@ -23,6 +23,7 @@ Implementation lives in:
 ## Limits
 
 - Default per-generation instance limit: `DEFAULT_INSTANCE_LIMIT = 2_000_000` (configurable via `instance_limit`). Checked **before** committing any chunk assets or modifying the scene; exceeding it fails with `pcg.instance_limit` and leaves the project unchanged.
+- Maximum chunk grid per generation: `MAX_PCG_CHUNKS = 65_536`. Checked **before** allocating chunk indices; tiny `chunk_size_m` exceeding this bound fails with `pcg.invalid_parameter` at `/chunk_size_m`.
 - Maximum thread count: `MAX_THREADS = 32` (`threads` in `1..=32`, default `1`).
 - Maximum Poisson grid cells allocated per chunk evaluation: bounded before allocation so malformed tiny `min_distance_m` fails cleanly with `pcg.invalid_parameter` or `pcg.instance_limit`.
 - Maximum query page limit: `10_000` (default `100`).

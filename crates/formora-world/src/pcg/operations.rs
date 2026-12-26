@@ -10,9 +10,9 @@ use formora_core::operation::{
     EditContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
 use formora_core::pcg::{
-    DEFAULT_CHUNK_SIZE_M, DEFAULT_INSTANCE_LIMIT, DEFAULT_QUERY_LIMIT, MAX_QUERY_LIMIT,
-    MAX_THREADS, PcgChunkRef, PcgEdgeDoc, PcgGeneratedDoc, PcgGraphDoc, PcgNodeDoc, PcgSourceKind,
-    check_id, chunk_key, parse_chunk_key,
+    DEFAULT_CHUNK_SIZE_M, DEFAULT_INSTANCE_LIMIT, DEFAULT_QUERY_LIMIT, MAX_PCG_CHUNKS,
+    MAX_QUERY_LIMIT, MAX_THREADS, PcgChunkRef, PcgEdgeDoc, PcgGeneratedDoc, PcgGraphDoc,
+    PcgNodeDoc, PcgSourceKind, check_id, chunk_key, parse_chunk_key,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -143,18 +143,67 @@ fn validate_region(region: [f64; 4]) -> Result<[f64; 4]> {
     Ok(region)
 }
 
-fn chunk_indices_covering(rect: [f64; 4], chunk_size_m: f64) -> Vec<(i32, i32)> {
-    let cx0 = libm::floor(rect[0] / chunk_size_m) as i32;
-    let cx1 = libm::floor(rect[2] / chunk_size_m) as i32;
-    let cy0 = libm::floor(rect[1] / chunk_size_m) as i32;
-    let cy1 = libm::floor(rect[3] / chunk_size_m) as i32;
-    let mut out = Vec::new();
+fn chunk_indices_covering(rect: [f64; 4], chunk_size_m: f64) -> Result<Vec<(i32, i32)>> {
+    let cx0_f = libm::floor(rect[0] / chunk_size_m);
+    let cx1_f = libm::floor(rect[2] / chunk_size_m);
+    let cy0_f = libm::floor(rect[1] / chunk_size_m);
+    let cy1_f = libm::floor(rect[3] / chunk_size_m);
+    let min_i = f64::from(i32::MIN);
+    let max_i = f64::from(i32::MAX);
+    if !cx0_f.is_finite()
+        || !cx1_f.is_finite()
+        || !cy0_f.is_finite()
+        || !cy1_f.is_finite()
+        || cx0_f < min_i
+        || cx1_f > max_i
+        || cy0_f < min_i
+        || cy1_f > max_i
+    {
+        return Err(invalid(
+            "/chunk_size_m",
+            "chunk_size_m produces chunk coordinates outside i32 range",
+        )
+        .hint("increase chunk_size_m or shrink region"));
+    }
+    let nx_f = cx1_f - cx0_f + 1.0;
+    let ny_f = cy1_f - cy0_f + 1.0;
+    if nx_f <= 0.0 || ny_f <= 0.0 {
+        return Ok(Vec::new());
+    }
+    let max_chunks_f = MAX_PCG_CHUNKS as f64;
+    if nx_f > max_chunks_f || ny_f > max_chunks_f {
+        return Err(invalid(
+            "/chunk_size_m",
+            format!("chunk grid exceeds maximum of {MAX_PCG_CHUNKS} chunks"),
+        )
+        .hint("increase chunk_size_m or shrink region"));
+    }
+    let nx = nx_f as u64;
+    let ny = ny_f as u64;
+    let total = nx.checked_mul(ny).ok_or_else(|| {
+        invalid(
+            "/chunk_size_m",
+            format!("chunk grid count overflows u64 (limit {MAX_PCG_CHUNKS})"),
+        )
+    })?;
+    if total > MAX_PCG_CHUNKS {
+        return Err(invalid(
+            "/chunk_size_m",
+            format!("requested chunk grid has {total} chunks, exceeding limit {MAX_PCG_CHUNKS}"),
+        )
+        .hint("increase chunk_size_m or shrink region"));
+    }
+    let cx0 = cx0_f as i32;
+    let cx1 = cx1_f as i32;
+    let cy0 = cy0_f as i32;
+    let cy1 = cy1_f as i32;
+    let mut out = Vec::with_capacity(total as usize);
     for cy in cy0..=cy1 {
         for cx in cx0..=cx1 {
             out.push((cx, cy));
         }
     }
-    out
+    Ok(out)
 }
 
 fn rects_overlap(a: [f64; 4], b: [f64; 4]) -> bool {
@@ -333,7 +382,7 @@ fn generate_op(cx: &mut EditContext, input: GenerateInput) -> Result<GenerateOut
 
     // Determine whether we can incrementally reuse unchanged chunks from the previous generation.
     let eval_rect = region_clip.unwrap_or(surf_bounds);
-    let all_chunks = chunk_indices_covering(eval_rect, input.chunk_size_m);
+    let all_chunks = chunk_indices_covering(eval_rect, input.chunk_size_m)?;
 
     let mut reused_chunks_map: BTreeMap<String, PcgChunkRef> = BTreeMap::new();
     let mut chunks_to_eval: Vec<(i32, i32)> = Vec::new();
@@ -342,7 +391,8 @@ fn generate_op(cx: &mut EditContext, input: GenerateInput) -> Result<GenerateOut
     let can_incremental = region_clip.is_none()
         && source_kind == PcgSourceKind::Terrain
         && graph_doc.generated.as_ref().is_some_and(|g| {
-            g.source_kind == source_kind
+            g.region.is_none()
+                && g.source_kind == source_kind
                 && g.source_id == source_id
                 && g.seed == input.seed
                 && (g.chunk_size_m - input.chunk_size_m).abs() == 0.0
@@ -448,6 +498,7 @@ fn generate_op(cx: &mut EditContext, input: GenerateInput) -> Result<GenerateOut
         source_kind,
         source_id: source_id.clone(),
         seed: input.seed,
+        region: region_clip,
         chunk_size_m: input.chunk_size_m,
         respect_exclusions: input.respect_exclusions,
         graph_hash,

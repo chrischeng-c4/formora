@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const DEFAULT_INSTANCE_LIMIT: usize = 2_000_000;
 /// Default spatial chunk edge length in meters.
 pub const DEFAULT_CHUNK_SIZE_M: f64 = 64.0;
+/// Maximum number of spatial chunks evaluated in one `pcg.generate` call.
+pub const MAX_PCG_CHUNKS: u64 = 65_536;
 /// Maximum permitted worker threads for `pcg.generate`.
 pub const MAX_THREADS: usize = 32;
 /// Number of synchronous rounds for local priority MIS Poisson dart-throwing.
@@ -333,6 +335,9 @@ pub struct PcgGeneratedDoc {
     pub source_id: String,
     /// Seed used during generation.
     pub seed: u64,
+    /// Optional inclusive region clip used during generation (`None` for full surface).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<[f64; 4]>,
     /// Chunk size in meters.
     pub chunk_size_m: f64,
     /// Whether `scene.exclusion_shapes` were applied automatically.
@@ -442,6 +447,11 @@ pub fn validate(scene: &Scene) -> Result<()> {
             }
         }
         if let Some(gen_doc) = &graph.generated {
+            if let Some(r) = gen_doc.region {
+                if !r.iter().all(|v| v.is_finite()) || r[0] >= r[2] || r[1] >= r[3] {
+                    return fail(format!("pcg_graph {id}: invalid generation region"));
+                }
+            }
             if !gen_doc.chunk_size_m.is_finite() || gen_doc.chunk_size_m <= 0.0 {
                 return fail(format!("pcg_graph {id}: chunk_size_m must be positive"));
             }
