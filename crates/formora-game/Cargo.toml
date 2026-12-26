@@ -10,6 +10,7 @@ description = "Fixed-tick runtime, headless play and replay verification of Form
 [dependencies]
 formora-core.workspace = true
 formora-mesh.workspace = true
+formora-physics.workspace = true
 glam.workspace = true
 libm.workspace = true
 schemars.workspace = true

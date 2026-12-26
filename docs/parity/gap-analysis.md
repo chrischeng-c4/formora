@@ -31,12 +31,12 @@ A test keeps this table equal to the data.
 | 0.2 Modeling | 9 | 3 | 18 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 9 | 3 | 14 | 26 | 6 |
-| 0.5 Physics and effects | 7 | 3 | 17 | 27 | 5 |
+| 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 55 | 28 | 152 | 235 | 42 |
+| All | 57 | 26 | 152 | 235 | 42 |
 
 ## What works today
 
@@ -118,7 +118,7 @@ retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`,
 
 ### 0.5 Physics and effects
 
-Rigid bodies have no operation or scene data yet. Missing are cloth and soft bodies
+Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic capsule character controller, and articulated capsule ragdolls are implemented in `formora-physics` and `formora-game`. Missing are cloth and soft bodies
 (`cloth.simulation`, `cloth.pressure_wind`, `softbody.simulation`), particles (`particle.graph`,
 `particle.collision_events`, `particle.gpu`), smoke, liquid or fracture (`gas.smoke_fire`, `liquid.flip`,
 `fracture.voronoi`, `fracture.damage`), and caches (`sim.cache`, `sim.export`).

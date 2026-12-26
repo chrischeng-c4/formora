@@ -989,12 +989,13 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 8] = [
+const WARNINGS: [&str; 9] = [
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
     "mesh.not_closed",
     "mesh.selection_empty",
     "mesh.self_intersecting_polygon",
+    "ragdoll.short_bone_merged",
     "rig.weights_fallback",
     "usd.corner_colors_not_shaded",
     "usd.ignored",
@@ -2567,6 +2568,67 @@ fn rig_failures(table: &mut Table) {
     );
 }
 
+fn character_ragdoll_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "scene.create",
+        &json!({"id": "hero", "kind": "empty"}),
+        &[],
+        0,
+    );
+    table.run(
+        "character.invalid_capsule",
+        &ws,
+        "character.set",
+        &json!({"entity": "hero", "radius": 0.35, "height": 0.5}),
+    );
+    ws.call(
+        "character.set",
+        &json!({"entity": "hero", "radius": 0.35, "height": 1.8}),
+        &[],
+        0,
+    );
+    table.run(
+        "character.invalid_input",
+        &ws,
+        "character.simulate",
+        &json!({
+            "entity": "hero",
+            "frames": 5,
+            "inputs": [
+                {"frame": 2, "move": [1.0, 0.0], "speed": 1.0},
+                {"frame": 2, "move": [0.0, 1.0], "speed": 1.0}
+            ]
+        }),
+    );
+    table.run(
+        "ragdoll.skeleton_not_found",
+        &ws,
+        "ragdoll.create",
+        &json!({"rig": "missing_rig"}),
+    );
+    ws.call("rig.create", &json!({"rig": "r"}), &[], 0);
+    ws.call(
+        "rig.bone_set",
+        &json!({"rig": "r", "bone": "b", "head": [0.0, 0.0, 1.0], "tail": [0.0, 0.0, 1.4]}),
+        &[],
+        0,
+    );
+    ws.call("ragdoll.create", &json!({"rig": "r"}), &[], 0);
+    table.run(
+        "ragdoll.not_found",
+        &ws,
+        "ragdoll.configure",
+        &json!({"ragdoll": "missing", "bone": "b"}),
+    );
+    table.run(
+        "ragdoll.invalid_value",
+        &ws,
+        "ragdoll.configure",
+        &json!({"ragdoll": "r", "bone": "b", "swing_degrees": 181.0}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -2574,6 +2636,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     anim_failures(&mut table);
     shapekey_failures(&mut table);
     rig_failures(&mut table);
+    character_ragdoll_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

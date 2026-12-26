@@ -1,6 +1,7 @@
 //! Rigid bodies, colliders, joints, force fields and spatial queries. See `docs/physics.md`.
 
 mod broad;
+pub mod character;
 mod check;
 mod data;
 mod error;
