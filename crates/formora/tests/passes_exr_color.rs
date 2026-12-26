@@ -138,6 +138,7 @@ fn setup_three_object_project(dir: &Path) -> PathBuf {
             "id": "sun",
             "type": "directional",
             "irradiance": 3.0,
+            "direction": [0.2, 1.0, -0.3],
             "color": [1.0, 0.98, 0.95]
         })
         .to_string(),
@@ -772,4 +773,199 @@ fn error_codes_and_color_set_view() {
     ]);
     assert_eq!(code, 1);
     assert_eq!(doc["error"]["code"], "render.invalid_setting");
+}
+
+/// Regression test (#182): real-time EXR and view-transformed PNG must reflect physical lighting.
+#[test]
+fn regression_realtime_aovs_reflect_physical_lighting() {
+    let dir = TempDir::new("reg_lit");
+    let proj_dim = dir.path().join("dim.formora");
+    let proj_bright = dir.path().join("bright.formora");
+    for (proj, irr) in [(&proj_dim, 0.2), (&proj_bright, 8.0)] {
+        run_ok(&["project", "init", "--project", proj.to_str().unwrap()]);
+        run_ok(&[
+            "scene",
+            "create",
+            "--project",
+            proj.to_str().unwrap(),
+            "--input",
+            &json!({
+                "id": "cube",
+                "kind": "cube",
+                "transform": { "translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }
+            })
+            .to_string(),
+        ]);
+        run_ok(&[
+            "scene",
+            "create",
+            "--project",
+            proj.to_str().unwrap(),
+            "--input",
+            &json!({
+                "id": "main",
+                "kind": "camera",
+                "vertical_fov_degrees": 50.0,
+                "near": 0.1,
+                "far": 100.0,
+                "transform": { "translation": [0.0, -3.5, 0.0], "rotation": [std::f64::consts::FRAC_1_SQRT_2, 0.0, 0.0, std::f64::consts::FRAC_1_SQRT_2], "scale": [1.0, 1.0, 1.0] }
+            })
+            .to_string(),
+        ]);
+        run_ok(&[
+            "light",
+            "add",
+            "--project",
+            proj.to_str().unwrap(),
+            "--input",
+            &json!({
+                "id": "sun",
+                "type": "directional",
+                "irradiance": irr,
+                "direction": [0.0, 1.0, 0.0],
+                "color": [1.0, 1.0, 1.0]
+            })
+            .to_string(),
+        ]);
+        run_ok(&[
+            "color",
+            "set-view",
+            "--project",
+            proj.to_str().unwrap(),
+            "--transform",
+            "standard",
+            "--exposure",
+            "0.5",
+        ]);
+    }
+
+    let dim_exr = dir.path().join("dim.exr");
+    let bright_exr = dir.path().join("bright.exr");
+    let dim_png = dir.path().join("dim.png");
+    let bright_png = dir.path().join("bright.png");
+    for (proj, exr, png) in [
+        (&proj_dim, &dim_exr, &dim_png),
+        (&proj_bright, &bright_exr, &bright_png),
+    ] {
+        run_ok(&[
+            "render",
+            "image",
+            "--project",
+            proj.to_str().unwrap(),
+            "--view",
+            "camera:main",
+            "--engine",
+            "cpu",
+            "--width",
+            "32",
+            "--height",
+            "32",
+            "--passes",
+            "color",
+            "--output",
+            exr.to_str().unwrap(),
+        ]);
+        run_ok(&[
+            "render",
+            "image",
+            "--project",
+            proj.to_str().unwrap(),
+            "--view",
+            "camera:main",
+            "--engine",
+            "cpu",
+            "--width",
+            "32",
+            "--height",
+            "32",
+            "--passes",
+            "color",
+            "--output",
+            png.to_str().unwrap(),
+        ]);
+    }
+
+    let dim_ml = decode_multilayer_exr(&std::fs::read(&dim_exr).unwrap(), &dim_exr, "/a", MAX_IMAGE_PIXELS).unwrap();
+    let bright_ml = decode_multilayer_exr(&std::fs::read(&bright_exr).unwrap(), &bright_exr, "/b", MAX_IMAGE_PIXELS).unwrap();
+    let center = 16 * 32 + 16;
+    let dim_r = dim_ml.layers[0].channels.iter().find(|c| c.name == "R").unwrap().data[center];
+    let bright_r = bright_ml.layers[0].channels.iter().find(|c| c.name == "R").unwrap().data[center];
+    assert!(
+        bright_r > dim_r * 5.0,
+        "expected bright EXR center ({bright_r}) >> dim ({dim_r})"
+    );
+
+    let (_, _, dim_rgba) = decode_png_rgba8(&dim_png);
+    let (_, _, bright_rgba) = decode_png_rgba8(&bright_png);
+    assert!(
+        bright_rgba[center * 4] > dim_rgba[center * 4],
+        "expected bright PNG center ({}) > dim ({})",
+        bright_rgba[center * 4],
+        dim_rgba[center * 4]
+    );
+}
+
+/// Regression test (#182): --engine path single non-color pass to PNG must not output color pass.
+#[test]
+fn regression_path_single_pass_png_uses_requested_pass() {
+    let dir = TempDir::new("reg_pt_png");
+    let proj = setup_three_object_project(dir.path());
+    let color_png = dir.path().join("color.png");
+    let em_png = dir.path().join("emission.png");
+
+    for (pass, out) in [("color", &color_png), ("emission", &em_png)] {
+        run_ok(&[
+            "render",
+            "image",
+            "--project",
+            proj.to_str().unwrap(),
+            "--view",
+            "camera:main",
+            "--engine",
+            "path",
+            "--width",
+            "32",
+            "--height",
+            "32",
+            "--spp",
+            "1",
+            "--passes",
+            pass,
+            "--output",
+            out.to_str().unwrap(),
+        ]);
+    }
+
+    let (_, _, c_rgba) = decode_png_rgba8(&color_png);
+    let (_, _, e_rgba) = decode_png_rgba8(&em_png);
+    let max_c = c_rgba.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).max().unwrap_or(0);
+    let max_e = e_rgba.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).max().unwrap_or(0);
+    assert!(max_c > 0, "expected lit pixels in color.png");
+    assert_eq!(max_e, 0, "expected zero emission in emission.png for non-emissive cubes, got {max_e}");
+}
+
+/// Regression test (#182): duplicate --passes entries must be rejected with input.invalid.
+#[test]
+fn regression_duplicate_passes_rejected() {
+    let dir = TempDir::new("reg_dup");
+    let proj = setup_three_object_project(dir.path());
+    let (code, doc) = run_json(&[
+        "render",
+        "image",
+        "--project",
+        proj.to_str().unwrap(),
+        "--engine",
+        "cpu",
+        "--width",
+        "32",
+        "--height",
+        "32",
+        "--passes",
+        "color,color",
+        "--output",
+        dir.path().join("dup.exr").to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1);
+    assert_eq!(doc["error"]["code"], "input.invalid");
+    assert_eq!(doc["error"]["path"], "/passes");
 }
