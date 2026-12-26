@@ -692,3 +692,122 @@ fn epic7_step5_robot_course_save_at_300_resumes_to_identical_win_hash() {
         straight["result"]["final_state_sha256"]
     );
 }
+
+#[test]
+fn regression_multibyte_project_id_does_not_panic() {
+    let ws = Workspace::new();
+    let proj = ws.init_project("utf8_id.formora");
+    let p = proj.to_str().unwrap();
+    let save_path = ws.path("base.fsave");
+    let save = save_path.to_str().unwrap();
+    ws.json_ok(&[
+        "save",
+        "write",
+        "--project",
+        p,
+        "--at-tick",
+        "5",
+        "--seed",
+        "1",
+        "--output",
+        save,
+    ]);
+
+    let mut raw = fs::read(&save_path).unwrap();
+    let mut body: Value = serde_json::from_slice(&raw[HEADER_LEN..]).unwrap();
+    // 11 ASCII bytes + 2-byte UTF-8 char straddling byte index 12.
+    body["project_id"] = json!("aaaaaaaaaaaébbb");
+    let new_body = serde_json::to_vec(&body).unwrap();
+    raw.truncate(HEADER_LEN);
+    raw[12..20].copy_from_slice(&(new_body.len() as u64).to_le_bytes());
+    raw.extend_from_slice(&new_body);
+    recompute_frame_checksum(&mut raw);
+
+    let crafted_path = ws.path("utf8_id.fsave");
+    let crafted = crafted_path.to_str().unwrap();
+    fs::write(&crafted_path, &raw).unwrap();
+
+    ws.json_err(
+        &[
+            "play",
+            "run",
+            "--project",
+            p,
+            "--from-save",
+            crafted,
+            "--ticks",
+            "1",
+        ],
+        "save.project_mismatch",
+    );
+}
+
+#[test]
+fn regression_base_tick_after_save_tick_does_not_underflow() {
+    let ws = Workspace::new();
+    let proj = ws.init_project("base_tick.formora");
+    let p = proj.to_str().unwrap();
+    ws.json_ok(&[
+        "scene",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "crate",
+        "--kind",
+        "cube",
+    ]);
+    ws.json_ok(&[
+        "game",
+        "set-component",
+        "--project",
+        p,
+        "--entity",
+        "crate",
+        "--component",
+        "velocity",
+        "--value",
+        r#"{"linear":[1.0,0.0,0.0]}"#,
+    ]);
+    let save_path = ws.path("base.fsave");
+    let save = save_path.to_str().unwrap();
+    ws.json_ok(&[
+        "save",
+        "write",
+        "--project",
+        p,
+        "--at-tick",
+        "5",
+        "--seed",
+        "1",
+        "--output",
+        save,
+    ]);
+
+    let mut raw = fs::read(&save_path).unwrap();
+    let mut body: Value = serde_json::from_slice(&raw[HEADER_LEN..]).unwrap();
+    body["runtime"]["entities"]["crate"]["base_tick"] = json!(999);
+    let new_body = serde_json::to_vec(&body).unwrap();
+    raw.truncate(HEADER_LEN);
+    raw[12..20].copy_from_slice(&(new_body.len() as u64).to_le_bytes());
+    raw.extend_from_slice(&new_body);
+    recompute_frame_checksum(&mut raw);
+
+    let crafted_path = ws.path("bad_base_tick.fsave");
+    let crafted = crafted_path.to_str().unwrap();
+    fs::write(&crafted_path, &raw).unwrap();
+
+    ws.json_err(
+        &[
+            "play",
+            "run",
+            "--project",
+            p,
+            "--from-save",
+            crafted,
+            "--ticks",
+            "5",
+        ],
+        "save.checksum_mismatch",
+    );
+}
