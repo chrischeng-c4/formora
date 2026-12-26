@@ -118,7 +118,7 @@ retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`,
 
 ### 0.5 Physics and effects
 
-Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic capsule character controller (`character.controller`), and articulated capsule ragdolls (`character.ragdoll`) are implemented in `formora-physics` and `formora-game`. Missing are cloth and soft bodies
+Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic capsule character controller, and articulated capsule ragdolls are implemented in `formora-physics` and `formora-game`. Missing are cloth and soft bodies
 (`cloth.simulation`, `cloth.pressure_wind`, `softbody.simulation`), particles (`particle.graph`,
 `particle.collision_events`, `particle.gpu`), smoke, liquid or fracture (`gas.smoke_fire`, `liquid.flip`,
 `fracture.voronoi`, `fracture.damage`), and caches (`sim.cache`, `sim.export`).
