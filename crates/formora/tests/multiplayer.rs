@@ -767,3 +767,43 @@ fn wait_for_ready_addr(path: &Path, timeout: Duration) -> String {
     }
     panic!("timed out waiting for ready file {}", path.display());
 }
+
+#[test]
+fn replicated_entity_delete_is_blocked_and_rename_updates_net_config() {
+    let dir = TempDir::new("refs");
+    let proj = init_two_player_project(&dir, "refs.formora");
+    let (code, body) = ops_run(
+        "net.configure",
+        &proj,
+        &json!({"replicated_entities": ["p0", "p1"]}),
+    );
+    assert_eq!(code, 0, "{body}");
+
+    // Deleting a referenced entity must return scene.in_use with referenced_by including net_config.
+    let (del_code, del_body) = ops_run("scene.delete", &proj, &json!({"id": "p0"}));
+    assert_eq!(del_code, 1, "expected delete blocked: {del_body}");
+    assert_eq!(
+        del_body["error"]["code"], "scene.in_use",
+        "expected scene.in_use: {del_body}"
+    );
+    let refs = del_body["error"]["details"]["referenced_by"]
+        .as_array()
+        .expect("referenced_by array");
+    assert!(
+        refs.iter().any(|r| r.as_str() == Some("net_config")),
+        "expected net_config in referenced_by: {del_body}"
+    );
+
+    // Renaming a referenced entity must update game.net.replicated_entities cleanly.
+    let (ren_code, ren_body) = ops_run("scene.rename", &proj, &json!({"id": "p0", "to": "hero"}));
+    assert_eq!(ren_code, 0, "expected rename to succeed: {ren_body}");
+
+    let (sim_code, sim_body) = ops_run(
+        "net.simulate",
+        &proj,
+        &json!({"clients": 2, "ticks": 30, "seed": 1}),
+    );
+    assert_eq!(sim_code, 0, "net.simulate after rename failed: {sim_body}");
+    assert_eq!(sim_body["result"]["passed"], true);
+    assert!(sim_body["result"]["server_entity_positions"]["hero"].is_array());
+}
