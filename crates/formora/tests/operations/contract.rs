@@ -989,12 +989,13 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 7] = [
+const WARNINGS: [&str; 8] = [
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
     "mesh.not_closed",
     "mesh.selection_empty",
     "mesh.self_intersecting_polygon",
+    "rig.weights_fallback",
     "usd.corner_colors_not_shaded",
     "usd.ignored",
 ];
@@ -2382,12 +2383,197 @@ fn io_failures(table: &mut Table) {
     );
 }
 
+fn rig_failures(table: &mut Table) {
+    let room = Workspace::room();
+    let step = |operation: &str, input: Value| json!({"operation": operation, "input": input});
+    let tpl = step(
+        "rig.template",
+        json!({"kind": "biped", "rig": "hero", "mesh": "body", "height": 1.8}),
+    );
+    let bind_dq = step(
+        "rig.bind",
+        json!({"rig": "hero", "mesh": "body", "method": "dual_quaternion"}),
+    );
+    let tri = json!({
+        "vertices": {
+            "v0": [0.0, 0.0, 0.0],
+            "v1": [1.0, 0.0, 0.0],
+            "v2": [0.0, 1.0, 0.0]
+        },
+        "triangles": {
+            "t0": {
+                "vertices": ["v0", "v1", "v2"],
+                "uv_layers": {},
+                "corner_normals": null,
+                "material_slot": null
+            }
+        },
+        "material_slots": []
+    });
+    let quad = json!({
+        "vertices": {
+            "v0": [0.0, 0.0, 0.0],
+            "v1": [1.0, 0.0, 0.0],
+            "v2": [1.0, 1.0, 0.0],
+            "v3": [0.0, 1.0, 0.0]
+        },
+        "triangles": {
+            "t0": {
+                "vertices": ["v0", "v1", "v2"],
+                "uv_layers": {},
+                "corner_normals": null,
+                "material_slot": null
+            },
+            "t1": {
+                "vertices": ["v0", "v2", "v3"],
+                "uv_layers": {},
+                "corner_normals": null,
+                "material_slot": null
+            }
+        },
+        "material_slots": []
+    });
+    for (code, steps) in [
+        (
+            "rig.exists",
+            vec![
+                step("rig.create", json!({"rig": "hero"})),
+                step("rig.create", json!({"rig": "hero"})),
+            ],
+        ),
+        (
+            "rig.not_found",
+            vec![step("rig.query", json!({"rig": "missing"}))],
+        ),
+        (
+            "rig.bone_not_found",
+            vec![
+                tpl.clone(),
+                step("rig.bone_remove", json!({"rig": "hero", "bone": "nope"})),
+            ],
+        ),
+        (
+            "rig.bone_zero_length",
+            vec![
+                step("rig.create", json!({"rig": "hero"})),
+                step(
+                    "rig.bone_set",
+                    json!({"rig": "hero", "bone": "z", "head": [0.0, 0.0, 0.0], "tail": [0.0, 0.0, 0.0]}),
+                ),
+            ],
+        ),
+        (
+            "rig.parent_cycle",
+            vec![
+                step("rig.create", json!({"rig": "hero"})),
+                step(
+                    "rig.bone_set",
+                    json!({"rig": "hero", "bone": "a", "head": [0.0, 0.0, 0.0], "tail": [0.0, 0.0, 1.0]}),
+                ),
+                step(
+                    "rig.bone_set",
+                    json!({"rig": "hero", "bone": "b", "parent": "a", "head": [0.0, 0.0, 1.0], "tail": [0.0, 0.0, 2.0]}),
+                ),
+                step(
+                    "rig.bone_set",
+                    json!({"rig": "hero", "bone": "a", "parent": "b", "head": [0.0, 0.0, 0.0], "tail": [0.0, 0.0, 1.0]}),
+                ),
+            ],
+        ),
+        (
+            "rig.invalid_value",
+            vec![
+                tpl.clone(),
+                step(
+                    "rig.weights_auto",
+                    json!({"mesh": "body", "rig": "hero", "max_influences": 9}),
+                ),
+            ],
+        ),
+        (
+            "rig.scale_unsupported",
+            vec![
+                tpl.clone(),
+                bind_dq,
+                step(
+                    "rig.pose_set",
+                    json!({"rig": "hero", "bones": {"hips": {"scale": [2.0, 1.0, 1.0]}}}),
+                ),
+                step(
+                    "rig.query",
+                    json!({"rig": "hero", "mesh": "body", "select": "vertices"}),
+                ),
+            ],
+        ),
+        (
+            "rig.binding_stale",
+            vec![
+                step("mesh.set_asset", json!({"mesh": "m", "asset": tri})),
+                step("rig.create", json!({"rig": "hero"})),
+                step(
+                    "rig.bone_set",
+                    json!({"rig": "hero", "bone": "b", "head": [0.0, 0.0, 0.0], "tail": [0.0, 0.0, 1.0]}),
+                ),
+                step("rig.bind", json!({"rig": "hero", "mesh": "m"})),
+                step("mesh.set_asset", json!({"mesh": "m", "asset": quad})),
+                step(
+                    "rig.query",
+                    json!({"rig": "hero", "mesh": "m", "select": "vertices"}),
+                ),
+            ],
+        ),
+    ] {
+        table.run(code, &room, "batch.run", &json!({"operations": steps}));
+    }
+
+    // Seed 1024 bones across two batches (batch.run limit is 1000) to test rig.limit_exceeded.
+    let big = Workspace::room();
+    let mut b1 = vec![step("rig.create", json!({"rig": "big"}))];
+    for i in 0..512 {
+        b1.push(step(
+            "rig.bone_set",
+            json!({
+                "rig": "big",
+                "bone": format!("b{i:04}"),
+                "head": [0.0, 0.0, 0.0],
+                "tail": [0.0, 0.0, 1.0]
+            }),
+        ));
+    }
+    let mut b2 = Vec::with_capacity(512);
+    for i in 512..1024 {
+        b2.push(step(
+            "rig.bone_set",
+            json!({
+                "rig": "big",
+                "bone": format!("b{i:04}"),
+                "head": [0.0, 0.0, 0.0],
+                "tail": [0.0, 0.0, 1.0]
+            }),
+        ));
+    }
+    big.call("batch.run", &json!({"operations": b1}), &[], 0);
+    big.call("batch.run", &json!({"operations": b2}), &[], 0);
+    table.run(
+        "rig.limit_exceeded",
+        &big,
+        "rig.bone_set",
+        &json!({
+            "rig": "big",
+            "bone": "overflow",
+            "head": [0.0, 0.0, 0.0],
+            "tail": [0.0, 0.0, 1.0]
+        }),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
     scene_failures(&mut table);
     anim_failures(&mut table);
     shapekey_failures(&mut table);
+    rig_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

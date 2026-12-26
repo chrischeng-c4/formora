@@ -1,7 +1,7 @@
 //! Animation authoring model: actions, channels, keyframes, drivers and property targets.
 //! See `docs/animation.md`.
 use crate::error::{Code, Error, quoted};
-use crate::scene::{self, EntityKind, Scene, fail, valid_id};
+use crate::scene::{self, EntityKind, Scene, fail, valid_id, valid_vertex_group_id};
 use crate::transforms::{EulerOrder, RotationAngles, RotationMode, TransformRotation};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -124,20 +124,75 @@ pub enum AnimRotationMode {
 /// Parsed numeric property target pointer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PropertyTarget {
-    EntityTranslation { id: String, axis: usize },
-    EntityScale { id: String, axis: usize },
-    EntityRotationQuat { id: String, component: usize },
-    EntityRotationEulerDegrees { id: String, axis: usize },
-    LightIntensity { id: String },
-    LightColor { id: String, axis: usize },
-    CameraFovYRadians { id: String },
-    CameraOrthographicScale { id: String },
-    CameraNear { id: String },
-    CameraFar { id: String },
-    MaterialBaseColor { id: String, component: usize },
-    MaterialRoughness { id: String },
-    MaterialMetallic { id: String },
-    ShapeKeyValue { mesh: String, key: String },
+    EntityTranslation {
+        id: String,
+        axis: usize,
+    },
+    EntityScale {
+        id: String,
+        axis: usize,
+    },
+    EntityRotationQuat {
+        id: String,
+        component: usize,
+    },
+    EntityRotationEulerDegrees {
+        id: String,
+        axis: usize,
+    },
+    LightIntensity {
+        id: String,
+    },
+    LightColor {
+        id: String,
+        axis: usize,
+    },
+    CameraFovYRadians {
+        id: String,
+    },
+    CameraOrthographicScale {
+        id: String,
+    },
+    CameraNear {
+        id: String,
+    },
+    CameraFar {
+        id: String,
+    },
+    MaterialBaseColor {
+        id: String,
+        component: usize,
+    },
+    MaterialRoughness {
+        id: String,
+    },
+    MaterialMetallic {
+        id: String,
+    },
+    ShapeKeyValue {
+        mesh: String,
+        key: String,
+    },
+    RigBoneTranslation {
+        rig: String,
+        bone: String,
+        axis: usize,
+    },
+    RigBoneScale {
+        rig: String,
+        bone: String,
+        axis: usize,
+    },
+    RigBoneRotationQuat {
+        rig: String,
+        bone: String,
+        component: usize,
+    },
+    RigBoneRotationEulerDegrees {
+        rig: String,
+        bone: String,
+        axis: usize,
+    },
 }
 
 fn parse_index(segment: &str, len: usize) -> Option<usize> {
@@ -216,6 +271,42 @@ pub fn parse_target(pointer: &str) -> Option<PropertyTarget> {
                 key: (*key).to_owned(),
             })
         }
+        ["rigs", rig, "bones", bone, "translation", axis]
+            if valid_id(rig) && valid_vertex_group_id(bone) =>
+        {
+            Some(PropertyTarget::RigBoneTranslation {
+                rig: (*rig).to_owned(),
+                bone: (*bone).to_owned(),
+                axis: parse_index(axis, 3)?,
+            })
+        }
+        ["rigs", rig, "bones", bone, "scale", axis]
+            if valid_id(rig) && valid_vertex_group_id(bone) =>
+        {
+            Some(PropertyTarget::RigBoneScale {
+                rig: (*rig).to_owned(),
+                bone: (*bone).to_owned(),
+                axis: parse_index(axis, 3)?,
+            })
+        }
+        ["rigs", rig, "bones", bone, "rotation", comp]
+            if valid_id(rig) && valid_vertex_group_id(bone) =>
+        {
+            Some(PropertyTarget::RigBoneRotationQuat {
+                rig: (*rig).to_owned(),
+                bone: (*bone).to_owned(),
+                component: parse_index(comp, 4)?,
+            })
+        }
+        ["rigs", rig, "bones", bone, "rotation_euler_degrees", axis]
+            if valid_id(rig) && valid_vertex_group_id(bone) =>
+        {
+            Some(PropertyTarget::RigBoneRotationEulerDegrees {
+                rig: (*rig).to_owned(),
+                bone: (*bone).to_owned(),
+                axis: parse_index(axis, 3)?,
+            })
+        }
         _ => None,
     }
 }
@@ -244,6 +335,20 @@ impl PropertyTarget {
             Self::MaterialRoughness { id } => format!("/materials/{id}/roughness"),
             Self::MaterialMetallic { id } => format!("/materials/{id}/metallic"),
             Self::ShapeKeyValue { mesh, key } => format!("/shape_keys/{mesh}/keys/{key}/value"),
+            Self::RigBoneTranslation { rig, bone, axis } => {
+                format!("/rigs/{rig}/bones/{bone}/translation/{axis}")
+            }
+            Self::RigBoneScale { rig, bone, axis } => {
+                format!("/rigs/{rig}/bones/{bone}/scale/{axis}")
+            }
+            Self::RigBoneRotationQuat {
+                rig,
+                bone,
+                component,
+            } => format!("/rigs/{rig}/bones/{bone}/rotation/{component}"),
+            Self::RigBoneRotationEulerDegrees { rig, bone, axis } => {
+                format!("/rigs/{rig}/bones/{bone}/rotation_euler_degrees/{axis}")
+            }
         }
     }
 
@@ -262,7 +367,11 @@ impl PropertyTarget {
             Self::MaterialBaseColor { .. }
             | Self::MaterialRoughness { .. }
             | Self::MaterialMetallic { .. }
-            | Self::ShapeKeyValue { .. } => None,
+            | Self::ShapeKeyValue { .. }
+            | Self::RigBoneTranslation { .. }
+            | Self::RigBoneScale { .. }
+            | Self::RigBoneRotationQuat { .. }
+            | Self::RigBoneRotationEulerDegrees { .. } => None,
         }
     }
 
@@ -278,6 +387,18 @@ impl PropertyTarget {
     pub fn mesh_id(&self) -> Option<&str> {
         match self {
             Self::ShapeKeyValue { mesh, .. } => Some(mesh),
+            _ => None,
+        }
+    }
+
+    pub fn rig_bone_rotation_mode(&self) -> Option<(&str, &str, AnimRotationMode)> {
+        match self {
+            Self::RigBoneRotationQuat { rig, bone, .. } => {
+                Some((rig, bone, AnimRotationMode::Quaternion))
+            }
+            Self::RigBoneRotationEulerDegrees { rig, bone, .. } => {
+                Some((rig, bone, AnimRotationMode::EulerDegrees))
+            }
             _ => None,
         }
     }
@@ -473,6 +594,61 @@ pub fn read_target_value(scene: &Scene, path: &str, target: &PropertyTarget) -> 
             .and_then(|m| m.keys.get(key))
             .map(|k| k.value)
             .ok_or_else(|| target_not_found(path, &ptr, "shape key does not exist")),
+        PropertyTarget::RigBoneTranslation { rig, bone, axis } => {
+            let rig_data = scene
+                .rigs
+                .get(rig)
+                .ok_or_else(|| target_not_found(path, &ptr, "rig does not exist"))?;
+            if !rig_data.bones.contains_key(bone) {
+                return Err(target_not_found(path, &ptr, "bone does not exist"));
+            }
+            Ok(rig_data
+                .pose
+                .get(bone)
+                .map_or(0.0, |p| p.translation[*axis]))
+        }
+        PropertyTarget::RigBoneScale { rig, bone, axis } => {
+            let rig_data = scene
+                .rigs
+                .get(rig)
+                .ok_or_else(|| target_not_found(path, &ptr, "rig does not exist"))?;
+            if !rig_data.bones.contains_key(bone) {
+                return Err(target_not_found(path, &ptr, "bone does not exist"));
+            }
+            Ok(rig_data.pose.get(bone).map_or(1.0, |p| p.scale[*axis]))
+        }
+        PropertyTarget::RigBoneRotationQuat {
+            rig,
+            bone,
+            component,
+        } => {
+            let rig_data = scene
+                .rigs
+                .get(rig)
+                .ok_or_else(|| target_not_found(path, &ptr, "rig does not exist"))?;
+            if !rig_data.bones.contains_key(bone) {
+                return Err(target_not_found(path, &ptr, "bone does not exist"));
+            }
+            let rot = rig_data
+                .pose
+                .get(bone)
+                .map_or([0.0, 0.0, 0.0, 1.0], |p| p.rotation);
+            Ok(rot[*component])
+        }
+        PropertyTarget::RigBoneRotationEulerDegrees { rig, bone, axis } => {
+            let rig_data = scene
+                .rigs
+                .get(rig)
+                .ok_or_else(|| target_not_found(path, &ptr, "rig does not exist"))?;
+            if !rig_data.bones.contains_key(bone) {
+                return Err(target_not_found(path, &ptr, "bone does not exist"));
+            }
+            let rot = rig_data
+                .pose
+                .get(bone)
+                .map_or([0.0, 0.0, 0.0, 1.0], |p| p.rotation);
+            Ok(crate::motion::quat_to_euler_degrees(rot)[*axis])
+        }
     }
 }
 
@@ -483,6 +659,26 @@ pub fn check_rotation_mode_conflict<'a>(
     candidate: &PropertyTarget,
     path: &str,
 ) -> Result<(), Error> {
+    if let Some((rig, bone, mode)) = candidate.rig_bone_rotation_mode() {
+        for existing in existing_targets {
+            if let Some(parsed) = parse_target(existing) {
+                if let Some((other_rig, other_bone, other_mode)) = parsed.rig_bone_rotation_mode() {
+                    if other_rig == rig && other_bone == bone && other_mode != mode {
+                        let message = format!(
+                            "action {} mixes rotation and rotation_euler_degrees on bone {}/{}",
+                            quoted(action_id),
+                            quoted(rig),
+                            quoted(bone)
+                        );
+                        return Err(Error::new(Code::AnimRotationModeConflict, path, message).hint(
+                            "use only rotation or only rotation_euler_degrees for a bone in an action",
+                        ));
+                    }
+                }
+            }
+        }
+        return Ok(());
+    }
     let Some((entity_id, mode)) = candidate.rotation_mode() else {
         return Ok(());
     };
@@ -530,6 +726,7 @@ pub(crate) fn validate(scene: &Scene) -> scene::Result<()> {
             ));
         }
         let mut modes: BTreeMap<String, AnimRotationMode> = BTreeMap::new();
+        let mut bone_modes: BTreeMap<(String, String), AnimRotationMode> = BTreeMap::new();
         for (target_ptr, channel) in &action.channels {
             let target = resolve_target(scene, "", target_ptr)?;
             if target.pointer() != *target_ptr {
@@ -542,6 +739,17 @@ pub(crate) fn validate(scene: &Scene) -> scene::Result<()> {
                     if prev != mode {
                         return fail(format!(
                             "action {action_id}: mixes rotation and rotation_euler_degrees on {entity_id}"
+                        ));
+                    }
+                }
+            }
+            if let Some((rig_id, bone_name, mode)) = target.rig_bone_rotation_mode() {
+                if let Some(prev) =
+                    bone_modes.insert((rig_id.to_owned(), bone_name.to_owned()), mode)
+                {
+                    if prev != mode {
+                        return fail(format!(
+                            "action {action_id}: mixes rotation and rotation_euler_degrees on bone {rig_id}/{bone_name}"
                         ));
                     }
                 }
@@ -1076,6 +1284,104 @@ mod tests {
             remap_pointer("/bad", &BTreeMap::new(), TargetKind::Entity),
             "/bad"
         );
+
+        // Rig bone targets, rotation mode conflicts, and read_target_value.
+        scene.rigs.insert(
+            "hero".into(),
+            crate::motion::RigData {
+                bones: BTreeMap::from([(
+                    "shin.L".into(),
+                    crate::motion::Bone {
+                        parent: None,
+                        head: [0.0, 0.0, 0.0],
+                        tail: [0.0, 0.0, 0.5],
+                        roll: 0.0,
+                    },
+                )]),
+                pose: BTreeMap::new(),
+            },
+        );
+        for (ptr, expected) in [
+            ("/rigs/hero/bones/shin.L/translation/1", 0.0),
+            ("/rigs/hero/bones/shin.L/scale/2", 1.0),
+            ("/rigs/hero/bones/shin.L/rotation/3", 1.0),
+            ("/rigs/hero/bones/shin.L/rotation_euler_degrees/0", 0.0),
+        ] {
+            let t = resolve_target(&scene, "", ptr).unwrap();
+            assert_eq!(t.pointer(), ptr);
+            assert!((read_target_value(&scene, "", &t).unwrap() - expected).abs() < 1e-12);
+        }
+        let euler = parse_target("/rigs/hero/bones/shin.L/rotation_euler_degrees/0").unwrap();
+        assert_eq!(
+            check_rotation_mode_conflict(
+                "walk",
+                ["/rigs/hero/bones/shin.L/rotation/3"],
+                &euler,
+                "/target"
+            )
+            .unwrap_err()
+            .code,
+            Code::AnimRotationModeConflict
+        );
+        assert_eq!(
+            resolve_target(&scene, "", "/rigs/hero/bones/missing/translation/0")
+                .unwrap_err()
+                .code,
+            Code::AnimTargetNotFound
+        );
+        for missing_ptr in [
+            "/rigs/hero/bones/missing/scale/0",
+            "/rigs/hero/bones/missing/rotation/3",
+            "/rigs/hero/bones/missing/rotation_euler_degrees/0",
+        ] {
+            assert_eq!(
+                resolve_target(&scene, "", missing_ptr).unwrap_err().code,
+                Code::AnimTargetNotFound
+            );
+        }
+        assert_eq!(
+            resolve_target(&scene, "", "/rigs/missing/bones/shin.L/scale/0")
+                .unwrap_err()
+                .code,
+            Code::AnimTargetNotFound
+        );
+        let ent = parse_target("/entities/e1/translation/0").unwrap();
+        assert_eq!(ent.with_mesh_id("other"), ent);
+        assert!(ent.rig_bone_rotation_mode().is_none());
+
+        // Validate rejects mixed quaternion/Euler rotation modes on the same rig bone.
+        let mut mixed_bone = scene.clone();
+        mixed_bone.actions.insert(
+            "mixed_bone".into(),
+            Action {
+                fps: 30.0,
+                start: 0.0,
+                end: 1.0,
+                loop_playback: false,
+                channels: BTreeMap::from([
+                    (
+                        "/rigs/hero/bones/shin.L/rotation/3".into(),
+                        Channel::default(),
+                    ),
+                    (
+                        "/rigs/hero/bones/shin.L/rotation_euler_degrees/0".into(),
+                        Channel::default(),
+                    ),
+                ]),
+            },
+        );
+        assert!(validate(&mixed_bone).is_err());
+
+        // Validate rejects non-canonical driver target and variable target.
+        let mut bad_drv = scene.clone();
+        bad_drv.drivers.insert(
+            "/entities/e1/translation/0".into(),
+            Driver {
+                expression: "1.0".into(),
+                variables: BTreeMap::from([("v".into(), "/bad".into())]),
+            },
+        );
+        assert!(validate(&bad_drv).is_err());
 
         // Duplicate entity targets.
         scene

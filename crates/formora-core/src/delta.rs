@@ -6,6 +6,7 @@ use crate::anim::{Action, Driver};
 use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::mesh::MeshHandle;
+use crate::motion::{RigData, SkinBinding};
 use crate::physics::{PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint};
 use crate::project::history::{self, Change, Key};
 use crate::scene::{
@@ -40,8 +41,11 @@ pub(crate) struct SceneDelta {
     pub drivers: BTreeSet<String>,
     pub shape_keys: BTreeSet<String>,
     pub images: BTreeSet<String>,
+    pub rigs: BTreeSet<String>,
+    pub skin_bindings: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
+    pub previous_time_seconds: bool,
     pub active_camera: bool,
     pub object_context: bool,
     pub render_settings: bool,
@@ -119,9 +123,12 @@ pub(crate) struct SceneUndo {
     pub drivers: BTreeMap<String, Option<Driver>>,
     pub shape_keys: BTreeMap<String, Option<MeshShapeKeys>>,
     pub images: BTreeMap<String, Option<ImageAsset>>,
+    pub rigs: BTreeMap<String, Option<RigData>>,
+    pub skin_bindings: BTreeMap<String, Option<SkinBinding>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
+    pub previous_time_seconds: Option<Option<f64>>,
     pub active_camera: Option<Option<String>>,
     pub authoring_context: Option<Option<Value>>,
     pub object_context: Option<Option<Value>>,
@@ -138,6 +145,8 @@ pub(crate) struct SceneUndo {
     pub was_empty_drivers: Option<bool>,
     pub was_empty_shape_keys: Option<bool>,
     pub was_empty_images: Option<bool>,
+    pub was_empty_rigs: Option<bool>,
+    pub was_empty_skin_bindings: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -219,6 +228,12 @@ impl SceneUndo {
         record_map_key!(self, scene, shape_keys, was_empty_shape_keys, mesh_id);
         self.delta.shape_keys.insert(mesh_id.to_owned());
         self.step_delta.shape_keys.insert(mesh_id.to_owned());
+    }
+
+    pub fn record_skin_binding(&mut self, scene: &Scene, mesh_id: &str) {
+        record_map_key!(self, scene, skin_bindings, was_empty_skin_bindings, mesh_id);
+        self.delta.skin_bindings.insert(mesh_id.to_owned());
+        self.step_delta.skin_bindings.insert(mesh_id.to_owned());
     }
 
     #[cfg(test)]
@@ -340,6 +355,8 @@ impl SceneUndo {
         restore_map(&mut scene.drivers, &self.drivers);
         restore_map(&mut scene.shape_keys, &self.shape_keys);
         restore_map(&mut scene.images, &self.images);
+        restore_map(&mut scene.rigs, &self.rigs);
+        restore_map(&mut scene.skin_bindings, &self.skin_bindings);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -352,6 +369,9 @@ impl SceneUndo {
         }
         if let Some(t) = self.time_seconds {
             scene.time_seconds = t;
+        }
+        if let Some(pt) = self.previous_time_seconds {
+            scene.previous_time_seconds = pt;
         }
         if let Some(cam) = &self.active_camera {
             scene.active_camera = cam.clone();
@@ -394,6 +414,13 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     if delta.time_seconds && (!scene.time_seconds.is_finite() || scene.time_seconds < 0.0) {
         return fail("scene time must be finite and nonnegative");
     }
+    if delta.previous_time_seconds {
+        if let Some(prev) = scene.previous_time_seconds {
+            if !prev.is_finite() || prev < 0.0 {
+                return fail("previous_time_seconds must be finite and nonnegative");
+            }
+        }
+    }
     if delta.render_settings {
         if let Some(settings) = &scene.render_settings {
             settings.validate()?;
@@ -434,10 +461,25 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
                 "shape_keys refers to missing mesh asset: {mesh_id}"
             ));
         }
+        if scene.skin_bindings.contains_key(mesh_id) {
+            return fail(format!(
+                "skin_bindings refers to missing mesh asset: {mesh_id}"
+            ));
+        }
     }
     for mesh_id in &delta.shape_keys {
         if let Some(mesh_keys) = scene.shape_keys.get(mesh_id) {
             crate::shapekey::validate_entry(scene, mesh_id, mesh_keys)?;
+        }
+    }
+    for rig_id in &delta.rigs {
+        if let Some(rig_data) = scene.rigs.get(rig_id) {
+            crate::motion::validate_rig(rig_id, rig_data)?;
+        }
+    }
+    for mesh_id in &delta.skin_bindings {
+        if let Some(binding) = scene.skin_bindings.get(mesh_id) {
+            crate::motion::validate_binding(scene, mesh_id, binding)?;
         }
     }
     for id in &delta.images {
@@ -676,6 +718,7 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         || !delta.materials_removed.is_empty()
         || !delta.mesh_assets_removed.is_empty()
         || !delta.shape_keys.is_empty()
+        || !delta.rigs.is_empty()
         || !delta.actions.is_empty()
         || !delta.drivers.is_empty()
     {
@@ -1023,11 +1066,36 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changed_fields.push("render_settings");
         }
     }
+    if let Some(ref old_pt) = undo.previous_time_seconds {
+        let old_val = old_pt.map(|v| to_sorted_value(&v));
+        let new_val = after.previous_time_seconds.map(|v| to_sorted_value(&v));
+        let dummy_before = old_val
+            .map(|v| json!({ "previous_time_seconds": v }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|v| json!({ "previous_time_seconds": v }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("previous_time_seconds") {
+            changes.insert("previous_time_seconds".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("previous_time_seconds");
+        }
+    }
+    diff_map!("rigs", rigs, true, undo.was_empty_rigs, to_sorted_value);
     diff_map!(
         "shape_keys",
         shape_keys,
         true,
         undo.was_empty_shape_keys,
+        to_sorted_value
+    );
+    diff_map!(
+        "skin_bindings",
+        skin_bindings,
+        true,
+        undo.was_empty_skin_bindings,
         to_sorted_value
     );
     if let Some(old_t) = undo.time_seconds {
@@ -1647,12 +1715,55 @@ mod tests {
         assert!(validate(&s, &d2).is_err());
 
         // Full fallback path.
-        let mut s = Scene::default();
+        let s = Scene::default();
         let d = SceneDelta {
             full: true,
             ..SceneDelta::default()
         };
         assert!(validate(&s, &d).is_ok());
+
+        // Rig, skin_binding, and previous_time_seconds delta tracking/validation/rollback.
+        let mut s = Scene::default();
+        s.mesh_assets.insert(
+            "body".into(),
+            MeshHandle::from(crate::mesh::MeshAsset::default()),
+        );
+        let mut u = SceneUndo::default();
+        u.record_skin_binding(&s, "body");
+        u.previous_time_seconds = Some(None);
+        u.delta.previous_time_seconds = true;
+        s.rigs.insert("hero".into(), RigData::default());
+        u.delta.rigs.insert("hero".into());
+        s.previous_time_seconds = Some(0.5);
+        s.skin_bindings.insert(
+            "body".into(),
+            SkinBinding {
+                rig: "hero".into(),
+                method: crate::motion::SkinMethod::Linear,
+                vertex_count: 0,
+                topology_sha256: "0".repeat(64),
+                inverse_bind: BTreeMap::new(),
+            },
+        );
+        assert!(validate(&s, &u.delta).is_ok());
+        let patch = build_patch(&u, &s);
+        assert!(patch.changes.get("skin_bindings").is_some());
+        assert!(
+            patch
+                .changes
+                .pointer("/fields/changed")
+                .and_then(|v| v.as_array())
+                .is_some_and(|arr| arr.iter().any(|x| x == "previous_time_seconds"))
+        );
+        let mut bad_prev = s.clone();
+        bad_prev.previous_time_seconds = Some(-1.0);
+        assert!(validate(&bad_prev, &u.delta).is_err());
+        let mut rm_d = SceneDelta::default();
+        rm_d.remove_mesh_asset("body");
+        assert!(validate(&s, &rm_d).is_err());
+        u.rollback(&mut s);
+        assert!(s.skin_bindings.is_empty());
+        assert!(s.previous_time_seconds.is_none());
 
         // Shape keys add, validate, remove, and missing mesh check.
         let mesh = sample_mesh();

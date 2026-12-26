@@ -5,6 +5,7 @@ use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::json::pointer;
 use crate::mesh::{MeshAsset, MeshHandle};
+use crate::motion::{RigData, SkinBinding};
 use crate::operation;
 use crate::physics::{PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint};
 use crate::shapekey::MeshShapeKeys;
@@ -340,6 +341,23 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub images: BTreeMap<String, ImageAsset>,
+    /// Optional previous sample time (seconds) for motion-vector evaluation. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_time_seconds: Option<f64>,
+    /// Authored skeletal rigs and current FK poses keyed by rig ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub rigs: BTreeMap<String, RigData>,
+    /// Skin bindings keyed by mesh asset ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub skin_bindings: BTreeMap<String, SkinBinding>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -419,6 +437,9 @@ impl Default for Scene {
             drivers: BTreeMap::new(),
             shape_keys: BTreeMap::new(),
             images: BTreeMap::new(),
+            previous_time_seconds: None,
+            rigs: BTreeMap::new(),
+            skin_bindings: BTreeMap::new(),
         }
     }
 }
@@ -472,6 +493,27 @@ pub(crate) fn valid_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+}
+
+/// Accepts canonical vertex group / bone names: 1..=128 ASCII bytes of `A-Z a-z 0-9 _ - .`
+/// (excluding `.` and `..`), allowing side suffixes like `foot.L` and `thigh.R`.
+pub fn valid_vertex_group_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id != "."
+        && id != ".."
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_' || c == b'.')
+}
+
+/// Validates a vertex group or bone name, returning `input.invalid` on mismatch.
+pub fn check_vertex_group_id(path: &str, id: &str) -> operation::Result<()> {
+    if valid_vertex_group_id(id) {
+        return Ok(());
+    }
+    let message = format!("{} is not a valid vertex group or bone name", quoted(id));
+    Err(Error::new(Code::InputInvalid, path, message).hint("use 1 to 128 of A-Z a-z 0-9 _ - ."))
 }
 
 /// Accepts the ID of something new. `path` is the field of the input that has it.
@@ -588,6 +630,11 @@ impl Scene {
         }
         if !self.time_seconds.is_finite() || self.time_seconds < 0.0 {
             return fail("scene time must be finite and nonnegative");
+        }
+        if let Some(prev) = self.previous_time_seconds {
+            if !prev.is_finite() || prev < 0.0 {
+                return fail("previous_time_seconds must be finite and nonnegative");
+            }
         }
         if let Some(settings) = &self.render_settings {
             settings.validate()?;
@@ -715,6 +762,7 @@ impl Scene {
         instances::check(self)?;
         crate::shapekey::validate(self)?;
         crate::image::validate(self)?;
+        crate::motion::validate(self)?;
         crate::anim::validate(self)
     }
 
@@ -907,10 +955,14 @@ impl Command {
                     if scene.shape_keys.contains_key(id) {
                         u.record_shape_keys(scene, id);
                     }
+                    if scene.skin_bindings.contains_key(id) {
+                        u.record_skin_binding(scene, id);
+                    }
                 }
                 scene.mesh_assets.remove(id);
                 scene.mesh_selections.remove(id);
                 scene.shape_keys.remove(id);
+                scene.skin_bindings.remove(id);
             }
             Self::CreateEntity { id, entity } => {
                 if scene.entities.contains_key(id) {

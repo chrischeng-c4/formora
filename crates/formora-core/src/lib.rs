@@ -15,6 +15,7 @@ pub mod image;
 mod instances;
 pub mod json;
 pub mod mesh;
+pub mod motion;
 pub mod operation;
 pub mod operations;
 pub mod physics;

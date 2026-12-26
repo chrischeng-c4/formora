@@ -1967,7 +1967,7 @@
    "version": "0.4",
    "title": "Skeleton hierarchy and rest pose",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Armature Structure",
     "url": "https://docs.blender.org/manual/en/5.2/animation/armatures/structure.html"
@@ -1976,18 +1976,29 @@
     "feature": "Skeletal Meshes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-assets-in-unreal-engine?application_version=5.8"
    },
-   "today": "Rig in crates/formora/src/runtime/motion.rs has a parent hierarchy and inverse bind matrices. Only Rust code can call it.",
-   "gap": "No bone names, rest pose, project storage or CLI.",
+   "today": "Rig and LocalPose live in formora-core::motion (re-exported unchanged from formora::runtime::motion) with f64 rest bone frames, topological sort, cycle detection, zero-length checks, 1024-bone limit, biped template generation (22 bones + closed manifold mesh + entity), bone reparenting on removal, and incremental save/reference wiring.",
+   "gap": "",
    "issue": 160,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "rig.bone_remove",
+    "rig.bone_set",
+    "rig.create",
+    "rig.query",
+    "rig.template",
+    "rig.validate"
+   ],
+   "tests": [
+    "crates/formora/tests/rig.rs::ac7_parent_cycle_and_error_codes_preserve_revision",
+    "crates/formora/tests/rig.rs::ac8_biped_template_bind_weights_auto_validates_cleanly",
+    "crates/formora/tests/cli_e2e_matrix.rs::matrix_rig_cli_lifecycle"
+   ]
   },
   {
    "id": "rig.skinning",
    "version": "0.4",
    "title": "Skin deformation (linear and dual quaternion)",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Armature Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/deform/armature.html"
@@ -1996,18 +2007,27 @@
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "Rig::skin in crates/formora/src/runtime/motion.rs computes joint matrices only. crates/formora/src/runtime/visibility.rs has SkinnedBounds. Mesh assets can store vertex weights, but skinning does not read them.",
-   "gap": "No link from vertex weights to a rig and no deformed mesh.",
+   "today": "Stage::Skinning evaluator in formora-anim runs after Stage::ShapeKey, reading canonical #145 weight:<bone> layers directly with no duplicate weight storage. Supports linear blend skinning and Kavan et al. dual quaternion skinning (rejecting non-uniform scale with rig.scale_unsupported), FORTOPO staleness checks (rig.binding_stale), 1,000,000-vertex limit, and current + previous-time deformed vertex positions.",
+   "gap": "",
    "issue": 160,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "rig.bind",
+    "rig.query",
+    "rig.validate"
+   ],
+   "tests": [
+    "crates/formora/tests/rig.rs::ac1_two_bone_cylinder_tip_rigid_rotation_within_1e6",
+    "crates/formora/tests/rig.rs::ac2_rest_pose_matches_original_mesh_both_methods",
+    "crates/formora/tests/rig.rs::ac4_twist_170_degrees_linear_vs_dual_quaternion_radius",
+    "crates/formora/tests/rig.rs::shapekey_runs_before_skinning_and_anim_drives_bones_with_previous_positions"
+   ]
   },
   {
    "id": "rig.auto_weights",
    "version": "0.4",
    "title": "Automatic weights",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Armature Deform Parent",
     "url": "https://docs.blender.org/manual/en/5.2/animation/armatures/skinning/parenting.html"
@@ -2016,35 +2036,48 @@
     "feature": "Skeletal Meshes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-assets-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No automatic weight computation.",
+   "today": "rig.weights_auto computes deterministic Baran & Popovic (2007) heat-diffusion weights per connected component via f64 Jacobi-PCG with clamped non-negative cotangent Laplacian and ray-visibility priors, writing normalized pruned weights (max_influences 1..=8, default 4) into canonical weight:<bone> layers. Emits rig.weights_fallback warning for components with zero visible bones.",
+   "gap": "",
    "issue": 160,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "rig.weights_auto"
+   ],
+   "tests": [
+    "crates/formora/tests/rig.rs::ac3_and_ac6_weights_auto_normalized_bounded_and_byte_identical",
+    "crates/formora/tests/rig.rs::ac5_symmetric_weights_and_mirror_edit",
+    "crates/formora/tests/rig.rs::ac8_biped_template_bind_weights_auto_validates_cleanly"
+   ]
   },
   {
    "id": "rig.weight_edit",
    "version": "0.4",
    "title": "Weight editing and normalization",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Editing Weight Paint",
     "url": "https://docs.blender.org/manual/en/5.2/sculpt_paint/weight_paint/editing.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "0.2-13 provides direct values and normalization. This row adds smoothing and mirroring. No brushes.",
+   "today": "rig.weights_edit provides adjacency smoothing and .L/.R axis mirroring on top of canonical #145 weight:<bone> layers (with paint.weight and paint.weight_normalize handling direct values and normalization).",
+   "gap": "",
    "issue": 160,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "paint.weight",
+    "paint.weight_normalize",
+    "rig.weights_edit"
+   ],
+   "tests": [
+    "crates/formora/tests/rig.rs::ac5_symmetric_weights_and_mirror_edit",
+    "crates/formora/tests/cli_e2e_matrix.rs::matrix_rig_cli_lifecycle"
+   ]
   },
   {
    "id": "rig.pose_fk",
    "version": "0.4",
    "title": "FK posing",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Posing",
     "url": "https://docs.blender.org/manual/en/5.2/animation/armatures/posing/introduction.html"
@@ -2053,11 +2086,17 @@
     "feature": "FK Control Rig",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/fk-control-rig-in-unreal-engine?application_version=5.8"
    },
-   "today": "LocalPose in crates/formora/src/runtime/motion.rs.",
-   "gap": "No pose operations that can be saved or queried.",
+   "today": "rig.pose_set sets local FK translation, quaternion or fixed-XYZ Euler degree rotation, and scale overrides (or resets to rest pose); #159 actions and drivers also target /rigs/<rig>/bones/<bone>/* channels. rig.query returns posed world matrices, weights, deformed vertices, and bounds.",
+   "gap": "",
    "issue": 160,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "rig.pose_set",
+    "rig.query"
+   ],
+   "tests": [
+    "crates/formora/tests/rig.rs::ac1_two_bone_cylinder_tip_rigid_rotation_within_1e6",
+    "crates/formora/tests/rig.rs::shapekey_runs_before_skinning_and_anim_drives_bones_with_previous_positions"
+   ]
   },
   {
    "id": "rig.ik",
