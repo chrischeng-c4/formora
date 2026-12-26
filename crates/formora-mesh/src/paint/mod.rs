@@ -23,7 +23,7 @@ use formora_core::mesh::topology::{
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, RegistrationError, Registry, Result,
 };
-use formora_core::scene::{SelectionDomain, check_new_id, unknown_mesh};
+use formora_core::scene::{SelectionDomain, check_new_id, check_vertex_group_id, unknown_mesh};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -554,7 +554,7 @@ struct WeightResult {
 }
 
 fn weight_op(cx: &mut EditContext, input: WeightInput) -> Result<WeightResult> {
-    check_new_id("/group", &input.group)?;
+    check_vertex_group_id("/group", &input.group)?;
     if input.weight.is_none()
         && input.weights.is_none()
         && input.gradient.is_none()
@@ -707,7 +707,7 @@ fn weight_normalize_op(
         Some(list) => {
             let mut set = BTreeSet::new();
             for g in list {
-                check_new_id("/groups", &g)?;
+                check_vertex_group_id("/groups", &g)?;
                 if vertex_groups(&mesh).iter().any(|existing| existing == &g) {
                     set.insert(g);
                 }

@@ -46,13 +46,25 @@ pub fn sample_scene(
         }
 
         let mut quat_groups: BTreeMap<String, [Option<&Channel>; 4]> = BTreeMap::new();
+        let mut bone_quat_groups: BTreeMap<(String, String), [Option<&Channel>; 4]> =
+            BTreeMap::new();
         for (ptr, channel) in &action.channels {
-            if let Some(PropertyTarget::EntityRotationQuat { id: eid, component }) =
-                parse_target(ptr)
-            {
-                let entry = quat_groups.entry(eid).or_insert([None; 4]);
-                entry[component] = Some(channel);
-                continue;
+            match parse_target(ptr) {
+                Some(PropertyTarget::EntityRotationQuat { id: eid, component }) => {
+                    let entry = quat_groups.entry(eid).or_insert([None; 4]);
+                    entry[component] = Some(channel);
+                    continue;
+                }
+                Some(PropertyTarget::RigBoneRotationQuat {
+                    rig,
+                    bone,
+                    component,
+                }) => {
+                    let entry = bone_quat_groups.entry((rig, bone)).or_insert([None; 4]);
+                    entry[component] = Some(channel);
+                    continue;
+                }
+                _ => {}
             }
             if let Some(val) = sample_channel(channel, time)? {
                 values.insert(ptr.clone(), val);
@@ -73,6 +85,37 @@ pub fn sample_scene(
             let q = sample_quaternion(channels, resting, time)?;
             for (comp, value) in q.into_iter().enumerate() {
                 values.insert(format!("/entities/{eid}/rotation/{comp}"), value);
+            }
+        }
+        for ((rig_id, bone_name), channels) in bone_quat_groups {
+            let rig_data = scene.rigs.get(&rig_id).ok_or_else(|| {
+                Error::new(
+                    Code::AnimTargetNotFound,
+                    "/action",
+                    format!("rig {} does not exist", quoted(&rig_id)),
+                )
+            })?;
+            if !rig_data.bones.contains_key(&bone_name) {
+                return Err(Error::new(
+                    Code::AnimTargetNotFound,
+                    "/action",
+                    format!(
+                        "bone {} does not exist in rig {}",
+                        quoted(&bone_name),
+                        quoted(&rig_id)
+                    ),
+                ));
+            }
+            let resting = rig_data
+                .pose
+                .get(&bone_name)
+                .map_or([0.0, 0.0, 0.0, 1.0], |p| p.rotation);
+            let q = sample_quaternion(channels, resting, time)?;
+            for (comp, value) in q.into_iter().enumerate() {
+                values.insert(
+                    format!("/rigs/{rig_id}/bones/{bone_name}/rotation/{comp}"),
+                    value,
+                );
             }
         }
     }
@@ -285,6 +328,92 @@ mod tests {
         );
         assert_eq!(
             sample_scene(&scene, None, 0.0).unwrap_err().code,
+            Code::AnimTargetNotFound
+        );
+
+        // Bone quaternion sampling (valid, missing bone, and missing rig).
+        let mut s2 = Scene::default();
+        s2.rigs.insert(
+            "hero".into(),
+            formora_core::motion::RigData {
+                bones: BTreeMap::from([(
+                    "arm.L".into(),
+                    formora_core::motion::Bone {
+                        parent: None,
+                        head: [0.0, 0.0, 0.0],
+                        tail: [0.0, 0.0, 1.0],
+                        roll: 0.0,
+                    },
+                )]),
+                pose: BTreeMap::new(),
+            },
+        );
+        s2.actions.insert(
+            "q_ok".into(),
+            Action {
+                fps: 30.0,
+                start: 0.0,
+                end: 1.0,
+                loop_playback: false,
+                channels: BTreeMap::from([(
+                    "/rigs/hero/bones/arm.L/rotation/3".into(),
+                    Channel {
+                        extrapolation: Extrapolation::Hold,
+                        keys: vec![
+                            Keyframe {
+                                time: 0.0,
+                                value: 1.0,
+                                interpolation: Interpolation::Linear,
+                                in_tangent: None,
+                                out_tangent: None,
+                            },
+                            Keyframe {
+                                time: 1.0,
+                                value: -1.0,
+                                interpolation: Interpolation::Linear,
+                                in_tangent: None,
+                                out_tangent: None,
+                            },
+                        ],
+                    },
+                )]),
+            },
+        );
+        let vals = sample_scene(&s2, Some("q_ok"), 0.5).unwrap();
+        assert!((vals["/rigs/hero/bones/arm.L/rotation/3"].abs() - 1.0).abs() < 1e-12);
+
+        s2.actions.insert(
+            "q_no_bone".into(),
+            Action {
+                fps: 30.0,
+                start: 0.0,
+                end: 1.0,
+                loop_playback: false,
+                channels: BTreeMap::from([(
+                    "/rigs/hero/bones/missing/rotation/3".into(),
+                    Channel::default(),
+                )]),
+            },
+        );
+        assert_eq!(
+            sample_scene(&s2, Some("q_no_bone"), 0.0).unwrap_err().code,
+            Code::AnimTargetNotFound
+        );
+        s2.actions.insert(
+            "q_no_rig".into(),
+            Action {
+                fps: 30.0,
+                start: 0.0,
+                end: 1.0,
+                loop_playback: false,
+                channels: BTreeMap::from([(
+                    "/rigs/ghost/bones/arm.L/rotation/3".into(),
+                    Channel::default(),
+                )]),
+            },
+        );
+        assert_eq!(
+            sample_scene(&s2, Some("q_no_rig"), 0.0).unwrap_err().code,
             Code::AnimTargetNotFound
         );
     }

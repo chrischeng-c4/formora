@@ -9,6 +9,7 @@ description = "Keyframe curves, actions and expression drivers for Formora"
 
 [dependencies]
 formora-core.workspace = true
+glam.workspace = true
 libm.workspace = true
 schemars.workspace = true
 serde.workspace = true

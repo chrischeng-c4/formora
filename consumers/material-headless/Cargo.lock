@@ -425,6 +425,7 @@ name = "formora-anim"
 version = "0.0.0"
 dependencies = [
  "formora-core",
+ "glam",
  "libm",
  "schemars",
  "serde",

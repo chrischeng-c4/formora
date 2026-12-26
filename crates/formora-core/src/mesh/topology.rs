@@ -458,7 +458,7 @@ pub fn vertex_groups(mesh: &Mesh) -> Vec<String> {
                 layer
                     .name
                     .strip_prefix(VERTEX_GROUP_PREFIX)
-                    .filter(|name| crate::scene::valid_id(name))
+                    .filter(|name| crate::scene::valid_vertex_group_id(name))
                     .map(str::to_owned)
             } else {
                 None
@@ -470,11 +470,11 @@ pub fn vertex_groups(mesh: &Mesh) -> Vec<String> {
 /// Ensures the canonical vertex group layer `"weight:<group>"` exists with `Domain::Vertex` and
 /// `AttributeType::F64`, returning its layer name.
 pub fn ensure_vertex_group(mesh: &mut Mesh, group: &str) -> Result<String> {
-    if !crate::scene::valid_id(group) {
+    if !crate::scene::valid_vertex_group_id(group) {
         return fail(
             ErrorCode::InvalidValue,
             format!(
-                "vertex group {:?} must be 1 to 128 of A-Z a-z 0-9 _ -",
+                "vertex group {:?} must be 1 to 128 of A-Z a-z 0-9 _ - .",
                 short(group)
             ),
         );
@@ -592,6 +592,7 @@ mod vertex_group_tests {
         assert!(vertex_weights_for(&mesh, v1).is_empty());
 
         // Validation errors.
+        // A `weight:<group>` layer can contain `.L`/`.R` suffixes for skeletal bones.
         assert_eq!(
             ensure_vertex_group(&mut mesh, "bad id").unwrap_err().code,
             ErrorCode::InvalidValue

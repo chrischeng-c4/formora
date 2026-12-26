@@ -370,20 +370,17 @@ fn ac3_and_ac6_weights_auto_normalized_bounded_and_byte_identical() {
             }
             sum += w;
         }
-        assert!(
-            (sum - 1.0).abs() < 1e-6,
-            "{vid} weight sum {sum} != 1.0"
-        );
-        assert!(
-            nonzero <= 4,
-            "{vid} has {nonzero} nonzero influences (> 4)"
-        );
+        assert!((sum - 1.0).abs() < 1e-6, "{vid} weight sum {sum} != 1.0");
+        assert!(nonzero <= 4, "{vid} has {nonzero} nonzero influences (> 4)");
     }
 
     // Running weights_auto twice on identical inputs yields byte-identical mesh asset files.
     let sha1 = ws.mesh_asset_sha(&p1, "cyl");
     let sha2 = ws.mesh_asset_sha(&p2, "cyl");
-    assert_eq!(sha1, sha2, "weights_auto must be byte-identical across runs");
+    assert_eq!(
+        sha1, sha2,
+        "weights_auto must be byte-identical across runs"
+    );
     let b1 = fs::read(PathBuf::from(&p1).join("assets").join(&sha1)).unwrap();
     let b2 = fs::read(PathBuf::from(&p2).join("assets").join(&sha2)).unwrap();
     assert_eq!(b1, b2);
@@ -419,8 +416,16 @@ fn ac4_twist_170_degrees_linear_vs_dual_quaternion_radius() {
             b2.insert(format!("r01_s{s:02}"), json!(0.5));
             b2.insert(format!("r02_s{s:02}"), json!(1.0));
         }
-        ws.ok("paint.weight", &p, &json!({"mesh": "cyl", "group": "b1", "weights": b1}));
-        ws.ok("paint.weight", &p, &json!({"mesh": "cyl", "group": "b2", "weights": b2}));
+        ws.ok(
+            "paint.weight",
+            &p,
+            &json!({"mesh": "cyl", "group": "b1", "weights": b1}),
+        );
+        ws.ok(
+            "paint.weight",
+            &p,
+            &json!({"mesh": "cyl", "group": "b2", "weights": b2}),
+        );
 
         // Twist b2 around its bone axis (+Y local = +Z world).
         ws.ok(
@@ -602,11 +607,7 @@ fn ac7_parent_cycle_and_error_codes_preserve_revision() {
     );
 
     // Topology mutation after bind makes binding stale.
-    ws.ok(
-        "rig.pose_set",
-        &p,
-        &json!({"rig": "hero", "reset": true}),
-    );
+    ws.ok("rig.pose_set", &p, &json!({"rig": "hero", "reset": true}));
     ws.ok(
         "mesh.set_asset",
         &p,
@@ -621,7 +622,16 @@ fn ac7_parent_cycle_and_error_codes_preserve_revision() {
         "rig.binding_stale"
     );
     // rig.validate exits 2 with passed=false on stale binding.
-    let val_out = ws.run(&["rig", "validate", "--project", &p, "--rig", "hero", "--mesh", "cyl"]);
+    let val_out = ws.run(&[
+        "rig",
+        "validate",
+        "--project",
+        &p,
+        "--rig",
+        "hero",
+        "--mesh",
+        "cyl",
+    ]);
     assert_eq!(val_out.status.code(), Some(2), "{}", stdout(&val_out));
     let val_json: Value = serde_json::from_slice(&val_out.stdout).unwrap();
     assert_eq!(val_json["ok"], true);
@@ -637,11 +647,7 @@ fn ac8_biped_template_bind_weights_auto_validates_cleanly() {
         &p,
         &json!({"kind": "biped", "rig": "hero", "mesh": "body", "height": 1.8}),
     );
-    let q_bones = ws.ok(
-        "rig.query",
-        &p,
-        &json!({"rig": "hero", "select": "bones"}),
-    );
+    let q_bones = ws.ok("rig.query", &p, &json!({"rig": "hero", "select": "bones"}));
     let bones = q_bones["result"]["bones"].as_object().unwrap();
     assert!(bones.len() >= 15);
     for required in [
@@ -688,11 +694,7 @@ fn ac8_biped_template_bind_weights_auto_validates_cleanly() {
         "unexpected warnings on connected biped: {}",
         w["warnings"]
     );
-    let val = ws.ok(
-        "rig.validate",
-        &p,
-        &json!({"rig": "hero", "mesh": "body"}),
-    );
+    let val = ws.ok("rig.validate", &p, &json!({"rig": "hero", "mesh": "body"}));
     assert_eq!(val["result"]["passed"], true, "{val}");
     assert_eq!(val["result"]["unbound_vertices"], 0, "{val}");
 
@@ -782,7 +784,11 @@ fn shapekey_runs_before_skinning_and_anim_drives_bones_with_previous_positions()
             ]
         }),
     );
-    let (_, sample) = run(&scene, "anim.sample", json!({"action": "bend", "time": 1.0}));
+    let (_, sample) = run(
+        &scene,
+        "anim.sample",
+        json!({"action": "bend", "time": 1.0}),
+    );
     assert!(
         (sample["values"]["/rigs/arm/bones/b2/rotation_euler_degrees/0"]
             .as_f64()

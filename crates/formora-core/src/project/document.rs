@@ -359,6 +359,19 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.images =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "previous_time_seconds" => {
+                            mark!(23, "previous_time_seconds");
+                            scene.previous_time_seconds = map.next_value()?;
+                        }
+                        "rigs" => {
+                            mark!(24, "rigs");
+                            scene.rigs = map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "skin_bindings" => {
+                            mark!(25, "skin_bindings");
+                            scene.skin_bindings =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -559,7 +572,9 @@ fn is_omittable_map(field: &str) -> bool {
             | "physics_colliders"
             | "physics_fields"
             | "physics_joints"
+            | "rigs"
             | "shape_keys"
+            | "skin_bindings"
     )
 }
 
@@ -567,7 +582,7 @@ fn is_omittable_map(field: &str) -> bool {
 fn is_omittable_opt(field: &str) -> bool {
     matches!(
         field,
-        "authoring_context" | "object_context" | "render_settings"
+        "authoring_context" | "object_context" | "previous_time_seconds" | "render_settings"
     )
 }
 

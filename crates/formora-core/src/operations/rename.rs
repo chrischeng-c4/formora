@@ -115,6 +115,7 @@ fn apply_id_renames(
             move_keys(&mut scene.mesh_assets, renames);
             move_keys(&mut scene.mesh_selections, renames);
             move_keys(&mut scene.shape_keys, renames);
+            move_keys(&mut scene.skin_bindings, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Mesh {
                     if let Some(new_id) = renames.get(reference.as_str()) {

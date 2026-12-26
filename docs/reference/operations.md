@@ -98,6 +98,16 @@
 | [`render.image`](#renderimage) | external | Render one view and pass of the scene to a PNG file |
 | [`render.info`](#renderinfo) | query | Report available GPU adapters, device limits, HDR format, and supported passes |
 | [`render.settings`](#rendersettings) | edit | Store real-time render settings in the project |
+| [`rig.bind`](#rigbind) | edit | Bind a mesh asset to a rig with inverse-bind matrices and topology hash |
+| [`rig.bone_remove`](#rigbone_remove) | edit | Remove a bone and reparent its direct children to its parent |
+| [`rig.bone_set`](#rigbone_set) | edit | Add or update a bone (head, tail, roll, parent) on a rig |
+| [`rig.create`](#rigcreate) | edit | Create an empty skeletal rig |
+| [`rig.pose_set`](#rigpose_set) | edit | Set local FK pose overrides for bones or reset the rig to rest pose |
+| [`rig.query`](#rigquery) | query | Query bones, world matrices, vertex weights, deformed vertices, and/or bounds |
+| [`rig.template`](#rigtemplate) | edit | Generate a symmetric biped skeleton, humanoid mesh asset, and scene entity |
+| [`rig.validate`](#rigvalidate) | query | Check unbound vertices, weight sums, zero-length bones, cycles, and stale bindings |
+| [`rig.weights_auto`](#rigweights_auto) | edit | Compute Baran & Popovic (2007) heat-diffusion vertex weights on weight:<bone> layers |
+| [`rig.weights_edit`](#rigweights_edit) | edit | Smooth vertex weights or mirror .L/.R weights across an axis |
 | [`scene.advance`](#sceneadvance) | edit | Advance the scene time and move the doors |
 | [`scene.create`](#scenecreate) | edit | Create an entity: empty, cube, plane, mesh, camera, light or collection instance |
 | [`scene.delete`](#scenedelete) | edit | Delete an entity, with recursive also its descendants |
@@ -2479,6 +2489,258 @@ Effect: edit. Needs `--project`.
 formora ops run render.settings --project room.formora --input '{"exposure":-0.5,"quality":"high","shadows":true,"ssao":true}'
 ```
 
+### rig.bind
+
+Bind a mesh asset to a rig with inverse-bind matrices and topology hash.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Existing mesh asset ID. |
+| `method` | "linear" or "dual_quaternion" | `"linear"` | Skinning method: linear (default) or dual_quaternion. |
+| `rig` | string | required | Existing rig ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bone_count` | integer |  |
+| `mesh` | string |  |
+| `method` | "linear" or "dual_quaternion" |  |
+| `rig` | string |  |
+| `topology_sha256` | string |  |
+| `vertex_count` | integer |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run rig.bind --project room.formora --input '{"mesh":"body","method":"dual_quaternion","rig":"hero"}'
+```
+
+### rig.bone_remove
+
+Remove a bone and reparent its direct children to its parent.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bone` | string | required | Bone name to remove. |
+| `rig` | string | required | Existing rig ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `removed` | string |  |
+| `reparented` | list of strings |  |
+| `rig` | string |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run rig.bone_remove --project room.formora --input '{"bone":"neck","rig":"hero"}'
+```
+
+### rig.bone_set
+
+Add or update a bone (head, tail, roll, parent) on a rig.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bone` | string | required | Bone name (1 to 128 of A-Z a-z 0-9 _ - .). |
+| `head` | list of 3 numbers | required | Bone head position [x, y, z] in metres. |
+| `parent` | string | - | Optional parent bone name within the same rig. |
+| `rig` | string | required | Existing rig ID. |
+| `roll` | number | - | Roll angle around local +Y in radians (default 0.0). |
+| `roll_degrees` | number | - | Roll angle around local +Y in degrees (mutually exclusive with roll). |
+| `tail` | list of 3 numbers | required | Bone tail position [x, y, z] in metres. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bone` | string |  |
+| `length` | number |  |
+| `parent` | string |  |
+| `rig` | string |  |
+
+```sh
+formora ops run rig.create --project room.formora --input '{"rig":"hero"}'
+formora ops run rig.bone_set --project room.formora --input '{"bone":"spine","head":[0.0,0.0,0.9],"rig":"hero","tail":[0.0,0.0,1.3]}'
+```
+
+### rig.create
+
+Create an empty skeletal rig.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `rig` | string | required | New rig ID (1 to 128 of A-Z a-z 0-9 _ -). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `rig` | string |  |
+
+```sh
+formora ops run rig.create --project room.formora --input '{"rig":"hero"}'
+```
+
+### rig.pose_set
+
+Set local FK pose overrides for bones or reset the rig to rest pose.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bones` | object | - | Per-bone local pose updates keyed by bone name. |
+| `reset` | boolean | `false` | When true, reset all bones to rest pose before applying any `bones` overrides. |
+| `rig` | string | required | Existing rig ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `reset` | boolean |  |
+| `rig` | string |  |
+| `updated` | list of strings |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run rig.pose_set --project room.formora --input '{"bones":{"shin.L":{"rotation_euler_degrees":[45.0,0.0,0.0]}},"rig":"hero"}'
+```
+
+### rig.query
+
+Query bones, world matrices, vertex weights, deformed vertices, and/or bounds.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | - | Optional mesh asset ID to query weights, deformed vertices, or bounds. |
+| `rig` | string | required | Existing rig ID. |
+| `select` | string | `"all"` | What to include: bones, weights, vertices, bounds, or all (default). |
+| `time` | number | - | Optional sample time in seconds (defaults to scene time). |
+
+Result: any JSON.
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run rig.bind --project room.formora --input '{"mesh":"body","method":"linear","rig":"hero"}'
+formora ops run rig.weights_auto --project room.formora --input '{"max_influences":4,"mesh":"body","rig":"hero"}'
+formora ops run rig.query --project room.formora --input '{"mesh":"body","rig":"hero","select":"bounds"}'
+```
+
+### rig.template
+
+Generate a symmetric biped skeleton, humanoid mesh asset, and scene entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `height` | number | `1.8` | Total height in metres (default 1.8). |
+| `kind` | string | required | Template kind (currently "biped"). |
+| `mesh` | string | required | New mesh asset and scene entity ID. |
+| `rig` | string | required | New rig ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `bone_count` | integer |  |
+| `entity` | string |  |
+| `mesh` | string |  |
+| `rig` | string |  |
+| `vertex_count` | integer |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+```
+
+### rig.validate
+
+Check unbound vertices, weight sums, zero-length bones, cycles, and stale bindings.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | - | Optional mesh asset ID to validate (defaults to all meshes bound to this rig). |
+| `rig` | string | required | Existing rig ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bone_count` | integer |  |
+| `invalid_weight_sums` | integer |  |
+| `issues` | list of objects |  |
+| `mesh` | string |  |
+| `passed` | boolean |  |
+| `rig` | string |  |
+| `stale_bindings` | list of strings |  |
+| `unbound_vertices` | integer |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run rig.bind --project room.formora --input '{"mesh":"body","method":"linear","rig":"hero"}'
+formora ops run rig.weights_auto --project room.formora --input '{"max_influences":4,"mesh":"body","rig":"hero"}'
+formora ops run rig.validate --project room.formora --input '{"mesh":"body","rig":"hero"}'
+```
+
+### rig.weights_auto
+
+Compute Baran & Popovic (2007) heat-diffusion vertex weights on weight:<bone> layers.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `max_influences` | integer | `4` | Maximum nonzero bone influences kept per vertex (1..=8, default 4). |
+| `mesh` | string | required | Existing mesh asset ID. |
+| `rig` | string | - | Rig ID (optional if the mesh is already bound via rig.bind). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `bones_used` | list of strings |  |
+| `fallback_components` | list of integers |  |
+| `max_influences` | integer |  |
+| `mesh` | string |  |
+| `rig` | string |  |
+| `vertices_weighted` | integer |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run rig.bind --project room.formora --input '{"mesh":"body","method":"linear","rig":"hero"}'
+formora ops run rig.weights_auto --project room.formora --input '{"max_influences":4,"mesh":"body"}'
+```
+
+### rig.weights_edit
+
+Smooth vertex weights or mirror .L/.R weights across an axis.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `axis` | string | `"x"` | Mirror axis: "x" (default), "y", or "z". |
+| `factor` | number | `0.5` | Smoothing blend factor in [0.0, 1.0] (default 0.5). |
+| `from` | string | - | Source side for mirror mode (".L" or ".R"). |
+| `iterations` | integer | `1` | Smoothing iterations (default 1). |
+| `mesh` | string | required | Existing mesh asset ID. |
+| `mode` | "smooth" or "mirror" | required | Edit mode: smooth or mirror. |
+| `select` | list of strings | - | Optional list of vertex IDs to edit. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `mesh` | string |  |
+| `mode` | string |  |
+| `vertices_modified` | integer |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run rig.bind --project room.formora --input '{"mesh":"body","method":"linear","rig":"hero"}'
+formora ops run rig.weights_auto --project room.formora --input '{"max_influences":4,"mesh":"body","rig":"hero"}'
+formora ops run rig.weights_edit --project room.formora --input '{"from":".L","mesh":"body","mode":"mirror"}'
+```
+
 ### scene.advance
 
 Advance the scene time and move the doors.
@@ -3351,6 +3613,16 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `render.size_limit` | The image size is outside the permitted range. |
 | `render.unavailable` | This build has no renderer. |
 | `revision.conflict` | The project does not have the expected revision. |
+| `rig.binding_stale` | The mesh topology changed after binding to the rig. |
+| `rig.bone_not_found` | No bone with this name exists in the rig. |
+| `rig.bone_zero_length` | A bone has zero length or non-finite endpoints. |
+| `rig.exists` | A rig already has this ID. |
+| `rig.invalid_value` | A rig, weight edit, or bone pose value is invalid. |
+| `rig.limit_exceeded` | A rig bone count or skin vertex limit was exceeded. |
+| `rig.not_found` | No rig has this ID. |
+| `rig.parent_cycle` | The bone parent relationship forms a cycle. |
+| `rig.scale_unsupported` | Dual quaternion skinning does not support non-uniform bone scale. |
+| `rig.weights_fallback` | A mesh component had no visible bones and fell back to smooth distance weights. |
 | `scene.has_children` | The entity has children, and the call does not delete them. |
 | `scene.in_use` | Something refers to the entity or collection, or a door sets its rotation. |
 | `scene.instance_cycle` | The collection would contain an instance of itself. |

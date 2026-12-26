@@ -1071,7 +1071,12 @@ fn matrix_rig_cli_lifecycle() {
         "--height",
         "1.8",
     ]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     // 2. rig bind
     let out = ws.run_str(&[
@@ -1086,7 +1091,12 @@ fn matrix_rig_cli_lifecycle() {
         "--method",
         "dual_quaternion",
     ]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     // 3. rig weights-auto
     let out = ws.run_str(&[
@@ -1099,7 +1109,12 @@ fn matrix_rig_cli_lifecycle() {
         "--max-influences",
         "4",
     ]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     // 4. rig weights-edit mirror
     let out = ws.run_str(&[
@@ -1114,7 +1129,12 @@ fn matrix_rig_cli_lifecycle() {
         "--from",
         ".L",
     ]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     // 5. rig pose-set via ops run
     let out = ws.run_str(&[
@@ -1126,7 +1146,12 @@ fn matrix_rig_cli_lifecycle() {
         "--input",
         r#"{"rig":"hero","bones":{"shin.L":{"rotation_euler_degrees":[30,0,0]}}}"#,
     ]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     // 6. rig query bounds
     let out = ws.run_str(&[
@@ -1141,7 +1166,12 @@ fn matrix_rig_cli_lifecycle() {
         "--select",
         "bounds",
     ]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
     assert!(json_out(&out)["result"]["bounds"].is_array());
 
     // 7. rig validate exits 0 with 0 unbound vertices
@@ -1155,7 +1185,12 @@ fn matrix_rig_cli_lifecycle() {
         "--mesh",
         "body",
     ]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
     assert_eq!(json_out(&out)["result"]["passed"], true);
     assert_eq!(json_out(&out)["result"]["unbound_vertices"], 0);
 
@@ -1170,7 +1205,12 @@ fn matrix_rig_cli_lifecycle() {
         "--bone",
         "neck",
     ]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     // Undo and redo bone removal.
     let out = ws.run_str(&["undo", "--project", p]);

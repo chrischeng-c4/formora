@@ -677,3 +677,41 @@ fn review_397_raster_skips_non_finite_uvs() {
         assert!(buf.iter().all(|&b| b == 42));
     }
 }
+
+#[test]
+fn dotted_bone_group_names_work_in_weight_and_normalize() {
+    let mut reg = Registry::new();
+    crate::operations::register(&mut reg).unwrap();
+    let mut s = Scene::default();
+    let m = Mesh::from_faces(
+        &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        &[[0_u32, 1, 2]],
+    )
+    .unwrap();
+    s.mesh_assets
+        .insert("body".into(), MeshHandle::from_topology(m, None));
+    let done = reg
+        .run(
+            "paint.weight",
+            json!({"mesh": "body", "group": "foot.L", "weight": 0.6}),
+            Some(formora_core::operation::Project::of(&s)),
+        )
+        .unwrap();
+    s = done.scene.unwrap();
+    let done = reg
+        .run(
+            "paint.weight",
+            json!({"mesh": "body", "group": "foot.R", "weight": 0.4}),
+            Some(formora_core::operation::Project::of(&s)),
+        )
+        .unwrap();
+    s = done.scene.unwrap();
+    let done = reg
+        .run(
+            "paint.weight_normalize",
+            json!({"mesh": "body", "groups": ["foot.L", "foot.R"], "max_influences": 4}),
+            Some(formora_core::operation::Project::of(&s)),
+        )
+        .unwrap();
+    assert_eq!(done.result["vertices_normalized"], 3);
+}
