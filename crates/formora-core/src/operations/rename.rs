@@ -113,6 +113,7 @@ fn apply_id_renames(
         }
         KindOf::Meshes => {
             move_keys(&mut scene.mesh_assets, renames);
+            move_keys(&mut scene.mesh_selections, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Mesh {
                     if let Some(new_id) = renames.get(reference.as_str()) {

@@ -185,6 +185,54 @@ pub struct Annotation {
     pub text: String,
 }
 
+/// Element domain supported by conditional selection and named selections.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum SelectionDomain {
+    Vertex,
+    Edge,
+    Face,
+}
+
+impl SelectionDomain {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Vertex => "vertex",
+            Self::Edge => "edge",
+            Self::Face => "face",
+        }
+    }
+
+    pub const fn to_topology_domain(self) -> crate::mesh::topology::Domain {
+        use crate::mesh::topology::Domain;
+        match self {
+            Self::Vertex => Domain::Vertex,
+            Self::Edge => Domain::Edge,
+            Self::Face => Domain::Face,
+        }
+    }
+
+    pub const fn from_topology_domain(domain: crate::mesh::topology::Domain) -> Option<Self> {
+        use crate::mesh::topology::Domain;
+        match domain {
+            Domain::Vertex => Some(Self::Vertex),
+            Domain::Edge => Some(Self::Edge),
+            Domain::Face => Some(Self::Face),
+            Domain::Corner => None,
+        }
+    }
+}
+
+/// A saved selection stored per mesh asset in the scene document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NamedSelection {
+    pub domain: SelectionDomain,
+    pub ids: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
@@ -201,6 +249,12 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub mesh_assets: BTreeMap<String, MeshHandle>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub mesh_selections: BTreeMap<String, BTreeMap<String, NamedSelection>>,
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -332,6 +386,7 @@ impl Default for Scene {
             entities: BTreeMap::new(),
             materials: BTreeMap::new(),
             mesh_assets: BTreeMap::new(),
+            mesh_selections: BTreeMap::new(),
             collections: BTreeMap::new(),
             doors: BTreeMap::new(),
             physics_bodies: BTreeMap::new(),
@@ -492,6 +547,19 @@ impl Scene {
         Ok(())
     }
 
+    /// Removes IDs from saved selections on `mesh_id` that no longer exist in `mesh`.
+    pub fn prune_mesh_selections(&mut self, mesh_id: &str, mesh: &crate::mesh::topology::Mesh) {
+        if let Some(selections) = self.mesh_selections.get_mut(mesh_id) {
+            for selection in selections.values_mut() {
+                selection.ids.retain(|id| match selection.domain {
+                    SelectionDomain::Vertex => mesh.vertex(id).is_ok(),
+                    SelectionDomain::Edge => mesh.edge(id).is_ok(),
+                    SelectionDomain::Face => mesh.face(id).is_ok(),
+                });
+            }
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         if self.schema_version != 1 {
             return fail("unsupported scene schema version");
@@ -507,6 +575,18 @@ impl Scene {
                 return fail(format!("invalid mesh asset ID: {id}"));
             }
             self.check_mesh(id, asset)?;
+        }
+        for (mesh_id, selections) in &self.mesh_selections {
+            if !self.mesh_assets.contains_key(mesh_id) {
+                return fail(format!(
+                    "mesh selection refers to missing mesh asset: {mesh_id}"
+                ));
+            }
+            for name in selections.keys() {
+                if !valid_id(name) {
+                    return fail(format!("invalid mesh selection name: {name}"));
+                }
+            }
         }
         transforms::validate(self)?;
         for (id, entity) in &self.entities {
@@ -719,7 +799,13 @@ impl Command {
     pub fn apply(&self, scene: &mut Scene) -> operation::Result<()> {
         match self {
             Self::SetMeshAsset { id, asset } => {
-                scene.mesh_assets.insert(id.clone(), asset.clone().into());
+                let handle: MeshHandle = asset.clone().into();
+                if self_has_selections(scene, id) {
+                    if let Ok((mesh, _)) = handle.topology() {
+                        scene.prune_mesh_selections(id, mesh);
+                    }
+                }
+                scene.mesh_assets.insert(id.clone(), handle);
             }
             Self::SetMeshVertices { id, positions } => {
                 if positions.is_empty() {
@@ -745,6 +831,7 @@ impl Command {
                 if scene.mesh_assets.remove(id).is_none() {
                     return Err(unknown_mesh("/id", id));
                 }
+                scene.mesh_selections.remove(id);
             }
             Self::CreateEntity { id, entity } => {
                 if scene.entities.contains_key(id) {
@@ -842,6 +929,10 @@ impl Command {
         }
         Ok(())
     }
+}
+
+fn self_has_selections(scene: &Scene, id: &str) -> bool {
+    scene.mesh_selections.contains_key(id)
 }
 
 fn invalid(message: &str) -> Error {
@@ -1097,4 +1188,98 @@ pub fn room_demo() -> Result<Scene> {
     let mut editor = Editor::new(Scene::default())?;
     editor.apply(&commands, Some(0))?;
     Ok(editor.scene)
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+    use crate::mesh::topology::Mesh;
+
+    #[test]
+    fn mesh_selections_validate_and_prune_all_domains() {
+        let mut scene = Scene::default();
+        let mesh = Mesh::from_faces(
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            &[[0, 1, 2]],
+        )
+        .unwrap();
+        scene.mesh_selections.insert(
+            "missing_mesh".into(),
+            BTreeMap::from([(
+                "s".into(),
+                NamedSelection {
+                    domain: SelectionDomain::Vertex,
+                    ids: vec!["v0".into()],
+                },
+            )]),
+        );
+        assert!(scene.validate().is_err());
+
+        scene.mesh_selections.clear();
+        scene
+            .mesh_assets
+            .insert("tri".into(), MeshHandle::from_topology(mesh.clone(), None));
+        scene.mesh_selections.insert(
+            "tri".into(),
+            BTreeMap::from([(
+                "bad name".into(),
+                NamedSelection {
+                    domain: SelectionDomain::Face,
+                    ids: vec!["f0".into()],
+                },
+            )]),
+        );
+        assert!(scene.validate().is_err());
+
+        scene.mesh_selections.insert(
+            "tri".into(),
+            BTreeMap::from([
+                (
+                    "vs".into(),
+                    NamedSelection {
+                        domain: SelectionDomain::Vertex,
+                        ids: vec!["v0".into(), "v9".into()],
+                    },
+                ),
+                (
+                    "es".into(),
+                    NamedSelection {
+                        domain: SelectionDomain::Edge,
+                        ids: vec!["e0".into(), "e9".into()],
+                    },
+                ),
+                (
+                    "fs".into(),
+                    NamedSelection {
+                        domain: SelectionDomain::Face,
+                        ids: vec!["f0".into(), "f9".into()],
+                    },
+                ),
+            ]),
+        );
+        assert!(scene.validate().is_ok());
+        scene.prune_mesh_selections("tri", &mesh);
+        assert_eq!(scene.mesh_selections["tri"]["vs"].ids, vec!["v0"]);
+        assert_eq!(scene.mesh_selections["tri"]["es"].ids, vec!["e0"]);
+        assert_eq!(scene.mesh_selections["tri"]["fs"].ids, vec!["f0"]);
+        assert_eq!(SelectionDomain::Vertex.as_str(), "vertex");
+        assert_eq!(SelectionDomain::Edge.as_str(), "edge");
+        assert_eq!(SelectionDomain::Face.as_str(), "face");
+        assert_eq!(
+            SelectionDomain::from_topology_domain(crate::mesh::topology::Domain::Corner),
+            None
+        );
+        assert_eq!(
+            SelectionDomain::from_topology_domain(SelectionDomain::Vertex.to_topology_domain()),
+            Some(SelectionDomain::Vertex)
+        );
+        assert_eq!(
+            SelectionDomain::from_topology_domain(SelectionDomain::Edge.to_topology_domain()),
+            Some(SelectionDomain::Edge)
+        );
+        assert_eq!(
+            SelectionDomain::from_topology_domain(SelectionDomain::Face.to_topology_domain()),
+            Some(SelectionDomain::Face)
+        );
+    }
 }

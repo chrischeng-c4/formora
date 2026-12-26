@@ -8,6 +8,7 @@ pub mod check;
 pub mod feedback;
 pub mod operations;
 pub mod queries;
+pub mod selection;
 pub mod surfaces;
 mod tessellation;
 

@@ -710,7 +710,7 @@
    "version": "0.2",
    "title": "Selection by condition",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Selecting",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/selecting/introduction.html"
@@ -719,11 +719,26 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "A mesh asset can store a selection that another program made. No operation makes one.",
-   "gap": "No selection by normal, position, connectivity, edge loop or attribute.",
+   "today": "Conditional selection via mesh.select, mesh.selection_combine, and mesh.selection_grow with 20 predicates, all/any/not combinators (max depth 8), deterministic libm math, creation-order IDs, reusable SelectorInput, and persistent named selections pruned on topology edits.",
+   "gap": "",
    "issue": 135,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.select",
+    "mesh.selection_combine",
+    "mesh.selection_grow"
+   ],
+   "tests": [
+    "crates/formora/tests/selection.rs::ac1_unit_cube_normal_plus_z_returns_one_face",
+    "crates/formora/tests/selection.rs::ac2_cylinder_sides_selection",
+    "crates/formora/tests/selection.rs::ac3_uv_sphere_mid_latitude_edge_loop",
+    "crates/formora/tests/selection.rs::ac4_random_reproducible_and_exact_count",
+    "crates/formora/tests/selection.rs::ac5_complement_partition_and_disjoint_intersection",
+    "crates/formora/tests/selection.rs::ac6_boundary_edges_cube_and_quad",
+    "crates/formora/tests/selection.rs::ac7_unknown_named_selection_returns_error_exit_1",
+    "crates/formora/tests/selection.rs::topology_edit_prunes_deleted_ids_and_rename_delete_follow_mesh",
+    "crates/formora/tests/selection.rs::nesting_depth_limit_and_invalid_selectors",
+    "crates/formora/tests/selection.rs::remaining_predicates_and_grow_shrink_linked"
+   ]
   },
   {
    "id": "mesh.transform",

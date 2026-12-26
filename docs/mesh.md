@@ -339,3 +339,5 @@ Vertex weights stay outside the layers, because a character can have more than 6
 
 An edge from a vertex to itself is `mesh.invalid_edit`. A message of `from_faces` names the place in the input, for example `faces[1][2]` or `positions[5]`.
 All of these codes live in `crates/formora-core/src/error.rs` and appear in [the operation reference](reference/operations.md).
+
+For conditional selection and persistent named selections on a `Mesh`, see [Selection](selection.md).

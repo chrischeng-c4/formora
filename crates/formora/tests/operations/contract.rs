@@ -989,10 +989,11 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 6] = [
+const WARNINGS: [&str; 7] = [
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
     "mesh.not_closed",
+    "mesh.selection_empty",
     "mesh.self_intersecting_polygon",
     "usd.corner_colors_not_shaded",
     "usd.ignored",
@@ -1225,6 +1226,26 @@ fn scene_failures(table: &mut Table) {
                 step(
                     "mesh.attribute_set",
                     json!({"mesh": "tri", "name": "weight", "domain": "face", "type": "f64", "values": {}}),
+                ),
+            ],
+        ),
+        (
+            "mesh.invalid_selector",
+            vec![
+                tri.clone(),
+                step(
+                    "mesh.select",
+                    json!({"mesh": "tri", "domain": "face", "where": {"unknown_pred": true}}),
+                ),
+            ],
+        ),
+        (
+            "mesh.selection_not_found",
+            vec![
+                tri.clone(),
+                step(
+                    "mesh.selection_grow",
+                    json!({"mesh": "tri", "selection": "missing"}),
                 ),
             ],
         ),
