@@ -112,7 +112,7 @@ light (`light.environment`), none of these real-time effects (`realtime.gi-refle
 
 ### 0.4 Animation and characters
 
-Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, and relative shape keys (`shapekey.*`) are implemented in `formora-anim`. No weighting tools,
+Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, and relative shape keys are implemented in `formora-anim`. No weighting tools,
 IK or constraints (`rig.auto_weights`, `rig.weight_edit`, `rig.ik`, `rig.constraints`), no action tracks,
 state machines or blend spaces (`anim.nla`, `anim.state_machine`, `anim.blend_space`), no
 retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`, `io.gltf_animation`).
