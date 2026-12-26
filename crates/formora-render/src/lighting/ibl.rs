@@ -21,8 +21,7 @@ impl Sh9 {
     pub fn evaluate(&self, n: DVec3) -> [f64; 3] {
         let basis = sh_basis(n);
         let mut out = [0.0_f64; 3];
-        for i in 0..9 {
-            let b = basis[i];
+        for (i, &b) in basis.iter().enumerate() {
             out[0] += self.coeffs[i][0] * b;
             out[1] += self.coeffs[i][1] * b;
             out[2] += self.coeffs[i][2] * b;

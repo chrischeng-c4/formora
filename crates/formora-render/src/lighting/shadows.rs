@@ -212,7 +212,7 @@ pub enum PreparedShadow {
     },
     Point {
         position: DVec3,
-        faces: [ShadowDepthMap; 6],
+        faces: Box<[ShadowDepthMap; 6]>,
     },
 }
 
@@ -387,7 +387,7 @@ pub fn build_shadow_maps(
                     });
                     Some(PreparedShadow::Point {
                         position: pos,
-                        faces,
+                        faces: Box::new(faces),
                     })
                 }
                 LightKind::Area { direction, .. } => {

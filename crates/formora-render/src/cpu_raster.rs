@@ -1594,6 +1594,8 @@ mod tests {
         let scene = RenderScene {
             triangles: vec![tri],
             lights: vec![],
+            physical_lights: vec![],
+            environment: None,
             bounds: [DVec3::new(0.0, 0.0, 0.0), DVec3::new(1.0, 0.0, 1.0)],
             object_ids: BTreeMap::new(),
         };
