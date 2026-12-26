@@ -693,7 +693,7 @@ fn render_image_buffer(
         let modified = crate::postfx::apply_pixel_postfx(&frame, &postfx_cfg);
         let only_bloom = !postfx_cfg.taa.enabled
             && !postfx_cfg.dof.enabled
-            && !(postfx_cfg.motion_blur.enabled && !postfx_cfg.subframe_accumulation);
+            && (!postfx_cfg.motion_blur.enabled || postfx_cfg.subframe_accumulation);
         if only_bloom && modified.is_none() {
             // Bloom was a no-op (intensity == 0 or threshold >= max HDR value):
             // return the untouched backend render for byte-identical AC4 compliance.
