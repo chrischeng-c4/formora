@@ -221,11 +221,17 @@ fn extrude_faces_region(
         old_face_data.push((f, corners, verts));
     }
 
-    // Create new vertices for boundary vertices; move strictly interior vertices in place.
+    // Create new vertices for boundary vertices (or pinch vertices touching unselected faces);
+    // move strictly interior vertices in place.
     let mut vert_map: BTreeMap<Vertex, Vertex> = BTreeMap::new();
     for &v in &region_verts {
         let pos = add3(mesh.position(v), offset_for(v));
-        if boundary_verts.contains(&v) {
+        let touches_outside = mesh
+            .vertex_edges(v)
+            .into_iter()
+            .flat_map(|e| mesh.edge_faces(e))
+            .any(|f| !selected.contains(&f));
+        if boundary_verts.contains(&v) || touches_outside {
             let nv = mesh.add_vertex(pos).map_err(|e| mesh_err("/select", e))?;
             copy_vertex_attrs(mesh, nv, v).map_err(|e| mesh_err("/select", e))?;
             vert_map.insert(v, nv);
@@ -333,6 +339,19 @@ fn extrude_faces_region(
             for (name, val) in c_vals {
                 let _ = mesh.set_value(name, cc[ci], val.clone());
             }
+        }
+    }
+
+    // Remove interior edges of the original region that are no longer used by any face
+    // (for example, old edges linking a duplicated boundary vertex to a moved interior vertex).
+    for &e in &touched_edges {
+        if mesh.contains(e) && mesh.edge_corners(e).is_empty() {
+            let _ = mesh.remove_edge(e);
+        }
+    }
+    for &v in &region_verts {
+        if mesh.contains(v) && mesh.vertex_edges(v).is_empty() {
+            let _ = mesh.remove_vertex(v);
         }
     }
 

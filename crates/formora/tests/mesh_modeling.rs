@@ -944,3 +944,61 @@ fn vertex_bevel_rejects_segments_greater_than_one() {
         "mesh.invalid_parameter",
     );
 }
+
+#[test]
+fn inset_then_extrude_region_then_bevel_stays_manifold_euler_2() {
+    let ws = Workspace::init();
+    create_unit_cube(&ws, "seat");
+
+    // Step 1: inset the top face (creates 5 coplanar top faces: 4 border quads + 1 inner quad).
+    ws.op_ok(
+        "mesh.inset",
+        &json!({
+            "mesh": "seat",
+            "select": {"domain": "face", "where": {"normal": {"direction": [0, 0, 1], "angle_degrees": 1.0}}},
+            "thickness": 0.1
+        }),
+    );
+
+    // Step 2: extrude all 5 coplanar top faces as a single region.
+    let ext = ws.op_ok(
+        "mesh.extrude",
+        &json!({
+            "mesh": "seat",
+            "select": {"domain": "face", "where": {"normal": {"direction": [0, 0, 1], "angle_degrees": 1.0}}},
+            "distance": 0.2,
+            "mode": "region"
+        }),
+    );
+    assert_eq!(
+        ext["result"]["euler_characteristic"], 2,
+        "expected closed manifold Euler=2 after inset+extrude region, got {ext}"
+    );
+    let (m_ext, _) = ws.mesh_and_sha("seat");
+    let v_ext = validate(&m_ext, 100);
+    assert!(
+        v_ext.passed(),
+        "validation failed after inset+extrude: {v_ext:?}"
+    );
+    for e in m_ext.edges() {
+        assert_eq!(
+            m_ext.edge_corners(e).len(),
+            2,
+            "stray non-manifold/wire edge {} after inset+extrude",
+            m_ext.id(e)
+        );
+    }
+
+    // Step 3: bevel all edges cleanly.
+    let bev = ws.op_ok(
+        "mesh.bevel",
+        &json!({"mesh": "seat", "select": "all", "width": 0.02, "segments": 1}),
+    );
+    assert_eq!(bev["result"]["euler_characteristic"], 2);
+    let (m_bev, _) = ws.mesh_and_sha("seat");
+    let v_bev = validate(&m_bev, 100);
+    assert!(
+        v_bev.passed(),
+        "validation failed after inset+extrude+bevel: {v_bev:?}"
+    );
+}
