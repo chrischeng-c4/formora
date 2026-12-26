@@ -32,25 +32,34 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
 
 /// Deterministic 3D smooth value noise in `[0.0, 1.0]`.
 fn value_noise_3d(x: f64, y: f64, z: f64, seed: u64) -> f64 {
+    if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+        return 0.5;
+    }
     let fx = libm::floor(x);
     let fy = libm::floor(y);
     let fz = libm::floor(z);
+    if !fx.is_finite() || !fy.is_finite() || !fz.is_finite() {
+        return 0.5;
+    }
     let ix = fx as i64;
     let iy = fy as i64;
     let iz = fz as i64;
+    let ix1 = ix.wrapping_add(1);
+    let iy1 = iy.wrapping_add(1);
+    let iz1 = iz.wrapping_add(1);
 
-    let tx = fade(x - fx);
-    let ty = fade(y - fy);
-    let tz = fade(z - fz);
+    let tx = fade((x - fx).clamp(0.0, 1.0));
+    let ty = fade((y - fy).clamp(0.0, 1.0));
+    let tz = fade((z - fz).clamp(0.0, 1.0));
 
     let c000 = lattice_hash(ix, iy, iz, seed);
-    let c100 = lattice_hash(ix + 1, iy, iz, seed);
-    let c010 = lattice_hash(ix, iy + 1, iz, seed);
-    let c110 = lattice_hash(ix + 1, iy + 1, iz, seed);
-    let c001 = lattice_hash(ix, iy, iz + 1, seed);
-    let c101 = lattice_hash(ix + 1, iy, iz + 1, seed);
-    let c011 = lattice_hash(ix, iy + 1, iz + 1, seed);
-    let c111 = lattice_hash(ix + 1, iy + 1, iz + 1, seed);
+    let c100 = lattice_hash(ix1, iy, iz, seed);
+    let c010 = lattice_hash(ix, iy1, iz, seed);
+    let c110 = lattice_hash(ix1, iy1, iz, seed);
+    let c001 = lattice_hash(ix, iy, iz1, seed);
+    let c101 = lattice_hash(ix1, iy, iz1, seed);
+    let c011 = lattice_hash(ix, iy1, iz1, seed);
+    let c111 = lattice_hash(ix1, iy1, iz1, seed);
 
     let x00 = lerp(c000, c100, tx);
     let x10 = lerp(c010, c110, tx);

@@ -40,22 +40,52 @@ pub fn apply(input: &Mesh, params: &WeldParams) -> Result<Mesh> {
 
     let mut parent: Vec<usize> = (0..nv).collect();
     let mut grid: BTreeMap<(i64, i64, i64), Vec<usize>> = BTreeMap::new();
+    let mut overflow_verts: Vec<usize> = Vec::new();
+
+    let cell_of = |val: f64| -> Option<i64> {
+        let q = libm::floor(val / d);
+        // Stay strictly within safe i64 range with margin for +-1 neighbor offsets.
+        if !q.is_finite() || q.abs() > 4.5e15 {
+            None
+        } else {
+            Some(q as i64)
+        }
+    };
 
     for (i, &p) in positions.iter().enumerate() {
-        let cx = libm::floor(p[0] / d) as i64;
-        let cy = libm::floor(p[1] / d) as i64;
-        let cz = libm::floor(p[2] / d) as i64;
+        let (Some(cx), Some(cy), Some(cz)) = (cell_of(p[0]), cell_of(p[1]), cell_of(p[2])) else {
+            for &j in &overflow_verts {
+                let q = positions[j];
+                let dist_sq = (p[0] - q[0]) * (p[0] - q[0])
+                    + (p[1] - q[1]) * (p[1] - q[1])
+                    + (p[2] - q[2]) * (p[2] - q[2]);
+                if dist_sq.is_finite() && dist_sq <= d_sq {
+                    union(&mut parent, i, j);
+                }
+            }
+            overflow_verts.push(i);
+            continue;
+        };
 
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    if let Some(bucket) = grid.get(&(cx + dx, cy + dy, cz + dz)) {
+        for dx in -1i64..=1 {
+            let Some(nx) = cx.checked_add(dx) else {
+                continue;
+            };
+            for dy in -1i64..=1 {
+                let Some(ny) = cy.checked_add(dy) else {
+                    continue;
+                };
+                for dz in -1i64..=1 {
+                    let Some(nz) = cz.checked_add(dz) else {
+                        continue;
+                    };
+                    if let Some(bucket) = grid.get(&(nx, ny, nz)) {
                         for &j in bucket {
                             let q = positions[j];
                             let dist_sq = (p[0] - q[0]) * (p[0] - q[0])
                                 + (p[1] - q[1]) * (p[1] - q[1])
                                 + (p[2] - q[2]) * (p[2] - q[2]);
-                            if dist_sq <= d_sq {
+                            if dist_sq.is_finite() && dist_sq <= d_sq {
                                 union(&mut parent, i, j);
                             }
                         }

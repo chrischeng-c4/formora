@@ -798,8 +798,8 @@ fn review_weld_and_displace_large_coords_no_overflow_panic() {
             "mesh": "huge",
             "positions": [
                 [1.0e18, 0.0, 0.0],
-                [1.0e18 + 10.0, 0.0, 0.0],
-                [1.0e18, 10.0, 0.0]
+                [1.0e18 + 1000.0, 0.0, 0.0],
+                [1.0e18, 1000.0, 0.0]
             ],
             "faces": [[0, 1, 2]]
         }),
@@ -845,7 +845,10 @@ fn review_apply_preserves_shared_asset_and_long_primitive_id() {
     );
     let applied = ws.op_ok("modifier.apply", &json!({"entity": "shared"}));
     let new_mesh_id = applied["mesh"].as_str().unwrap().to_owned();
-    assert_ne!(new_mesh_id, "shared", "apply must not overwrite shared mesh asset");
+    assert_ne!(
+        new_mesh_id, "shared",
+        "apply must not overwrite shared mesh asset"
+    );
     assert_eq!(ws.base_asset_hash("shared"), shared_hash_before);
     assert_eq!(ws.load_mesh("shared").count(Domain::Vertex), 8);
     assert_eq!(ws.load_mesh(&new_mesh_id).count(Domain::Vertex), 26);
@@ -862,7 +865,11 @@ fn review_apply_preserves_shared_asset_and_long_primitive_id() {
     );
     let applied_long = ws.op_ok("modifier.apply", &json!({"entity": long_id}));
     let long_mesh = applied_long["mesh"].as_str().unwrap();
-    assert!(long_mesh.len() <= 128, "mesh id too long: {}", long_mesh.len());
+    assert!(
+        long_mesh.len() <= 128,
+        "mesh id too long: {}",
+        long_mesh.len()
+    );
     assert_eq!(ws.load_mesh(long_mesh).count(Domain::Vertex), 26);
 }
 
@@ -925,10 +932,7 @@ fn review_shrinkwrap_cache_key_includes_world_scale() {
     // Stale cache would return size1 (~3.0) instead of ~2.5!
     let eval2 = ws.op_ok("modifier.evaluate", &json!({"entity": "sw_a"}));
     let size2 = eval2["bounds"]["size"][0].as_f64().unwrap();
-    assert!(
-        (size2 - size1).abs() > 0.3,
-        "size1={size1}, size2={size2}"
-    );
+    assert!((size2 - size1).abs() > 0.3, "size1={size1}, size2={size2}");
 }
 
 #[test]
@@ -937,13 +941,13 @@ fn review_mirror_clip_clamps_near_plane_vertices() {
     // Seam vertices slightly off x=0 (at x=0.002).
     let positions = json!([
         [0.002, -1.0, -1.0],
-        [1.0,   -1.0, -1.0],
-        [1.0,    1.0, -1.0],
-        [0.002,  1.0, -1.0],
-        [0.002, -1.0,  1.0],
-        [1.0,   -1.0,  1.0],
-        [1.0,    1.0,  1.0],
-        [0.002,  1.0,  1.0],
+        [1.0, -1.0, -1.0],
+        [1.0, 1.0, -1.0],
+        [0.002, 1.0, -1.0],
+        [0.002, -1.0, 1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [0.002, 1.0, 1.0],
     ]);
     let faces = json!([
         [1, 2, 6, 5],
@@ -1034,6 +1038,9 @@ fn review_triangulate_preserves_attributes() {
     );
     let tri_mesh = ws.load_mesh("attr_cube");
     let layer_names: Vec<String> = tri_mesh.layers().into_iter().map(|l| l.name).collect();
-    assert!(layer_names.contains(&"height".to_owned()), "{layer_names:?}");
+    assert!(
+        layer_names.contains(&"height".to_owned()),
+        "{layer_names:?}"
+    );
     assert!(layer_names.contains(&"tag".to_owned()), "{layer_names:?}");
 }

@@ -14,12 +14,24 @@ pub fn apply(input: &Mesh, params: &MirrorParams) -> Result<Mesh> {
         if !params.axes[axis] {
             continue;
         }
-        current = mirror_one_axis(&current, axis, params.offset[axis], params.merge_threshold)?;
+        current = mirror_one_axis(
+            &current,
+            axis,
+            params.offset[axis],
+            params.merge_threshold,
+            params.clip,
+        )?;
     }
     Ok(current)
 }
 
-fn mirror_one_axis(input: &Mesh, axis: usize, plane: f64, merge_threshold: f64) -> Result<Mesh> {
+fn mirror_one_axis(
+    input: &Mesh,
+    axis: usize,
+    plane: f64,
+    merge_threshold: f64,
+    clip: bool,
+) -> Result<Mesh> {
     let nf = input.count(Domain::Face);
     let est_faces = nf.checked_mul(2).ok_or_else(|| {
         Error::new(
@@ -44,6 +56,14 @@ fn mirror_one_axis(input: &Mesh, axis: usize, plane: f64, merge_threshold: f64) 
         .map(|(i, v)| (v, i as u32))
         .collect();
     let mut positions: Vec<[f64; 3]> = input.vertices().map(|v| input.position(v)).collect();
+    if clip {
+        let clip_tol = merge_threshold.max(1e-12);
+        for p in &mut positions {
+            if (p[axis] - plane).abs() <= clip_tol {
+                p[axis] = plane;
+            }
+        }
+    }
     let mut faces: Vec<Vec<u32>> = input
         .faces()
         .map(|f| {
