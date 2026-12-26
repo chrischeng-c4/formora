@@ -411,3 +411,78 @@ fn render_cached_frame_and_free() {
     assert_eq!(code, 1);
     assert_eq!(err["error"]["code"], "sim.cache_not_found");
 }
+
+#[test]
+fn bake_dry_run_leaves_project_and_assets_untouched() {
+    let ws = Workspace::new();
+    ws.setup_falling_cube();
+
+    let before_doc = fs::read(ws.path("scene.formora/project.json")).unwrap();
+    let before_assets: Vec<_> = fs::read_dir(ws.path("scene.formora/assets"))
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name())
+        .collect();
+
+    let (code, body) = ws.run(&[
+        "ops",
+        "run",
+        "sim.bake",
+        "--project",
+        "scene.formora",
+        "--dry-run",
+        "--input",
+        r#"{"cache":"dry","start":1,"end":5,"seed":42}"#,
+    ]);
+    assert_eq!(code, 0, "dry-run failed: {body}");
+    assert_eq!(body["ok"], true);
+
+    let after_doc = fs::read(ws.path("scene.formora/project.json")).unwrap();
+    let after_assets: Vec<_> = fs::read_dir(ws.path("scene.formora/assets"))
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(before_doc, after_doc, "dry-run modified project.json");
+    assert_eq!(before_assets, after_assets, "dry-run wrote into assets/");
+}
+
+#[test]
+fn compare_different_frame_ranges_omits_non_finite_errors_and_export_missing_entity_fails() {
+    let ws = Workspace::new();
+    ws.setup_falling_cube();
+
+    ws.ok(
+        "sim.bake",
+        json!({"cache": "short", "start": 1, "end": 3, "seed": 42}),
+    );
+    ws.ok(
+        "sim.bake",
+        json!({"cache": "long", "start": 1, "end": 5, "seed": 42}),
+    );
+
+    let (code, body) = ws.op(
+        "sim.compare",
+        json!({"a": "short", "b": "long", "tolerance": 0.0}),
+    );
+    assert_eq!(code, 2, "expected exit code 2: {body}");
+    assert_eq!(body["result"]["passed"], false);
+    assert!(
+        !body["result"].as_object().unwrap().contains_key("max_error"),
+        "max_error must be omitted (not null) when non-finite: {body}"
+    );
+    let first_diff = &body["result"]["differences"][0];
+    assert!(
+        !first_diff.as_object().unwrap().contains_key("error"),
+        "diff error must be omitted (not null) when non-finite: {body}"
+    );
+
+    let (exp_code, exp_err) = ws.op(
+        "sim.export",
+        json!({"cache": "short", "frame": 1, "format": "obj", "output": "missing.obj", "entity": "does_not_exist"}),
+    );
+    assert_eq!(exp_code, 1, "expected error for missing entity: {exp_err}");
+    assert_eq!(exp_err["error"]["path"], "/entity");
+}

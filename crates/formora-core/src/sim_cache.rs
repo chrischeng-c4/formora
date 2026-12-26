@@ -1097,4 +1097,55 @@ mod tests {
             Code::SimCacheCorrupt
         );
     }
+
+    #[test]
+    fn variable_mesh_out_of_range_index_and_non_finite_values_rejected() {
+        let mut vm = BTreeMap::new();
+        vm.insert(
+            "bad".into(),
+            VariableMeshSample {
+                positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                triangles: vec![[0, 1, 99]],
+            },
+        );
+        let vm_bytes = encode_channel(&ChannelData::VariableMesh(vm)).unwrap();
+        assert_eq!(
+            decode_channel(&vm_bytes, "/test").unwrap_err().code,
+            Code::SimCacheCorrupt
+        );
+
+        let mut rb = BTreeMap::new();
+        rb.insert(
+            "nan_body".into(),
+            RigidBodySample {
+                position: [f64::NAN, 0.0, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                linear_velocity: [0.0; 3],
+                angular_velocity: [0.0; 3],
+                asleep: false,
+            },
+        );
+        let rb_bytes = encode_channel(&ChannelData::RigidBodies(rb)).unwrap();
+        assert_eq!(
+            decode_channel(&rb_bytes, "/test").unwrap_err().code,
+            Code::SimCacheCorrupt
+        );
+
+        let mut vox = BTreeMap::new();
+        vox.insert(
+            "bad_vox".into(),
+            VoxelGridSample {
+                dims: [1, 1, 1],
+                voxel_size: 0.0,
+                origin: [0.0; 3],
+                channel: "density".into(),
+                values: vec![1.0],
+            },
+        );
+        let vox_bytes = encode_channel(&ChannelData::Voxels(vox)).unwrap();
+        assert_eq!(
+            decode_channel(&vox_bytes, "/test").unwrap_err().code,
+            Code::SimCacheCorrupt
+        );
+    }
 }
