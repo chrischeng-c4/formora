@@ -996,6 +996,7 @@ const WARNINGS: [&str; 10] = [
     "mesh.not_closed",
     "mesh.selection_empty",
     "mesh.self_intersecting_polygon",
+    "mesh.snap_out_of_range",
     "ragdoll.short_bone_merged",
     "rig.weights_fallback",
     "usd.corner_colors_not_shaded",
@@ -1176,6 +1177,19 @@ fn scene_failures(table: &mut Table) {
         json!({"mesh": "tri", "name": "weight", "domain": "vertex", "type": "f64", "values": {"v0": 0.5}}),
     );
     for (code, steps) in [
+        (
+            "transform.singular",
+            vec![
+                step(
+                    "scene.create",
+                    json!({"id": "flat", "kind": "cube", "scale": [1, 0, 1]}),
+                ),
+                step(
+                    "scene.set_transform",
+                    json!({"id": "flat", "translation": [1, 0, 0], "space": "local"}),
+                ),
+            ],
+        ),
         (
             "mesh.invalid_face",
             vec![step(

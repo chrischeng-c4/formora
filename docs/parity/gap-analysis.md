@@ -28,7 +28,7 @@ A test keeps this table equal to the data.
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
-| 0.2 Modeling | 10 | 2 | 18 | 30 | 1 |
+| 0.2 Modeling | 12 | 2 | 16 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
@@ -59,7 +59,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   that the caller supplies (`mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
   checks (`uv.unwrap`, `uv.pack-check`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
   (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), quaternion, Euler, axis-angle and delta transforms
-  and vertex moves (`mesh.transform`), conditional selection with combinators and named selections (`mesh.selection`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
+  and element/object transforms with spaces, pivots, proportional editing and snapping (`mesh.transform`, `mesh.proportional`, `mesh.snap`), conditional selection with combinators and named selections (`mesh.selection`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
 - **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
   (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
   (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
@@ -96,7 +96,7 @@ The base for every later version. All core operations, feedback tools, headless 
 
 ### 0.2 Modeling
 
-This is the largest distance from Blender. Missing: proportional editing and snapping (`mesh.proportional`, `mesh.snap`); extrude, bevel, cuts and booleans (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`,
+This is the largest distance from Blender. Missing: extrude, bevel, cuts and booleans (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`,
 `mesh.boolean`); cleanup and symmetry (`mesh.cleanup`, `mesh.symmetrize`); modifiers and procedural graphs
 (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`, `procedural.graph`); curves, text and volumes
 (`curve.mesh`, `text.mesh`, `volume.mesh`); sculpting (`sculpt.stroke`, `sculpt.multires`).
