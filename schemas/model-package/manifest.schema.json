@@ -3,9 +3,13 @@
     "Capability": {
       "enum": [
         "triangle_meshes",
+        "polygon_meshes",
+        "loose_edges",
         "hierarchy",
         "corner_uvs",
         "corner_normals",
+        "corner_colors",
+        "smooth_shading",
         "solid_color_materials"
       ],
       "type": "string"
@@ -39,9 +43,6 @@
   "additionalProperties": false,
   "properties": {
     "capabilities": {
-      "contains": {
-        "const": "triangle_meshes"
-      },
       "items": {
         "$ref": "#/$defs/Capability"
       },
@@ -73,7 +74,10 @@
       "type": "number"
     },
     "producer_commit": {
-      "const": "5761e683b01bb82e5efc3cfc931e40a3cc55a8c2",
+      "enum": [
+        "5761e683b01bb82e5efc3cfc931e40a3cc55a8c2",
+        "d25a2a7ed7c16fa8d61f70e9c2f65926e962303d"
+      ],
       "type": "string"
     },
     "roots": {
@@ -89,7 +93,10 @@
       "type": "string"
     },
     "scene_profile": {
-      "const": "formora-static-triangles-main-v1",
+      "enum": [
+        "formora-static-triangles-main-v1",
+        "formora-static-d25-v1"
+      ],
       "type": "string"
     },
     "scene_schema_version": {

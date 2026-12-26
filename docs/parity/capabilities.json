@@ -1388,14 +1388,23 @@
    "version": "0.2",
    "title": "D25 static model package import",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": null,
-   "today": "crates/formora/src/model_package/ accepts only formora-static-triangles-main-v1.",
-   "gap": "The importer refuses polygons, edges and corner colors, although mesh assets can now store them.",
+   "today": "crates/formora/src/model_package/ validates, preserves verbatim, saves, and reopens both formora-static-triangles-main-v1 and formora-static-d25-v1 (polygons, loose edges, corner UVs/normals/RGBA, isolated vertices, and unused material slots).",
+   "gap": "",
    "issue": 119,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "model.import",
+    "model.schema"
+   ],
+   "tests": [
+    "crates/formora/src/model_package/tests.rs::d25_preserves_polygons_edges_corner_colors_isolated_vertices_and_unused_slots",
+    "crates/formora/src/model_package/tests.rs::d25_rejects_wrong_producer_units_and_scene_hash",
+    "crates/formora/src/model_package/tests.rs::d25_rejects_closure_mismatch_invalid_corner_data_and_scene_state",
+    "crates/formora/tests/model_package_cli.rs::d25_cli_and_mcp_import_reopen_match_receipt_and_preserve_all_data",
+    "crates/formora/tests/model_package_cli.rs::d25_cli_rejects_hash_mismatch_without_creating_output"
+   ]
   },
   {
    "id": "io.usd-fbx",

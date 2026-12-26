@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 
 pub const PROFILE: &str = "formora-static-triangles-main-v1";
 pub const PRODUCER: &str = "5761e683b01bb82e5efc3cfc931e40a3cc55a8c2";
+pub const D25_PROFILE: &str = "formora-static-d25-v1";
+pub const D25_PRODUCER: &str = "d25a2a7ed7c16fa8d61f70e9c2f65926e962303d";
 
 fn valid_hash(value: &str) -> bool {
     value.len() == 64
@@ -73,35 +75,34 @@ pub fn schemas() -> Value {
         ("manifest_schema_version", json!(1)),
         ("scene_schema_version", json!(1)),
         ("scene_file", json!("model.scene.json")),
-        ("scene_profile", json!(PROFILE)),
-        ("producer_commit", json!(PRODUCER)),
         ("meters_per_unit", json!(1.0)),
         ("up_axis", json!("Z")),
         ("coordinate_system", json!("right_handed")),
     ] {
         manifest["properties"][field]["const"] = value;
     }
+    manifest["properties"]["scene_profile"]["enum"] = json!([PROFILE, D25_PROFILE]);
+    manifest["properties"]["producer_commit"]["enum"] = json!([PRODUCER, D25_PRODUCER]);
     manifest["properties"]["scene_sha256"]["pattern"] = json!("^[0-9a-f]{64}$");
     for field in ["roots", "capabilities"] {
         manifest["properties"][field]["minItems"] = json!(1);
         manifest["properties"][field]["uniqueItems"] = json!(true);
     }
     manifest["properties"]["display_exports"]["maxItems"] = json!(0);
-    manifest["properties"]["capabilities"]["contains"] = json!({"const":"triangle_meshes"});
     let mut receipt = json!(schemars::schema_for!(Receipt));
     for name in ["Imported", "Failure"] {
         receipt["$defs"][name]["properties"]["receipt_schema_version"]["const"] = json!(1);
     }
     let success = &mut receipt["$defs"]["Imported"]["properties"];
     for (field, value) in [
-        ("scene_profile", json!(PROFILE)),
-        ("producer_commit", json!(PRODUCER)),
         ("meters_per_unit", json!(1.0)),
         ("up_axis", json!("Z")),
         ("coordinate_system", json!("right_handed")),
     ] {
         success[field]["const"] = value;
     }
+    success["scene_profile"]["enum"] = json!([PROFILE, D25_PROFILE]);
+    success["producer_commit"]["enum"] = json!([PRODUCER, D25_PRODUCER]);
     for field in ["manifest_sha256", "scene_sha256"] {
         success[field]["pattern"] = json!("^[0-9a-f]{64}$");
     }
