@@ -684,8 +684,12 @@ fn review_small_and_negative_zero_floats_and_overflow_eval_stay_valid_and_finite
     ]);
     let wgsl = compiled["result"]["wgsl"].as_str().unwrap();
     assert!(
-        !wgsl.contains("-0.0"),
-        "WGSL must not emit -0.0:\n{wgsl}"
+        !wgsl.contains("-0.0;") && !wgsl.contains("-0.0,") && !wgsl.contains("-0.0)"),
+        "WGSL must not emit literal -0.0:\n{wgsl}"
+    );
+    assert!(
+        wgsl.contains("-0.000000001") || wgsl.contains("-1e-9"),
+        "WGSL must preserve -1e-9 precision:\n{wgsl}"
     );
     assert!(
         wgsl.contains("1e-8") || wgsl.contains("0.00000001"),

@@ -1058,8 +1058,12 @@ impl Command {
             Self::SetMaterial { id, material } => {
                 if let Some(u) = undo.as_deref_mut() {
                     u.record_material(scene, id);
+                    if scene.material_graphs.contains_key(id) {
+                        u.record_material_graph(scene, id);
+                    }
                 }
                 scene.materials.insert(id.clone(), material.clone());
+                scene.material_graphs.remove(id);
             }
             Self::SetActiveCamera { id } => {
                 if let Some(u) = undo.as_deref_mut() {

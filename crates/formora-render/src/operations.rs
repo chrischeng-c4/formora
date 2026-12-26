@@ -1336,12 +1336,23 @@ fn material_set_graph(
     let function_count = graph.functions.len();
     let parameter_count = validated.parameters.len();
     let def = MaterialDef::Graph { model, graph };
-    let mut temp_graphs = BTreeMap::new();
-    temp_graphs.insert(input.id.clone(), def.clone());
-    let resolved = resolve_material(&BTreeMap::new(), &temp_graphs, &input.id)?;
+    let mut trial_graphs = scene.material_graphs.clone();
+    trial_graphs.insert(input.id.clone(), def.clone());
+    let resolved = resolve_material(&scene.materials, &trial_graphs, &input.id)?;
     let summary = legacy_summary(&resolved);
+    let mut updated_summaries = vec![(input.id.clone(), summary)];
+    // Trial-resolve every instance before mutating the scene so breaking a child returns
+    // `material.unknown_parameter` / `material.type_mismatch` instead of `scene.invalid`.
+    for (other_id, other_def) in &trial_graphs {
+        if other_id != &input.id && matches!(other_def, MaterialDef::Instance { .. }) {
+            let child_resolved = resolve_material(&scene.materials, &trial_graphs, other_id)?;
+            updated_summaries.push((other_id.clone(), legacy_summary(&child_resolved)));
+        }
+    }
     let scene = cx.scene_mut();
-    scene.materials.insert(input.id.clone(), summary);
+    for (mat_id, mat_summary) in updated_summaries {
+        scene.materials.insert(mat_id, mat_summary);
+    }
     scene.material_graphs.insert(input.id.clone(), def);
     Ok(MaterialSetGraphOutput {
         id: input.id,
