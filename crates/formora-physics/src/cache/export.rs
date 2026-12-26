@@ -162,6 +162,15 @@ pub fn run(cx: &mut ExternalContext, input: SimExport) -> Result<SimExportOutput
                     break;
                 }
             }
+            if files.is_empty() {
+                if let Some(filter) = &input.entity {
+                    return Err(Error::new(
+                        Code::EntityNotFound,
+                        "/entity",
+                        format!("entity \"{filter}\" was not found in frame {}", input.frame),
+                    ));
+                }
+            }
         }
         ExportFormat::Ply => {
             let mut text = String::from("ply\nformat ascii 1.0\n");

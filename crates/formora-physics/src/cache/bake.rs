@@ -153,7 +153,9 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
     let mut manifest = if let Some(prev) = existing {
         if prev.input_hash == input_hash && prev.solver_version == SOLVER_VERSION {
             if let Some((&cp_frame, cp_id_str)) = prev.checkpoints.last_key_value() {
-                if cp_frame < input.end && cp_frame <= input.start.saturating_sub(1).max(cp_frame) {
+                if cp_frame < input.end
+                    && (cp_frame + 1 == input.start || prev.frames.contains_key(&input.start))
+                {
                     let cp_id = parse_cache_asset_id(cp_id_str, "/checkpoint")?;
                     match cx.asset(&cp_id).map_err(|e| map_corrupt("/checkpoint", e)) {
                         Ok(bytes) => match World::restore(&bytes) {

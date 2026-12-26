@@ -373,13 +373,13 @@ pub fn encode_channel(data: &ChannelData) -> Result<Vec<u8>> {
                 for p in &cloud.positions {
                     push_vec3(&mut payload, *p);
                 }
-                if has_vel {
-                    for v in cloud.velocities.as_ref().expect("checked") {
+                if let Some(velocities) = cloud.velocities.as_ref().filter(|v| v.len() == count) {
+                    for v in velocities {
                         push_vec3(&mut payload, *v);
                     }
                 }
-                if has_rad {
-                    for r in cloud.radii.as_ref().expect("checked") {
+                if let Some(radii) = cloud.radii.as_ref().filter(|r| r.len() == count) {
+                    for r in radii {
                         payload.extend_from_slice(&r.to_le_bytes());
                     }
                 }
@@ -590,6 +590,16 @@ pub fn decode_channel(bytes: &[u8], path: &str) -> Result<ChannelData> {
                 let rotation = r.read_vec4()?;
                 let linear_velocity = r.read_vec3()?;
                 let angular_velocity = r.read_vec3()?;
+                if !position.iter().all(|v| v.is_finite())
+                    || !rotation.iter().all(|v| v.is_finite())
+                    || !linear_velocity.iter().all(|v| v.is_finite())
+                    || !angular_velocity.iter().all(|v| v.is_finite())
+                {
+                    return Err(corrupt(
+                        path,
+                        "non-finite rigid body value in cache channel",
+                    ));
+                }
                 let asleep = match r.read_u8()? {
                     0 => false,
                     1 => true,
@@ -635,7 +645,11 @@ pub fn decode_channel(bytes: &[u8], path: &str) -> Result<ChannelData> {
                 let tc = r.read_checked_count(12, MAX_ELEMENTS)?;
                 let mut triangles = Vec::with_capacity(tc);
                 for _ in 0..tc {
-                    triangles.push([r.read_u32()?, r.read_u32()?, r.read_u32()?]);
+                    let tri = [r.read_u32()?, r.read_u32()?, r.read_u32()?];
+                    if tri.iter().any(|&idx| (idx as usize) >= positions.len()) {
+                        return Err(corrupt(path, "variable mesh triangle index out of range"));
+                    }
+                    triangles.push(tri);
                 }
                 out.insert(
                     id,
@@ -710,6 +724,15 @@ pub fn decode_channel(bytes: &[u8], path: &str) -> Result<ChannelData> {
                 let dims = [r.read_u32()?, r.read_u32()?, r.read_u32()?];
                 let voxel_size = r.read_f64()?;
                 let origin = r.read_vec3()?;
+                if !voxel_size.is_finite()
+                    || voxel_size <= 0.0
+                    || !origin.iter().all(|v| v.is_finite())
+                {
+                    return Err(corrupt(
+                        path,
+                        "invalid voxel size or origin in cache channel",
+                    ));
+                }
                 let channel = r.read_str()?;
                 let cells = (dims[0] as usize)
                     .checked_mul(dims[1] as usize)
@@ -726,7 +749,11 @@ pub fn decode_channel(bytes: &[u8], path: &str) -> Result<ChannelData> {
                 }
                 let mut values = Vec::with_capacity(cells);
                 for _ in 0..cells {
-                    values.push(r.read_f32()?);
+                    let val = r.read_f32()?;
+                    if !val.is_finite() {
+                        return Err(corrupt(path, "non-finite voxel value in cache channel"));
+                    }
+                    values.push(val);
                 }
                 out.insert(
                     id,

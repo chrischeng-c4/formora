@@ -3886,7 +3886,7 @@ Effect: query. Needs `--project`.
 | `b` | string |  |
 | `differences` | list of objects |  |
 | `frame_count` | integer |  |
-| `max_error` | number |  |
+| `max_error` | number | Maximum finite numeric error; omitted when a frame/channel/entity was missing on one side. |
 | `passed` | boolean |  |
 | `tolerance` | number |  |
 

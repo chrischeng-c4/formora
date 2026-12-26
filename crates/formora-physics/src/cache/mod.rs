@@ -379,7 +379,9 @@ struct SimCompareDiff {
     frame: u32,
     channel: String,
     entity: Option<String>,
-    error: f64,
+    /// Numeric error when both entries exist; omitted when missing on one side.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<f64>,
     message: String,
 }
 
@@ -390,7 +392,9 @@ struct SimCompareOutput {
     tolerance: f64,
     passed: bool,
     frame_count: usize,
-    max_error: f64,
+    /// Maximum finite numeric error; omitted when a frame/channel/entity was missing on one side.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_error: Option<f64>,
     differences: Vec<SimCompareDiff>,
 }
 
@@ -418,14 +422,23 @@ fn compare(cx: &mut QueryContext, input: SimCompare) -> Result<SimCompareOutput>
 
     let frames: BTreeSet<u32> = ma.frames.keys().chain(mb.frames.keys()).copied().collect();
 
-    let mut max_error = 0.0_f64;
+    let mut max_error: Option<f64> = Some(0.0_f64);
     let mut differences: Vec<SimCompareDiff> = Vec::new();
     let mut passed = true;
 
     let mut record =
-        |frame: u32, channel: &str, entity: Option<String>, error: f64, msg: String| {
-            if error > max_error {
-                max_error = error;
+        |frame: u32, channel: &str, entity: Option<String>, error: Option<f64>, msg: String| {
+            match error {
+                Some(val) if val.is_finite() => {
+                    if let Some(cur) = max_error.as_mut() {
+                        if val > *cur {
+                            *cur = val;
+                        }
+                    }
+                }
+                _ => {
+                    max_error = None;
+                }
             }
             passed = false;
             if differences.len() < MAX_DIFFS {
@@ -433,7 +446,7 @@ fn compare(cx: &mut QueryContext, input: SimCompare) -> Result<SimCompareOutput>
                     frame,
                     channel: channel.into(),
                     entity,
-                    error,
+                    error: error.filter(|v| v.is_finite()),
                     message: msg,
                 });
             }
@@ -445,7 +458,7 @@ fn compare(cx: &mut QueryContext, input: SimCompare) -> Result<SimCompareOutput>
                 frame,
                 "",
                 None,
-                f64::INFINITY,
+                None,
                 "frame present in only one cache".into(),
             );
             continue;
@@ -460,7 +473,7 @@ fn compare(cx: &mut QueryContext, input: SimCompare) -> Result<SimCompareOutput>
                     frame,
                     &ch,
                     None,
-                    f64::INFINITY,
+                    None,
                     "channel present in only one cache".into(),
                 );
                 continue;
@@ -486,7 +499,7 @@ fn compare(cx: &mut QueryContext, input: SimCompare) -> Result<SimCompareOutput>
                                 frame,
                                 &ch,
                                 Some(id),
-                                f64::INFINITY,
+                                None,
                                 "body present in only one cache".into(),
                             );
                             continue;
@@ -500,15 +513,125 @@ fn compare(cx: &mut QueryContext, input: SimCompare) -> Result<SimCompareOutput>
                                 frame,
                                 &ch,
                                 Some(id),
-                                err,
+                                Some(err),
                                 format!("rigid body state differs by {err}"),
+                            );
+                        }
+                    }
+                }
+                (ChannelData::VertexPositions(va), ChannelData::VertexPositions(vb)) => {
+                    let ids: BTreeSet<String> = va.keys().chain(vb.keys()).cloned().collect();
+                    for id in ids {
+                        let (Some(pa), Some(pb)) = (va.get(&id), vb.get(&id)) else {
+                            record(
+                                frame,
+                                &ch,
+                                Some(id),
+                                None,
+                                "entity present in only one cache".into(),
+                            );
+                            continue;
+                        };
+                        if pa.len() != pb.len() {
+                            record(frame, &ch, Some(id), None, "vertex count differs".into());
+                            continue;
+                        }
+                        let err = pa
+                            .iter()
+                            .zip(pb.iter())
+                            .fold(0.0_f64, |m, (x, y)| m.max(max_vec3_diff(*x, *y)));
+                        if err > input.tolerance {
+                            record(
+                                frame,
+                                &ch,
+                                Some(id),
+                                Some(err),
+                                format!("vertex positions differ by {err}"),
+                            );
+                        }
+                    }
+                }
+                (ChannelData::Points(pa), ChannelData::Points(pb)) => {
+                    let ids: BTreeSet<String> = pa.keys().chain(pb.keys()).cloned().collect();
+                    for id in ids {
+                        let (Some(ca), Some(cb)) = (pa.get(&id), pb.get(&id)) else {
+                            record(
+                                frame,
+                                &ch,
+                                Some(id),
+                                None,
+                                "point cloud present in only one cache".into(),
+                            );
+                            continue;
+                        };
+                        if ca.positions.len() != cb.positions.len() {
+                            record(frame, &ch, Some(id), None, "point count differs".into());
+                            continue;
+                        }
+                        let err = ca
+                            .positions
+                            .iter()
+                            .zip(cb.positions.iter())
+                            .fold(0.0_f64, |m, (x, y)| m.max(max_vec3_diff(*x, *y)));
+                        if err > input.tolerance {
+                            record(
+                                frame,
+                                &ch,
+                                Some(id),
+                                Some(err),
+                                format!("point positions differ by {err}"),
+                            );
+                        }
+                    }
+                }
+                (ChannelData::Voxels(va), ChannelData::Voxels(vb)) => {
+                    let ids: BTreeSet<String> = va.keys().chain(vb.keys()).cloned().collect();
+                    for id in ids {
+                        let (Some(ga), Some(gb)) = (va.get(&id), vb.get(&id)) else {
+                            record(
+                                frame,
+                                &ch,
+                                Some(id),
+                                None,
+                                "voxel grid present in only one cache".into(),
+                            );
+                            continue;
+                        };
+                        if ga.dims != gb.dims || ga.values.len() != gb.values.len() {
+                            record(
+                                frame,
+                                &ch,
+                                Some(id),
+                                None,
+                                "voxel grid dimensions differ".into(),
+                            );
+                            continue;
+                        }
+                        let err = ga
+                            .values
+                            .iter()
+                            .zip(gb.values.iter())
+                            .fold(0.0_f64, |m, (x, y)| m.max(f64::from((x - y).abs())));
+                        if err > input.tolerance {
+                            record(
+                                frame,
+                                &ch,
+                                Some(id),
+                                Some(err),
+                                format!("voxel values differ by {err}"),
                             );
                         }
                     }
                 }
                 (da, db) => {
                     if da != db {
-                        record(frame, &ch, None, 1.0, "channel payload differs".into());
+                        record(
+                            frame,
+                            &ch,
+                            None,
+                            Some(1.0),
+                            "channel payload differs".into(),
+                        );
                     }
                 }
             }
