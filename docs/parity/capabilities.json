@@ -2250,7 +2250,7 @@
    "version": "0.4",
    "title": "Pose and action blending, layering and bone masks",
    "required": true,
-   "status": "partial",
+   "status": "implemented",
    "blender": {
     "feature": "NLA Blending",
     "url": "https://docs.blender.org/manual/en/5.2/editors/nla/sidebar.html#bpy-types-animdata-action-blend-type"
@@ -2259,18 +2259,25 @@
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "LocalPose::try_interpolate in crates/formora/src/runtime/motion.rs blends two poses.",
-   "gap": "No weighted blend of several inputs, additive layers or bone masks.",
+   "today": "Weighted pose blending, replace/additive layering, bone masks, and contact-interval foot_lock IK in crates/formora-anim/src/blending/.",
+   "gap": "",
    "issue": 163,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "anim.nla_set",
+    "anim.simulate",
+    "anim.bake",
+    "anim.foot_slide"
+   ],
+   "tests": [
+    "crates/formora/tests/anim_blending.rs"
+   ]
   },
   {
    "id": "anim.nla",
    "version": "0.4",
    "title": "Non-linear animation tracks (NLA)",
    "required": true,
-   "status": "missing",
+   "status": "implemented",
    "blender": {
     "feature": "Nonlinear Animation",
     "url": "https://docs.blender.org/manual/en/5.2/editors/nla/introduction.html"
@@ -2279,62 +2286,84 @@
     "feature": "Sequencer Animation Track",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-animation-track-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Needs tracks, strips, fades and baking.",
+   "today": "Ordered NLA tracks and strips with replace/additive modes, blend_in/blend_out, repeat, scale, bone masks, and baking in crates/formora-anim/src/blending/nla.rs.",
+   "gap": "",
    "issue": 163,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "anim.nla_set",
+    "anim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/anim_blending.rs"
+   ]
   },
   {
    "id": "anim.state_machine",
    "version": "0.4",
    "title": "Animation state machine",
    "required": true,
-   "status": "missing",
+   "status": "implemented",
    "blender": null,
    "unreal": {
     "feature": "StateTree (general state machine, not an animation state machine page)",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/overview-of-state-tree-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "The inventory has no Unreal page for animation state machines.",
+   "today": "Deterministic animation state machine with comparison/logical transition expressions (reusing driver parser), declaration-order single transition per step, and crossfading in crates/formora-anim/src/blending/state_machine.rs.",
+   "gap": "",
    "issue": 163,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "anim.graph_set",
+    "anim.simulate",
+    "anim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/anim_blending.rs"
+   ]
   },
   {
    "id": "anim.blend_space",
    "version": "0.4",
    "title": "Blend spaces (1D, 2D) and gait synchronization",
    "required": true,
-   "status": "missing",
+   "status": "implemented",
    "blender": null,
    "unreal": {
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "The inventory has no page for blend spaces.",
+   "today": "1D linear and 2D Bowyer-Watson Delaunay barycentric blend spaces with boundary clamping, degeneracy rejection, normalized phase sync, and clamped playback rate in crates/formora-anim/src/blending/blend_space.rs.",
+   "gap": "",
    "issue": 163,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "anim.graph_set",
+    "anim.simulate",
+    "anim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/anim_blending.rs"
+   ]
   },
   {
    "id": "anim.events",
    "version": "0.4",
    "title": "Animation events and foot contact markers",
    "required": true,
-   "status": "partial",
+   "status": "implemented",
    "blender": null,
    "unreal": {
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "FootSample.planted in crates/formora/src/runtime/motion.rs. Swing markers in crates/formora/src/runtime/strike.rs.",
-   "gap": "No named events or ranges stored on an action.",
+   "today": "Named action event intervals stored on Action.events with anim.event_set, contact-interval foot_lock IK, and horizontal foot-slide validation (exit code 2 on failure).",
+   "gap": "",
    "issue": 163,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "anim.event_set",
+    "anim.foot_slide"
+   ],
+   "tests": [
+    "crates/formora/tests/anim_blending.rs"
+   ]
   },
   {
    "id": "anim.retarget",

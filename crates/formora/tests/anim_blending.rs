@@ -11,10 +11,8 @@ impl TempDir {
     fn new() -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "formora-anim-blending-{}-{id}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("formora-anim-blending-{}-{id}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("create temp dir");
         Self(path)
@@ -59,12 +57,8 @@ fn ops_run(project: &Path, op: &str, input: &Value) -> (i32, Value) {
 
 fn init_project(dir: &Path) -> std::path::PathBuf {
     let project = dir.join("hero.formora");
-    let (code, val, stderr) = run_json(&[
-        "project",
-        "init",
-        "--project",
-        project.to_str().unwrap(),
-    ]);
+    let (code, val, stderr) =
+        run_json(&["project", "init", "--project", project.to_str().unwrap()]);
     assert_eq!(code, 0, "project init failed: {val} {stderr}");
     project
 }
@@ -252,7 +246,9 @@ fn locomotion_graph(foot_lock_enabled: bool, playback_rate_override: Option<f64>
 }
 
 fn quat_angle_deg(a: &[f64; 4], b: &[f64; 4]) -> f64 {
-    let dot = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]).abs().min(1.0);
+    let dot = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3])
+        .abs()
+        .min(1.0);
     2.0 * dot.acos().to_degrees()
 }
 
@@ -305,7 +301,10 @@ fn blend_space_1d_weights_period_and_root_distance() {
     let ry = last["root_position"][1].as_f64().unwrap();
     let rz = last["root_position"][2].as_f64().unwrap();
     let dist = (rx * rx + ry * ry + rz * rz).sqrt();
-    assert!((dist - 27.0).abs() <= 0.01, "root advanced {dist} m, expected 27 m");
+    assert!(
+        (dist - 27.0).abs() <= 0.01,
+        "root advanced {dist} m, expected 27 m"
+    );
 }
 
 /// AC 3: crossfade 0.2 s -> 0.1 s after transition start, both states have weight 0.5 (1e-6).
@@ -408,7 +407,7 @@ fn foot_lock_foot_slide_smoothness_bake_and_determinism() {
         {"time": 10.0, "speed": 4.0}
     ]);
     let params_file = dir.path().join("params.json");
-    std::fs::write(&params_file, params.to_string()).unwrap();
+    std::fs::write(&params_file, json!({"parameters": params}).to_string()).unwrap();
 
     // AC 8: two identical simulate runs produce byte-identical stdout JSON.
     let sim_input = json!({
@@ -437,7 +436,10 @@ fn foot_lock_foot_slide_smoothness_bake_and_determinism() {
         &sim_input.to_string(),
     ]);
     assert_eq!(out1.status.code(), Some(0));
-    assert_eq!(out1.stdout, out2.stdout, "simulate output must be byte-identical");
+    assert_eq!(
+        out1.stdout, out2.stdout,
+        "simulate output must be byte-identical"
+    );
 
     let sim_json: Value = serde_json::from_slice(&out1.stdout).unwrap();
     let steps = sim_json["result"]["steps"].as_array().unwrap();
@@ -457,7 +459,11 @@ fn foot_lock_foot_slide_smoothness_bake_and_determinism() {
             if let Some(prev) = &prev_rots {
                 if let Some(pq) = prev.get(bone) {
                     let deg = quat_angle_deg(pq, &q);
-                    assert!(deg < 15.0, "bone {bone} jumped {deg} deg at t={}", step["time"]);
+                    assert!(
+                        deg < 15.0,
+                        "bone {bone} jumped {deg} deg at t={}",
+                        step["time"]
+                    );
                 }
             }
             cur_rots.insert(bone.clone(), q);
@@ -501,7 +507,10 @@ fn foot_lock_foot_slide_smoothness_bake_and_determinism() {
     assert_eq!(val["ok"], true);
     assert_eq!(val["result"]["passed"], true);
     let max_slide = val["result"]["max_slide"].as_f64().unwrap();
-    assert!(max_slide < 0.005, "locked max foot slide {max_slide} >= 0.005 m");
+    assert!(
+        max_slide < 0.005,
+        "locked max foot slide {max_slide} >= 0.005 m"
+    );
 
     // AC 7: baked action sampled at same timestamps matches simulate bone positions within < 1e-4 m.
     let mid_step = &steps[steps.len() / 2];

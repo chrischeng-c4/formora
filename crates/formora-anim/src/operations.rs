@@ -137,6 +137,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     crate::shapekey::register(registry)?;
     crate::rig::register(registry)?;
     crate::constraints::register(registry)?;
+    crate::blending::register(registry)?;
     Ok(())
 }
 
@@ -209,6 +210,7 @@ fn action_create(cx: &mut EditContext, input: ActionCreateInput) -> Result<Actio
             end: input.end,
             loop_playback: input.loop_playback,
             channels: BTreeMap::new(),
+            events: Vec::new(),
         },
     );
     Ok(ActionResult {

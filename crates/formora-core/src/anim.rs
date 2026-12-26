@@ -80,6 +80,18 @@ pub struct Channel {
     pub keys: Vec<Keyframe>,
 }
 
+/// A named event or interval on an action (e.g. foot contact `contact.L` from `0.0` to `0.6`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ActionEvent {
+    /// Event name (e.g. `contact.L`).
+    pub name: String,
+    /// Interval start time in seconds (finite `f64`).
+    pub from: f64,
+    /// Interval end time in seconds (finite `f64`, `>= from`).
+    pub to: f64,
+}
+
 /// A named clip of property animation channels.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -101,6 +113,9 @@ pub struct Action {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub channels: BTreeMap<String, Channel>,
+    /// Named event intervals on this action. Omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<ActionEvent>,
 }
 
 /// An expression-based driver computing one numeric property from named target variables.
@@ -798,6 +813,18 @@ pub(crate) fn validate(scene: &Scene) -> scene::Result<()> {
                 }
             }
         }
+        for ev in &action.events {
+            if ev.name.trim().is_empty()
+                || !ev.from.is_finite()
+                || !ev.to.is_finite()
+                || ev.from > ev.to
+            {
+                return fail(format!(
+                    "action {action_id}: invalid event interval '{}'",
+                    ev.name
+                ));
+            }
+        }
     }
     for (target_ptr, driver) in &scene.drivers {
         let target = resolve_target(scene, "", target_ptr)?;
@@ -1253,6 +1280,7 @@ mod tests {
                 start: 0.0,
                 end: 1.0,
                 loop_playback: false,
+                events: Vec::new(),
                 channels: BTreeMap::from([
                     (
                         "/entities/e1/translation/0".into(),
@@ -1386,6 +1414,7 @@ mod tests {
                 start: 0.0,
                 end: 1.0,
                 loop_playback: false,
+                events: Vec::new(),
                 channels: BTreeMap::from([
                     ("/entities/e1/rotation/3".into(), Channel::default()),
                     (
@@ -1409,6 +1438,7 @@ mod tests {
                 start: 0.0,
                 end: 1.0,
                 loop_playback: false,
+                events: Vec::new(),
                 channels: BTreeMap::from([
                     (
                         "/rigs/hero/bones/shin.L/rotation/3".into(),
@@ -1491,6 +1521,7 @@ mod tests {
                 start: 0.0,
                 end: 1.0,
                 loop_playback: false,
+                events: Vec::new(),
                 channels: BTreeMap::new(),
             },
         );
