@@ -1832,17 +1832,27 @@
    "version": "0.3",
    "title": "Image comparison and regression set",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Automation Test Framework",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-test-framework-in-unreal-engine?application_version=5.8"
    },
-   "today": "protocols/material-render-v1.json compares four pixels only.",
-   "gap": "An image.compare metric, fixed scenes, reference images and a report.",
+   "today": "image.compare computes rmse, mean_rel, max_abs, and ssim over PNG (0..1) and uncompressed scanline OpenEXR (linear f32/f16) with optional diff PNG output and exit code 2 on threshold exceedance. render.suite runs tests/render/suite.json dynamically from operations, skips GPU cases cleanly when no adapter is available, enforces <= 256x256 and <= 5 MiB limits, and writes JSON reports.",
+   "gap": "",
    "issue": 156,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "image.compare",
+    "render.suite"
+   ],
+   "tests": [
+    "crates/formora/tests/render_suite.rs::image_compare_identical_exr_and_diff_png",
+    "crates/formora/tests/render_suite.rs::image_compare_uniform_delta_and_threshold_exit_2",
+    "crates/formora/tests/render_suite.rs::image_compare_size_mismatch_exit_1",
+    "crates/formora/tests/render_suite.rs::render_suite_detects_material_perturbation",
+    "crates/formora/tests/render_suite.rs::render_suite_skips_gpu_cases_without_adapter",
+    "crates/formora/tests/render_suite.rs::render_suite_repo_manifest_passes_within_budget"
+   ]
   },
   {
    "id": "render.npr-lines",
