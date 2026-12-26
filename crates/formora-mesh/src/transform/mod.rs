@@ -6,12 +6,12 @@ pub mod space;
 
 use self::proportional::{ProportionalConfig, compute_weights};
 use self::snap::{
-    DEFAULT_GRID_SIZE, SnapTarget, nearest_edge_point, nearest_face_point, nearest_vertex,
-    snap_to_grid,
+    DEFAULT_GRID_SIZE, SnapTarget, collect_snap_edges, collect_snap_triangles,
+    collect_snap_vertices, nearest_edge_in, nearest_face_in, nearest_vertex_in, snap_to_grid,
 };
 use self::space::{
     PivotMode, bounds_center_position, face_centroid, median_position, quat_from_euler_xyz,
-    resolve_space_basis, transform_point,
+    resolve_entity_for_mesh, resolve_space_basis, transform_point,
 };
 use crate::selection::{SelectorInput, resolve_selector};
 use formora_core::error::{Code, Error, quoted};
@@ -299,6 +299,13 @@ fn transform_op(cx: &mut EditContext, input: MeshTransformInput) -> Result<MeshT
             Code::InputInvalid,
             "/pivot_point",
             "pivot_point is only used when pivot is point",
+        ));
+    }
+    if pivot_mode == PivotMode::Individual && input.proportional.is_some() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/proportional",
+            "proportional editing cannot be combined with pivot individual",
         ));
     }
     if let Some(prop) = input.proportional {
@@ -609,16 +616,35 @@ fn apply_transform_op(
 
     let full_local = local_matrix(&entity.transform)
         .map_err(|e| Error::new(Code::SceneInvalid, "/entity", e.0))?;
-    let (_, cur_rot, _) = decompose(full_local, DVec3::from_array(entity.transform.scale));
-    let cur_scale =
-        DVec3::from_array(entity.transform.scale) * DVec3::from_array(entity.transform.delta.scale);
-    let cur_trans = DVec3::from_array(entity.transform.translation)
-        + DVec3::from_array(entity.transform.delta.translation);
-
-    let s = if apply_s { cur_scale } else { DVec3::ONE };
-    let r = if apply_r { cur_rot } else { DQuat::IDENTITY };
-    let t = if apply_t { cur_trans } else { DVec3::ZERO };
-    let bake_mat = DMat4::from_scale_rotation_translation(s, r, t);
+    let mut new_transform: Transform = entity.transform.clone();
+    if apply_t {
+        new_transform.translation = [0.0; 3];
+        new_transform.delta.translation = [0.0; 3];
+    }
+    if apply_r {
+        new_transform.rotation = [0.0, 0.0, 0.0, 1.0].into();
+        let def = Delta::default();
+        new_transform.delta.euler = def.euler;
+        new_transform.delta.quaternion_wxyz = def.quaternion_wxyz;
+    }
+    if apply_s {
+        new_transform.scale = [1.0; 3];
+        new_transform.delta.scale = [1.0; 3];
+    }
+    let rem_local =
+        local_matrix(&new_transform).map_err(|e| Error::new(Code::SceneInvalid, "/entity", e.0))?;
+    let rem_inv = invert_affine(rem_local).ok_or_else(|| {
+        Error::new(
+            Code::TransformSingular,
+            "/channels",
+            format!(
+                "remaining transform of entity {} is singular after applying channels",
+                quoted(&input.entity)
+            ),
+        )
+        .hint("include scale in channels or set non-zero scale values first")
+    })?;
+    let bake_mat = rem_inv * full_local;
     let det = DMat3::from_cols(
         bake_mat.x_axis.truncate(),
         bake_mat.y_axis.truncate(),
@@ -651,22 +677,6 @@ fn apply_transform_op(
     } else {
         mesh
     };
-
-    let mut new_transform: Transform = entity.transform.clone();
-    if apply_t {
-        new_transform.translation = [0.0; 3];
-        new_transform.delta.translation = [0.0; 3];
-    }
-    if apply_r {
-        new_transform.rotation = [0.0, 0.0, 0.0, 1.0].into();
-        let def = Delta::default();
-        new_transform.delta.euler = def.euler;
-        new_transform.delta.quaternion_wxyz = def.quaternion_wxyz;
-    }
-    if apply_s {
-        new_transform.scale = [1.0; 3];
-        new_transform.delta.scale = [1.0; 3];
-    }
 
     save_mesh(cx, &mesh_id, final_mesh, rest)?;
     if let Some(ent) = cx.scene_mut().entities.get_mut(&input.entity) {
@@ -945,22 +955,58 @@ fn snap_op(cx: &mut EditContext, input: MeshSnapInput) -> Result<MeshSnapOutput>
         });
     }
 
-    let target_mesh = match input.to {
-        SnapTarget::Grid => None,
+    let (target_xform, target_mesh) = match input.to {
+        SnapTarget::Grid => (DMat4::IDENTITY, None),
         SnapTarget::Vertex | SnapTarget::Edge | SnapTarget::Face => {
             let target_id = input.target.as_deref().unwrap();
             if cx.scene().mesh_assets.contains_key(target_id) {
-                Some(load_mesh(cx, "/target", target_id)?)
+                (DMat4::IDENTITY, Some(load_mesh(cx, "/target", target_id)?))
             } else if let Some(EntityKind::Mesh {
                 geometry: Geometry::Asset { id: asset_id },
                 ..
             }) = cx.scene().entities.get(target_id).map(|e| &e.content)
             {
-                Some(load_mesh(cx, "/target", asset_id)?)
+                let target_world = world_matrix(cx.scene(), target_id)
+                    .map_err(|e| Error::new(Code::SceneInvalid, "/target", e.0))?;
+                let src_world_inv = match resolve_entity_for_mesh(cx.scene(), &input.mesh, None)? {
+                    Some(src_eid) => {
+                        let sw = world_matrix(cx.scene(), &src_eid)
+                            .map_err(|e| Error::new(Code::SceneInvalid, "/mesh", e.0))?;
+                        invert_affine(sw).ok_or_else(|| {
+                            Error::new(
+                                Code::TransformSingular,
+                                "/mesh",
+                                format!(
+                                    "source entity {} has a singular world transform",
+                                    quoted(&src_eid)
+                                ),
+                            )
+                        })?
+                    }
+                    None => DMat4::IDENTITY,
+                };
+                (
+                    src_world_inv * target_world,
+                    Some(load_mesh(cx, "/target", asset_id)?),
+                )
             } else {
                 return Err(unknown_mesh("/target", target_id));
             }
         }
+    };
+
+    // Precompute target geometry once before iterating source vertices.
+    let snap_verts = match (&input.to, &target_mesh) {
+        (SnapTarget::Vertex, Some(tm)) => Some(collect_snap_vertices(tm, target_xform)),
+        _ => None,
+    };
+    let snap_edges = match (&input.to, &target_mesh) {
+        (SnapTarget::Edge, Some(tm)) => Some(collect_snap_edges(tm, target_xform)),
+        _ => None,
+    };
+    let snap_tris = match (&input.to, &target_mesh) {
+        (SnapTarget::Face, Some(tm)) => Some(collect_snap_triangles(tm, target_xform)),
+        _ => None,
     };
 
     let mut snapped_vertices = 0usize;
@@ -974,9 +1020,9 @@ fn snap_op(cx: &mut EditContext, input: MeshSnapInput) -> Result<MeshSnapOutput>
                 let q = snap_to_grid(p, grid_size);
                 Some((q, (p - q).length()))
             }
-            SnapTarget::Vertex => nearest_vertex(p, target_mesh.as_ref().unwrap()),
-            SnapTarget::Edge => nearest_edge_point(p, target_mesh.as_ref().unwrap()),
-            SnapTarget::Face => nearest_face_point(p, target_mesh.as_ref().unwrap()),
+            SnapTarget::Vertex => nearest_vertex_in(p, snap_verts.as_deref().unwrap()),
+            SnapTarget::Edge => nearest_edge_in(p, snap_edges.as_deref().unwrap()),
+            SnapTarget::Face => nearest_face_in(p, snap_tris.as_deref().unwrap()),
         };
         let Some((q, d)) = candidate else {
             skipped_vertices += 1;
@@ -984,14 +1030,6 @@ fn snap_op(cx: &mut EditContext, input: MeshSnapInput) -> Result<MeshSnapOutput>
         };
         if d > max_distance {
             skipped_vertices += 1;
-            cx.warn(Warning {
-                code: Code::MeshInvalidValue,
-                path: "/max_distance".into(),
-                message: format!(
-                    "vertex {} skipped: nearest snap target is {d:.6} m away (> {max_distance:.6} m)",
-                    mesh.id(v)
-                ),
-            });
             continue;
         }
         mesh.set_position(v, q.to_array())
@@ -1000,6 +1038,16 @@ fn snap_op(cx: &mut EditContext, input: MeshSnapInput) -> Result<MeshSnapOutput>
         if d > max_applied_distance {
             max_applied_distance = d;
         }
+    }
+
+    if skipped_vertices > 0 && input.max_distance.is_some() {
+        cx.warn(Warning {
+            code: Code::MeshSnapOutOfRange,
+            path: "/max_distance".into(),
+            message: format!(
+                "{skipped_vertices} vertex(es) exceeded max_distance ({max_distance:.6} m) and were not snapped"
+            ),
+        });
     }
 
     if snapped_vertices > 0 {

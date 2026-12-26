@@ -97,72 +97,137 @@ pub fn closest_point_on_triangle(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> DVec
     a + ab * v + ac * w
 }
 
-/// Finds the nearest vertex in `target`, tie-breaking by smallest vertex ID (byte order).
-pub fn nearest_vertex(p: DVec3, target: &Mesh) -> Option<(DVec3, f64)> {
-    let mut best: Option<(String, DVec3, f64)> = None;
-    for v in target.vertices() {
-        let q = DVec3::from_array(target.position(v));
-        let d = (p - q).length();
-        let id = target.id(v);
-        let replace = match &best {
+/// Precomputed triangle from a target mesh, ready for repeated closest-point queries.
+#[derive(Debug, Clone)]
+pub struct SnapTriangle {
+    pub id: String,
+    pub a: DVec3,
+    pub b: DVec3,
+    pub c: DVec3,
+}
+
+/// Precomputes target vertices transformed by `xform`.
+pub fn collect_snap_vertices(target: &Mesh, xform: glam::DMat4) -> Vec<(String, DVec3)> {
+    target
+        .vertices()
+        .map(|v| {
+            let p = xform.transform_point3(DVec3::from_array(target.position(v)));
+            (target.id(v), p)
+        })
+        .collect()
+}
+
+/// Precomputes target edges transformed by `xform`.
+pub fn collect_snap_edges(target: &Mesh, xform: glam::DMat4) -> Vec<(String, DVec3, DVec3)> {
+    target
+        .edges()
+        .map(|e| {
+            let [a, b] = target.edge_vertices(e);
+            let qa = xform.transform_point3(DVec3::from_array(target.position(a)));
+            let qb = xform.transform_point3(DVec3::from_array(target.position(b)));
+            (target.id(e), qa, qb)
+        })
+        .collect()
+}
+
+/// Precomputes triangulated target faces transformed by `xform` once before snapping.
+pub fn collect_snap_triangles(target: &Mesh, xform: glam::DMat4) -> Vec<SnapTriangle> {
+    let tri = triangulate(target);
+    tri.triangles
+        .into_iter()
+        .map(|corners| {
+            let face = target.corner_face(corners[0]);
+            let a = xform.transform_point3(DVec3::from_array(
+                target.position(target.corner_vertex(corners[0])),
+            ));
+            let b = xform.transform_point3(DVec3::from_array(
+                target.position(target.corner_vertex(corners[1])),
+            ));
+            let c = xform.transform_point3(DVec3::from_array(
+                target.position(target.corner_vertex(corners[2])),
+            ));
+            SnapTriangle {
+                id: target.id(face),
+                a,
+                b,
+                c,
+            }
+        })
+        .collect()
+}
+
+/// Finds the nearest vertex in a precomputed list, tie-breaking by smallest ID (byte order).
+pub fn nearest_vertex_in(p: DVec3, vertices: &[(String, DVec3)]) -> Option<(DVec3, f64)> {
+    let mut best: Option<(&str, DVec3, f64)> = None;
+    for (id, q) in vertices {
+        let d = (p - *q).length();
+        let replace = match best {
             None => true,
             Some((best_id, _, best_d)) => {
-                d < *best_d || ((d - *best_d).abs() == 0.0 && id < *best_id)
+                d < best_d || ((d - best_d).abs() == 0.0 && id.as_str() < best_id)
             }
         };
         if replace {
-            best = Some((id, q, d));
+            best = Some((id.as_str(), *q, d));
         }
     }
     best.map(|(_, q, d)| (q, d))
+}
+
+/// Finds the nearest point on any precomputed edge segment, tie-breaking by smallest ID.
+pub fn nearest_edge_in(p: DVec3, edges: &[(String, DVec3, DVec3)]) -> Option<(DVec3, f64)> {
+    let mut best: Option<(&str, DVec3, f64)> = None;
+    for (id, qa, qb) in edges {
+        let q = closest_point_on_segment(p, *qa, *qb);
+        let d = (p - q).length();
+        let replace = match best {
+            None => true,
+            Some((best_id, _, best_d)) => {
+                d < best_d || ((d - best_d).abs() == 0.0 && id.as_str() < best_id)
+            }
+        };
+        if replace {
+            best = Some((id.as_str(), q, d));
+        }
+    }
+    best.map(|(_, q, d)| (q, d))
+}
+
+/// Finds the nearest point on any precomputed triangle, tie-breaking by smallest face ID.
+pub fn nearest_face_in(p: DVec3, triangles: &[SnapTriangle]) -> Option<(DVec3, f64)> {
+    let mut best: Option<(&str, DVec3, f64)> = None;
+    for tri in triangles {
+        let q = closest_point_on_triangle(p, tri.a, tri.b, tri.c);
+        let d = (p - q).length();
+        let replace = match best {
+            None => true,
+            Some((best_id, _, best_d)) => {
+                d < best_d || ((d - best_d).abs() == 0.0 && tri.id.as_str() < best_id)
+            }
+        };
+        if replace {
+            best = Some((tri.id.as_str(), q, d));
+        }
+    }
+    best.map(|(_, q, d)| (q, d))
+}
+
+/// Finds the nearest vertex in `target`, tie-breaking by smallest vertex ID (byte order).
+pub fn nearest_vertex(p: DVec3, target: &Mesh) -> Option<(DVec3, f64)> {
+    let verts = collect_snap_vertices(target, glam::DMat4::IDENTITY);
+    nearest_vertex_in(p, &verts)
 }
 
 /// Finds the nearest point on any edge segment of `target`, tie-breaking by smallest edge ID.
 pub fn nearest_edge_point(p: DVec3, target: &Mesh) -> Option<(DVec3, f64)> {
-    let mut best: Option<(String, DVec3, f64)> = None;
-    for e in target.edges() {
-        let [a, b] = target.edge_vertices(e);
-        let qa = DVec3::from_array(target.position(a));
-        let qb = DVec3::from_array(target.position(b));
-        let q = closest_point_on_segment(p, qa, qb);
-        let d = (p - q).length();
-        let id = target.id(e);
-        let replace = match &best {
-            None => true,
-            Some((best_id, _, best_d)) => {
-                d < *best_d || ((d - *best_d).abs() == 0.0 && id < *best_id)
-            }
-        };
-        if replace {
-            best = Some((id, q, d));
-        }
-    }
-    best.map(|(_, q, d)| (q, d))
+    let edges = collect_snap_edges(target, glam::DMat4::IDENTITY);
+    nearest_edge_in(p, &edges)
 }
 
 /// Finds the nearest point on any triangulated face of `target`, tie-breaking by smallest face ID.
 pub fn nearest_face_point(p: DVec3, target: &Mesh) -> Option<(DVec3, f64)> {
-    let tri = triangulate(target);
-    let mut best: Option<(String, DVec3, f64)> = None;
-    for corners in tri.triangles {
-        let face = target.corner_face(corners[0]);
-        let a = DVec3::from_array(target.position(target.corner_vertex(corners[0])));
-        let b = DVec3::from_array(target.position(target.corner_vertex(corners[1])));
-        let c = DVec3::from_array(target.position(target.corner_vertex(corners[2])));
-        let q = closest_point_on_triangle(p, a, b, c);
-        let d = (p - q).length();
-        let id = target.id(face);
-        let replace = match &best {
-            None => true,
-            Some((best_id, _, best_d)) => {
-                d < *best_d || ((d - *best_d).abs() == 0.0 && id < *best_id)
-            }
-        };
-        if replace {
-            best = Some((id, q, d));
-        }
-    }
-    best.map(|(_, q, d)| (q, d))
+    let tris = collect_snap_triangles(target, glam::DMat4::IDENTITY);
+    nearest_face_in(p, &tris)
 }
 
 #[cfg(test)]

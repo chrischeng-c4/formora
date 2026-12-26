@@ -3819,6 +3819,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.selection_empty` | No elements matched the selection. |
 | `mesh.selection_not_found` | No saved selection on this mesh has this name. |
 | `mesh.self_intersecting_polygon` | A polygon crosses itself and has no triangles. |
+| `mesh.snap_out_of_range` | One or more vertices exceeded max_distance and were not snapped. |
 | `mesh.unsupported_version` | The encoding has a version that this program cannot read. |
 | `model.closure_mismatch` | The model package does not name exactly the data that it uses. |
 | `model.hash_mismatch` | A file of the model package has another SHA-256. |

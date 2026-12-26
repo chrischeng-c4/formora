@@ -92,7 +92,7 @@ When `space` or `pivot` is provided:
 - `to`: Target snap mode: `grid`, `vertex`, `edge`, or `face`.
 - `target`: Target mesh asset ID or mesh entity ID (required for `vertex`, `edge`, `face`; forbidden for `grid`).
 - `grid_size`: Grid spacing in metres for `to: "grid"` (default `0.1` m, finite and `> 0`).
-- `max_distance`: Optional maximum snap distance in metres (`>= 0`, finite). Vertices whose nearest target is farther than `max_distance` remain unchanged, and a warning (`mesh.snap_out_of_range` or summary warning) is returned.
+- `max_distance`: Optional maximum snap distance in metres (`>= 0`, finite). Vertices whose nearest target is farther than `max_distance` remain unchanged, and a single summary warning (`mesh.snap_out_of_range`) is returned.
 - Tie-breaking: when multiple target elements are equidistant, the element with the smallest ID (byte order) wins.
 - After snapping, each snapped vertex lies within `1e-12` m of its target point (grid point, vertex, edge segment, or face triangle).
 
