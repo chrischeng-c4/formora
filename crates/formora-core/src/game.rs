@@ -787,6 +787,7 @@ pub struct GameData {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub behavior_trees: BTreeMap<String, BehaviorTreeDoc>,
+    pub ui_documents: BTreeMap<String, crate::ui::UiDocument>,
 }
 
 impl GameData {
@@ -798,6 +799,7 @@ impl GameData {
             && self.input_map.is_none()
             && self.navmesh.is_none()
             && self.behavior_trees.is_empty()
+            && self.ui_documents.is_empty()
     }
 }
 
@@ -1232,6 +1234,21 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
         }
         if !bt.root.is_object() {
             return fail(format!("behavior tree {id} root must be a JSON object"));
+    if game.ui_documents.len() > crate::ui::MAX_UI_DOCUMENTS {
+        return fail(format!(
+            "too many UI documents: {}, limit is {}",
+            game.ui_documents.len(),
+            crate::ui::MAX_UI_DOCUMENTS
+        ));
+    }
+    for (id, doc) in &game.ui_documents {
+        if !valid_id(id) {
+            return fail(format!("invalid UI document ID: {id}"));
+        }
+        if let Err(err) =
+            crate::ui::validate_ui_document(doc, &game.rules.variables, &scene.images, "")
+        {
+            return fail(format!("UI document {id}: {}", err.message));
         }
     }
     Ok(())

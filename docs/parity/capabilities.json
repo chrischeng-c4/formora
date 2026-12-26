@@ -3602,17 +3602,32 @@
    "version": "0.6",
    "title": "Declarative game UI and data binding",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Creating User Interfaces",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/creating-user-interfaces-with-umg-and-slate-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No game UI.",
+   "today": "crates/formora-core/src/ui.rs and crates/formora-game/src/ui.rs implement declarative UI trees (panel, text, image, button, bar), 1920x1080 height-scaled anchors, row/column layout, variable bindings, ui.press button events, built-in clean-room ASCII bitmap font, optional clean-room TTF rasterizer, and CPU RGBA8 PNG rendering.",
+   "gap": "",
    "issue": 180,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ui.set",
+    "ui.layout",
+    "ui.render",
+    "play.run"
+   ],
+   "tests": [
+    "crates/formora/tests/game_ui.rs::ac1_top_right_anchor_scales_proportionally_by_height",
+    "crates/formora/tests/game_ui.rs::ac2_row_layout_advances_x_by_width_plus_spacing",
+    "crates/formora/tests/game_ui.rs::ac3_variable_binding_resolves_cjk_text_and_warns_missing_glyph",
+    "crates/formora/tests/game_ui.rs::ac4_ui_press_emits_once_and_rejects_disabled_or_hidden_buttons",
+    "crates/formora/tests/game_ui.rs::ac5_pure_red_panel_png_exact_pixels_and_transparent_exterior",
+    "crates/formora/tests/game_ui.rs::ac6_validation_limits_and_error_codes",
+    "crates/formora/tests/game_ui.rs::epic7_step7_robot_course_hud_layout_and_render",
+    "crates/formora/tests/game_ui.rs::render_bar_ascii_text_and_image_asset",
+    "crates/formora/tests/game_ui.rs::invalid_ttf_font_fails_cleanly"
+   ]
   },
   {
    "id": "save.game",

@@ -8,6 +8,7 @@ use formora_core::game::{
 };
 use formora_core::operation::Result;
 use formora_core::scene::{Door, Entity, EntityKind, Geometry, Scene, Transform};
+use formora_core::ui::{UiAnchor, UiConditionalText, UiDocument, UiInsets, UiLayoutMode, UiNode};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -351,6 +352,39 @@ fn build_robot_course() -> GeneratedTemplate {
             outcome: "win".into(),
         },
     );
+
+    // Default HUD bound to `won` (Epic #7 Step 7).
+    let mut hud_root = UiNode::new("hud_root", "panel");
+    hud_root.anchor = UiAnchor::TopLeft;
+    hud_root.margin = UiInsets::All(16.0);
+    hud_root.padding = UiInsets::All(12.0);
+    hud_root.width = Some(320.0);
+    hud_root.height = Some(96.0);
+    hud_root.layout = UiLayoutMode::Column;
+    hud_root.spacing = 8.0;
+    hud_root.color = Some([0.08, 0.1, 0.14, 0.85]);
+
+    let mut hud_title = UiNode::new("hud_title", "text");
+    hud_title.text = Some("ROBOT COURSE".into());
+    hud_title.font_size = Some(24.0);
+    hud_title.color = Some([1.0, 1.0, 1.0, 1.0]);
+
+    let mut hud_status = UiNode::new("hud_status", "text");
+    hud_status.text = Some("Won: {won}".into());
+    hud_status.text_if = Some(UiConditionalText {
+        variable: "won".into(),
+        equals: GameValue::Bool(true),
+        text: "YOU WIN!".into(),
+        else_text: Some("REACH THE GOAL".into()),
+    });
+    hud_status.font_size = Some(20.0);
+    hud_status.color = Some([0.3, 1.0, 0.4, 1.0]);
+
+    hud_root.children = vec![hud_title, hud_status];
+    scene
+        .game
+        .ui_documents
+        .insert("hud".into(), UiDocument { root: hud_root });
 
     let winning_input_log = InputLog {
         schema_version: formora_core::game::INPUT_LOG_SCHEMA_VERSION,

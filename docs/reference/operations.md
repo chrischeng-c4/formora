@@ -9,8 +9,6 @@
 
 | Operation | Effect | Summary |
 |---|---|---|
-| [`ai.set_perception`](#aiset_perception) | edit | Configure sight range, sight angle, hearing range, and memory ticks for an entity |
-| [`ai.set_tree`](#aiset_tree) | edit | Author or replace a JSON behavior tree document and optionally bind it to an entity |
 | [`anim.action_create`](#animaction_create) | edit | Create an animation action with fps, time range and loop flag |
 | [`anim.driver_remove`](#animdriver_remove) | edit | Remove a property driver by target pointer |
 | [`anim.driver_set`](#animdriver_set) | edit | Create or replace a safe expression driver on a numeric property |
@@ -19,11 +17,6 @@
 | [`anim.query`](#animquery) | query | List animation actions, channels, keyframes and drivers with paging |
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
-| [`audio.import`](#audioimport) | edit | Validate and import a WAV sound file into content-addressed project assets |
-| [`audio.measure`](#audiomeasure) | query | Measure per-channel peak dBFS, RMS dBFS, and dominant Hz over a WAV window |
-| [`audio.render`](#audiorender) | external | Run headless play and mix triggered audio events into a 48 kHz stereo WAV |
-| [`audio.set_bus`](#audioset_bus) | edit | Configure an audio mixing bus parent and gain in dB |
-| [`audio.set_event`](#audioset_event) | edit | Bind a game event name to a sound asset, bus, attenuation, and voice limit |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
 | [`character.simulate`](#charactersimulate) | query | Simulate kinematic capsule movement over N frames without modifying the project |
@@ -35,8 +28,6 @@
 | [`constraint.query`](#constraintquery) | query | Query constraint stack, evaluated world transforms, IK residual errors, and warnings |
 | [`constraint.remove`](#constraintremove) | edit | Remove a constraint (fails with scene.in_use if animated or driven) |
 | [`constraint.set`](#constraintset) | edit | Update constraint parameters, influence, enabled flag, or stack index |
-| [`curve.create`](#curvecreate) | edit | Create a persistent poly or Bezier curve in the project |
-| [`curve.to_mesh`](#curveto_mesh) | edit | Sweep, profile-extrude, or spin a stored curve into a mesh and entity |
 | [`diff.images`](#diffimages) | query | Compare two PNG images pixel by pixel with a channel tolerance |
 | [`diff.revisions`](#diffrevisions) | query | Compare two revisions of the project from its history |
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
@@ -102,8 +93,6 @@
 | [`mesh.validate`](#meshvalidate) | query | Report non-manifold edges, winding, zero-area, duplicate and loose elements |
 | [`model.import`](#modelimport) | external | Check a static model package and copy it to a new folder |
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
-| [`nav.build`](#navbuild) | edit | Build a deterministic navigation mesh from static scene geometry and store it as an asset |
-| [`nav.path`](#navpath) | query | Query a string-pulled A* path and total length between two points on the navigation mesh |
 | [`object.apply_transform`](#objectapply_transform) | edit | Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant |
 | [`object.set_origin`](#objectset_origin) | edit | Move an object's origin without changing world-space vertex positions |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
@@ -122,7 +111,6 @@
 | [`physics.raycast`](#physicsraycast) | query | Cast a ray against physics colliders in the evaluated scene |
 | [`physics.shapecast`](#physicsshapecast) | query | Sweep a non-trimesh shape against physics colliders in the evaluated scene |
 | [`physics.simulate`](#physicssimulate) | query | Simulate N fixed frames without modifying the project and return body states |
-| [`play.ai_state`](#playai_state) | query | Inspect an entity's active behavior tree node path, blackboard, and perceived targets at a tick |
 | [`play.events`](#playevents) | query | Run fixed ticks and list emitted events with optional name/entity filters and pagination |
 | [`play.query_sight`](#playquery_sight) | query | Query distance and line-of-sight visibility between two entities at a given tick using Occluders |
 | [`play.replay`](#playreplay) | query | Replay a recorded file and verify every 60-tick checkpoint hash |
@@ -151,8 +139,6 @@
 | [`rig.validate`](#rigvalidate) | query | Check unbound vertices, weight sums, zero-length bones, cycles, and stale bindings |
 | [`rig.weights_auto`](#rigweights_auto) | edit | Compute Baran & Popovic (2007) heat-diffusion vertex weights on weight:<bone> layers |
 | [`rig.weights_edit`](#rigweights_edit) | edit | Smooth vertex weights or mirror .L/.R weights across an axis |
-| [`save.inspect`](#saveinspect) | query | Verify a .fsave file's framing and checksum, then return version, tick, size, and variables summary |
-| [`save.write`](#savewrite) | external | Run to a specified tick and atomically write a versioned, checksummed .fsave snapshot |
 | [`scene.advance`](#sceneadvance) | edit | Advance the scene time and move the doors |
 | [`scene.create`](#scenecreate) | edit | Create an entity: empty, cube, plane, mesh, camera, light or collection instance |
 | [`scene.delete`](#scenedelete) | edit | Delete an entity, with recursive also its descendants |
@@ -173,7 +159,9 @@
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
-| [`text.to_mesh`](#textto_mesh) | edit | Extrude a UTF-8 string into a closed manifold mesh using a TrueType .ttf font |
+| [`ui.layout`](#uilayout) | query | Evaluate UI node rectangles, visibility, and bound text at a resolution and tick |
+| [`ui.render`](#uirender) | external | Render a UI document offscreen on the CPU to an 8-bit RGBA PNG file |
+| [`ui.set`](#uiset) | edit | Create or replace a declarative UI document in game.ui_documents |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
 | [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
@@ -182,7 +170,6 @@
 | [`uv.transform`](#uvtransform) | edit | Offset, rotate, and scale a UV island or selected faces |
 | [`uv.unwrap`](#uvunwrap) | edit | Unwrap seam-cut islands into a UV layer using LSCM or SLIM |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
-| [`volume.to_mesh`](#volumeto_mesh) | edit | Extract a watertight mesh from an SDF, CSG, or metaball implicit volume |
 
 ## Aliases
 
@@ -199,55 +186,6 @@ A shorter command for an operation.
 | `validate` | `validate.run` |
 
 ## Operations
-
-### ai.set_perception
-
-Configure sight range, sight angle, hearing range, and memory ticks for an entity.
-
-Effect: edit. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `entity` | string | required | Entity ID to configure perception on. |
-| `hearing_range` | number | required | Hearing range in metres (>= 0, <= 10,000) for `noise` events. |
-| `memory_ticks` | integer | `300` | Memory retention duration in ticks (default 300). |
-| `remove` | boolean | `false` | Remove the perception component when true. |
-| `sight_angle_degrees` | number | required | Full sight cone angle in degrees (0..=360). |
-| `sight_range` | number | required | Sight range in metres (>= 0, <= 10,000). |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `entity` | string |  |
-| `removed` | boolean |  |
-
-```sh
-formora ops run scene.create --project room.formora --input '{"id":"guard","kind":"cube"}'
-formora ops run ai.set_perception --project room.formora --input '{"entity":"guard","hearing_range":6.0,"sight_angle_degrees":90.0,"sight_range":10.0}'
-```
-
-### ai.set_tree
-
-Author or replace a JSON behavior tree document and optionally bind it to an entity.
-
-Effect: edit. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `entity` | string | - | Optional entity ID to bind this behavior tree to. |
-| `id` | string | required | Behavior tree ID. |
-| `root` | any JSON | required | Root JSON behavior tree node. |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `entity` | string |  |
-| `id` | string |  |
-| `max_depth` | integer |  |
-| `node_count` | integer |  |
-
-```sh
-formora ops run scene.create --project room.formora --input '{"id":"guard","kind":"cube"}'
-formora ops run ai.set_tree --project room.formora --input '{"entity":"guard","id":"guard_bt","root":{"ticks":10,"type":"wait"}}'
-```
 
 ### anim.action_create
 
@@ -436,157 +374,6 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run annotation.add --project room.formora --input '{"position":[1,0,1.2],"text":"The window goes here"}'
-```
-
-### audio.import
-
-Validate and import a WAV sound file into content-addressed project assets.
-
-Effect: edit. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `file` | string | required | Path to a local WAV file (PCM16, PCM24, or IEEE float32; mono or stereo; <= 256 MiB). |
-| `id` | string | required | Sound asset ID. |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `asset` | string |  |
-| `channels` | integer |  |
-| `duration_seconds` | number |  |
-| `frames` | integer |  |
-| `id` | string |  |
-| `sample_rate` | integer |  |
-| `size_bytes` | integer |  |
-
-```sh
-formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
-```
-
-### audio.measure
-
-Measure per-channel peak dBFS, RMS dBFS, and dominant Hz over a WAV window.
-
-Effect: query. Works without a project.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `duration` | number | - | Window duration in seconds (defaults to remainder of file). |
-| `file` | string | required | Path to the WAV file to measure. |
-| `start` | number | `0.0` | Window start offset in seconds (default `0.0`). |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `channel_metrics` | list of objects |  |
-| `channels` | integer |  |
-| `dominant_hz` | number |  |
-| `duration_seconds` | number |  |
-| `file` | string |  |
-| `frames` | integer |  |
-| `peak_dbfs` | number |  |
-| `rms_dbfs` | number |  |
-| `sample_rate` | integer |  |
-| `start_seconds` | number |  |
-
-```sh
-formora ops run audio.measure --input '{"duration":0.05,"file":"audio/beep.wav","start":0.0}'
-```
-
-### audio.render
-
-Run headless play and mix triggered audio events into a 48 kHz stereo WAV.
-
-Effect: external. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `format` | "pcm16" or "float32" | `"pcm16"` | Output WAV sample format: `pcm16` (default) or `float32`. |
-| `input_log` | string | - | Optional path to a JSON input log file. |
-| `listener` | string | - | Optional listener entity ID (defaults to active_camera, or origin facing +X). |
-| `output` | string | required | Output WAV file path (must be outside the project folder). |
-| `overwrite` | boolean | `false` | Allow overwriting an existing WAV file. Defaults to false. |
-| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
-| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
-| `ticks` | integer | required | Number of fixed ticks to simulate and render (0..=1,000,000). |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `channels` | integer |  |
-| `clipped_samples` | integer |  |
-| `completed_ticks` | integer |  |
-| `duration_seconds` | number |  |
-| `events_triggered` | integer |  |
-| `format` | "pcm16" or "float32" |  |
-| `frames` | integer |  |
-| `output` | string |  |
-| `peak_dbfs` | number |  |
-| `rms_dbfs` | number |  |
-| `sample_rate` | integer |  |
-| `sha256` | string |  |
-| `voices_stolen` | integer |  |
-
-```sh
-formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
-formora ops run audio.render --project room.formora --input '{"output":"mix.wav","seed":7,"ticks":6}'
-```
-
-### audio.set_bus
-
-Configure an audio mixing bus parent and gain in dB.
-
-Effect: edit. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `gain_db` | number | `0.0` | Gain adjustment in decibels (`-120.0..=24.0`). Defaults to `0.0`. |
-| `id` | string | required | Bus ID (e.g. `"sfx"` or `"master"`). |
-| `parent` | string | - | Optional parent bus ID (defaults to `"master"` for non-master buses). |
-| `remove` | boolean | `false` | Remove the bus definition when true. |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `gain_db` | number |  |
-| `id` | string |  |
-| `parent` | string |  |
-| `removed` | boolean |  |
-
-```sh
-formora ops run audio.set_bus --project room.formora --input '{"gain_db":-6.0,"id":"sfx","parent":"master"}'
-```
-
-### audio.set_event
-
-Bind a game event name to a sound asset, bus, attenuation, and voice limit.
-
-Effect: edit. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `attenuation` | "inverse" or "linear" or "none" | `"inverse"` | Distance attenuation mode: `inverse` (default), `linear`, or `none`. |
-| `bus` | string | `"master"` | Target mixing bus ID. Defaults to `"master"`. |
-| `gain_db` | number | `0.0` | Per-event gain adjustment in dB (`-120.0..=24.0`). Defaults to `0.0`. |
-| `max_distance` | number | `100.0` | Maximum distance in metres for linear attenuation (`> 0`). Defaults to `100.0`. |
-| `max_voices` | integer | `8` | Maximum concurrent voices for this event (`1..=256`). Defaults to `8`. |
-| `on` | string | required | Game event name to bind (e.g. `"door.opened"`). |
-| `ref_distance` | number | `1.0` | Reference distance in metres (`> 0`). Defaults to `1.0`. |
-| `remove` | boolean | `false` | Remove the event binding when true. |
-| `sound` | string | - | Imported sound asset ID (required unless `remove: true`). |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `attenuation` | "inverse" or "linear" or "none" |  |
-| `bus` | string |  |
-| `gain_db` | number |  |
-| `max_distance` | number |  |
-| `max_voices` | integer |  |
-| `on` | string |  |
-| `ref_distance` | number |  |
-| `removed` | boolean |  |
-| `sound` | string |  |
-
-```sh
-formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
-formora ops run audio.set_event --project room.formora --input '{"attenuation":"inverse","bus":"sfx","max_voices":8,"on":"door.opened","sound":"beep"}'
 ```
 
 ### batch.run
@@ -872,67 +659,6 @@ formora ops run rig.template --project room.formora --input '{"height":1.8,"kind
 formora ops run scene.create --project room.formora --input '{"id":"foot_target","kind":"empty","translation":[0.1,0.0,0.2]}'
 formora ops run constraint.add --project room.formora --input '{"bone":"shin.L","chain_length":2,"id":"ik_leg_l","influence":1.0,"rig":"hero","target":"foot_target","type":"ik"}'
 formora ops run constraint.set --project room.formora --input '{"constraint":"ik_leg_l","influence":0.5}'
-```
-
-### curve.create
-
-Create a persistent poly or Bezier curve in the project.
-
-Effect: edit. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `closed` | boolean | `false` | Whether the curve loops back to its first point. |
-| `curve` | string | required | New curve ID (`1..=128` of `A-Z a-z 0-9 _ -`). |
-| `kind` | "poly" or "bezier" | `"bezier"` | Interpolation kind (`poly` or `bezier`). Defaults to `bezier`. |
-| `points` | list of objects | required | Ordered control points (`2..=100_000`). |
-| `tolerance` | number | `0.001` | Adaptive chord-error tolerance in metres. Defaults to `0.001`. |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `closed` | boolean | Whether the curve is closed. |
-| `curve` | string | Stored curve ID. |
-| `kind` | "poly" or "bezier" | Interpolation kind. |
-| `points` | integer | Number of control points. |
-| `sampled_points` | integer | Number of adaptive sampled points. |
-| `samples` | list of objects | Adaptively sampled points along the curve. |
-| `tolerance` | number | Chord-error tolerance used for sampling. |
-
-```sh
-formora ops run curve.create --project room.formora --input '{"curve":"rail","kind":"poly","points":[{"position":[0.0,0.0,0.0]},{"position":[0.0,0.0,1.0]}]}'
-```
-
-### curve.to_mesh
-
-Sweep, profile-extrude, or spin a stored curve into a mesh and entity.
-
-Effect: edit. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `bevel_radius` | number | `0.02` | Circular tube radius in metres (used when `profile` and `spin` are omitted). Defaults to `0.02`. |
-| `cap` | boolean | `true` | Cap open ends of closed cross-section sweeps. Defaults to `true`. |
-| `curve` | string | required | Existing curve ID. |
-| `mesh` | string | required | New mesh asset and entity ID. |
-| `profile` | list of list of 2 numbers | - | Optional 2D cross-section profile points (`[[x, y], ...]`). |
-| `segments` | integer | `16` | Radial segments for tube mode (`3..=4096`). Defaults to `16`. |
-| `spin` | object | - | Optional rotational spin options. |
-| `tolerance` | number | - | Optional chord-error tolerance override in metres. |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
-| `corners` | integer | Number of corners. |
-| `edges` | integer | Number of edges. |
-| `entity` | string | The created scene entity ID (equal to `mesh`). |
-| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
-| `faces` | integer | Number of faces. |
-| `mesh` | string | The mesh asset ID. |
-| `vertices` | integer | Number of vertices. |
-
-```sh
-formora ops run curve.create --project room.formora --input '{"curve":"rail","kind":"poly","points":[{"position":[0.0,0.0,0.0]},{"position":[0.0,0.0,1.0]}]}'
-formora ops run curve.to_mesh --project room.formora --input '{"bevel_radius":0.02,"curve":"rail","mesh":"rail_mesh","segments":16}'
 ```
 
 ### diff.images
@@ -2695,57 +2421,6 @@ Result: One JSON Schema for each document of a model package.
 formora ops run model.schema --input '{}'
 ```
 
-### nav.build
-
-Build a deterministic navigation mesh from static scene geometry and store it as an asset.
-
-Effect: edit. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `agent_height` | number | `1.8` | Agent overhead clearance height in metres (> 0, <= 100). Default 1.8. |
-| `agent_radius` | number | `0.3` | Agent radius in metres used for boundary erosion (> 0, <= 100). Default 0.3. |
-| `cell_size` | number | `0.1` | Horizontal heightfield grid cell size in metres (> 0, <= 100). Default 0.1. |
-| `max_slope_degrees` | number | `45.0` | Maximum walkable slope angle in degrees (0..=89.9). Default 45.0. |
-| `max_step` | number | `0.3` | Maximum walkable step height between adjacent cells in metres (>= 0, <= 100). Default 0.3. |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `asset` | string |  |
-| `cell_count` | integer |  |
-| `geometry_sha256` | string |  |
-| `polygon_count` | integer |  |
-| `vertex_count` | integer |  |
-
-```sh
-formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[10.0,10.0,0.2],"translation":[4.0,0.0,-0.1]}'
-formora ops run nav.build --project room.formora --input '{}'
-```
-
-### nav.path
-
-Query a string-pulled A* path and total length between two points on the navigation mesh.
-
-Effect: query. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `from` | list of 3 numbers | required | Start point `[x, y, z]` in metres. |
-| `to` | list of 3 numbers | required | Goal point `[x, y, z]` in metres. |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `asset` | string |  |
-| `length` | number |  |
-| `polygon_path` | list of integers |  |
-| `waypoints` | list of list of 3 numbers |  |
-
-```sh
-formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[10.0,10.0,0.2],"translation":[4.0,0.0,-0.1]}'
-formora ops run nav.build --project room.formora --input '{}'
-formora ops run nav.path --project room.formora --input '{"from":[0.0,0.0,0.0],"to":[8.0,0.0,0.0]}'
-```
-
 ### object.apply_transform
 
 Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant.
@@ -3245,36 +2920,6 @@ formora ops run physics.collider_set --project room.formora --input '{"entity":"
 formora ops run physics.simulate --project room.formora --input '{"frames":60,"ids":["ball"],"seed":1}'
 ```
 
-### play.ai_state
-
-Inspect an entity's active behavior tree node path, blackboard, and perceived targets at a tick.
-
-Effect: query. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `at_tick` | integer | `0` | Completed tick index to inspect (0..=1,000,000). |
-| `entity` | string | required | Entity ID whose AI state to inspect. |
-| `input_log` | string | - | Optional path to a JSON input log file. |
-| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
-| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `active_node_path` | string |  |
-| `at_tick` | integer |  |
-| `blackboard` | object |  |
-| `entity` | string |  |
-| `last_status` | "success" or "failure" or "running" |  |
-| `perceived` | list of objects |  |
-| `seed` | integer |  |
-
-```sh
-formora ops run scene.create --project room.formora --input '{"id":"guard","kind":"cube"}'
-formora ops run ai.set_perception --project room.formora --input '{"entity":"guard","hearing_range":6.0,"sight_angle_degrees":90.0,"sight_range":10.0}'
-formora ops run play.ai_state --project room.formora --input '{"at_tick":0,"entity":"guard","seed":7}'
-```
-
 ### play.events
 
 Run fixed ticks and list emitted events with optional name/entity filters and pagination.
@@ -3374,12 +3019,11 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `from_save` | string | - | Optional path to a `.fsave` file to resume simulation from. |
 | `input_log` | string | - | Optional path to a JSON input log file. |
 | `overwrite` | boolean | `false` | Allow overwriting an existing replay file. Defaults to false. |
 | `record` | string | - | Optional output path for the replay JSON file (must be outside the project folder). |
-| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0 (or the save's seed when --from-save is set). |
-| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60 (or the save's tick rate when --from-save is set). |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
 | `ticks` | integer | required | Number of fixed ticks to run (0..=1,000,000). |
 
 | Result | Type | Meaning |
@@ -4050,68 +3694,6 @@ formora ops run rig.weights_auto --project room.formora --input '{"max_influence
 formora ops run rig.weights_edit --project room.formora --input '{"from":".L","mesh":"body","mode":"mirror"}'
 ```
 
-### save.inspect
-
-Verify a .fsave file's framing and checksum, then return version, tick, size, and variables summary.
-
-Effect: query. Works without a project.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `file` | string | required | Path to the `.fsave` file to inspect. |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `entity_count` | integer |  |
-| `has_ai` | boolean |  |
-| `project_id` | string |  |
-| `revision` | integer |  |
-| `save_schema_version` | integer |  |
-| `seed` | integer |  |
-| `sha256` | string |  |
-| `size_bytes` | integer |  |
-| `tick` | integer |  |
-| `tick_rate` | integer |  |
-| `variables` | object |  |
-
-```sh
-formora ops run save.inspect --input '{"file":"saves/v1_minimal.fsave"}'
-```
-
-### save.write
-
-Run to a specified tick and atomically write a versioned, checksummed .fsave snapshot.
-
-Effect: external. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `at_tick` | integer | required | Completed tick index to run to before saving (0..=1,000,000). |
-| `input_log` | string | - | Optional path to a JSON input log file. |
-| `output` | string | required | Output `.fsave` path (must be outside the project folder). |
-| `overwrite` | boolean | `false` | Allow overwriting an existing save file. Defaults to false. |
-| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
-| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `output` | string |  |
-| `project_id` | string |  |
-| `revision` | integer |  |
-| `save_schema_version` | integer |  |
-| `seed` | integer |  |
-| `sha256` | string |  |
-| `size_bytes` | integer |  |
-| `state_sha256` | string |  |
-| `tick` | integer |  |
-| `tick_rate` | integer |  |
-| `variables` | object |  |
-
-```sh
-formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
-formora ops run save.write --project room.formora --input '{"at_tick":10,"output":"slot1.fsave","seed":7}'
-```
-
 ### scene.advance
 
 Advance the scene time and move the doors.
@@ -4606,35 +4188,92 @@ formora ops run scene.create --project room.formora --input '{"id":"crate","kind
 formora ops run state_machine.set --project room.formora --input '{"entity":"crate","id":"door_sm","initial":"closed","states":[{"name":"closed"},{"name":"open"}],"transitions":[{"event":"door.open","from":"closed","to":"open"}]}'
 ```
 
-### text.to_mesh
+### ui.layout
 
-Extrude a UTF-8 string into a closed manifold mesh using a TrueType .ttf font.
+Evaluate UI node rectangles, visibility, and bound text at a resolution and tick.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | `0` | Simulation tick at which variables are evaluated (`0..=1,000,000`). Defaults to 0. |
+| `font` | string | - | Optional path to a local `.ttf` font file for glyph metrics and coverage. |
+| `height` | integer | required | Viewport height in pixels (`1..=8192`). |
+| `id` | string | required | UI document ID to evaluate. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (`1..=240`). Defaults to 60. |
+| `width` | integer | required | Viewport width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `at_tick` | integer | Simulation tick at which variables were evaluated. |
+| `height` | integer | Viewport height in pixels. |
+| `id` | string | UI document ID. |
+| `missing_glyphs` | list of strings | Unique characters absent from the active font (triggers `ui.missing_glyph` warning). |
+| `nodes` | list of objects | All nodes in deterministic pre-order. |
+| `scale` | number | Height-proportional scale factor (`height / 1080.0`). |
+| `width` | integer | Viewport width in pixels. |
+
+```sh
+formora ops run ui.set --project room.formora --input '{"id":"hud","root":{"height":60,"id":"root_panel","kind":"panel","width":200}}'
+formora ops run ui.layout --project room.formora --input '{"height":720,"id":"hud","width":1280}'
+```
+
+### ui.render
+
+Render a UI document offscreen on the CPU to an 8-bit RGBA PNG file.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | `0` | Simulation tick at which variables are evaluated (`0..=1,000,000`). Defaults to 0. |
+| `font` | string | - | Optional path to a local `.ttf` font file for text rendering. |
+| `height` | integer | required | Output image height in pixels (`1..=8192`). |
+| `id` | string | required | UI document ID to render. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `output` | string | required | Output PNG file path (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Allow overwriting an existing output PNG. Defaults to false. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (`1..=240`). Defaults to 60. |
+| `width` | integer | required | Output image width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `at_tick` | integer | Simulation tick represented by the render. |
+| `bytes` | integer | Byte length of the encoded PNG file. |
+| `height` | integer | Rendered image height in pixels. |
+| `id` | string | UI document ID. |
+| `node_count` | integer | Number of nodes in the rendered document. |
+| `output` | string | Output PNG path written. |
+| `width` | integer | Rendered image width in pixels. |
+
+```sh
+formora ops run ui.set --project room.formora --input '{"id":"hud","root":{"height":60,"id":"root_panel","kind":"panel","width":200}}'
+formora ops run ui.render --project room.formora --input '{"height":180,"id":"hud","output":"hud.png","width":320}'
+```
+
+### ui.set
+
+Create or replace a declarative UI document in game.ui_documents.
 
 Effect: edit. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `extrude` | number | `0.01` | Extrusion depth along `+Z` in metres (`>= 0.0`). Defaults to `0.01`. |
-| `font` | string | required | Path to a TrueType `.ttf` font file. |
-| `mesh` | string | required | New mesh asset and entity ID. |
-| `size` | number | `0.1` | Em/cap size in metres (`> 0.0`). Defaults to `0.1`. |
-| `text` | string | required | Non-empty UTF-8 string to extrude along `+X`. |
-| `tolerance` | number | `0.001` | Curve flattening chord-error tolerance in metres. Defaults to `0.001`. |
+| `id` | string | required | UI document ID (`1..=128` of `[A-Za-z0-9_-]`). |
+| `remove` | boolean | `false` | When true, removes the UI document. |
+| `root` | object | - | Root node of the UI tree (depth 1). Pass `null` or `remove: true` to remove the document. |
 
 | Result | Type | Meaning |
 |---|---|---|
-| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
-| `corners` | integer | Number of corners. |
-| `edges` | integer | Number of edges. |
-| `entity` | string | The created scene entity ID (equal to `mesh`). |
-| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
-| `faces` | integer | Number of faces. |
-| `glyphs` | integer | Number of glyphs that emitted geometry. |
-| `mesh` | string | The mesh asset ID. |
-| `vertices` | integer | Number of vertices. |
+| `id` | string | UI document ID. |
+| `node_count` | integer | Total node count in the stored document (0 when removed). |
+| `removed` | boolean | True if the document was removed. |
 
 ```sh
-formora ops run text.to_mesh --project room.formora --input '{"extrude":0.01,"font":"font.ttf","mesh":"label","size":0.1,"text":"O"}'
+formora ops run ui.set --project room.formora --input '{"id":"hud","root":{"height":60,"id":"root_panel","kind":"panel","width":200}}'
 ```
 
 ### usd.export
@@ -4878,42 +4517,10 @@ formora ops run scene.create --project room.formora --input '{"id":"floor","kind
 formora ops run validate.run --project room.formora --input '{"max_triangles":100000}'
 ```
 
-### volume.to_mesh
-
-Extract a watertight mesh from an SDF, CSG, or metaball implicit volume.
-
-Effect: edit. Needs `--project`.
-
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `bounds` | object | - | Optional explicit world-space evaluation bounds. |
-| `mesh` | string | required | New mesh asset and entity ID. |
-| `padding` | number | - | Extra padding around inferred bounds in metres. Defaults to `2 * voxel_size`. |
-| `shape` | object | required | Implicit volume SDF / CSG / metaball expression tree. |
-| `voxel_size` | number | `0.02` | Grid voxel size in metres (`> 0.0`). Defaults to `0.02`. |
-
-| Result | Type | Meaning |
-|---|---|---|
-| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
-| `corners` | integer | Number of corners. |
-| `edges` | integer | Number of edges. |
-| `entity` | string | The created scene entity ID (equal to `mesh`). |
-| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
-| `faces` | integer | Number of faces. |
-| `grid` | list of 3 integers | Voxel grid dimensions `[nx, ny, nz]`. |
-| `mesh` | string | The mesh asset ID. |
-| `vertices` | integer | Number of vertices. |
-
-```sh
-formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic","shape":{"center":[0.0,0.0,0.0],"radius":0.5,"type":"sphere"},"voxel_size":0.1}'
-```
-
 ## Error and warning codes
 
 | Code | Meaning |
 |---|---|
-| `ai.tree_too_deep` | A behavior tree exceeds the maximum depth of 32. |
-| `ai.unknown_node` | A behavior tree contains an unknown node type. |
 | `anim.action_exists` | An animation action already has this ID. |
 | `anim.action_not_found` | No animation action has this ID. |
 | `anim.driver_cycle` | Drivers form a circular dependency. |
@@ -4923,12 +4530,6 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
-| `audio.bus_cycle` | Audio bus parent relationships form a cycle or reparent master. |
-| `audio.clipped` | Audio samples exceeded 0 dBFS and were clamped when written as pcm16. |
-| `audio.too_large` | The audio file exceeds the 256 MiB limit. |
-| `audio.truncated` | The WAV file or chunk is truncated or incomplete. |
-| `audio.unknown_sound` | No audio sound asset has this ID. |
-| `audio.unsupported_format` | The WAV format, bit depth, channel count, or sample rate is not supported. |
 | `camera.not_found` | No camera entity has this ID. |
 | `camera.target_not_found` | The camera target entity does not exist. |
 | `character.invalid_capsule` | The character capsule dimensions or movement parameters are invalid. |
@@ -4943,9 +4544,6 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `constraint.invalid_value` | A constraint parameter or influence value is invalid. |
 | `constraint.not_found` | No constraint has this ID. |
 | `constraint.target_not_found` | A constraint target or pole reference does not exist. |
-| `curve.exists` | A curve already has this ID. |
-| `curve.invalid` | A curve definition or parameter is invalid or out of range. |
-| `curve.not_found` | No curve has this ID. |
 | `door.exists` | A door already has this ID. |
 | `door.not_found` | No door has this ID. |
 | `entity.exists` | An entity already has this ID. |
@@ -5039,11 +4637,6 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `model.unsupported_scene_state` | The scene has content that the profile excludes. |
 | `model.unsupported_schema` | The schema version is not supported. |
 | `model.unsupported_units` | The units or axes are not supported. |
-| `nav.grid_too_large` | The navigation heightfield grid exceeds the limit of 4,000,000 cells. |
-| `nav.no_path` | No walkable navigation path exists between the requested points. |
-| `nav.not_built` | No navigation mesh has been built for this project. |
-| `nav.point_off_mesh` | A requested start or goal point is not on the navigation mesh. |
-| `nav.stale` | The scene geometry changed after the navigation mesh was built. |
 | `op.not_found` | No operation has this name. |
 | `paint.image_exists` | An image with this ID already exists. |
 | `paint.image_not_found` | No image with this ID exists in the project. |
@@ -5096,12 +4689,6 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `rig.parent_cycle` | The bone parent relationship forms a cycle. |
 | `rig.scale_unsupported` | Dual quaternion skinning does not support non-uniform bone scale. |
 | `rig.weights_fallback` | A mesh component had no visible bones and fell back to smooth distance weights. |
-| `save.checksum_mismatch` | The save file checksum does not match its contents. |
-| `save.exists` | The save output file already exists and overwrite was not set. |
-| `save.project_mismatch` | The save file belongs to a different project or revision. |
-| `save.too_large` | The save file exceeds the 64 MiB size limit. |
-| `save.truncated` | The save file is truncated or has an invalid framing length. |
-| `save.version_unsupported` | The save file schema version is newer than this program supports. |
 | `scene.has_children` | The entity has children, and the call does not delete them. |
 | `scene.in_use` | Something refers to the entity or collection, or a door sets its rotation. |
 | `scene.instance_cycle` | The collection would contain an instance of itself. |
@@ -5127,10 +4714,15 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
-| `text.invalid_font` | The TrueType font file is missing, unreadable, or malformed. |
-| `text.missing_glyph` | The font does not contain a glyph for a requested character. |
 | `transform.singular` | The transform matrix is singular and cannot be inverted. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |
+| `ui.duplicate_id` | Two nodes in a UI document share the same ID. |
+| `ui.invalid_size` | The UI viewport width or height is outside 1 to 8192 pixels. |
+| `ui.missing_glyph` | One or more characters are absent from the active UI font. |
+| `ui.not_interactable` | The button node is hidden, disabled, or not a button and cannot be pressed. |
+| `ui.too_deep` | The UI node tree exceeds the maximum nesting depth of 32. |
+| `ui.unknown_node` | A UI node has an unknown kind or references a missing UI document or node. |
+| `ui.unknown_variable` | A UI binding references a game variable that does not exist. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |
 | `usd.invalid_request` | The list of entities is empty. |
@@ -5143,5 +4735,3 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `uv.layer_not_found` | The mesh has no corner Vec2 UV layer with this name. |
 | `uv.needs_seam` | A closed surface component has no seam or boundary loop to cut it open. |
 | `uv.non_manifold` | An edge has more than two incident face sides or inconsistent winding. |
-| `volume.invalid` | An implicit volume definition or parameter is invalid or out of range. |
-| `volume.limit_exceeded` | The implicit volume grid exceeds the 512^3 voxel limit. |

@@ -33,12 +33,13 @@ const DEG_TO_RAD: f64 = std::f64::consts::PI / 180.0;
 const RAD_TO_DEG: f64 = 180.0 / std::f64::consts::PI;
 
 /// Built-in engine input actions that remain valid even when `game.input_map` is defined.
-pub const LEGACY_INPUT_ACTIONS: [&str; 5] = [
+pub const LEGACY_INPUT_ACTIONS: [&str; 6] = [
     "set_velocity",
     "add_velocity",
     "set_variable",
     "add_variable",
     "emit_event",
+    "ui.press",
 ];
 
 /// Converts world `[X, Y, Z]` (`f64`) to planar `[x, along]` (`f32`).
