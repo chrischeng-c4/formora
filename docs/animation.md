@@ -193,6 +193,7 @@ All operations are registered once in `formora-anim` and exposed via both `formo
 | `anim.sample` | query | Evaluate action channels and drivers at `time` without modifying the project. |
 | `anim.driver_set` | edit | Create or replace a property driver with expression and cycle checks. |
 | `anim.driver_remove` | edit | Remove a property driver. |
+| `anim.gait_generate` | edit | Generate a cyclic two-leg locomotion action and foot contact events from `Gait` and 2-bone IK. |
 | `shapekey.create` | edit | Create a relative shape key from sparse vertex `offsets` or a same-topology `target_mesh`. |
 | `shapekey.set` | edit | Update `value`, `min`, `max` and/or `muted` on a shape key. |
 | `shapekey.remove` | edit | Remove a shape key (refused with `scene.in_use` if referenced by an action or driver). |
@@ -206,6 +207,7 @@ All operations are registered once in `formora-anim` and exposed via both `formo
 | `anim.action_not_found` | No animation action has this ID. |
 | `anim.driver_cycle` | Drivers form a circular dependency. |
 | `anim.expression_invalid` | Driver expression syntax, arity, identifier, length or depth is invalid. |
+| `anim.gait_invalid` | A gait generation parameter is invalid or out of range. |
 | `anim.limit_exceeded` | A channel exceeded `100,000` keyframes. |
 | `anim.rotation_mode_conflict` | Action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | Target pointer is invalid or refers to a missing entity, material, shape key or property. |
