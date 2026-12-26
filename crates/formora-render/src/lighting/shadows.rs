@@ -117,6 +117,7 @@ impl ShadowDepthMap {
     }
 
     /// Sample visibility in `[0, 1]` using slope-scaled depth bias + normal offset + PCF/PCSS.
+    #[allow(clippy::too_many_arguments)]
     fn sample_visibility(
         &self,
         world_pos: DVec3,
