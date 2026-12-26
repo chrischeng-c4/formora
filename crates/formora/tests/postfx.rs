@@ -512,3 +512,325 @@ fn ac5_invalid_settings_rejected_without_revision_change() {
         );
     }
 }
+
+fn decode_rgba_png(path: &Path) -> (u32, u32, Vec<u8>) {
+    let file = fs::File::open(path).unwrap();
+    let decoder = png::Decoder::new(std::io::BufReader::new(file));
+    let mut reader = decoder.read_info().unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    buf.truncate(info.buffer_size());
+    (info.width, info.height, buf)
+}
+
+/// Review #161: render.image with TAA enabled differs from disabled and is deterministic.
+#[test]
+fn review_render_image_taa_runs_and_is_deterministic() {
+    let dir = TempDir::new("rev_taa");
+    let proj = build_camera_cube_project(&dir);
+    let no_taa = dir.path().join("no_taa.png");
+    let taa1 = dir.path().join("taa1.png");
+    let taa2 = dir.path().join("taa2.png");
+
+    run_ok(&[
+        "render",
+        "image",
+        "--project",
+        proj.to_str().unwrap(),
+        "--view",
+        "iso",
+        "--width",
+        "64",
+        "--height",
+        "64",
+        "--engine",
+        "cpu",
+        "--output",
+        no_taa.to_str().unwrap(),
+    ]);
+    run_ok(&[
+        "render",
+        "settings",
+        "--project",
+        proj.to_str().unwrap(),
+        "--input",
+        r#"{"taa":{"enabled":true,"samples":16}}"#,
+    ]);
+    run_ok(&[
+        "render",
+        "image",
+        "--project",
+        proj.to_str().unwrap(),
+        "--view",
+        "iso",
+        "--width",
+        "64",
+        "--height",
+        "64",
+        "--engine",
+        "cpu",
+        "--output",
+        taa1.to_str().unwrap(),
+    ]);
+    run_ok(&[
+        "render",
+        "image",
+        "--project",
+        proj.to_str().unwrap(),
+        "--view",
+        "iso",
+        "--width",
+        "64",
+        "--height",
+        "64",
+        "--engine",
+        "cpu",
+        "--output",
+        taa2.to_str().unwrap(),
+    ]);
+    let b0 = fs::read(&no_taa).unwrap();
+    let b1 = fs::read(&taa1).unwrap();
+    let b2 = fs::read(&taa2).unwrap();
+    assert_eq!(b1, b2, "TAA render.image must be byte-identical across runs");
+    assert_ne!(b0, b1, "TAA enabled must actually run and change edge pixels");
+}
+
+/// Review #161: render.image with DoF enabled + camera.set blurs an out-of-focus cube.
+#[test]
+fn review_render_image_dof_blurs_out_of_focus_object() {
+    let dir = TempDir::new("rev_dof");
+    let proj = build_camera_cube_project(&dir);
+    let sharp = dir.path().join("sharp.png");
+    let blurred = dir.path().join("blurred.png");
+
+    run_ok(&[
+        "camera",
+        "set",
+        "--project",
+        proj.to_str().unwrap(),
+        "--id",
+        "main",
+        "--input",
+        r#"{"focal_mm":50,"f_stop":1.4,"focus_m":1.0,"shutter_degrees":180}"#,
+    ]);
+    run_ok(&[
+        "render",
+        "image",
+        "--project",
+        proj.to_str().unwrap(),
+        "--view",
+        "camera:main",
+        "--width",
+        "128",
+        "--height",
+        "128",
+        "--engine",
+        "cpu",
+        "--output",
+        sharp.to_str().unwrap(),
+    ]);
+    run_ok(&[
+        "render",
+        "settings",
+        "--project",
+        proj.to_str().unwrap(),
+        "--input",
+        r#"{"dof":{"enabled":true}}"#,
+    ]);
+    run_ok(&[
+        "render",
+        "image",
+        "--project",
+        proj.to_str().unwrap(),
+        "--view",
+        "camera:main",
+        "--width",
+        "128",
+        "--height",
+        "128",
+        "--engine",
+        "cpu",
+        "--output",
+        blurred.to_str().unwrap(),
+    ]);
+    let (_, _, p_sharp) = decode_rgba_png(&sharp);
+    let (_, _, p_blur) = decode_rgba_png(&blurred);
+    assert_ne!(
+        p_sharp, p_blur,
+        "DoF enabled on out-of-focus object must visibly blur the rendered image"
+    );
+}
+
+/// Review #161: render_image_bytes with motion_blur enabled blurs along EvaluatedScene previous_world.
+#[test]
+fn review_render_image_motion_blur_uses_evaluated_velocity() {
+    use formora::evaluated::{Evaluator, Stage};
+    use formora::operation::Registry;
+    use formora::scene::{Entity, EntityKind, Geometry, Scene, Transform};
+
+    fn shift_prev(
+        _scene: &Scene,
+        evaluated: &mut formora::evaluated::EvaluatedScene,
+    ) -> formora::operation::Result<()> {
+        if let Some(el) = evaluated.elements.get_mut("cube") {
+            let mut prev = el.world;
+            prev[0][3] -= 0.5;
+            el.previous_world = Some(prev);
+        }
+        Ok(())
+    }
+
+    let mut reg = Registry::new();
+    reg.add_evaluator(Evaluator {
+        stage: Stage::SimulationCache,
+        name: "test_prev_world",
+        run: shift_prev,
+    })
+    .unwrap();
+
+    let mut scene = Scene::default();
+    scene.entities.insert(
+        "cube".into(),
+        Entity {
+            name: "cube".into(),
+            parent: None,
+            transform: Transform::default(),
+            content: EntityKind::Mesh {
+                geometry: Geometry::Cube {
+                    size: [1.0, 1.0, 1.0],
+                },
+                material: None,
+            },
+        },
+    );
+
+    let req = formora_render::operations::ImageBytesRequest {
+        width: Some(96),
+        height: Some(96),
+        view: Some("front".into()),
+        passes: vec![formora_render::cpu_raster::RenderPass::Color],
+        engine: formora_render::cpu_raster::RenderEngine::Cpu,
+    };
+
+    let still = formora_render::operations::render_image_bytes(&reg, &scene, &req, 96, 8192)
+        .unwrap()
+        .png;
+
+    scene.render_settings = Some(formora::scene::RenderSettings {
+        motion_blur: Some(MotionBlurSettings { enabled: true }),
+        ..formora::scene::RenderSettings::default()
+    });
+    let blurred = formora_render::operations::render_image_bytes(&reg, &scene, &req, 96, 8192)
+        .unwrap()
+        .png;
+
+    assert_ne!(
+        still, blurred,
+        "motion_blur must blur moving element using EvaluatedScene::previous_world"
+    );
+}
+
+/// Review #161: HDR bloom with threshold=1.0 triggers on bright HDR lights (> 1.0) in render.image.
+#[test]
+fn review_render_image_bloom_hdr_halo_above_threshold_one() {
+    let dir = TempDir::new("rev_bloom");
+    let proj = build_camera_cube_project(&dir);
+    // Add a strong point light near the cube so linear HDR shading exceeds 1.0.
+    run_ok(&[
+        "scene",
+        "create",
+        "--project",
+        proj.to_str().unwrap(),
+        "--input",
+        r#"{"id":"key","kind":"light","translation":[0.0,-1.5,0.5],"color":[1.0,1.0,1.0],"intensity":500.0}"#,
+    ]);
+    let no_bloom = dir.path().join("no_bloom.png");
+    let with_bloom = dir.path().join("with_bloom.png");
+
+    run_ok(&[
+        "render",
+        "image",
+        "--project",
+        proj.to_str().unwrap(),
+        "--view",
+        "front",
+        "--width",
+        "64",
+        "--height",
+        "64",
+        "--engine",
+        "cpu",
+        "--output",
+        no_bloom.to_str().unwrap(),
+    ]);
+    run_ok(&[
+        "render",
+        "settings",
+        "--project",
+        proj.to_str().unwrap(),
+        "--input",
+        r#"{"bloom":{"enabled":true,"intensity":0.5,"threshold":1.0}}"#,
+    ]);
+    run_ok(&[
+        "render",
+        "image",
+        "--project",
+        proj.to_str().unwrap(),
+        "--view",
+        "front",
+        "--width",
+        "64",
+        "--height",
+        "64",
+        "--engine",
+        "cpu",
+        "--output",
+        with_bloom.to_str().unwrap(),
+    ]);
+    assert_ne!(
+        fs::read(&no_bloom).unwrap(),
+        fs::read(&with_bloom).unwrap(),
+        "bloom threshold=1.0 must trigger on linear HDR values > 1.0"
+    );
+}
+
+/// Review #161: renaming or deleting a camera that has camera.set applied keeps scene valid.
+#[test]
+fn review_camera_rename_and_delete_keep_scene_valid() {
+    let dir = TempDir::new("rev_cam");
+    let proj = build_camera_cube_project(&dir);
+    run_ok(&[
+        "camera",
+        "set",
+        "--project",
+        proj.to_str().unwrap(),
+        "--id",
+        "main",
+        "--input",
+        r#"{"focal_mm":35,"f_stop":2.8,"focus_m":3.0,"shutter_degrees":180}"#,
+    ]);
+    // Rename main -> hero.
+    run_ok(&[
+        "scene",
+        "rename",
+        "--project",
+        proj.to_str().unwrap(),
+        "--input",
+        r#"{"id":"main","new_id":"hero"}"#,
+    ]);
+    let doc: Value = serde_json::from_slice(&fs::read(proj.join("project.json")).unwrap()).unwrap();
+    assert!(doc["camera_lens"].get("main").is_none(), "{doc}");
+    assert_eq!(doc["camera_lens"]["hero"]["focal_mm"], 35.0, "{doc}");
+
+    // Delete hero camera cleanly.
+    run_ok(&[
+        "scene",
+        "delete",
+        "--project",
+        proj.to_str().unwrap(),
+        "--input",
+        r#"{"id":"hero"}"#,
+    ]);
+    let doc2: Value = serde_json::from_slice(&fs::read(proj.join("project.json")).unwrap()).unwrap();
+    assert!(doc2.get("camera_lens").is_none(), "{doc2}");
+}
