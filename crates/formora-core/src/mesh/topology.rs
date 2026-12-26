@@ -643,4 +643,43 @@ mod vertex_group_tests {
         assert_eq!(asset.vertex_groups, vec!["spine"]);
         assert_eq!(asset.vertex_weights.unwrap().0["v0"].0["spine"], 0.75);
     }
+
+    #[test]
+    fn review_397_to_asset_removes_zeroed_weight_from_rest() {
+        use crate::mesh::Named;
+        use std::collections::BTreeMap;
+
+        let mut mesh = Mesh::from_faces(
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            &[[0, 1, 2]],
+        )
+        .unwrap();
+        let v0 = mesh.vertex("v0").unwrap();
+        let v1 = mesh.vertex("v1").unwrap();
+        // Zero out v0 in layer, keep v1 nonzero.
+        set_vertex_group_weight(&mut mesh, "spine", v0, 0.0).unwrap();
+        set_vertex_group_weight(&mut mesh, "spine", v1, 0.5).unwrap();
+
+        let rest = AssetRest {
+            vertex_groups: vec!["spine".into()],
+            vertex_weights: Some(Named(BTreeMap::from([(
+                "v0".into(),
+                Named(BTreeMap::from([("spine".into(), 0.8)])),
+            )]))),
+            ..AssetRest::default()
+        };
+        let asset = mesh.to_asset(&rest).unwrap();
+        let weights = asset.vertex_weights.unwrap();
+        assert!(
+            !weights.0.contains_key("v0"),
+            "zeroed v0 should be pruned from vertex_weights: {:?}",
+            weights.0
+        );
+        assert_eq!(weights.0["v1"].0["spine"], 0.5);
+
+        // Zeroing v1 as well yields vertex_weights == None.
+        set_vertex_group_weight(&mut mesh, "spine", v1, 0.0).unwrap();
+        let asset2 = mesh.to_asset(&rest).unwrap();
+        assert!(asset2.vertex_weights.is_none());
+    }
 }

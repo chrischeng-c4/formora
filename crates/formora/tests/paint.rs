@@ -695,3 +695,100 @@ fn paint_errors_and_undo_redo_preserve_assets() {
     );
     assert_eq!(fs::read(&blue_png).unwrap(), fs::read(&redo_png).unwrap());
 }
+
+#[test]
+fn review_397_batch_image_create_and_consecutive_texture_paints() {
+    let ws = Workspace::new();
+    let p = ws.init_project("batch_paint.formora");
+    ws.ok(
+        &p,
+        "mesh.primitive_plane",
+        json!({"mesh": "pl", "size": [1.0, 1.0]}),
+    );
+    ws.ok(
+        &p,
+        "uv.project",
+        json!({"mesh": "pl", "method": "planar", "axis": "z"}),
+    );
+
+    // 1. image_create + fill + stroke inside one atomic batch.run.
+    ws.ok(
+        &p,
+        "batch.run",
+        json!({
+            "operations": [
+                {
+                    "operation": "paint.image_create",
+                    "input": {"image": "tex", "width": 16, "height": 16, "color": [1.0, 1.0, 1.0, 1.0]}
+                },
+                {
+                    "operation": "paint.texture",
+                    "input": {"mesh": "pl", "image": "tex", "layer": "uv", "color": [1.0, 0.0, 0.0, 1.0]}
+                },
+                {
+                    "operation": "paint.texture",
+                    "input": {
+                        "mesh": "pl",
+                        "image": "tex",
+                        "layer": "uv",
+                        "strokes": [{
+                            "points": [[0.0, 0.0, 0.0]],
+                            "radius": 0.25,
+                            "falloff": "constant",
+                            "color": [0.0, 1.0, 0.0, 1.0]
+                        }]
+                    }
+                }
+            ]
+        }),
+    );
+
+    let out1 = ws.path("batch1.png");
+    ws.ok(
+        &p,
+        "paint.image_export",
+        json!({"image": "tex", "output": out1.to_str().unwrap()}),
+    );
+    let (w, h, px) = decode_png_rgba(&out1);
+    assert_eq!((w, h), (16, 16));
+    assert_eq!(&px[0..4], &[255, 0, 0, 255]);
+    let mid = ((h / 2) * w + (w / 2)) as usize * 4;
+    assert_eq!(&px[mid..mid + 4], &[0, 255, 0, 255]);
+
+    // 2. Two consecutive paint.texture steps in a second batch on an existing saved image.
+    ws.ok(
+        &p,
+        "batch.run",
+        json!({
+            "operations": [
+                {
+                    "operation": "paint.texture",
+                    "input": {"mesh": "pl", "image": "tex", "layer": "uv", "color": [0.0, 0.0, 1.0, 1.0]}
+                },
+                {
+                    "operation": "paint.texture",
+                    "input": {
+                        "mesh": "pl",
+                        "image": "tex",
+                        "layer": "uv",
+                        "strokes": [{
+                            "points": [[0.0, 0.0, 0.0]],
+                            "radius": 0.25,
+                            "falloff": "constant",
+                            "color": [1.0, 1.0, 0.0, 1.0]
+                        }]
+                    }
+                }
+            ]
+        }),
+    );
+    let out2 = ws.path("batch2.png");
+    ws.ok(
+        &p,
+        "paint.image_export",
+        json!({"image": "tex", "output": out2.to_str().unwrap()}),
+    );
+    let (_, _, px2) = decode_png_rgba(&out2);
+    assert_eq!(&px2[0..4], &[0, 0, 255, 255]);
+    assert_eq!(&px2[mid..mid + 4], &[255, 255, 0, 255]);
+}

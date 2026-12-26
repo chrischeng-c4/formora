@@ -646,3 +646,34 @@ fn paint_operations_validation_error_and_zero_strength_branches() {
         Code::MeshAttributeMismatch
     );
 }
+
+#[test]
+fn review_397_raster_skips_non_finite_uvs() {
+    let mesh = Mesh::from_faces(
+        &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        &[[0, 1, 2]],
+    )
+    .unwrap();
+    for bad_uv in [[f64::NAN, 0.5], [0.5, f64::INFINITY]] {
+        let mut uvs = vec![[0.0; 2]; mesh.places(Domain::Corner)];
+        let tri_uvs = [bad_uv, [1.0, 0.0], [0.0, 1.0]];
+        for (c, uv) in mesh.face_corners(mesh.face("f0").unwrap()).zip(tri_uvs) {
+            uvs[c.index()] = uv;
+        }
+        let mut buf = vec![42_u8; 8 * 8 * 4];
+        let stats = raster::paint_texture_rgba8(
+            &mesh,
+            &uvs,
+            8,
+            8,
+            &mut buf,
+            Some([1.0, 0.0, 0.0, 1.0]),
+            BlendMode::Mix,
+            1.0,
+            &[],
+            0,
+        );
+        assert_eq!(stats.pixels_modified, 0, "bad_uv={bad_uv:?}");
+        assert!(buf.iter().all(|&b| b == 42));
+    }
+}
