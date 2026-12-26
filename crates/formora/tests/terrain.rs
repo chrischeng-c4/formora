@@ -127,7 +127,12 @@ fn all_height_hashes(doc: &Value, terrain_id: &str) -> BTreeMap<String, String> 
     out
 }
 
-fn composite_sum_and_finite(ws: &Workspace, project: &Path, doc: &Value, terrain_id: &str) -> (f64, u32, u32) {
+fn composite_sum_and_finite(
+    ws: &Workspace,
+    project: &Path,
+    doc: &Value,
+    terrain_id: &str,
+) -> (f64, u32, u32) {
     let t = &doc["terrains"][terrain_id];
     let tile_samples = t["tile_samples"].as_u64().unwrap() as usize;
     let tiles_per_side = t["tiles_per_side"].as_u64().unwrap() as usize;
@@ -143,7 +148,10 @@ fn composite_sum_and_finite(ws: &Workspace, project: &Path, doc: &Value, terrain
             for ly in 0..tile_samples {
                 for lx in 0..tile_samples {
                     let v = f64::from(data[ly * tile_samples + lx]);
-                    assert!(v.is_finite(), "non-finite height at tile ({tx},{ty}) local ({lx},{ly})");
+                    assert!(
+                        v.is_finite(),
+                        "non-finite height at tile ({tx},{ty}) local ({lx},{ly})"
+                    );
                     let gx = tx * tq + lx;
                     let gy = ty * tq + ly;
                     grid[gy * total + gx] = v;
@@ -171,22 +179,35 @@ fn ac1_slope_of_plane_from_16bit_png() {
     });
 
     ws.ok(&[
-        "terrain", "create",
-        "--project", project.to_str().unwrap(),
-        "--id", "ramp",
-        "--size-m", "256",
-        "--spacing-m", "2",
-        "--tile-samples", "65",
-        "--heightmap", png_path.to_str().unwrap(),
-        "--height-scale-m", &scale_m.to_string(),
-        "--height-offset-m", "0",
+        "terrain",
+        "create",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "ramp",
+        "--size-m",
+        "256",
+        "--spacing-m",
+        "2",
+        "--tile-samples",
+        "65",
+        "--heightmap",
+        png_path.to_str().unwrap(),
+        "--height-scale-m",
+        &scale_m.to_string(),
+        "--height-offset-m",
+        "0",
     ]);
 
     let res = ws.ok(&[
-        "terrain", "sample",
-        "--project", project.to_str().unwrap(),
-        "--terrain", "ramp",
-        "--points", "[[-100,-50],[0,0],[10,5],[75.3,-33.7],[120,120]]",
+        "terrain",
+        "sample",
+        "--project",
+        project.to_str().unwrap(),
+        "--terrain",
+        "ramp",
+        "--points",
+        "[[-100,-50],[0,0],[10,5],[75.3,-33.7],[120,120]]",
     ]);
     let samples = res["result"]["samples"].as_array().unwrap();
     assert_eq!(samples.len(), 5);
@@ -209,7 +230,10 @@ fn ac1_slope_of_plane_from_16bit_png() {
         let x = s["point"][0].as_f64().unwrap();
         let h = s["height_m"].as_f64().unwrap();
         let expected_h = 0.1 * (x + 128.0);
-        assert!((h - expected_h).abs() < 0.01, "expected h={expected_h}, got {h}");
+        assert!(
+            (h - expected_h).abs() < 0.01,
+            "expected h={expected_h}, got {h}"
+        );
     }
 }
 
@@ -223,15 +247,24 @@ fn ac2_determinism_and_seed_sensitivity() {
 
     for (proj, seed) in [(&p1, "7"), (&p2, "7"), (&p3, "8")] {
         ws.ok(&[
-            "terrain", "create",
-            "--project", proj.to_str().unwrap(),
-            "--id", "land",
-            "--size-m", "512",
-            "--spacing-m", "2",
-            "--tile-samples", "65",
-            "--noise", "fbm",
-            "--amplitude-m", "120",
-            "--seed", seed,
+            "terrain",
+            "create",
+            "--project",
+            proj.to_str().unwrap(),
+            "--id",
+            "land",
+            "--size-m",
+            "512",
+            "--spacing-m",
+            "2",
+            "--tile-samples",
+            "65",
+            "--noise",
+            "fbm",
+            "--amplitude-m",
+            "120",
+            "--seed",
+            seed,
         ]);
     }
 
@@ -240,8 +273,14 @@ fn ac2_determinism_and_seed_sensitivity() {
     let h3 = all_height_hashes(&ws.doc(&p3), "land");
 
     assert!(!h1.is_empty());
-    assert_eq!(h1, h2, "same parameters and seed must produce identical hashes");
-    assert_ne!(h1, h3, "changing seed by 1 must change at least one height asset hash");
+    assert_eq!(
+        h1, h2,
+        "same parameters and seed must produce identical hashes"
+    );
+    assert_ne!(
+        h1, h3,
+        "changing seed by 1 must change at least one height asset hash"
+    );
 }
 
 /// AC 3: shared boundary samples between adjacent tiles are bit-identical (diff == 0.0).
@@ -250,26 +289,43 @@ fn ac3_shared_tile_boundaries_are_bit_identical() {
     let ws = Workspace::new();
     let p = ws.init_project("tiles.formora");
     ws.ok(&[
-        "terrain", "create",
-        "--project", p.to_str().unwrap(),
-        "--id", "land",
-        "--size-m", "512",
-        "--spacing-m", "2",
-        "--tile-samples", "65",
-        "--noise", "fbm",
-        "--amplitude-m", "120",
-        "--seed", "42",
+        "terrain",
+        "create",
+        "--project",
+        p.to_str().unwrap(),
+        "--id",
+        "land",
+        "--size-m",
+        "512",
+        "--spacing-m",
+        "2",
+        "--tile-samples",
+        "65",
+        "--noise",
+        "fbm",
+        "--amplitude-m",
+        "120",
+        "--seed",
+        "42",
     ]);
     // Sculpt directly across tile boundaries (center at (0, 0) touches all 4 central tiles!).
     ws.ok(&[
-        "terrain", "sculpt",
-        "--project", p.to_str().unwrap(),
-        "--terrain", "land",
-        "--layer", "edits",
-        "--mode", "raise",
-        "--center", "0,0",
-        "--radius-m", "80",
-        "--amount-m", "12",
+        "terrain",
+        "sculpt",
+        "--project",
+        p.to_str().unwrap(),
+        "--terrain",
+        "land",
+        "--layer",
+        "edits",
+        "--mode",
+        "raise",
+        "--center",
+        "0,0",
+        "--radius-m",
+        "80",
+        "--amount-m",
+        "12",
     ]);
 
     let doc = ws.doc(&p);
@@ -283,21 +339,33 @@ fn ac3_shared_tile_boundaries_are_bit_identical() {
             let cur_hash = t["composite_tiles"][format!("{tx},{ty}")].as_str().unwrap();
             let cur = ws.read_tile_f32(&p, cur_hash);
             if tx + 1 < tps {
-                let right_hash = t["composite_tiles"][format!("{},{ty}", tx + 1)].as_str().unwrap();
+                let right_hash = t["composite_tiles"][format!("{},{ty}", tx + 1)]
+                    .as_str()
+                    .unwrap();
                 let right = ws.read_tile_f32(&p, right_hash);
                 for ly in 0..ts {
                     let a = cur[ly * ts + (ts - 1)];
                     let b = right[ly * ts];
-                    assert_eq!(a.to_bits(), b.to_bits(), "X-seam mismatch at tile ({tx},{ty}) row {ly}: {a} != {b}");
+                    assert_eq!(
+                        a.to_bits(),
+                        b.to_bits(),
+                        "X-seam mismatch at tile ({tx},{ty}) row {ly}: {a} != {b}"
+                    );
                 }
             }
             if ty + 1 < tps {
-                let top_hash = t["composite_tiles"][format!("{tx},{}", ty + 1)].as_str().unwrap();
+                let top_hash = t["composite_tiles"][format!("{tx},{}", ty + 1)]
+                    .as_str()
+                    .unwrap();
                 let top = ws.read_tile_f32(&p, top_hash);
                 for lx in 0..ts {
                     let a = cur[(ts - 1) * ts + lx];
                     let b = top[lx];
-                    assert_eq!(a.to_bits(), b.to_bits(), "Y-seam mismatch at tile ({tx},{ty}) col {lx}: {a} != {b}");
+                    assert_eq!(
+                        a.to_bits(),
+                        b.to_bits(),
+                        "Y-seam mismatch at tile ({tx},{ty}) col {lx}: {a} != {b}"
+                    );
                 }
             }
         }
@@ -322,32 +390,51 @@ fn ac4_thermal_erosion_conservation_and_talus_slope() {
     });
 
     ws.ok(&[
-        "terrain", "create",
-        "--project", p.to_str().unwrap(),
-        "--id", "cone",
-        "--size-m", "128",
-        "--spacing-m", "2",
-        "--tile-samples", "65",
-        "--heightmap", png_path.to_str().unwrap(),
-        "--height-scale-m", "120",
-        "--height-offset-m", "10",
+        "terrain",
+        "create",
+        "--project",
+        p.to_str().unwrap(),
+        "--id",
+        "cone",
+        "--size-m",
+        "128",
+        "--spacing-m",
+        "2",
+        "--tile-samples",
+        "65",
+        "--heightmap",
+        png_path.to_str().unwrap(),
+        "--height-scale-m",
+        "120",
+        "--height-offset-m",
+        "10",
     ]);
 
     let (sum_before, _, _) = composite_sum_and_finite(&ws, &p, &ws.doc(&p), "cone");
     let talus_deg = 25.0_f64;
 
     let res = ws.ok(&[
-        "terrain", "erode",
-        "--project", p.to_str().unwrap(),
-        "--terrain", "cone",
-        "--kind", "thermal",
-        "--iterations", "500",
-        "--talus-degrees", &talus_deg.to_string(),
-        "--seed", "7",
+        "terrain",
+        "erode",
+        "--project",
+        p.to_str().unwrap(),
+        "--terrain",
+        "cone",
+        "--kind",
+        "thermal",
+        "--iterations",
+        "500",
+        "--talus-degrees",
+        &talus_deg.to_string(),
+        "--seed",
+        "7",
     ]);
     let (sum_after, _, _) = composite_sum_and_finite(&ws, &p, &ws.doc(&p), "cone");
     let rel_diff = (sum_after - sum_before).abs() / sum_before.abs();
-    assert!(rel_diff <= 1e-6, "thermal relative mass error {rel_diff} > 1e-6");
+    assert!(
+        rel_diff <= 1e-6,
+        "thermal relative mass error {rel_diff} > 1e-6"
+    );
 
     let max_slope = res["result"]["max_slope_degrees"].as_f64().unwrap();
     assert!(
@@ -358,12 +445,18 @@ fn ac4_thermal_erosion_conservation_and_talus_slope() {
     // Check iteration limit error.
     ws.err(
         &[
-            "terrain", "erode",
-            "--project", p.to_str().unwrap(),
-            "--terrain", "cone",
-            "--kind", "thermal",
-            "--iterations", "10001",
-            "--seed", "7",
+            "terrain",
+            "erode",
+            "--project",
+            p.to_str().unwrap(),
+            "--terrain",
+            "cone",
+            "--kind",
+            "thermal",
+            "--iterations",
+            "10001",
+            "--seed",
+            "7",
         ],
         "terrain.limit_exceeded",
     );
@@ -385,26 +478,41 @@ fn ac5_hydraulic_erosion_conservation_and_finiteness() {
     });
 
     ws.ok(&[
-        "terrain", "create",
-        "--project", p.to_str().unwrap(),
-        "--id", "hills",
-        "--size-m", "256",
-        "--spacing-m", "2",
-        "--tile-samples", "65",
-        "--heightmap", png_path.to_str().unwrap(),
-        "--height-scale-m", "80",
-        "--height-offset-m", "20",
+        "terrain",
+        "create",
+        "--project",
+        p.to_str().unwrap(),
+        "--id",
+        "hills",
+        "--size-m",
+        "256",
+        "--spacing-m",
+        "2",
+        "--tile-samples",
+        "65",
+        "--heightmap",
+        png_path.to_str().unwrap(),
+        "--height-scale-m",
+        "80",
+        "--height-offset-m",
+        "20",
     ]);
 
     let (sum_before, _, _) = composite_sum_and_finite(&ws, &p, &ws.doc(&p), "hills");
 
     let res = ws.ok(&[
-        "terrain", "erode",
-        "--project", p.to_str().unwrap(),
-        "--terrain", "hills",
-        "--kind", "hydraulic",
-        "--droplets", "20000",
-        "--seed", "7",
+        "terrain",
+        "erode",
+        "--project",
+        p.to_str().unwrap(),
+        "--terrain",
+        "hills",
+        "--kind",
+        "hydraulic",
+        "--droplets",
+        "20000",
+        "--seed",
+        "7",
     ]);
     let unsettled = res["result"]["unsettled_sediment"].as_f64().unwrap();
     assert!(unsettled.is_finite());
@@ -419,12 +527,18 @@ fn ac5_hydraulic_erosion_conservation_and_finiteness() {
     // Check droplet limit error.
     ws.err(
         &[
-            "terrain", "erode",
-            "--project", p.to_str().unwrap(),
-            "--terrain", "hills",
-            "--kind", "hydraulic",
-            "--droplets", "5000001",
-            "--seed", "7",
+            "terrain",
+            "erode",
+            "--project",
+            p.to_str().unwrap(),
+            "--terrain",
+            "hills",
+            "--kind",
+            "hydraulic",
+            "--droplets",
+            "5000001",
+            "--seed",
+            "7",
         ],
         "terrain.limit_exceeded",
     );
@@ -436,38 +550,64 @@ fn ac6_material_weights_sum_to_one() {
     let ws = Workspace::new();
     let p = ws.init_project("paint.formora");
     ws.ok(&[
-        "terrain", "create",
-        "--project", p.to_str().unwrap(),
-        "--id", "land",
-        "--size-m", "256",
-        "--spacing-m", "2",
-        "--tile-samples", "65",
-        "--noise", "fbm",
-        "--amplitude-m", "120",
-        "--seed", "7",
+        "terrain",
+        "create",
+        "--project",
+        p.to_str().unwrap(),
+        "--id",
+        "land",
+        "--size-m",
+        "256",
+        "--spacing-m",
+        "2",
+        "--tile-samples",
+        "65",
+        "--noise",
+        "fbm",
+        "--amplitude-m",
+        "120",
+        "--seed",
+        "7",
     ]);
     ws.ok(&[
-        "terrain", "paint",
-        "--project", p.to_str().unwrap(),
-        "--terrain", "land",
-        "--layer", "rock",
-        "--rule", r#"{"slope_min_degrees":20}"#,
+        "terrain",
+        "paint",
+        "--project",
+        p.to_str().unwrap(),
+        "--terrain",
+        "land",
+        "--layer",
+        "rock",
+        "--rule",
+        r#"{"slope_min_degrees":20}"#,
     ]);
     ws.ok(&[
-        "terrain", "paint",
-        "--project", p.to_str().unwrap(),
-        "--terrain", "land",
-        "--layer", "snow",
-        "--rule", r#"{"height_min_m":30}"#,
+        "terrain",
+        "paint",
+        "--project",
+        p.to_str().unwrap(),
+        "--terrain",
+        "land",
+        "--layer",
+        "snow",
+        "--rule",
+        r#"{"height_min_m":30}"#,
     ]);
     ws.ok(&[
-        "terrain", "paint",
-        "--project", p.to_str().unwrap(),
-        "--terrain", "land",
-        "--layer", "sand",
-        "--center", "10,10",
-        "--radius-m", "40",
-        "--weight", "0.7",
+        "terrain",
+        "paint",
+        "--project",
+        p.to_str().unwrap(),
+        "--terrain",
+        "land",
+        "--layer",
+        "sand",
+        "--center",
+        "10,10",
+        "--radius-m",
+        "40",
+        "--weight",
+        "0.7",
     ]);
 
     let doc = ws.doc(&p);
@@ -501,10 +641,14 @@ fn ac6_material_weights_sum_to_one() {
 
     // Also verify terrain.sample returns normalized weights.
     let sampled = ws.ok(&[
-        "terrain", "sample",
-        "--project", p.to_str().unwrap(),
-        "--terrain", "land",
-        "--points", "[[0,0],[10,10],[-50,40]]",
+        "terrain",
+        "sample",
+        "--project",
+        p.to_str().unwrap(),
+        "--terrain",
+        "land",
+        "--points",
+        "[[0,0],[10,10],[-50,40]]",
     ]);
     for s in sampled["result"]["samples"].as_array().unwrap() {
         let sum: f64 = s["weights"]
@@ -526,13 +670,20 @@ fn ac7_too_large_rejected_without_changing_revision() {
 
     ws.err(
         &[
-            "terrain", "create",
-            "--project", p.to_str().unwrap(),
-            "--id", "huge",
-            "--size-m", "1000000",
-            "--spacing-m", "1",
-            "--noise", "fbm",
-            "--seed", "1",
+            "terrain",
+            "create",
+            "--project",
+            p.to_str().unwrap(),
+            "--id",
+            "huge",
+            "--size-m",
+            "1000000",
+            "--spacing-m",
+            "1",
+            "--noise",
+            "fbm",
+            "--seed",
+            "1",
         ],
         "terrain.too_large",
     );
@@ -541,14 +692,22 @@ fn ac7_too_large_rejected_without_changing_revision() {
     // Invalid tile_samples rejected cleanly.
     let err = ws.err(
         &[
-            "terrain", "create",
-            "--project", p.to_str().unwrap(),
-            "--id", "bad_ts",
-            "--size-m", "128",
-            "--spacing-m", "2",
-            "--tile-samples", "64",
-            "--noise", "fbm",
-            "--seed", "1",
+            "terrain",
+            "create",
+            "--project",
+            p.to_str().unwrap(),
+            "--id",
+            "bad_ts",
+            "--size-m",
+            "128",
+            "--spacing-m",
+            "2",
+            "--tile-samples",
+            "64",
+            "--noise",
+            "fbm",
+            "--seed",
+            "1",
         ],
         "terrain.invalid_parameter",
     );
@@ -562,30 +721,50 @@ fn ac8_undo_after_sculpt_restores_exact_hashes() {
     let ws = Workspace::new();
     let p = ws.init_project("undo.formora");
     ws.ok(&[
-        "terrain", "create",
-        "--project", p.to_str().unwrap(),
-        "--id", "land",
-        "--size-m", "512",
-        "--spacing-m", "2",
-        "--tile-samples", "65",
-        "--noise", "fbm",
-        "--amplitude-m", "120",
-        "--seed", "7",
+        "terrain",
+        "create",
+        "--project",
+        p.to_str().unwrap(),
+        "--id",
+        "land",
+        "--size-m",
+        "512",
+        "--spacing-m",
+        "2",
+        "--tile-samples",
+        "65",
+        "--noise",
+        "fbm",
+        "--amplitude-m",
+        "120",
+        "--seed",
+        "7",
     ]);
     let hashes_before = all_height_hashes(&ws.doc(&p), "land");
 
     ws.ok(&[
-        "terrain", "sculpt",
-        "--project", p.to_str().unwrap(),
-        "--terrain", "land",
-        "--layer", "edits",
-        "--mode", "raise",
-        "--center", "100,200",
-        "--radius-m", "30",
-        "--amount-m", "5",
+        "terrain",
+        "sculpt",
+        "--project",
+        p.to_str().unwrap(),
+        "--terrain",
+        "land",
+        "--layer",
+        "edits",
+        "--mode",
+        "raise",
+        "--center",
+        "100,200",
+        "--radius-m",
+        "30",
+        "--amount-m",
+        "5",
     ]);
     let hashes_after_sculpt = all_height_hashes(&ws.doc(&p), "land");
-    assert_ne!(hashes_before, hashes_after_sculpt, "sculpt must change height hashes");
+    assert_ne!(
+        hashes_before, hashes_after_sculpt,
+        "sculpt must change height hashes"
+    );
 
     ws.ok(&["history", "undo", "--project", p.to_str().unwrap()]);
     let hashes_after_undo = all_height_hashes(&ws.doc(&p), "land");
@@ -601,22 +780,35 @@ fn sample_out_of_bounds_reports_point_index() {
     let ws = Workspace::new();
     let p = ws.init_project("oob.formora");
     ws.ok(&[
-        "terrain", "create",
-        "--project", p.to_str().unwrap(),
-        "--id", "land",
-        "--size-m", "256",
-        "--spacing-m", "2",
-        "--tile-samples", "65",
-        "--noise", "fbm",
-        "--amplitude-m", "50",
-        "--seed", "3",
+        "terrain",
+        "create",
+        "--project",
+        p.to_str().unwrap(),
+        "--id",
+        "land",
+        "--size-m",
+        "256",
+        "--spacing-m",
+        "2",
+        "--tile-samples",
+        "65",
+        "--noise",
+        "fbm",
+        "--amplitude-m",
+        "50",
+        "--seed",
+        "3",
     ]);
     let err = ws.err(
         &[
-            "terrain", "sample",
-            "--project", p.to_str().unwrap(),
-            "--terrain", "land",
-            "--points", "[[0,0],[9999,0]]",
+            "terrain",
+            "sample",
+            "--project",
+            p.to_str().unwrap(),
+            "--terrain",
+            "land",
+            "--points",
+            "[[0,0],[9999,0]]",
         ],
         "terrain.out_of_bounds",
     );

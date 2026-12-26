@@ -2845,6 +2845,85 @@ fn constraint_failures(table: &mut Table) {
     }
 }
 
+fn terrain_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "terrain.create",
+        &json!({
+            "id": "land",
+            "size_m": 256.0,
+            "spacing_m": 2.0,
+            "tile_samples": 65,
+            "noise": "fbm",
+            "amplitude_m": 50.0,
+            "seed": 1
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "terrain.exists",
+        &ws,
+        "terrain.create",
+        &json!({
+            "id": "land",
+            "size_m": 256.0,
+            "spacing_m": 2.0,
+            "tile_samples": 65,
+            "noise": "fbm",
+            "seed": 1
+        }),
+    );
+    table.run(
+        "terrain.not_found",
+        &ws,
+        "terrain.sample",
+        &json!({"terrain": "ghost", "points": [[0.0, 0.0]]}),
+    );
+    table.run(
+        "terrain.invalid_parameter",
+        &ws,
+        "terrain.create",
+        &json!({
+            "id": "bad",
+            "size_m": 256.0,
+            "spacing_m": 2.0,
+            "tile_samples": 64,
+            "noise": "fbm",
+            "seed": 1
+        }),
+    );
+    table.run(
+        "terrain.too_large",
+        &ws,
+        "terrain.create",
+        &json!({
+            "id": "huge",
+            "size_m": 1_000_000.0,
+            "spacing_m": 1.0,
+            "noise": "fbm",
+            "seed": 1
+        }),
+    );
+    table.run(
+        "terrain.limit_exceeded",
+        &ws,
+        "terrain.erode",
+        &json!({
+            "terrain": "land",
+            "kind": "thermal",
+            "iterations": 10_001,
+            "seed": 1
+        }),
+    );
+    table.run(
+        "terrain.out_of_bounds",
+        &ws,
+        "terrain.sample",
+        &json!({"terrain": "land", "points": [[9999.0, 0.0]]}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -2855,6 +2934,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     rig_failures(&mut table);
     character_ragdoll_failures(&mut table);
     constraint_failures(&mut table);
+    terrain_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

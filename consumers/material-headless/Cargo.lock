@@ -413,6 +413,7 @@ dependencies = [
  "formora-mesh",
  "formora-physics",
  "formora-render",
+ "formora-world",
  "glam",
  "schemars",
  "serde",
@@ -530,6 +531,18 @@ dependencies = [
  "serde_json",
  "sha2",
  "wgpu",
+]
+
+[[package]]
+name = "formora-world"
+version = "0.1.0"
+dependencies = [
+ "formora-core",
+ "libm",
+ "png",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

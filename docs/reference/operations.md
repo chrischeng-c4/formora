@@ -159,6 +159,11 @@
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
+| [`terrain.create`](#terraincreate) | edit | Create a tiled heightfield terrain from fBm noise or a grayscale PNG |
+| [`terrain.erode`](#terrainerode) | edit | Run deterministic closed-boundary thermal or hydraulic erosion into a layer |
+| [`terrain.paint`](#terrainpaint) | edit | Paint normalized material weight layers by slope/height rule or circular brush |
+| [`terrain.sample`](#terrainsample) | query | Bilinearly sample terrain height, normal, slope, and material weights |
+| [`terrain.sculpt`](#terrainsculpt) | edit | Modify one additive height layer with a raise, lower, smooth, or flatten brush |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
 | [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
@@ -4185,6 +4190,166 @@ formora ops run scene.create --project room.formora --input '{"id":"crate","kind
 formora ops run state_machine.set --project room.formora --input '{"entity":"crate","id":"door_sm","initial":"closed","states":[{"name":"closed"},{"name":"open"}],"transitions":[{"event":"door.open","from":"closed","to":"open"}]}'
 ```
 
+### terrain.create
+
+Create a tiled heightfield terrain from fBm noise or a grayscale PNG.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `amplitude_m` | number | - | Amplitude in meters for fBm noise, or height scale alias for PNG heightmaps. Defaults to 100.0. |
+| `center` | list of 2 numbers | `[0.0,0.0]` | World `(x, y)` center in meters. Defaults to `[0.0, 0.0]`. |
+| `frequency` | number | - | Base frequency in cycles per meter for fBm noise. Defaults to 0.002. |
+| `height_offset_m` | number | - | Minimum height offset in meters for PNG heightmaps. Defaults to 0.0. |
+| `height_scale_m` | number | - | Height scale in meters for PNG heightmaps (`offset + normalized * scale`). Defaults to 100.0. |
+| `heightmap` | string | - | Path to an 8-bit or 16-bit grayscale PNG heightmap. Mutually exclusive with `noise`. |
+| `id` | string | required | Terrain ID (1 to 128 characters from A-Z, a-z, 0-9, _ or -). |
+| `noise` | "fbm" | - | Procedural noise generator (`"fbm"`). Mutually exclusive with `heightmap`. |
+| `octaves` | integer | - | Octave count for fBm noise (`1..=16`). Defaults to 6. |
+| `seed` | integer | `0` | Explicit PRNG seed for noise generation. Defaults to 0. |
+| `size_m` | number | required | Requested side length in meters (rounded up to full tile multiples). |
+| `spacing_m` | number | `2.0` | Horizontal sample spacing in meters. Defaults to 2.0. |
+| `tile_samples` | integer | `129` | Samples per tile side (`65`, `129`, or `257`). Defaults to 129. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `center` | list of 2 numbers |  |
+| `id` | string |  |
+| `max_height_m` | number |  |
+| `min_height_m` | number |  |
+| `size_m` | number |  |
+| `spacing_m` | number |  |
+| `tile_count` | integer |  |
+| `tile_samples` | integer |  |
+| `tiles_per_side` | integer |  |
+| `total_samples` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":60.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+```
+
+### terrain.erode
+
+Run deterministic closed-boundary thermal or hydraulic erosion into a layer.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `deposit_speed` | number | - | Deposition rate (`0..=1`). Defaults to 0.3. |
+| `droplets` | integer | - | Droplet count for hydraulic erosion (max 5,000,000). Defaults to 50,000. |
+| `erode_speed` | number | - | Erosion rate (`0..=1`). Defaults to 0.3. |
+| `evaporate_speed` | number | - | Evaporation rate per step (`0..=1`). Defaults to 0.01. |
+| `gravity` | number | - | Gravity acceleration factor (`> 0`). Defaults to 4.0. |
+| `inertia` | number | - | Droplet direction inertia (`0..=1`). Defaults to 0.05. |
+| `iterations` | integer | - | Iteration count for thermal erosion (max 10,000). Defaults to 50. |
+| `kind` | "thermal" or "hydraulic" | required | Erosion algorithm: `"thermal"` or `"hydraulic"`. |
+| `layer` | string | `"erosion"` | Additive height layer where erosion deltas are stored. Defaults to `"erosion"`. |
+| `max_steps` | integer | - | Maximum simulation steps per droplet (`1..=1024`). Defaults to 64. |
+| `sediment_capacity` | number | - | Sediment capacity multiplier (`> 0`). Defaults to 4.0. |
+| `seed` | integer | `0` | Explicit PRNG seed (used by hydraulic erosion). Defaults to 0. |
+| `talus_degrees` | number | - | Talus angle in degrees for thermal erosion (`0 < angle < 90`). Defaults to 35.0. |
+| `terrain` | string | required | Target terrain ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `droplets_run` | integer |  |
+| `height_sum_after` | number |  |
+| `height_sum_before` | number |  |
+| `iterations_run` | integer |  |
+| `kind` | string |  |
+| `layer` | string |  |
+| `max_height_m` | number |  |
+| `max_slope_degrees` | number |  |
+| `min_height_m` | number |  |
+| `relative_mass_error` | number |  |
+| `terrain` | string |  |
+| `unsettled_sediment` | number |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":60.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run terrain.erode --project room.formora --input '{"iterations":20,"kind":"thermal","seed":7,"talus_degrees":35.0,"terrain":"land"}'
+```
+
+### terrain.paint
+
+Paint normalized material weight layers by slope/height rule or circular brush.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `center` | list of 2 numbers | - | Optional brush world `(x, y)` center in meters. |
+| `layer` | string | required | Material layer name to paint. |
+| `radius_m` | number | - | Optional brush radius in meters (`> 0`). Required when `center` is given. |
+| `rule` | object | - | Optional slope/height rule mask. |
+| `terrain` | string | required | Target terrain ID. |
+| `weight` | number | `1.0` | Target paint strength in `[0.0, 1.0]`. Defaults to 1.0. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `affected_samples` | integer |  |
+| `layer` | string |  |
+| `terrain` | string |  |
+| `tiles_changed` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":60.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run terrain.paint --project room.formora --input '{"layer":"rock","rule":{"slope_min_degrees":25.0},"terrain":"land"}'
+```
+
+### terrain.sample
+
+Bilinearly sample terrain height, normal, slope, and material weights.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `points` | list of list of 2 numbers | required | World `(x, y)` coordinates in meters to sample. |
+| `terrain` | string | required | Target terrain ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `samples` | list of objects |  |
+| `terrain` | string |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":60.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run terrain.sample --project room.formora --input '{"points":[[0.0,0.0],[10.0,5.0]],"terrain":"land"}'
+```
+
+### terrain.sculpt
+
+Modify one additive height layer with a raise, lower, smooth, or flatten brush.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `amount_m` | number | - | Height change in meters for `raise`/`lower` (default `1.0`), or blend strength `0..=1` for `smooth` (default `0.5`). |
+| `center` | list of 2 numbers | required | World `(x, y)` brush center in meters. |
+| `layer` | string | `"edits"` | Additive height layer name. Defaults to `"edits"`. |
+| `mode` | "raise" or "lower" or "smooth" or "flatten" | required | Sculpt operation mode. |
+| `radius_m` | number | required | Brush radius in meters (`> 0`). |
+| `target_height_m` | number | - | Target composite height in meters for `flatten` (defaults to height sampled at `center`). |
+| `terrain` | string | required | Target terrain ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `affected_samples` | integer |  |
+| `layer` | string |  |
+| `max_height_m` | number |  |
+| `min_height_m` | number |  |
+| `terrain` | string |  |
+| `tiles_changed` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":60.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run terrain.sculpt --project room.formora --input '{"amount_m":5.0,"center":[0.0,0.0],"layer":"edits","mode":"raise","radius_m":30.0,"terrain":"land"}'
+```
+
 ### usd.export
 
 Write the scene or some entities as a USD ASCII file (.usda).
@@ -4623,6 +4788,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
+| `terrain.exists` | A terrain with this ID already exists. |
+| `terrain.invalid_parameter` | A terrain parameter, layer name, PNG heightmap, or rule is invalid. |
+| `terrain.limit_exceeded` | A terrain erosion iteration or droplet count exceeded its limit. |
+| `terrain.not_found` | No terrain has this ID. |
+| `terrain.out_of_bounds` | A query point lies outside the terrain bounds. |
+| `terrain.too_large` | The terrain grid exceeds the maximum sample count per side. |
 | `transform.singular` | The transform matrix is singular and cannot be inverted. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |

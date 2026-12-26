@@ -21,6 +21,7 @@ formora-io.workspace = true
 formora-mesh.workspace = true
 formora-physics.workspace = true
 formora-render.workspace = true
+formora-world.workspace = true
 glam.workspace = true
 pollster = { workspace = true, optional = true }
 schemars.workspace = true

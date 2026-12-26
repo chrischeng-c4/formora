@@ -27,4 +27,5 @@ pub mod scene_store;
 pub mod schema;
 pub mod serve;
 pub mod shapekey;
+pub mod terrain;
 pub mod transforms;

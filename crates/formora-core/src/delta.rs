@@ -17,6 +17,7 @@ use crate::scene::{
     RenderSettings, Result, Scene, SceneError, fail, valid_id,
 };
 use crate::shapekey::MeshShapeKeys;
+use crate::terrain::TerrainData;
 use crate::{instances, references, transforms};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -49,6 +50,7 @@ pub(crate) struct SceneDelta {
     pub characters: BTreeSet<String>,
     pub ragdolls: BTreeSet<String>,
     pub constraints: BTreeSet<String>,
+    pub terrains: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -134,6 +136,7 @@ pub(crate) struct SceneUndo {
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
     pub ragdolls: BTreeMap<String, Option<RagdollData>>,
     pub constraints: BTreeMap<String, Option<Constraint>>,
+    pub terrains: BTreeMap<String, Option<TerrainData>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -159,6 +162,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_characters: Option<bool>,
     pub was_empty_ragdolls: Option<bool>,
     pub was_empty_constraints: Option<bool>,
+    pub was_empty_terrains: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -385,6 +389,7 @@ impl SceneUndo {
         restore_map(&mut scene.characters, &self.characters);
         restore_map(&mut scene.ragdolls, &self.ragdolls);
         restore_map(&mut scene.constraints, &self.constraints);
+        restore_map(&mut scene.terrains, &self.terrains);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -513,6 +518,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     if !delta.constraints.is_empty() || !delta.rigs.is_empty() || !delta.entities_removed.is_empty()
     {
         crate::constraints::validate(scene)?;
+    }
+    if !delta.terrains.is_empty() {
+        crate::terrain::validate(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1152,6 +1160,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         skin_bindings,
         true,
         undo.was_empty_skin_bindings,
+        to_sorted_value
+    );
+    diff_map!(
+        "terrains",
+        terrains,
+        true,
+        undo.was_empty_terrains,
         to_sorted_value
     );
     if let Some(old_t) = undo.time_seconds {

@@ -12,6 +12,7 @@ use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
 use crate::shapekey::MeshShapeKeys;
+use crate::terrain::TerrainData;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};
 use schemars::JsonSchema;
@@ -382,6 +383,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub constraints: BTreeMap<String, Constraint>,
+    /// Tiled heightfield terrains keyed by terrain ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub terrains: BTreeMap<String, TerrainData>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -467,6 +475,7 @@ impl Default for Scene {
             characters: BTreeMap::new(),
             ragdolls: BTreeMap::new(),
             constraints: BTreeMap::new(),
+            terrains: BTreeMap::new(),
         }
     }
 }
@@ -791,6 +800,7 @@ impl Scene {
         crate::image::validate(self)?;
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
+        crate::terrain::validate(self)?;
         crate::anim::validate(self)
     }
 

@@ -387,6 +387,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.constraints =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "terrains" => {
+                            mark!(29, "terrains");
+                            scene.terrains =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -593,6 +598,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "rigs"
             | "shape_keys"
             | "skin_bindings"
+            | "terrains"
     )
 }
 
