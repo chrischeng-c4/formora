@@ -116,6 +116,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     crate::selection::register(registry)?;
     crate::primitives::register(registry)?;
     crate::transform::register(registry)?;
+    crate::modeling::register(registry)?;
     crate::uv::register(registry)?;
     crate::paint::register(registry)?;
     Ok(())
