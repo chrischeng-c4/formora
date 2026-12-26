@@ -45,14 +45,18 @@ pub(crate) fn parse_manifest(bytes: &[u8], expected: &str) -> Result<(Manifest, 
             "Only manifest and native scene schema 1 are supported".into(),
         ));
     }
-    if manifest.scene_profile != PROFILE {
-        return Err(fail(
-            ErrorCode::UnsupportedProfile,
-            Stage::Profile,
-            "This validator supports only the static main triangle profile".into(),
-        ));
-    }
-    if manifest.producer_commit != PRODUCER {
+    let expected_producer = match manifest.scene_profile.as_str() {
+        PROFILE => PRODUCER,
+        D25_PROFILE => D25_PRODUCER,
+        _ => {
+            return Err(fail(
+                ErrorCode::UnsupportedProfile,
+                Stage::Profile,
+                "This validator supports only the static main triangle and D25 profiles".into(),
+            ));
+        }
+    };
+    if manifest.producer_commit != expected_producer {
         return Err(fail(
             ErrorCode::UnsupportedProducer,
             Stage::Profile,
@@ -146,6 +150,85 @@ fn check_profile_fields(scene: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Programs that read the D25 static profile accept native polygon/edge/corner_color
+/// and authored transform fields, while rejecting scene-level dynamic/runtime state.
+fn check_d25_profile_fields(scene: &Value) -> Result<(), String> {
+    const SCENE: &[&str] = &[
+        "schema_version",
+        "revision",
+        "time_seconds",
+        "entities",
+        "materials",
+        "mesh_assets",
+        "doors",
+        "active_camera",
+        "annotations",
+    ];
+    const TRANSFORM: &[&str] = &["translation", "rotation", "scale", "precision", "delta"];
+    const MESH: &[&str] = &[
+        "vertices",
+        "triangles",
+        "edges",
+        "polygons",
+        "uv_layout",
+        "material_slots",
+        "active_material_index",
+        "recipe",
+        "diagnostics",
+        "editing",
+        "vertex_groups",
+        "vertex_weights",
+        "edge_seams",
+        "smooth_triangles",
+        "integer_attributes",
+    ];
+    const TRIANGLE: &[&str] = &[
+        "vertices",
+        "uv_layers",
+        "corner_normals",
+        "corner_colors",
+        "material_slot",
+    ];
+    const POLYGON: &[&str] = &[
+        "vertices",
+        "uv_layers",
+        "corner_normals",
+        "corner_colors",
+        "normal",
+        "smooth",
+        "material_slot",
+    ];
+    fn only(value: &Value, label: &str, allowed: &[&str]) -> Result<(), String> {
+        let mut keys = value.as_object().into_iter().flat_map(|map| map.keys());
+        match keys.find(|key| !allowed.contains(&key.as_str())) {
+            Some(key) => Err(format!("{label} has a field outside the profile: {key}")),
+            None => Ok(()),
+        }
+    }
+    fn members<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = (&'a String, &'a Value)> {
+        value
+            .get(key)
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+    }
+    only(scene, "scene", SCENE)?;
+    for (id, entity) in members(scene, "entities") {
+        let transform = &entity["transform"];
+        only(transform, &format!("transform of {id}"), TRANSFORM)?;
+    }
+    for (id, asset) in members(scene, "mesh_assets") {
+        only(asset, &format!("mesh asset {id}"), MESH)?;
+        for (face, triangle) in members(asset, "triangles") {
+            only(triangle, &format!("triangle {face}"), TRIANGLE)?;
+        }
+        for (face, polygon) in members(asset, "polygons") {
+            only(polygon, &format!("polygon {face}"), POLYGON)?;
+        }
+    }
+    Ok(())
+}
+
 /// Validate independent byte inputs. No files, processes, GPU, or game state are accessed.
 pub fn validate_bytes(
     manifest_bytes: &[u8],
@@ -153,6 +236,7 @@ pub fn validate_bytes(
     scene_bytes: &[u8],
 ) -> Result<PreparedPackage, Failure> {
     let (manifest, manifest_hash) = parse_manifest(manifest_bytes, expected)?;
+    let is_d25 = manifest.scene_profile == D25_PROFILE;
     let scene_hash = sha256(scene_bytes);
     let fail = |code, stage, message: String| {
         let mut error = Failure::new(code, stage, message);
@@ -169,7 +253,12 @@ pub fn validate_bytes(
     }
     let value = crate::json::value_from_slice(scene_bytes)
         .map_err(|e| fail(ErrorCode::InvalidScene, Stage::Scene, e.to_string()))?;
-    check_profile_fields(&value).map_err(|e| fail(ErrorCode::InvalidScene, Stage::Scene, e))?;
+    if is_d25 {
+        check_d25_profile_fields(&value)
+    } else {
+        check_profile_fields(&value)
+    }
+    .map_err(|e| fail(ErrorCode::InvalidScene, Stage::Scene, e))?;
     let scene: Scene = serde_json::from_value(value)
         .map_err(|e| fail(ErrorCode::InvalidScene, Stage::Scene, e.to_string()))?;
     scene
@@ -228,7 +317,10 @@ pub fn validate_bytes(
     }
     let mut meshes = BTreeSet::new();
     let mut materials = BTreeSet::new();
-    let mut capabilities = BTreeSet::from([Capability::TriangleMeshes]);
+    let mut capabilities = BTreeSet::new();
+    if !is_d25 {
+        capabilities.insert(Capability::TriangleMeshes);
+    }
     for entity in scene.entities.values() {
         if entity.parent.is_some() {
             capabilities.insert(Capability::Hierarchy);
@@ -269,8 +361,59 @@ pub fn validate_bytes(
     for (_, mesh) in scene.loaded_meshes() {
         counts.vertices += mesh.vertices.len();
         counts.triangles += mesh.triangles.len();
+        counts.polygons += mesh.polygons.len();
+        counts.edges += mesh.edges.len();
         for material in mesh.material_slots.iter().flatten() {
             materials.insert(material.as_str());
+        }
+        if is_d25 {
+            if !mesh.triangles.is_empty() {
+                capabilities.insert(Capability::TriangleMeshes);
+            }
+            if !mesh.polygons.is_empty() {
+                capabilities.insert(Capability::PolygonMeshes);
+            }
+            if !mesh.smooth_triangles.is_empty() {
+                capabilities.insert(Capability::SmoothShading);
+            }
+            let mut face_sides = BTreeSet::new();
+            for polygon in mesh.polygons.values() {
+                let len = polygon.vertices.len();
+                for i in 0..len {
+                    let a = polygon.vertices[i].as_str();
+                    let b = polygon.vertices[(i + 1) % len].as_str();
+                    face_sides.insert(if a <= b { (a, b) } else { (b, a) });
+                }
+                if !polygon.uv_layers.is_empty() {
+                    capabilities.insert(Capability::CornerUvs);
+                }
+                if polygon.corner_normals.is_some() {
+                    capabilities.insert(Capability::CornerNormals);
+                }
+                if polygon.corner_colors.is_some() {
+                    capabilities.insert(Capability::CornerColors);
+                }
+                if polygon.smooth {
+                    capabilities.insert(Capability::SmoothShading);
+                }
+            }
+            for triangle in mesh.triangles.values() {
+                for i in 0..3 {
+                    let a = triangle.vertices[i].as_str();
+                    let b = triangle.vertices[(i + 1) % 3].as_str();
+                    face_sides.insert(if a <= b { (a, b) } else { (b, a) });
+                }
+            }
+            if mesh.edges.values().any(|[a, b]| {
+                let key = if a <= b {
+                    (a.as_str(), b.as_str())
+                } else {
+                    (b.as_str(), a.as_str())
+                };
+                !face_sides.contains(&key)
+            }) {
+                capabilities.insert(Capability::LooseEdges);
+            }
         }
         for triangle in mesh.triangles.values() {
             if !triangle.uv_layers.is_empty() {
@@ -278,6 +421,9 @@ pub fn validate_bytes(
             }
             if triangle.corner_normals.is_some() {
                 capabilities.insert(Capability::CornerNormals);
+            }
+            if is_d25 && triangle.corner_colors.is_some() {
+                capabilities.insert(Capability::CornerColors);
             }
         }
     }
@@ -288,11 +434,15 @@ pub fn validate_bytes(
             "Scene materials must include all and only entity and slot references".into(),
         ));
     }
-    if counts.triangles == 0 {
+    if counts.triangles == 0 && (!is_d25 || counts.polygons == 0) {
         return Err(fail(
             ErrorCode::UnsupportedFeature,
             Stage::Profile,
-            "A model package needs a referenced triangle mesh".into(),
+            if is_d25 {
+                "A D25 model package needs a referenced triangle or polygon mesh".into()
+            } else {
+                "A model package needs a referenced triangle mesh".into()
+            },
         ));
     }
     if !materials.is_empty() {

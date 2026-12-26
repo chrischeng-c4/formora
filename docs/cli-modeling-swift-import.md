@@ -141,14 +141,16 @@ Use `corner_normals` when a triangle has non-null corner normals.
 Use `solid_color_materials` when the material map is nonempty.
 This is an allowlist, not a request to add missing fields to a model.
 
-The D25 source profile is separate and is not supported by this first import adapter.
+The D25 source profile (`formora-static-d25-v1`) is documented in
+[d25-model-package.md](d25-model-package.md) and supported alongside
+`formora-static-triangles-main-v1` (issue #119).
 Its frozen producer revision remains
 `d25a2a7ed7c16fa8d61f70e9c2f65926e962303d`.
-D25 adds fields such as triangle `corner_colors`, source polygons, edges, and editing data.
-It also has different transform and scene context fields.
-Main cannot load that data through its strict older native types.
-Reject a D25 package as an unsupported profile in this first slice.
-Do not strip fields, colors, normals, or topology to make it fit the main profile.
+D25 adds fields such as `corner_colors`, source `polygons`, `edges`,
+`smooth_triangles`, and authored transform fields (`rotation` objects,
+`precision`, `delta`).
+A `formora-static-triangles-main-v1` package still rejects D25-only fields;
+D25 data must use `formora-static-d25-v1` and is never stripped or downgraded.
 The D25 loader and all original 56-model evidence remain unchanged and separate.
 This first profile does not inherit that evidence or accept all 56 models.
 Ashfall's existing crate has producer pin

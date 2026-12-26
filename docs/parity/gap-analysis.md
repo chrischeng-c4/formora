@@ -28,7 +28,7 @@ A test keeps this table equal to the data.
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
-| 0.2 Modeling | 9 | 3 | 18 | 30 | 1 |
+| 0.2 Modeling | 10 | 2 | 18 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
@@ -36,7 +36,7 @@ A test keeps this table equal to the data.
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 59 | 26 | 150 | 235 | 42 |
+| All | 60 | 25 | 150 | 235 | 42 |
 
 ## What works today
 
@@ -59,7 +59,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   that the caller supplies (`mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
   checks (`uv.unwrap`, `uv.pack-check`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
   (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), quaternion, Euler, axis-angle and delta transforms
-  and vertex moves (`mesh.transform`), conditional selection with combinators and named selections (`mesh.selection`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and import of one static model package profile (`io.d25-package`).
+  and vertex moves (`mesh.transform`), conditional selection with combinators and named selections (`mesh.selection`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
 - **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
   (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
   (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
