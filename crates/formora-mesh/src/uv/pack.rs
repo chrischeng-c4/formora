@@ -90,10 +90,9 @@ fn shelf_place(
             for &(ow, oh, rot) in orientations {
                 let ws = ow * scale;
                 let hs = oh * scale;
-                if ws <= 1.0 + 1e-12 && hs <= 1.0 + 1e-12 {
-                    if chosen.is_none_or(|(_, ch, _)| hs < ch) {
-                        chosen = Some((ws, hs, rot));
-                    }
+                if ws <= 1.0 + 1e-12 && hs <= 1.0 + 1e-12 && chosen.is_none_or(|(_, ch, _)| hs < ch)
+                {
+                    chosen = Some((ws, hs, rot));
                 }
             }
             let (ws, hs, rot) = chosen?;

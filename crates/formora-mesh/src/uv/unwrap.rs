@@ -71,8 +71,8 @@ fn pick_pins(island: &SeamIsland) -> (usize, usize) {
         let sp = island.uv_positions[start];
         let mut best = start;
         let mut best_key = (0usize, 0.0_f64);
-        for v in 0..nv {
-            if !island.boundary_vertices[v] || dist[v] == usize::MAX {
+        for (v, &dv) in dist.iter().enumerate() {
+            if !island.boundary_vertices[v] || dv == usize::MAX {
                 continue;
             }
             let vp = island.uv_positions[v];
@@ -80,7 +80,7 @@ fn pick_pins(island: &SeamIsland) -> (usize, usize) {
             let dy = vp[1] - sp[1];
             let dz = vp[2] - sp[2];
             let eucl = dx * dx + dy * dy + dz * dz;
-            let key = (dist[v], eucl);
+            let key = (dv, eucl);
             if key.0 > best_key.0 || (key.0 == best_key.0 && key.1 > best_key.1) {
                 best_key = key;
                 best = v;
@@ -266,12 +266,10 @@ fn refine_slim(island: &SeamIsland, uvs: &mut [[f64; 2]]) {
     let pin = 0usize;
     let n_free = nv - 1;
     let var_of = |v: usize| -> Option<usize> {
-        if v == pin {
-            None
-        } else if v < pin {
-            Some(v)
-        } else {
-            Some(v - 1)
+        match v.cmp(&pin) {
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Less => Some(v),
+            std::cmp::Ordering::Greater => Some(v - 1),
         }
     };
 

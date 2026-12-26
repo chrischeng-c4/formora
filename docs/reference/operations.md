@@ -2856,6 +2856,7 @@ Effect: query. Needs `--project`.
 
 ```sh
 formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run uv.pack --project room.formora --input '{"margin":0.005,"mesh":"seat"}'
 formora ops run uv.check --project room.formora --input '{"layer":"uv","mesh":"seat"}'
 ```
 

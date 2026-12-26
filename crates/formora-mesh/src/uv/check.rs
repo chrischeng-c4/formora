@@ -101,7 +101,9 @@ pub fn check_uvs(mesh: &Mesh, mesh_id: &str, layer: &str, uvs: &[[f64; 2]]) -> U
     for face in mesh.faces() {
         for corner in mesh.face_corners(face) {
             let [u, v] = uvs[corner.index()];
-            if u < -BOUNDS_EPS || u > 1.0 + BOUNDS_EPS || v < -BOUNDS_EPS || v > 1.0 + BOUNDS_EPS {
+            let valid = (-BOUNDS_EPS..=1.0 + BOUNDS_EPS).contains(&u)
+                && (-BOUNDS_EPS..=1.0 + BOUNDS_EPS).contains(&v);
+            if !valid {
                 out_of_bounds += 1;
             }
         }

@@ -476,10 +476,10 @@ impl SparseSpd {
     fn solve_pcg(&self) -> Option<Vec<f64>> {
         let n = self.n;
         let mut inv_diag = vec![1.0; n];
-        for i in 0..n {
+        for (i, slot) in inv_diag.iter_mut().enumerate() {
             let d = self.rows[i].get(&i).copied().unwrap_or(0.0);
             if d > 1e-18 {
-                inv_diag[i] = 1.0 / d;
+                *slot = 1.0 / d;
             }
         }
         let mut x = vec![0.0; n];

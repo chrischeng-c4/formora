@@ -109,7 +109,13 @@ pub(crate) fn register(registry: &mut Registry) -> std::result::Result<(), Regis
             "Report UV islands, overlaps, bounds, distortion, density, and degenerate faces",
             check_op,
         )
-        .example_after([cube()], json!({"mesh": "seat", "layer": "uv"})),
+        .example_after(
+            [
+                cube(),
+                ("uv.pack", json!({"mesh": "seat", "margin": 0.005})),
+            ],
+            json!({"mesh": "seat", "layer": "uv"}),
+        ),
     ] {
         registry.add(operation)?;
     }
