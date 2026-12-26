@@ -77,6 +77,14 @@ pub fn catmull_clark_subdivide(mesh: &Mesh) -> Result<Mesh, Error> {
     let f_count = mesh.count(Domain::Face);
     let c_count = mesh.count(Domain::Corner);
 
+    if v_count == 0 || f_count == 0 {
+        return Err(Error::new(
+            Code::SculptInvalidValue,
+            "/mesh",
+            "cannot subdivide an empty or face-less mesh",
+        ));
+    }
+
     let new_v = v_count
         .checked_add(e_count)
         .and_then(|s| s.checked_add(f_count))

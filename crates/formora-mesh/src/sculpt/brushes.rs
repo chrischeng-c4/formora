@@ -406,7 +406,7 @@ fn vertex_neighbors(mesh: &Mesh) -> Vec<Vec<usize>> {
 }
 
 /// Applies one logical brush dab (with all mirrored symmetry dabs computed from the same snapshot).
-/// Returns `true` if any vertex position actually changed.
+/// Returns the IDs of vertices whose coordinates changed.
 pub fn apply_dab(
     mesh: &mut Mesh,
     brush: Brush,
@@ -415,9 +415,9 @@ pub fn apply_dab(
     strength: f64,
     pressure: f64,
     symmetry: &[SymmetryAxis],
-) -> Result<bool, Error> {
+) -> Result<Vec<String>, Error> {
     if strength == 0.0 || pressure == 0.0 {
-        return Ok(false);
+        return Ok(Vec::new());
     }
     let places = mesh.places(Domain::Vertex);
     let verts: Vec<_> = mesh.vertices().collect();
@@ -519,7 +519,7 @@ pub fn apply_dab(
         }
     }
 
-    let mut moved = false;
+    let mut moved_ids = Vec::new();
     for &v in &verts {
         let vi = v.index();
         if !touched[vi] {
@@ -539,32 +539,33 @@ pub fn apply_dab(
         {
             mesh.set_position(v, next)
                 .map_err(|e| Error::new(e.code.as_code(), "/strokes", e.message))?;
-            moved = true;
+            moved_ids.push(mesh.id(v));
         }
     }
-    Ok(moved)
+    Ok(moved_ids)
 }
 
 /// Applies a `grab` brush stroke from the first point to the last point (with symmetry).
+/// Returns the IDs of vertices whose coordinates changed.
 pub fn apply_grab(
     mesh: &mut Mesh,
     points: &[StrokePoint],
     radius: f64,
     strength: f64,
     symmetry: &[SymmetryAxis],
-) -> Result<bool, Error> {
+) -> Result<Vec<String>, Error> {
     if points.len() < 2 || strength == 0.0 {
-        return Ok(false);
+        return Ok(Vec::new());
     }
     let start = points[0];
     let end = points[points.len() - 1];
     let drag = sub(end.position, start.position);
     if drag[0] == 0.0 && drag[1] == 0.0 && drag[2] == 0.0 {
-        return Ok(false);
+        return Ok(Vec::new());
     }
     let pressure = end.pressure;
     if pressure == 0.0 {
-        return Ok(false);
+        return Ok(Vec::new());
     }
 
     let places = mesh.places(Domain::Vertex);
@@ -605,7 +606,7 @@ pub fn apply_grab(
         }
     }
 
-    let mut moved = false;
+    let mut moved_ids = Vec::new();
     for &v in &verts {
         let vi = v.index();
         if !touched[vi] {
@@ -625,8 +626,8 @@ pub fn apply_grab(
         {
             mesh.set_position(v, next)
                 .map_err(|e| Error::new(e.code.as_code(), "/strokes", e.message))?;
-            moved = true;
+            moved_ids.push(mesh.id(v));
         }
     }
-    Ok(moved)
+    Ok(moved_ids)
 }

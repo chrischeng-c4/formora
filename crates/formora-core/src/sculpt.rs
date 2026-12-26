@@ -1,7 +1,7 @@
 //! Persistent multiresolution subdivision hierarchy and binary displacement storage.
 //! See `docs/sculpt.md`.
 use crate::error::{Code, Error};
-use crate::mesh::topology::Mesh;
+use crate::mesh::topology::{MAX_VERTICES, Mesh};
 use crate::operation;
 use crate::project::{AssetId, assets};
 use crate::scene::{self, Scene, fail};
@@ -66,6 +66,23 @@ pub fn encode_displacements(
     vertex_count: u32,
     entries: &[MultiresDispEntry],
 ) -> Result<Vec<u8>, Error> {
+    if vertex_count as usize > MAX_VERTICES {
+        return Err(Error::new(
+            Code::SculptLimitExceeded,
+            "/multires",
+            format!("multires vertex_count {vertex_count} exceeds maximum {MAX_VERTICES}"),
+        ));
+    }
+    if entries.len() > vertex_count as usize {
+        return Err(Error::new(
+            Code::SculptLimitExceeded,
+            "/multires",
+            format!(
+                "multires displacement entry count {} exceeds vertex_count {vertex_count}",
+                entries.len()
+            ),
+        ));
+    }
     let mut prev: Option<u32> = None;
     for entry in entries {
         if entry.vertex >= vertex_count {
@@ -166,7 +183,23 @@ pub fn decode_displacements(bytes: &[u8], path: &str) -> Result<MultiresDispData
         ));
     }
     let vertex_count = u32::from_le_bytes(bytes[12..16].try_into().expect("4 bytes"));
+    if vertex_count as usize > MAX_VERTICES {
+        return Err(corrupt_asset(
+            path,
+            format!(
+                "multires displacement vertex_count {vertex_count} exceeds limit {MAX_VERTICES}"
+            ),
+        ));
+    }
     let entry_count = u32::from_le_bytes(bytes[16..20].try_into().expect("4 bytes")) as usize;
+    if entry_count > vertex_count as usize {
+        return Err(corrupt_asset(
+            path,
+            format!(
+                "multires displacement entry_count {entry_count} exceeds vertex_count {vertex_count}"
+            ),
+        ));
+    }
     let payload_bytes = entry_count
         .checked_mul(MULTIRES_ENTRY_BYTES)
         .ok_or_else(|| corrupt_asset(path, "multires displacement entry count overflows size"))?;
@@ -302,6 +335,15 @@ impl MultiresDispHandle {
     /// Expands sparse displacements into a dense `Vec<[f64; 3]>` of length `vertex_count`.
     pub fn to_dense(&self) -> operation::Result<Vec<[f64; 3]>> {
         let data = self.get()?;
+        if data.vertex_count as usize > MAX_VERTICES {
+            return Err(corrupt_asset(
+                &assets::place(&self.0.id),
+                format!(
+                    "multires displacement vertex_count {} exceeds limit {MAX_VERTICES}",
+                    data.vertex_count
+                ),
+            ));
+        }
         let mut dense = vec![[0.0; 3]; data.vertex_count as usize];
         for entry in &data.entries {
             dense[entry.vertex as usize] = entry.delta;
@@ -579,9 +621,9 @@ pub fn validate_entry(
                 level.level
             ));
         }
-        if level.vertex_count == 0 {
+        if level.vertex_count == 0 || level.vertex_count as usize > MAX_VERTICES {
             return fail(format!(
-                "multires/{mesh_id}/levels/{idx}: vertex_count must be > 0"
+                "multires/{mesh_id}/levels/{idx}: vertex_count must be in 1..={MAX_VERTICES}"
             ));
         }
     }

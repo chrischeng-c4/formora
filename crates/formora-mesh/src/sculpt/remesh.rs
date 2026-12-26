@@ -152,8 +152,10 @@ pub fn remesh(mesh: &Mesh, voxel_size: f64) -> Result<Mesh, Error> {
         ));
     }
 
-    // Pad bounds by 2 voxels on every side so the surface sits strictly inside the grid.
-    let pad = 2.0 * voxel_size;
+    // Pad bounds strictly beyond the narrow band so all 6 outer grid faces stay exterior.
+    let band = 2.5 * voxel_size;
+    let band_sq = band * band;
+    let pad = 3.5 * voxel_size;
     let origin = [bmin[0] - pad, bmin[1] - pad, bmin[2] - pad];
     let mut dims = [0usize; 3];
     for k in 0..3 {
@@ -191,7 +193,6 @@ pub fn remesh(mesh: &Mesh, voxel_size: f64) -> Result<Mesh, Error> {
 
     let mut dist_sq = vec![f64::INFINITY; total_cells];
     let mut sdf = vec![f64::INFINITY; total_cells];
-    let band = 2.5 * voxel_size;
 
     // Narrow-band signed distance via closest-point angle-weighted pseudo-normals.
     for &(vi, face_n) in &tris {
@@ -226,7 +227,7 @@ pub fn remesh(mesh: &Mesh, voxel_size: f64) -> Result<Mesh, Error> {
                     let diff = sub(p, q);
                     let d2 = dot(diff, diff);
                     let gi = idx(x, y, z);
-                    if d2 < dist_sq[gi] {
+                    if d2 < band_sq && d2 < dist_sq[gi] {
                         dist_sq[gi] = d2;
                         let pn = match feat {
                             TriFeature::Vertex(v) => vert_pn[v],
@@ -243,11 +244,22 @@ pub fn remesh(mesh: &Mesh, voxel_size: f64) -> Result<Mesh, Error> {
         }
     }
 
-    // Flood-fill outside region from corner (0,0,0), stopping only at sdf < 0.
+    // Flood-fill outside region from all 6 exterior boundary faces, stopping only at sdf < 0.
     let mut visited = vec![false; total_cells];
     let mut queue = VecDeque::new();
-    visited[0] = true;
-    queue.push_back((0usize, 0usize, 0usize));
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                if x == 0 || x == nx - 1 || y == 0 || y == ny - 1 || z == 0 || z == nz - 1 {
+                    let gi = idx(x, y, z);
+                    if !visited[gi] && (!sdf[gi].is_finite() || sdf[gi] >= 0.0) {
+                        visited[gi] = true;
+                        queue.push_back((x, y, z));
+                    }
+                }
+            }
+        }
+    }
     while let Some((x, y, z)) = queue.pop_front() {
         let gi = idx(x, y, z);
         if sdf[gi].is_infinite() {
