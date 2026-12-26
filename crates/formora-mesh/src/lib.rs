@@ -6,6 +6,7 @@ use serde::Serialize;
 
 pub mod boolean;
 pub mod check;
+pub mod cleanup;
 pub mod feedback;
 pub mod modeling;
 pub mod operations;
