@@ -3,6 +3,7 @@
 //! When an edit uses tracked `Command` mutations, only touched fields and keys are recorded,
 //! validated, serialized into `changes` and `history::Step`, and spliced into `project.json`.
 use crate::anim::{Action, Driver};
+use crate::constraints::Constraint;
 use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::mesh::MeshHandle;
@@ -47,6 +48,7 @@ pub(crate) struct SceneDelta {
     pub skin_bindings: BTreeSet<String>,
     pub characters: BTreeSet<String>,
     pub ragdolls: BTreeSet<String>,
+    pub constraints: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -131,6 +133,7 @@ pub(crate) struct SceneUndo {
     pub skin_bindings: BTreeMap<String, Option<SkinBinding>>,
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
     pub ragdolls: BTreeMap<String, Option<RagdollData>>,
+    pub constraints: BTreeMap<String, Option<Constraint>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -155,6 +158,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_skin_bindings: Option<bool>,
     pub was_empty_characters: Option<bool>,
     pub was_empty_ragdolls: Option<bool>,
+    pub was_empty_constraints: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -380,6 +384,7 @@ impl SceneUndo {
         restore_map(&mut scene.skin_bindings, &self.skin_bindings);
         restore_map(&mut scene.characters, &self.characters);
         restore_map(&mut scene.ragdolls, &self.ragdolls);
+        restore_map(&mut scene.constraints, &self.constraints);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -504,6 +509,10 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         if let Some(binding) = scene.skin_bindings.get(mesh_id) {
             crate::motion::validate_binding(scene, mesh_id, binding)?;
         }
+    }
+    if !delta.constraints.is_empty() || !delta.rigs.is_empty() || !delta.entities_removed.is_empty()
+    {
+        crate::constraints::validate(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -744,6 +753,7 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         || !delta.mesh_assets_removed.is_empty()
         || !delta.shape_keys.is_empty()
         || !delta.rigs.is_empty()
+        || !delta.constraints.is_empty()
         || !delta.actions.is_empty()
         || !delta.drivers.is_empty()
     {
@@ -976,6 +986,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         collections,
         true,
         undo.was_empty_collections,
+        to_sorted_value
+    );
+    diff_map!(
+        "constraints",
+        constraints,
+        true,
+        undo.was_empty_constraints,
         to_sorted_value
     );
     diff_map!("doors", doors, false, None::<bool>, to_sorted_value);

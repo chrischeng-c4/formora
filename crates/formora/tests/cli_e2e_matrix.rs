@@ -1436,3 +1436,144 @@ fn matrix_character_ragdoll_cli_lifecycle() {
     let out = ws.run_str(&["redo", "--project", p]);
     assert_eq!(out.status.code(), Some(0));
 }
+
+#[test]
+fn matrix_constraint_cli_lifecycle() {
+    let ws = Workspace::new();
+    let project = ws.init_project("constraints.formora");
+    let p = project.to_str().unwrap();
+
+    // 1. Create a 2-bone rig + target + pole.
+    for args in [
+        &["rig", "create", "--project", p, "--rig", "hero"][..],
+        &[
+            "ops",
+            "run",
+            "rig.bone_set",
+            "--project",
+            p,
+            "--input",
+            r#"{"rig":"hero","bone":"thigh.L","head":[0,0,0],"tail":[0,0,1]}"#,
+        ],
+        &[
+            "ops",
+            "run",
+            "rig.bone_set",
+            "--project",
+            p,
+            "--input",
+            r#"{"rig":"hero","bone":"shin.L","parent":"thigh.L","head":[0,0,1],"tail":[0,0,2]}"#,
+        ],
+        &[
+            "ops",
+            "run",
+            "scene.create",
+            "--project",
+            p,
+            "--input",
+            r#"{"id":"foot_target","kind":"empty","translation":[0,0,1.4]}"#,
+        ],
+        &[
+            "ops",
+            "run",
+            "scene.create",
+            "--project",
+            p,
+            "--input",
+            r#"{"id":"knee_pole","kind":"empty","translation":[0,1,1]}"#,
+        ],
+    ] {
+        let out = ws.run_str(args);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+
+    // 2. constraint add
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "constraint.add",
+        "--project",
+        p,
+        "--input",
+        r#"{"id":"ik_leg_l","rig":"hero","bone":"shin.L","type":"ik","chain_length":2,"target":"foot_target","pole":"knee_pole","influence":1.0}"#,
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+
+    // 3. constraint set
+    let out = ws.run_str(&[
+        "constraint",
+        "set",
+        "--project",
+        p,
+        "--constraint",
+        "ik_leg_l",
+        "--influence",
+        "0.5",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+
+    // 4. constraint query
+    let out = ws.run_str(&["constraint", "query", "--project", p, "--rig", "hero"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_eq!(json_out(&out)["result"]["constraints"][0]["id"], "ik_leg_l");
+
+    // 5. rig match-pose --to fk
+    let out = ws.run_str(&[
+        "rig",
+        "match-pose",
+        "--project",
+        p,
+        "--rig",
+        "hero",
+        "--constraint",
+        "ik_leg_l",
+        "--to",
+        "fk",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+
+    // 6. constraint remove + undo/redo
+    let out = ws.run_str(&[
+        "constraint",
+        "remove",
+        "--project",
+        p,
+        "--constraint",
+        "ik_leg_l",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = ws.run_str(&["undo", "--project", p]);
+    assert_eq!(out.status.code(), Some(0));
+    let out = ws.run_str(&["redo", "--project", p]);
+    assert_eq!(out.status.code(), Some(0));
+}

@@ -364,7 +364,7 @@ pub fn decompose(matrix: DMat4, like: DVec3) -> (DVec3, DQuat, DVec3) {
 }
 
 /// Every entity ID, parents before their children.
-pub(crate) fn parents_first(entities: &BTreeMap<String, Entity>) -> Result<Vec<&str>> {
+pub fn parents_first(entities: &BTreeMap<String, Entity>) -> Result<Vec<&str>> {
     if entities.values().all(|e| e.parent.is_none()) {
         return Ok(entities.keys().map(String::as_str).collect());
     }

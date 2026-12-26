@@ -426,20 +426,31 @@ fn evaluate_binding_at_time(
     binding: &SkinBinding,
     time: f64,
 ) -> Result<BTreeMap<String, [f64; 3]>> {
-    let rig_data = scene
-        .rigs
-        .get(&binding.rig)
-        .ok_or_else(|| rig_not_found(&binding.rig))?;
-    let (compiled, names) = Rig::from_bones(&rig_data.bones)?;
-    let pose_map = if has_rig_driver(scene, &binding.rig) {
-        let sampled = sample_scene(scene, None, time)?;
-        apply_sampled_pose_overrides(&binding.rig, rig_data, &sampled)
+    let (compiled, names, worlds) = if !scene.constraints.is_empty() {
+        let (c, n, w, _) = crate::constraints::evaluate_rig_worlds(scene, &binding.rig, time)?;
+        (c, n, w)
     } else {
-        rig_data.pose.clone()
+        let rig_data = scene
+            .rigs
+            .get(&binding.rig)
+            .ok_or_else(|| rig_not_found(&binding.rig))?;
+        let (compiled, names) = Rig::from_bones(&rig_data.bones)?;
+        let pose_map = if has_rig_driver(scene, &binding.rig) {
+            let sampled = sample_scene(scene, None, time)?;
+            apply_sampled_pose_overrides(&binding.rig, rig_data, &sampled)
+        } else {
+            rig_data.pose.clone()
+        };
+        let locals = bone_local_deltas(&names, &pose_map)?;
+        let worlds = compiled.posed_world_matrices_f64(&locals)?;
+        (compiled, names, worlds)
     };
-    let locals = bone_local_deltas(&names, &pose_map)?;
     let inv_override = binding_inverse_override(&names, binding, &compiled);
-    let palette = compiled.skin_palette_f64(&locals, Some(&inv_override))?;
+    let palette: Vec<DMat4> = worlds
+        .iter()
+        .zip(inv_override.iter())
+        .map(|(w, inv)| *w * *inv)
+        .collect();
     let _ = mesh_id;
     deform_mesh_positions(mesh_asset, topo, binding, &names, &palette)
 }
@@ -638,6 +649,11 @@ fn find_bone_referrers(scene: &Scene, rig_id: &str, bone_name: &str) -> BTreeSet
     for (target_ptr, driver) in &scene.drivers {
         if matches_bone(target_ptr) || driver.variables.values().any(|p| matches_bone(p)) {
             users.insert(format!("driver/{target_ptr}"));
+        }
+    }
+    for (constraint_id, constraint) in &scene.constraints {
+        if constraint.references_bone_in_scene(scene, rig_id, bone_name) {
+            users.insert(format!("constraint/{constraint_id}"));
         }
     }
     users
@@ -1241,16 +1257,22 @@ fn query(cx: &mut QueryContext, input: QueryInput) -> Result<Value> {
         .rigs
         .get(&input.rig)
         .ok_or_else(|| rig_not_found(&input.rig))?;
-    let (compiled, names) = Rig::from_bones(&rig_data.bones)?;
     let time = input.time.unwrap_or(scene.time_seconds);
-    let pose_map = if has_rig_driver(scene, &input.rig) {
-        let sampled = sample_scene(scene, None, time)?;
-        apply_sampled_pose_overrides(&input.rig, rig_data, &sampled)
+    let (compiled, names, worlds) = if !scene.constraints.is_empty() {
+        let (c, n, w, _) = crate::constraints::evaluate_rig_worlds(scene, &input.rig, time)?;
+        (c, n, w)
     } else {
-        rig_data.pose.clone()
+        let (compiled, names) = Rig::from_bones(&rig_data.bones)?;
+        let pose_map = if has_rig_driver(scene, &input.rig) {
+            let sampled = sample_scene(scene, None, time)?;
+            apply_sampled_pose_overrides(&input.rig, rig_data, &sampled)
+        } else {
+            rig_data.pose.clone()
+        };
+        let locals = bone_local_deltas(&names, &pose_map)?;
+        let worlds = compiled.posed_world_matrices_f64(&locals)?;
+        (compiled, names, worlds)
     };
-    let locals = bone_local_deltas(&names, &pose_map)?;
-    let worlds = compiled.posed_world_matrices_f64(&locals)?;
 
     let want_all = input.select == "all";
     let want_bones = want_all || input.select == "bones";
@@ -1325,7 +1347,11 @@ fn query(cx: &mut QueryContext, input: QueryInput) -> Result<Value> {
                 Some(binding) if binding.rig == input.rig => {
                     check_binding_fresh(mesh_id, asset, binding)?;
                     let inv_override = binding_inverse_override(&names, binding, &compiled);
-                    let palette = compiled.skin_palette_f64(&locals, Some(&inv_override))?;
+                    let palette: Vec<DMat4> = worlds
+                        .iter()
+                        .zip(inv_override.iter())
+                        .map(|(w, inv)| *w * *inv)
+                        .collect();
                     deform_mesh_positions(asset, topo, binding, &names, &palette)?
                 }
                 _ => asset.vertices.clone(),

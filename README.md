@@ -27,7 +27,7 @@ integration require separate evidence.
 
 The [GitHub milestones](https://github.com/chrischeng-c4/formora/milestones) define the roadmap.
 [The gap analysis](docs/parity/gap-analysis.md) shows what exists and what is missing.
-No product milestone has passed acceptance yet.
+Milestone 0.1 passes acceptance via `scripts/accept.sh 0.1`.
 
 [Operations](docs/operations.md) are the way to use Formora: `formora ops list` shows them.
 The [scene core](docs/scene.md) and [agent interfaces](docs/agent-interface.md) provide

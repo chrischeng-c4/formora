@@ -138,8 +138,8 @@
    "status": "partial",
    "blender": null,
    "unreal": null,
-   "today": "Seven crates: formora-core, formora-mesh, formora-anim, formora-render, formora-physics, formora-game and formora. tools/tests/test_workspace.py enforces the dependency DAG. No operation reports the module list.",
-   "gap": "Remaining docs/architecture.md crates (formora-world, formora-audio, formora-media, formora-io, formora-plugin) arrive with versions 0.2–0.9; core.modular remains partial under parity-check.md because done rows require a registered operation.",
+   "today": "Eight crates: formora-core, formora-mesh, formora-io, formora-anim, formora-render, formora-physics, formora-game and formora. tools/tests/test_workspace.py enforces the dependency DAG. No operation reports the module list.",
+   "gap": "Remaining docs/architecture.md crates (formora-world, formora-audio, formora-media, formora-plugin) arrive with versions 0.2–0.9; core.modular remains partial under parity-check.md because done rows require a registered operation.",
    "issue": 124,
    "operations": [],
    "tests": []
@@ -824,7 +824,7 @@
    "version": "0.2",
    "title": "Extrude and inset faces",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Extrude Region",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/tools/extrude_region.html"
@@ -833,18 +833,26 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No extrude or inset.",
+   "today": "mesh.extrude supports region, individual, and along_normals face modes plus edge and vertex extrusion; mesh.inset performs uniform straight-skeleton miter inset with optional depth and individual mode.",
+   "gap": "",
    "issue": 137,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.extrude",
+    "mesh.inset"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_modeling.rs::extrude_unit_cube_top_face_matches_exact_topology_and_volume",
+    "crates/formora/tests/mesh_modeling.rs::extrude_supports_individual_along_normals_edge_and_vertex_modes",
+    "crates/formora/tests/mesh_modeling.rs::inset_unit_plane_preserves_total_area_and_exact_inner_area",
+    "crates/formora/tests/mesh_modeling.rs::inset_with_depth_and_error_on_excess_thickness"
+   ]
   },
   {
    "id": "mesh.bevel",
    "version": "0.2",
    "title": "Bevel",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Bevel",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/edge/bevel.html"
@@ -853,18 +861,24 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No edge or vertex bevel.",
+   "today": "mesh.bevel supports edge and vertex bevels with width, segments (1..=32), profile (0..=1, rational Bezier circular arc at 0.5), overlap detection returning mesh.bevel_overlap, and clamp=true warning.",
+   "gap": "Custom arbitrary profile curves and miter styles are not in this version.",
    "issue": 137,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.bevel"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_modeling.rs::bevel_unit_cube_all_edges_matches_exact_counts_and_volume",
+    "crates/formora/tests/mesh_modeling.rs::bevel_overlap_fails_without_mutating_and_clamp_succeeds_with_warning",
+    "crates/formora/tests/mesh_modeling.rs::bevel_segments_profile_partial_and_vertex_bevel"
+   ]
   },
   {
    "id": "mesh.cut",
    "version": "0.2",
    "title": "Loop cut, subdivide, knife, bridge and fill",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Loop Cut and Slide",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/edge/loopcut_slide.html"
@@ -873,11 +887,26 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No cut or fill operations.",
+   "today": "mesh.loop_cut (cuts 1..=1000, slide, stops at non-quads), mesh.subdivide (planar preserving volume), mesh.knife (plane and 3D polyline with explicit projection direction), mesh.bridge (loop alignment, twist, mesh.loop_mismatch), and mesh.fill (ngon and triangles, mesh.not_a_loop).",
+   "gap": "Grid fill and interactive freehand knife are not in this version.",
    "issue": 137,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.bridge",
+    "mesh.fill",
+    "mesh.knife",
+    "mesh.loop_cut",
+    "mesh.subdivide"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_modeling.rs::loop_cut_cube_ring_matches_counts_and_stops_at_non_quads",
+    "crates/formora/tests/mesh_modeling.rs::subdivide_unit_cube_preserves_volume_and_matches_counts",
+    "crates/formora/tests/mesh_modeling.rs::knife_plane_cuts_cube_at_x_zero_with_exact_precision",
+    "crates/formora/tests/mesh_modeling.rs::knife_polyline_with_explicit_projection_direction",
+    "crates/formora/tests/mesh_modeling.rs::bridge_two_aligned_16_edge_circles_creates_16_quads",
+    "crates/formora/tests/mesh_modeling.rs::fill_closed_loop_ngon_and_triangles_and_reject_open_loop",
+    "crates/formora/tests/mesh_modeling.rs::non_manifold_inputs_rejected_and_attributes_interpolated",
+    "crates/formora/tests/mesh_modeling.rs::modeling_is_deterministic_and_supports_cli_aliases"
+   ]
   },
   {
    "id": "mesh.cleanup",
@@ -968,7 +997,7 @@
    "version": "0.2",
    "title": "Boolean operations",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Boolean Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/booleans.html"
@@ -977,11 +1006,33 @@
     "feature": "Geometry Scripting",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No union, difference or intersect.",
+   "today": "Exact deterministic union, difference, intersect (mesh.boolean) and single-mesh self-intersection resolution (mesh.self_union) on closed orientable meshes, with adaptive predicates, exact rational plane-grouped arrangement, SoS winding classification, world-transform alignment, attribute interpolation, non-manifold/empty warnings, and 500,000-face upfront limits.",
+   "gap": "",
    "issue": 139,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.boolean",
+    "mesh.self_union"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_boolean.rs::unit_cubes_offset_x_half_union_diff_intersect",
+    "crates/formora/tests/mesh_boolean.rs::unit_cubes_offset_diagonal_half_union",
+    "crates/formora/tests/mesh_boolean.rs::identical_overlapping_cubes",
+    "crates/formora/tests/mesh_boolean.rs::cube_minus_through_cylinder_has_euler_zero_and_no_non_manifold_edges",
+    "crates/formora/tests/mesh_boolean.rs::hundred_random_cuboids_satisfy_inclusion_exclusion",
+    "crates/formora/tests/mesh_boolean.rs::open_mesh_fails_with_boolean_not_closed_and_keeps_revision",
+    "crates/formora/tests/mesh_boolean.rs::repeated_runs_with_different_thread_counts_are_bit_identical",
+    "crates/formora/tests/mesh_boolean.rs::self_union_resolves_overlapping_shells",
+    "crates/formora/tests/mesh_boolean.rs::touching_cubes_along_edge_emits_non_manifold_warning",
+    "crates/formora/tests/mesh_boolean.rs::touching_cubes_at_vertex_emits_non_manifold_warning",
+    "crates/formora/tests/mesh_boolean.rs::coplanar_face_to_face_cubes",
+    "crates/formora/tests/mesh_boolean.rs::interpolates_material_slot_and_corner_uv",
+    "crates/formora/tests/mesh_boolean.rs::aligns_by_world_transform_and_writes_in_target_local_space",
+    "crates/formora/tests/mesh_boolean.rs::cube_minus_two_parallel_cylinders_has_euler_minus_two",
+    "crates/formora/tests/mesh_boolean.rs::rotated_cube_inclusion_exclusion_and_mirror_transform",
+    "crates/formora/tests/mesh_boolean.rs::non_manifold_and_inconsistent_winding_inputs_fail_clearly",
+    "crates/formora/tests/mesh_boolean.rs::face_limit_exceeded_fails_upfront",
+    "crates/formora/tests/mesh_boolean.rs::singular_target_transform_fails_with_invalid_value"
+   ]
   },
   {
    "id": "modifier.stack",
@@ -2127,7 +2178,7 @@
    "version": "0.4",
    "title": "IK (two bones and chains)",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Inverse Kinematics",
     "url": "https://docs.blender.org/manual/en/5.2/animation/armatures/posing/bone_constraints/inverse_kinematics/introduction.html"
@@ -2136,18 +2187,30 @@
     "feature": "CCDIK",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/animation-blueprint-ccdik-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Needs a pole, an influence value and a warning when the target is out of reach.",
+   "today": "formora-anim implements exact analytical 2-bone law-of-cosines IK (solve_two_bone_ik) and Aristidou & Lasenby (2011) FABRIK for 3..=32 bone chains (solve_fabrik), with pole targets, pole_angle_degrees, influence blending, anim.ik_unreachable warnings, and rig.match_pose (--to fk / --to ik).",
+   "gap": "",
    "issue": 161,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "constraint.add",
+    "constraint.set",
+    "constraint.remove",
+    "constraint.query",
+    "rig.match_pose"
+   ],
+   "tests": [
+    "crates/formora/tests/constraints.rs::ac1_two_bone_ik_right_angle_exact",
+    "crates/formora/tests/constraints.rs::ac2_unreachable_target_straightens_and_warns",
+    "crates/formora/tests/constraints.rs::ac3_pole_flip_reverses_middle_joint_direction",
+    "crates/formora/tests/constraints.rs::ac4_five_bone_fabrik_accuracy_and_length_preservation",
+    "crates/formora/tests/constraints.rs::ac6_match_pose_to_fk_and_to_ik_roundtrip"
+   ]
   },
   {
    "id": "rig.constraints",
    "version": "0.4",
    "title": "Bone and object constraints",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Constraints",
     "url": "https://docs.blender.org/manual/en/5.2/animation/constraints/introduction.html"
@@ -2156,11 +2219,21 @@
     "feature": "Constraints",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/animation-constraint-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Needs copy, limit, aim and child_of, and a fixed evaluation order.",
+   "today": "formora-anim registers Stage::Constraint and supports ik, copy_location, copy_rotation, copy_transforms, limit_location, limit_rotation, aim, and child_of on rig bones and scene entities with deterministic topological evaluation ordering, cycle detection (constraint.cycle), /constraints/<id>/influence action/driver targets, and reference tracking.",
+   "gap": "",
    "issue": 161,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "constraint.add",
+    "constraint.set",
+    "constraint.remove",
+    "constraint.query"
+   ],
+   "tests": [
+    "crates/formora/tests/constraints.rs::ac5_zero_influence_equals_fk_pose",
+    "crates/formora/tests/constraints.rs::ac7_mutual_constraint_cycle_rejected_and_revision_unchanged",
+    "crates/formora/tests/constraints.rs::all_eight_constraint_types_and_error_codes",
+    "crates/formora/tests/cli_e2e_matrix.rs::matrix_constraint_cli_lifecycle"
+   ]
   },
   {
    "id": "anim.shape_keys",

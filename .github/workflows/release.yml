@@ -22,7 +22,7 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             archive_ext: tar.gz
-          - os: macos-14
+          - os: macos-15-intel
             target: aarch64-apple-darwin
             archive_ext: tar.gz
           - os: macos-15-intel
@@ -32,14 +32,12 @@ jobs:
             target: x86_64-pc-windows-msvc
             archive_ext: zip
     runs-on: ${{ matrix.os }}
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/formora-release-target
     steps:
       - name: Resolve and validate release tag
         id: meta
         shell: bash
         env:
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
           TARGET: ${{ matrix.target }}
           ARCHIVE_EXT: ${{ matrix.archive_ext }}
         run: |
@@ -61,32 +59,39 @@ jobs:
 
       - name: Build release binary
         shell: bash
-        run: cargo build --release --locked -p formora
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/formora-release-target
+          TARGET: ${{ matrix.target }}
+        run: cargo build --release --locked -p formora --target "$TARGET"
 
       - name: Package archive (Unix)
         if: runner.os != 'Windows'
         shell: bash
         env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/formora-release-target
+          TARGET: ${{ matrix.target }}
           ARCHIVE_NAME: ${{ steps.meta.outputs.archive_name }}
         run: |
           set -euo pipefail
           stage="$RUNNER_TEMP/formora-stage"
           rm -rf "$stage"
           mkdir -p "$stage"
-          cp "$CARGO_TARGET_DIR/release/formora" LICENSE NOTICE README.md "$stage/"
+          cp "$CARGO_TARGET_DIR/$TARGET/release/formora" LICENSE NOTICE README.md "$stage/"
           tar -C "$stage" -czf "$RUNNER_TEMP/$ARCHIVE_NAME" formora LICENSE NOTICE README.md
 
       - name: Package archive (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/formora-release-target
+          TARGET: ${{ matrix.target }}
           ARCHIVE_NAME: ${{ steps.meta.outputs.archive_name }}
         run: |
           $ErrorActionPreference = 'Stop'
           $stage = Join-Path $env:RUNNER_TEMP 'formora-stage'
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Path $stage | Out-Null
-          Copy-Item -Path (Join-Path $env:CARGO_TARGET_DIR 'release\formora.exe'), 'LICENSE', 'NOTICE', 'README.md' -Destination $stage
+          Copy-Item -Path (Join-Path $env:CARGO_TARGET_DIR "$($env:TARGET)\release\formora.exe"), 'LICENSE', 'NOTICE', 'README.md' -Destination $stage
           $archivePath = Join-Path $env:RUNNER_TEMP $env:ARCHIVE_NAME
           Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archivePath -Force
 
@@ -106,7 +111,7 @@ jobs:
       - name: Validate release tag
         shell: bash
         env:
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: |
           set -euo pipefail
           if [[ -z "$TAG" || ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -135,7 +140,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: |
           set -euo pipefail
           gh release upload "$TAG" --clobber -- *.tar.gz *.zip SHA256SUMS.txt
