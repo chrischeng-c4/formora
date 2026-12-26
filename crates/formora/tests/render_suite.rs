@@ -18,7 +18,10 @@ fn repo_root() -> PathBuf {
 }
 
 fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("formora-render-suite-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "formora-render-suite-{}-{name}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -187,7 +190,11 @@ fn render_suite_detects_material_perturbation() {
             }
         ]
     });
-    std::fs::write(&manifest_path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest).unwrap(),
+    )
+    .unwrap();
 
     let (up_code, up_body) = run_cli(&[
         "render",
@@ -219,7 +226,11 @@ fn render_suite_detects_material_perturbation() {
             }
         ]
     });
-    std::fs::write(&manifest_path, serde_json::to_string_pretty(&perturbed).unwrap()).unwrap();
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&perturbed).unwrap(),
+    )
+    .unwrap();
 
     let (code, body) = run_cli(&[
         "render",
@@ -258,7 +269,10 @@ fn render_suite_skips_gpu_cases_without_adapter() {
     assert!(gpu_cases >= 1, "expected at least 1 gpu case in manifest");
     assert!(cpu_cases >= 4, "expected at least 4 cpu cases in manifest");
     assert_eq!(res["skipped"].as_u64().unwrap() as usize, gpu_cases);
-    assert_eq!(res["counts"]["passed"].as_u64().unwrap() as usize, cpu_cases);
+    assert_eq!(
+        res["counts"]["passed"].as_u64().unwrap() as usize,
+        cpu_cases
+    );
 }
 
 /// AC6: Clean checkout runs tests/render/suite.json with >= 4 passing cases and <= 5 MiB refs.
