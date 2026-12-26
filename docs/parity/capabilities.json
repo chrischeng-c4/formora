@@ -1020,7 +1020,7 @@
    "version": "0.2",
    "title": "Boolean operations",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Boolean Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/booleans.html"
@@ -1029,11 +1029,33 @@
     "feature": "Geometry Scripting",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No union, difference or intersect.",
+   "today": "Exact deterministic union, difference, intersect (mesh.boolean) and single-mesh self-intersection resolution (mesh.self_union) on closed orientable meshes, with adaptive predicates, exact rational plane-grouped arrangement, SoS winding classification, world-transform alignment, attribute interpolation, non-manifold/empty warnings, and 500,000-face upfront limits.",
+   "gap": "",
    "issue": 139,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.boolean",
+    "mesh.self_union"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_boolean.rs::unit_cubes_offset_x_half_union_diff_intersect",
+    "crates/formora/tests/mesh_boolean.rs::unit_cubes_offset_diagonal_half_union",
+    "crates/formora/tests/mesh_boolean.rs::identical_overlapping_cubes",
+    "crates/formora/tests/mesh_boolean.rs::cube_minus_through_cylinder_has_euler_zero_and_no_non_manifold_edges",
+    "crates/formora/tests/mesh_boolean.rs::hundred_random_cuboids_satisfy_inclusion_exclusion",
+    "crates/formora/tests/mesh_boolean.rs::open_mesh_fails_with_boolean_not_closed_and_keeps_revision",
+    "crates/formora/tests/mesh_boolean.rs::repeated_runs_with_different_thread_counts_are_bit_identical",
+    "crates/formora/tests/mesh_boolean.rs::self_union_resolves_overlapping_shells",
+    "crates/formora/tests/mesh_boolean.rs::touching_cubes_along_edge_emits_non_manifold_warning",
+    "crates/formora/tests/mesh_boolean.rs::touching_cubes_at_vertex_emits_non_manifold_warning",
+    "crates/formora/tests/mesh_boolean.rs::coplanar_face_to_face_cubes",
+    "crates/formora/tests/mesh_boolean.rs::interpolates_material_slot_and_corner_uv",
+    "crates/formora/tests/mesh_boolean.rs::aligns_by_world_transform_and_writes_in_target_local_space",
+    "crates/formora/tests/mesh_boolean.rs::cube_minus_two_parallel_cylinders_has_euler_minus_two",
+    "crates/formora/tests/mesh_boolean.rs::rotated_cube_inclusion_exclusion_and_mirror_transform",
+    "crates/formora/tests/mesh_boolean.rs::non_manifold_and_inconsistent_winding_inputs_fail_clearly",
+    "crates/formora/tests/mesh_boolean.rs::face_limit_exceeded_fails_upfront",
+    "crates/formora/tests/mesh_boolean.rs::singular_target_transform_fails_with_invalid_value"
+   ]
   },
   {
    "id": "modifier.stack",

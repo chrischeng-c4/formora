@@ -989,10 +989,12 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 10] = [
+const WARNINGS: [&str; 12] = [
     "anim.ik_unreachable",
+    "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
+    "mesh.non_manifold",
     "mesh.not_closed",
     "mesh.selection_empty",
     "mesh.self_intersecting_polygon",
@@ -1189,6 +1191,10 @@ fn scene_failures(table: &mut Table) {
                     json!({"id": "flat", "translation": [1, 0, 0], "space": "local"}),
                 ),
             ],
+        ),
+        (
+            "mesh.boolean_not_closed",
+            vec![tri.clone(), step("mesh.self_union", json!({"mesh": "tri"}))],
         ),
         (
             "mesh.invalid_face",
