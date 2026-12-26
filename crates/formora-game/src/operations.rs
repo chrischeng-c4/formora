@@ -3,7 +3,8 @@
 use crate::events::{EventFsmScriptSystem, GameEvent};
 use crate::replay::{InputLog, load_input_log, load_replay, write_input_log, write_replay};
 use crate::runtime::{
-    GameOutcome, ReplayResult, RunSummary, Runtime, StateQueryResult, verify_replay_with_assets,
+    GameOutcome, ReplayResult, RunSummary, Runtime, StateQueryResult,
+    verify_replay_with_assets_and_nav,
 };
 use crate::script::{
     ScriptCheckProblem, ScriptCheckResult, check_script_bytes, parse_and_validate_script,
@@ -184,6 +185,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         registry.add(operation)?;
     }
     crate::ragdoll::register(registry)?;
+    crate::nav_ai_ops::register(registry)?;
     Ok(())
 }
 
@@ -1229,6 +1231,8 @@ fn play_run(cx: &mut ExternalContext, input: PlayRunInput) -> Result<RunSummary>
         }
     }
     let mut runtime = Runtime::from_scene(scene, input.tick_rate, input.seed, input.ticks)?;
+    let navmesh = crate::nav_ai_ops::load_navmesh_asset(scene, |id| cx.asset(id))?;
+    runtime.attach_ai(scene, navmesh);
     let events = match &input.input_log {
         Some(path) => load_input_log(Path::new(path))?,
         None => Vec::new(),
@@ -1238,6 +1242,7 @@ fn play_run(cx: &mut ExternalContext, input: PlayRunInput) -> Result<RunSummary>
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
     let use_sys = sys.has_active_components()
         || runtime.has_spatial()
+        || runtime.has_ai()
         || events.iter().any(|e| e.action == "emit_event");
     let checkpoints = if use_sys {
         sys.run_ticks(&mut runtime, input.ticks, &events)?
@@ -1282,6 +1287,8 @@ struct PlayStateInput {
 fn play_state(cx: &mut QueryContext, input: PlayStateInput) -> Result<StateQueryResult> {
     let scene = cx.scene()?;
     let mut runtime = Runtime::from_scene(scene, input.tick_rate, input.seed, input.at_tick)?;
+    let navmesh = crate::nav_ai_ops::load_navmesh_asset(scene, |id| cx.asset(id))?;
+    runtime.attach_ai(scene, navmesh);
     let events = match &input.input_log {
         Some(path) => load_input_log(Path::new(path))?,
         None => Vec::new(),
@@ -1291,6 +1298,7 @@ fn play_state(cx: &mut QueryContext, input: PlayStateInput) -> Result<StateQuery
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
     let use_sys = sys.has_active_components()
         || runtime.has_spatial()
+        || runtime.has_ai()
         || events.iter().any(|e| e.action == "emit_event");
     if use_sys {
         let _ = sys.run_ticks(&mut runtime, input.at_tick, &events)?;
@@ -1343,6 +1351,8 @@ struct PlayEventsResult {
 fn play_events(cx: &mut QueryContext, input: PlayEventsInput) -> Result<PlayEventsResult> {
     let scene = cx.scene()?;
     let mut runtime = Runtime::from_scene(scene, input.tick_rate, input.seed, input.ticks)?;
+    let navmesh = crate::nav_ai_ops::load_navmesh_asset(scene, |id| cx.asset(id))?;
+    runtime.attach_ai(scene, navmesh);
     let input_events = match &input.input_log {
         Some(path) => load_input_log(Path::new(path))?,
         None => Vec::new(),
@@ -1394,7 +1404,8 @@ fn play_replay(cx: &mut QueryContext, input: PlayReplayInput) -> Result<ReplayRe
     let scene = cx.scene()?;
     let replay = load_replay(Path::new(&input.replay))?;
     let script_assets = load_script_assets(scene, |id| cx.asset(id))?;
-    verify_replay_with_assets(scene, &replay, &script_assets)
+    let navmesh = crate::nav_ai_ops::load_navmesh_asset(scene, |id| cx.asset(id))?;
+    verify_replay_with_assets_and_nav(scene, &replay, &script_assets, navmesh)
 }
 
 // ---- input.set_map ----
@@ -1986,6 +1997,8 @@ fn play_query_sight(
         ));
     }
     let mut runtime = Runtime::from_scene(scene, input.tick_rate, input.seed, input.at_tick)?;
+    let navmesh = crate::nav_ai_ops::load_navmesh_asset(scene, |id| cx.asset(id))?;
+    runtime.attach_ai(scene, navmesh);
     let events = match &input.input_log {
         Some(path) => load_input_log(Path::new(path))?,
         None => Vec::new(),
@@ -1995,6 +2008,7 @@ fn play_query_sight(
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
     let use_sys = sys.has_active_components()
         || runtime.has_spatial()
+        || runtime.has_ai()
         || events.iter().any(|e| e.action == "emit_event");
     if input.at_tick > 0 {
         if use_sys {

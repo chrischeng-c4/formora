@@ -33,6 +33,8 @@ macro_rules! codes {
 }
 
 codes! {
+    AiTreeTooDeep "ai.tree_too_deep" "A behavior tree exceeds the maximum depth of 32.",
+    AiUnknownNode "ai.unknown_node" "A behavior tree contains an unknown node type.",
     AnimActionExists "anim.action_exists" "An animation action already has this ID.",
     AnimActionNotFound "anim.action_not_found" "No animation action has this ID.",
     AnimDriverCycle "anim.driver_cycle" "Drivers form a circular dependency.",
@@ -149,6 +151,11 @@ codes! {
     ModelUnsupportedSceneState "model.unsupported_scene_state" "The scene has content that the profile excludes.",
     ModelUnsupportedSchema "model.unsupported_schema" "The schema version is not supported.",
     ModelUnsupportedUnits "model.unsupported_units" "The units or axes are not supported.",
+    NavGridTooLarge "nav.grid_too_large" "The navigation heightfield grid exceeds the limit of 4,000,000 cells.",
+    NavNoPath "nav.no_path" "No walkable navigation path exists between the requested points.",
+    NavNotBuilt "nav.not_built" "No navigation mesh has been built for this project.",
+    NavPointOffMesh "nav.point_off_mesh" "A requested start or goal point is not on the navigation mesh.",
+    NavStale "nav.stale" "The scene geometry changed after the navigation mesh was built.",
     OpNotFound "op.not_found" "No operation has this name.",
     PaintImageExists "paint.image_exists" "An image with this ID already exists.",
     PaintImageNotFound "paint.image_not_found" "No image with this ID exists in the project.",

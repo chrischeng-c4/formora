@@ -137,6 +137,7 @@ pub struct EventFsmScriptSystem {
     last_error: Option<Error>,
     pending_external: Vec<(String, Option<String>, Value)>,
     last_tick_events: Vec<(String, Option<String>)>,
+    last_tick_noise: Vec<(Option<String>, Value)>,
 }
 
 impl EventFsmScriptSystem {
@@ -207,6 +208,7 @@ impl EventFsmScriptSystem {
             last_error: None,
             pending_external: Vec::new(),
             last_tick_events: Vec::new(),
+            last_tick_noise: Vec::new(),
         })
     }
 
@@ -222,6 +224,11 @@ impl EventFsmScriptSystem {
     /// Drains `(name, entity)` pairs for events processed during the most recent tick.
     pub fn take_last_tick_events(&mut self) -> Vec<(String, Option<String>)> {
         std::mem::take(&mut self.last_tick_events)
+    }
+
+    /// Drains `(entity, payload)` pairs for `"noise"` events processed during the most recent tick.
+    pub fn take_last_tick_noise(&mut self) -> Vec<(Option<String>, Value)> {
+        std::mem::take(&mut self.last_tick_noise)
     }
 
     pub fn has_active_components(&self) -> bool {
@@ -411,6 +418,7 @@ impl EventFsmScriptSystem {
         let mut pending: VecDeque<(String, Option<String>, Value)> =
             self.pending_external.drain(..).collect();
         self.last_tick_events.clear();
+        self.last_tick_noise.clear();
 
         // 1. Collect `emit_event` input actions scheduled for this tick in log order.
         for input in ctx.inputs {
@@ -525,7 +533,15 @@ impl EventFsmScriptSystem {
                     format!("event payload serialization failed: {e}"),
                 )
             })?;
+            let noise_payload = if name == "noise" {
+                Some(payload.clone())
+            } else {
+                None
+            };
             self.record_event(ctx.tick, name.clone(), entity.clone(), payload)?;
+            if let Some(np) = noise_payload {
+                self.last_tick_noise.push((entity.clone(), np));
+            }
             self.last_tick_events.push((name.clone(), entity));
 
             // Dispatch to state machines (sorted by entity ID).

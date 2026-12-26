@@ -2123,6 +2123,77 @@ fn game_failures(table: &mut Table) {
         "play.run",
         &json!({"ticks": 1}),
     );
+
+    // #178 error codes: nav.not_built, nav.grid_too_large, nav.point_off_mesh, nav.no_path,
+    // nav.stale, ai.unknown_node, ai.tree_too_deep.
+    let nav_ws = Workspace::room();
+    table.run(
+        "nav.not_built",
+        &nav_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [1.0, 0.0, 0.0]}),
+    );
+    let huge_ws = Workspace::room();
+    huge_ws.call(
+        "scene.create",
+        &json!({"id": "huge", "kind": "cube", "size": [300.0, 300.0, 0.2], "translation": [0.0, 0.0, -0.1]}),
+        &[],
+        0,
+    );
+    table.run(
+        "nav.grid_too_large",
+        &huge_ws,
+        "nav.build",
+        &json!({"cell_size": 0.1}),
+    );
+    let nav2_ws = Workspace::room();
+    nav2_ws.call(
+        "scene.create",
+        &json!({"id": "isle", "kind": "cube", "size": [4.0, 4.0, 0.2], "translation": [20.0, 0.0, -0.1]}),
+        &[],
+        0,
+    );
+    nav2_ws.call("nav.build", &json!({}), &[], 0);
+    table.run(
+        "nav.point_off_mesh",
+        &nav2_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [99.0, 99.0, 0.0]}),
+    );
+    table.run(
+        "nav.no_path",
+        &nav2_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [20.0, 0.0, 0.0]}),
+    );
+    nav2_ws.call(
+        "scene.create",
+        &json!({"id": "new_wall", "kind": "cube", "size": [1.0, 1.0, 2.0], "translation": [1.0, 1.0, 1.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "nav.stale",
+        &nav2_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [0.5, 0.0, 0.0]}),
+    );
+    table.run(
+        "ai.unknown_node",
+        &nav2_ws,
+        "ai.set_tree",
+        &json!({"id": "bad", "root": {"type": "unknown_kind"}}),
+    );
+    let mut deep = json!({"type": "wait", "ticks": 1});
+    for _ in 0..32 {
+        deep = json!({"type": "inverter", "child": deep});
+    }
+    table.run(
+        "ai.tree_too_deep",
+        &nav2_ws,
+        "ai.set_tree",
+        &json!({"id": "deep", "root": deep}),
+    );
 }
 
 /// The codes of the contract of a call.

@@ -9,6 +9,8 @@
 
 | Operation | Effect | Summary |
 |---|---|---|
+| [`ai.set_perception`](#aiset_perception) | edit | Configure sight range, sight angle, hearing range, and memory ticks for an entity |
+| [`ai.set_tree`](#aiset_tree) | edit | Author or replace a JSON behavior tree document and optionally bind it to an entity |
 | [`anim.action_create`](#animaction_create) | edit | Create an animation action with fps, time range and loop flag |
 | [`anim.driver_remove`](#animdriver_remove) | edit | Remove a property driver by target pointer |
 | [`anim.driver_set`](#animdriver_set) | edit | Create or replace a safe expression driver on a numeric property |
@@ -93,6 +95,8 @@
 | [`mesh.validate`](#meshvalidate) | query | Report non-manifold edges, winding, zero-area, duplicate and loose elements |
 | [`model.import`](#modelimport) | external | Check a static model package and copy it to a new folder |
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
+| [`nav.build`](#navbuild) | edit | Build a deterministic navigation mesh from static scene geometry and store it as an asset |
+| [`nav.path`](#navpath) | query | Query a string-pulled A* path and total length between two points on the navigation mesh |
 | [`object.apply_transform`](#objectapply_transform) | edit | Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant |
 | [`object.set_origin`](#objectset_origin) | edit | Move an object's origin without changing world-space vertex positions |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
@@ -111,6 +115,7 @@
 | [`physics.raycast`](#physicsraycast) | query | Cast a ray against physics colliders in the evaluated scene |
 | [`physics.shapecast`](#physicsshapecast) | query | Sweep a non-trimesh shape against physics colliders in the evaluated scene |
 | [`physics.simulate`](#physicssimulate) | query | Simulate N fixed frames without modifying the project and return body states |
+| [`play.ai_state`](#playai_state) | query | Inspect an entity's active behavior tree node path, blackboard, and perceived targets at a tick |
 | [`play.events`](#playevents) | query | Run fixed ticks and list emitted events with optional name/entity filters and pagination |
 | [`play.query_sight`](#playquery_sight) | query | Query distance and line-of-sight visibility between two entities at a given tick using Occluders |
 | [`play.replay`](#playreplay) | query | Replay a recorded file and verify every 60-tick checkpoint hash |
@@ -183,6 +188,55 @@ A shorter command for an operation.
 | `validate` | `validate.run` |
 
 ## Operations
+
+### ai.set_perception
+
+Configure sight range, sight angle, hearing range, and memory ticks for an entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Entity ID to configure perception on. |
+| `hearing_range` | number | required | Hearing range in metres (>= 0, <= 10,000) for `noise` events. |
+| `memory_ticks` | integer | `300` | Memory retention duration in ticks (default 300). |
+| `remove` | boolean | `false` | Remove the perception component when true. |
+| `sight_angle_degrees` | number | required | Full sight cone angle in degrees (0..=360). |
+| `sight_range` | number | required | Sight range in metres (>= 0, <= 10,000). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"guard","kind":"cube"}'
+formora ops run ai.set_perception --project room.formora --input '{"entity":"guard","hearing_range":6.0,"sight_angle_degrees":90.0,"sight_range":10.0}'
+```
+
+### ai.set_tree
+
+Author or replace a JSON behavior tree document and optionally bind it to an entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | - | Optional entity ID to bind this behavior tree to. |
+| `id` | string | required | Behavior tree ID. |
+| `root` | any JSON | required | Root JSON behavior tree node. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `id` | string |  |
+| `max_depth` | integer |  |
+| `node_count` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"guard","kind":"cube"}'
+formora ops run ai.set_tree --project room.formora --input '{"entity":"guard","id":"guard_bt","root":{"ticks":10,"type":"wait"}}'
+```
 
 ### anim.action_create
 
@@ -2418,6 +2472,57 @@ Result: One JSON Schema for each document of a model package.
 formora ops run model.schema --input '{}'
 ```
 
+### nav.build
+
+Build a deterministic navigation mesh from static scene geometry and store it as an asset.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `agent_height` | number | `1.8` | Agent overhead clearance height in metres (> 0, <= 100). Default 1.8. |
+| `agent_radius` | number | `0.3` | Agent radius in metres used for boundary erosion (> 0, <= 100). Default 0.3. |
+| `cell_size` | number | `0.1` | Horizontal heightfield grid cell size in metres (> 0, <= 100). Default 0.1. |
+| `max_slope_degrees` | number | `45.0` | Maximum walkable slope angle in degrees (0..=89.9). Default 45.0. |
+| `max_step` | number | `0.3` | Maximum walkable step height between adjacent cells in metres (>= 0, <= 100). Default 0.3. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `cell_count` | integer |  |
+| `geometry_sha256` | string |  |
+| `polygon_count` | integer |  |
+| `vertex_count` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[10.0,10.0,0.2],"translation":[4.0,0.0,-0.1]}'
+formora ops run nav.build --project room.formora --input '{}'
+```
+
+### nav.path
+
+Query a string-pulled A* path and total length between two points on the navigation mesh.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `from` | list of 3 numbers | required | Start point `[x, y, z]` in metres. |
+| `to` | list of 3 numbers | required | Goal point `[x, y, z]` in metres. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `length` | number |  |
+| `polygon_path` | list of integers |  |
+| `waypoints` | list of list of 3 numbers |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[10.0,10.0,0.2],"translation":[4.0,0.0,-0.1]}'
+formora ops run nav.build --project room.formora --input '{}'
+formora ops run nav.path --project room.formora --input '{"from":[0.0,0.0,0.0],"to":[8.0,0.0,0.0]}'
+```
+
 ### object.apply_transform
 
 Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant.
@@ -2915,6 +3020,36 @@ formora ops run scene.create --project room.formora --input '{"id":"ball","kind"
 formora ops run physics.body_set --project room.formora --input '{"entity":"ball","kind":"dynamic"}'
 formora ops run physics.collider_set --project room.formora --input '{"entity":"ball","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
 formora ops run physics.simulate --project room.formora --input '{"frames":60,"ids":["ball"],"seed":1}'
+```
+
+### play.ai_state
+
+Inspect an entity's active behavior tree node path, blackboard, and perceived targets at a tick.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | `0` | Completed tick index to inspect (0..=1,000,000). |
+| `entity` | string | required | Entity ID whose AI state to inspect. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `active_node_path` | string |  |
+| `at_tick` | integer |  |
+| `blackboard` | object |  |
+| `entity` | string |  |
+| `last_status` | "success" or "failure" or "running" |  |
+| `perceived` | list of objects |  |
+| `seed` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"guard","kind":"cube"}'
+formora ops run ai.set_perception --project room.formora --input '{"entity":"guard","hearing_range":6.0,"sight_angle_degrees":90.0,"sight_range":10.0}'
+formora ops run play.ai_state --project room.formora --input '{"at_tick":0,"entity":"guard","seed":7}'
 ```
 
 ### play.events
@@ -4430,6 +4565,8 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 
 | Code | Meaning |
 |---|---|
+| `ai.tree_too_deep` | A behavior tree exceeds the maximum depth of 32. |
+| `ai.unknown_node` | A behavior tree contains an unknown node type. |
 | `anim.action_exists` | An animation action already has this ID. |
 | `anim.action_not_found` | No animation action has this ID. |
 | `anim.driver_cycle` | Drivers form a circular dependency. |
@@ -4546,6 +4683,11 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `model.unsupported_scene_state` | The scene has content that the profile excludes. |
 | `model.unsupported_schema` | The schema version is not supported. |
 | `model.unsupported_units` | The units or axes are not supported. |
+| `nav.grid_too_large` | The navigation heightfield grid exceeds the limit of 4,000,000 cells. |
+| `nav.no_path` | No walkable navigation path exists between the requested points. |
+| `nav.not_built` | No navigation mesh has been built for this project. |
+| `nav.point_off_mesh` | A requested start or goal point is not on the navigation mesh. |
+| `nav.stale` | The scene geometry changed after the navigation mesh was built. |
 | `op.not_found` | No operation has this name. |
 | `paint.image_exists` | An image with this ID already exists. |
 | `paint.image_not_found` | No image with this ID exists in the project. |

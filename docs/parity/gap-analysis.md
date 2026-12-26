@@ -32,11 +32,11 @@ A test keeps this table equal to the data.
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
-| 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
+| 0.6 Games and multiplayer | 14 | 0 | 14 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 70 | 23 | 142 | 235 | 42 |
+| All | 74 | 21 | 140 | 235 | 42 |
 
 ## What works today
 
@@ -76,8 +76,10 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   SHA-256 checkpoints (`game.replay`), FIFO events and tick timers (`game.events`), declarative state machines
   (`game.state-machine`), sandboxed WASM/WAT scripts (`script.sandbox`), action/axis input mapping (`input.mapping`),
   follow and first-person cameras with obstacle clipping (`camera.follow`), character collision, hinged doors,
-  triggers, and sight queries (`game.collision-trigger`), and melee arc detection (`game.melee`). From Rust only:
-  path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
+  triggers, and sight queries (`game.collision-trigger`), melee arc detection (`game.melee`),
+  deterministic navigation mesh building and A* + funnel pathfinding (`nav.navmesh`), simple disc separation
+  avoidance (`nav.avoidance`), JSON behavior trees and blackboards (`ai.behavior-tree`), and sight/hearing
+  perception with memory (`ai.perception`). From Rust only: streaming navmesh (`stream.navmesh`).
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
 - **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
@@ -121,8 +123,7 @@ Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic caps
 
 ### 0.6 Games and multiplayer
 
-There are still no saves (`save.game`), AI
-(`ai.behavior-tree`, `nav.avoidance`), audio (`audio.spatial`, `audio.mixing`, `audio.events`, `audio.mixdown`),
+There are still no saves (`save.game`), audio (`audio.spatial`, `audio.mixing`, `audio.events`, `audio.mixdown`),
 game UI (`ui.declarative`) or networking (`net.authority-replication`, `net.prediction`, `net.diagnostics`).
 
 ### 0.7 Worlds and scene generation

@@ -299,6 +299,9 @@ pub struct Runtime {
     extensions: Vec<Box<dyn RuntimeSystem>>,
     extra_snapshots: BTreeMap<String, Value>,
     spatial: SpatialRuntime,
+    ai: Option<crate::ai::AiSystem>,
+    ai_scene: Option<Scene>,
+    pending_noise: Vec<(Option<String>, Value)>,
 }
 
 impl Runtime {
@@ -348,7 +351,7 @@ impl Runtime {
             .collect();
         let end_conditions = scene.game.rules.end_conditions.clone();
         let spatial = SpatialRuntime::from_scene(scene, &entities)?;
-        Ok(Self {
+        let mut rt = Self {
             tick_rate,
             seed,
             completed_ticks: 0,
@@ -362,7 +365,44 @@ impl Runtime {
             extensions: Vec::new(),
             extra_snapshots: BTreeMap::new(),
             spatial,
-        })
+            ai: None,
+            ai_scene: None,
+            pending_noise: Vec::new(),
+        };
+        rt.attach_ai(scene, None);
+        Ok(rt)
+    }
+
+    /// Enables AI perception and behavior trees for `scene` when any AI component is present.
+    pub fn attach_ai(&mut self, scene: &Scene, navmesh: Option<crate::navmesh::NavMeshData>) {
+        let ai = crate::ai::AiSystem::from_scene(scene, navmesh);
+        if ai.is_active() {
+            self.ai = Some(ai);
+            self.ai_scene = Some(scene.clone());
+        } else {
+            self.ai = None;
+            self.ai_scene = None;
+        }
+        self.pending_noise.clear();
+    }
+
+    pub fn has_ai(&self) -> bool {
+        self.ai.as_ref().is_some_and(crate::ai::AiSystem::is_active)
+    }
+
+    pub fn ai(&self) -> Option<&crate::ai::AiSystem> {
+        self.ai.as_ref()
+    }
+
+    pub fn ai_mut(&mut self) -> Option<&mut crate::ai::AiSystem> {
+        self.ai.as_mut()
+    }
+
+    /// Evaluates tick-0 perception once for `play.ai_state --at-tick 0`.
+    pub fn evaluate_initial_ai_perception(&mut self) {
+        if let (Some(ai), Some(scene)) = (&mut self.ai, &self.ai_scene) {
+            ai.evaluate_initial_perception(scene, &self.spatial, &self.entities);
+        }
     }
 
     pub fn input_map(&self) -> Option<&formora_core::game::InputMap> {
@@ -550,6 +590,23 @@ impl Runtime {
             );
             self.spatial.step_cameras(tick_rate, &mut self.entities);
         }
+        if let (Some(ai), Some(ai_scene)) = (&mut self.ai, &self.ai_scene) {
+            let noise = std::mem::take(&mut self.pending_noise);
+            let ai_events = ai.step_tick(
+                crate::ai::AiTickInput {
+                    tick,
+                    tick_rate,
+                    scene: ai_scene,
+                    spatial: &self.spatial,
+                    variables: &self.variables,
+                    noise_events: &noise,
+                },
+                &mut self.entities,
+            );
+            if !ai_events.is_empty() {
+                system.queue_external_events(ai_events);
+            }
+        }
 
         self.ended = evaluate_end_conditions(
             &self.end_conditions,
@@ -576,6 +633,12 @@ impl Runtime {
                 for (name, entity) in system.take_last_tick_events() {
                     self.spatial.handle_event(&name, entity.as_deref());
                 }
+            } else {
+                let _ = system.take_last_tick_events();
+            }
+            let noise = system.take_last_tick_noise();
+            if self.ai.is_some() && !noise.is_empty() {
+                self.pending_noise = noise;
             }
             for ext in &mut self.extensions {
                 ext.tick(&mut ctx);
@@ -644,6 +707,12 @@ impl Runtime {
             for (name, mut snap) in spatial_map {
                 normalize_json(&mut snap);
                 map.insert(name, snap);
+            }
+        }
+        if let Some(ai) = &self.ai {
+            if let Some(mut snap) = ai.snapshot() {
+                normalize_json(&mut snap);
+                map.insert("ai".to_owned(), snap);
             }
         }
         for system in &self.extensions {
@@ -807,6 +876,16 @@ pub fn verify_replay_with_assets(
     replay: &Replay,
     script_assets: &BTreeMap<String, Vec<u8>>,
 ) -> Result<ReplayResult> {
+    verify_replay_with_assets_and_nav(scene, replay, script_assets, None)
+}
+
+/// Replays `replay` against `scene` with loaded WASM script bytes and optional navmesh data.
+pub fn verify_replay_with_assets_and_nav(
+    scene: &Scene,
+    replay: &Replay,
+    script_assets: &BTreeMap<String, Vec<u8>>,
+    navmesh: Option<crate::navmesh::NavMeshData>,
+) -> Result<ReplayResult> {
     if replay.project_revision != scene.revision {
         return Err(Error::new(
             Code::PlayRevisionMismatch,
@@ -820,10 +899,12 @@ pub fn verify_replay_with_assets(
     }
     validate_input_order(&replay.inputs, "/replay")?;
     let mut runtime = Runtime::from_scene(scene, replay.tick_rate, replay.seed, replay.ticks)?;
+    runtime.attach_ai(scene, navmesh);
     validate_input_events(runtime.input_map(), &replay.inputs, "/replay")?;
     let mut sys = crate::events::EventFsmScriptSystem::from_scene(scene, script_assets)?;
     let use_sys = sys.has_active_components()
         || runtime.has_spatial()
+        || runtime.has_ai()
         || replay.inputs.iter().any(|ev| ev.action == "emit_event");
     if use_sys {
         runtime.set_extra_snapshots(sys.system_snapshots());

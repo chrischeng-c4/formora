@@ -567,7 +567,10 @@ fn ac5_perception_sight_range_angle_and_occlusion() {
             .any(|p| p["entity"] == "robot" && p["visible"] == true),
         "9 m ahead should be visible: {st9}"
     );
-    assert!(!check_sees([11.0, 0.0, 0.9]), "11 m ahead should NOT be visible");
+    assert!(
+        !check_sees([11.0, 0.0, 0.9]),
+        "11 m ahead should NOT be visible"
+    );
     let ang = 50.0_f64.to_radians();
     assert!(
         !check_sees([5.0 * ang.cos(), 5.0 * ang.sin(), 0.9]),

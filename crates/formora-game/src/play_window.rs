@@ -199,7 +199,8 @@ impl PlaySession {
     ) -> Result<Self> {
         let mut runtime = Runtime::from_scene(scene, config.tick_rate, config.seed, MAX_TICKS)?;
         let system = EventFsmScriptSystem::from_scene(scene, script_assets)?;
-        let use_system = system.has_active_components() || runtime.has_spatial();
+        let use_system =
+            system.has_active_components() || runtime.has_spatial() || runtime.has_ai();
         if use_system {
             runtime.set_extra_snapshots(system.system_snapshots());
         }
