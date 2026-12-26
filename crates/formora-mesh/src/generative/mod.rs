@@ -5,7 +5,7 @@ pub mod text;
 pub mod volume;
 
 use self::curve::{CurveSample, SpinOptions, sample_curve, spin_curve, sweep_profile, sweep_tube};
-use self::text::text_to_mesh;
+use self::text::{MAX_FONT_BYTES, text_to_mesh};
 use self::volume::{VolumeBounds, VolumeNode, volume_to_mesh};
 use formora_core::curve::{Curve, CurveKind, CurvePoint, DEFAULT_CURVE_TOLERANCE, validate_curve};
 use formora_core::error::{Code, Error, quoted};
@@ -290,6 +290,13 @@ fn curve_to_mesh(edit: &mut EditContext<'_>, input: CurveToMeshInput) -> Result<
         })?
         .clone();
     let tol = input.tolerance.unwrap_or(curve.tolerance);
+    if input.spin.is_some() && input.profile.is_some() {
+        return Err(Error::new(
+            Code::CurveInvalid,
+            "/spin",
+            "cannot specify both `spin` and `profile` on curve.to_mesh",
+        ));
+    }
     let mesh = if let Some(spin) = &input.spin {
         spin_curve(&curve, spin, tol)?
     } else if let Some(profile) = &input.profile {
@@ -353,6 +360,20 @@ fn default_text_extrude() -> f64 {
 }
 
 fn text_to_mesh_op(edit: &mut EditContext<'_>, input: TextToMeshInput) -> Result<TextMeshCreated> {
+    let meta = fs::metadata(&input.font).map_err(|e| {
+        Error::new(
+            Code::TextInvalidFont,
+            "/font",
+            format!("could not stat font file {}: {e}", quoted(&input.font)),
+        )
+    })?;
+    if meta.len() > MAX_FONT_BYTES as u64 {
+        return Err(Error::new(
+            Code::TextInvalidFont,
+            "/font",
+            format!("font file {} exceeds 64 MiB limit", quoted(&input.font)),
+        ));
+    }
     let font_bytes = fs::read(&input.font).map_err(|e| {
         Error::new(
             Code::TextInvalidFont,
