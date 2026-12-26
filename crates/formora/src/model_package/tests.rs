@@ -94,6 +94,8 @@ fn preserves_source_bytes_signed_zero_unused_vertices_and_all_slots() {
             mesh_assets: 1,
             vertices: 4,
             triangles: 1,
+            polygons: 0,
+            edges: 0,
             materials: 2
         }
     );
@@ -572,6 +574,7 @@ fn d25_scene() -> Value {
                         "material_slot": 0
                     }
                 },
+                "uv_layout": {"layers": ["uv0"], "active": "uv0"},
                 "material_slots": ["mat_primary", "mat_unused_slot", null]
             }
         },

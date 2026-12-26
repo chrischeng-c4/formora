@@ -339,6 +339,7 @@ impl D25Fixture {
                             "material_slot": 0
                         }
                     },
+                    "uv_layout": {"layers": ["uv0"], "active": "uv0"},
                     "material_slots": ["wood", "unused_trim"]
                 }
             },
@@ -481,7 +482,10 @@ fn d25_cli_and_mcp_import_reopen_match_receipt_and_preserve_all_data() {
     assert_eq!(values[1]["result"]["isError"], false);
     let mut mcp_receipt = values[1]["result"]["structuredContent"]["result"].clone();
     let mut cli_cmp = cli_receipt.clone();
-    mcp_receipt.as_object_mut().unwrap().remove("saved_location");
+    mcp_receipt
+        .as_object_mut()
+        .unwrap()
+        .remove("saved_location");
     cli_cmp.as_object_mut().unwrap().remove("saved_location");
     assert_eq!(mcp_receipt, cli_cmp);
     assert_eq!(fs::read(&game).unwrap(), before_game);
