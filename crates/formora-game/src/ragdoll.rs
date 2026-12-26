@@ -256,8 +256,15 @@ fn ragdoll_create(cx: &mut EditContext, input: RagdollCreateInput) -> Result<Rag
             ));
         }
 
+        struct KeptBone {
+            name: String,
+            parent: Option<String>,
+            head: [f64; 3],
+            tail: [f64; 3],
+            len: f64,
+        }
         let order = topo_bones(&rig.bones)?;
-        let mut kept: Vec<(String, Option<String>, [f64; 3], [f64; 3], f64)> = Vec::new();
+        let mut kept: Vec<KeptBone> = Vec::new();
         let mut merged_into: BTreeMap<String, String> = BTreeMap::new();
         let mut warnings: Vec<Warning> = Vec::new();
 
@@ -271,7 +278,7 @@ fn ragdoll_create(cx: &mut EditContext, input: RagdollCreateInput) -> Result<Rag
                 loop {
                     if let Some(target) = merged_into.get(cur) {
                         cur = target.as_str();
-                    } else if kept.iter().any(|(k, ..)| k == cur) {
+                    } else if kept.iter().any(|k| k.name == cur) {
                         return Some(cur.to_owned());
                     } else {
                         return None;
@@ -306,13 +313,13 @@ fn ragdoll_create(cx: &mut EditContext, input: RagdollCreateInput) -> Result<Rag
                     continue;
                 }
             }
-            kept.push((
+            kept.push(KeptBone {
                 name,
-                resolved_parent,
-                bone.head,
-                bone.tail,
-                len.max(MIN_POSITIVE),
-            ));
+                parent: resolved_parent,
+                head: bone.head,
+                tail: bone.tail,
+                len: len.max(MIN_POSITIVE),
+            });
         }
 
         if kept.is_empty() {
@@ -322,20 +329,20 @@ fn ragdoll_create(cx: &mut EditContext, input: RagdollCreateInput) -> Result<Rag
             ));
         }
 
-        let total_len: f64 = kept.iter().map(|(_, _, _, _, l)| *l).sum();
+        let total_len: f64 = kept.iter().map(|b| b.len).sum();
         let mut bones_map = BTreeMap::new();
-        for (name, parent, head, tail, len) in kept {
-            let radius = default_capsule_radius(len);
-            let mass = (input.total_mass * (len / total_len)).max(MIN_POSITIVE);
+        for b in kept {
+            let radius = default_capsule_radius(b.len);
+            let mass = (input.total_mass * (b.len / total_len)).max(MIN_POSITIVE);
             bones_map.insert(
-                name.clone(),
+                b.name.clone(),
                 RagdollBone {
-                    name,
-                    parent,
-                    head,
-                    tail,
+                    name: b.name,
+                    parent: b.parent,
+                    head: b.head,
+                    tail: b.tail,
                     radius,
-                    length: len,
+                    length: b.len,
                     mass,
                     swing_degrees: DEFAULT_SWING_DEGREES,
                     twist_degrees: DEFAULT_TWIST_DEGREES,

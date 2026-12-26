@@ -2630,7 +2630,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/mover-in-unreal-engine?application_version=5.8"
    },
    "today": "character.set and character.simulate in formora-physics provide a deterministic kinematic capsule sweep-and-slide controller supporting walkable slopes, steep slope blocking/sliding, auto-stepping, and exact jump parabola kinematics.",
-   "gap": null,
+   "gap": "",
    "issue": 167,
    "operations": [
     "character.set",
@@ -2656,7 +2656,7 @@
     "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-asset-editor-in-unreal-engine?application_version=5.8"
    },
    "today": "ragdoll.create, ragdoll.configure, and ragdoll.simulate in formora-game generate capsule bodies and swing/twist angle-limited joints from Scene::rigs and simulate deterministically via formora-physics.",
-   "gap": null,
+   "gap": "",
    "issue": 167,
    "operations": [
     "ragdoll.create",
