@@ -112,12 +112,8 @@ fn read_exr_rgba(path: &Path) -> (u32, u32, Vec<[f32; 4]>) {
             break;
         }
         let ty = read_cstr(&bytes, &mut pos);
-        let size = u32::from_le_bytes([
-            bytes[pos],
-            bytes[pos + 1],
-            bytes[pos + 2],
-            bytes[pos + 3],
-        ]) as usize;
+        let size = u32::from_le_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+            as usize;
         pos += 4;
         let val = &bytes[pos..pos + size];
         pos += size;
@@ -491,14 +487,17 @@ fn acceptance_3_threads_1_and_8_are_bit_identical() {
     }
     let b1 = std::fs::read(&out1).unwrap();
     let b8 = std::fs::read(&out8).unwrap();
-    assert_eq!(b1, b8, "EXR bytes differ between --threads 1 and --threads 8");
+    assert_eq!(
+        b1, b8,
+        "EXR bytes differ between --threads 1 and --threads 8"
+    );
 }
 
 #[test]
 fn acceptance_4_and_5_cornell_box_convergence_and_denoise() {
     let dir = TempDir::new("cornell");
     let proj = batch_project(&dir, "cornell.formora", build_cornell_box_ops(true));
-    let render = |name: &str, spp: u32, seed: u64| -> PathBuf {
+    let render = |name: &str, size: u32, spp: u32, seed: u64| -> PathBuf {
         let out = dir.path().join(name);
         let (code, res) = run_cli(
             &[
@@ -510,8 +509,8 @@ fn acceptance_4_and_5_cornell_box_convergence_and_denoise() {
                 "--input",
                 &json!({
                     "output": out,
-                    "width": 16,
-                    "height": 16,
+                    "width": size,
+                    "height": size,
                     "view": "camera:cam",
                     "engine": "path",
                     "spp": spp,
@@ -527,17 +526,13 @@ fn acceptance_4_and_5_cornell_box_convergence_and_denoise() {
         out
     };
 
-    let ref_path = render("ref_16384.exr", 16384, 99);
-    let r64_path = render("spp_64.exr", 64, 1);
-    let r1024_path = render("spp_1024.exr", 1024, 1);
-    let r16_path = render("spp_16.exr", 16, 3);
-
+    // Criterion 4: RMSE(1024) / RMSE(64) in 0.20..=0.32 against 16384 spp reference.
+    let ref_path = render("ref_16384.exr", 16, 16384, 99);
+    let r64_path = render("spp_64.exr", 16, 64, 1);
+    let r1024_path = render("spp_1024.exr", 16, 1024, 1);
     let (_, _, ref_px) = read_exr_rgba(&ref_path);
     let (_, _, p64) = read_exr_rgba(&r64_path);
     let (_, _, p1024) = read_exr_rgba(&r1024_path);
-    let (_, _, p16) = read_exr_rgba(&r16_path);
-
-    // Criterion 4: RMSE(1024) / RMSE(64) in 0.20..=0.32.
     let rmse64 = rmse_rgb(&p64, &ref_px);
     let rmse1024 = rmse_rgb(&p1024, &ref_px);
     let ratio = rmse1024 / rmse64;
@@ -546,8 +541,10 @@ fn acceptance_4_and_5_cornell_box_convergence_and_denoise() {
         "RMSE ratio {ratio} (rmse1024={rmse1024}, rmse64={rmse64}) outside 0.20..=0.32"
     );
 
-    // Criterion 5: image.denoise on 16 spp halves RMSE and preserves mean luminance within 2%.
-    let denoised_path = dir.path().join("spp_16_clean.exr");
+    // Criterion 5: image.denoise on 64x64 16 spp halves RMSE and preserves mean luminance within 2%.
+    let d_ref_path = render("denoise_ref_1024.exr", 64, 1024, 99);
+    let d_noisy_path = render("denoise_16.exr", 64, 16, 3);
+    let denoised_path = dir.path().join("denoise_16_clean.exr");
     let (code, res) = run_cli(
         &[
             "ops",
@@ -555,7 +552,7 @@ fn acceptance_4_and_5_cornell_box_convergence_and_denoise() {
             "image.denoise",
             "--input",
             &json!({
-                "file": r16_path,
+                "file": d_noisy_path,
                 "output": denoised_path
             })
             .to_string(),
@@ -563,14 +560,18 @@ fn acceptance_4_and_5_cornell_box_convergence_and_denoise() {
         b"",
     );
     assert_eq!(code, 0, "image.denoise failed: {res}");
+    assert_eq!(res["result"]["used_albedo_guide"], true);
+    assert_eq!(res["result"]["used_normal_guide"], true);
+    let (_, _, d_ref_px) = read_exr_rgba(&d_ref_path);
+    let (_, _, d_noisy_px) = read_exr_rgba(&d_noisy_path);
     let (_, _, clean_px) = read_exr_rgba(&denoised_path);
-    let noisy_rmse = rmse_rgb(&p16, &ref_px);
-    let clean_rmse = rmse_rgb(&clean_px, &ref_px);
+    let noisy_rmse = rmse_rgb(&d_noisy_px, &d_ref_px);
+    let clean_rmse = rmse_rgb(&clean_px, &d_ref_px);
     assert!(
         clean_rmse <= 0.5 * noisy_rmse,
         "denoised RMSE {clean_rmse} is not <= 0.5 * noisy RMSE ({noisy_rmse})"
     );
-    let lum_before = mean_luminance(&p16);
+    let lum_before = mean_luminance(&d_noisy_px);
     let lum_after = mean_luminance(&clean_px);
     let lum_rel = (lum_after - lum_before).abs() / lum_before;
     assert!(

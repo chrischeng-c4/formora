@@ -42,6 +42,7 @@
 | [`history.redo`](#historyredo) | edit | Do edits again that were undone |
 | [`history.undo`](#historyundo) | edit | Undo the last edits. Each edit and each batch is one step |
 | [`image.compare`](#imagecompare) | external | Compare two PNG or linear EXR images using rmse, mean_rel, max_abs, or ssim |
+| [`image.denoise`](#imagedenoise) | external | Denoise a linear EXR or PNG image with an edge-avoiding a-trous filter guided by albedo and normals |
 | [`input.set_map`](#inputset_map) | edit | Define logical action and axis mappings to keyboard, mouse, and gamepad codes |
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
@@ -999,6 +1000,40 @@ Effect: external. Works without a project.
 
 ```sh
 formora ops run image.compare --input '{"a":"texture/four-colors.png","b":"texture/four-colors.png","max":0.0,"metric":"rmse"}'
+```
+
+### image.denoise
+
+Denoise a linear EXR or PNG image with an edge-avoiding a-trous filter guided by albedo and normals.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `albedo` | string | - | Optional explicit albedo guide image (.exr or .png). |
+| `file` | string | required | Input noisy image (.exr or .png). |
+| `iterations` | integer | `3` | Number of a-trous wavelet passes (1..=8, default 3). |
+| `normal` | string | - | Optional explicit world-normal guide image (.exr or .png). |
+| `output` | string | required | Output denoised image (.exr or .png). |
+| `overwrite` | boolean | `false` | Replace an existing output file. |
+| `sigma_albedo` | number | `0.15` | Albedo edge-stopping scale (> 0, default 0.15). |
+| `sigma_color` | number | - | Optional color/luminance edge-stopping scale (> 0; auto-estimated when omitted). |
+| `sigma_normal` | number | `0.25` | Normal edge-stopping scale (> 0, default 0.25). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `height` | integer |  |
+| `iterations` | integer |  |
+| `luminance_change_rel` | number |  |
+| `mean_luminance_after` | number |  |
+| `mean_luminance_before` | number |  |
+| `output` | string |  |
+| `used_albedo_guide` | boolean |  |
+| `used_normal_guide` | boolean |  |
+| `width` | integer |  |
+
+```sh
+formora ops run image.denoise --input '{"file":"texture/four-colors.png","output":"clean.png","overwrite":true}'
 ```
 
 ### input.set_map
@@ -2895,7 +2930,7 @@ Effect: external. Needs `--project`.
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `cell_size` | integer | `512` | Width and height of each cell in pixels, from 16 to 8192 (default 512). |
-| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
+| `engine` | "auto" or "cpu" or "gpu" or "path" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
 | `output` | string | required | The PNG file to write. |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
 | `passes` | list of "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render pass to output. Writes one pass per call. |
@@ -2972,24 +3007,36 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
+| `clamp_indirect` | number | - | Optional indirect luminance clamp for engine="path" (finite >= 0, disabled by default). |
+| `denoise` | boolean | `false` | Apply the non-neural feature-guided denoiser when engine="path". |
+| `engine` | "auto" or "cpu" or "gpu" or "path" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, gpu, or path (offline CPU path tracer). |
 | `height` | integer | `1024` | Pixels, from 16 to 8192. |
-| `output` | string | required | The PNG file to write. |
+| `max_bounces` | integer | - | Maximum indirect bounce vertices for engine="path" (0..=64, default 8). |
+| `output` | string | required | The output file to write (.png, or linear HDR .exr when engine is "path"). |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
 | `passes` | list of "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render passes to output. Writes one pass per call. |
+| `seed` | integer | - | Deterministic RNG seed for engine="path" (default 0). |
+| `spp` | integer | - | Samples per pixel for engine="path" (1..=65536, default 128). |
+| `threads` | integer | - | Worker thread count for engine="path" (1..=256). Output is bit-identical across thread counts. |
+| `time_limit` | number | - | Optional wall-clock time limit in seconds for engine="path" (finite > 0, disabled by default). |
 | `view` | string | - | Viewpoint: front, back, left, right, top, bottom, iso, or camera:<id>. Defaults to active camera or front. |
 | `width` | integer | `1024` | Pixels, from 16 to 8192. |
 
 | Result | Type | Meaning |
 |---|---|---|
-| `engine` | string | Engine that rendered the image: "cpu" or "gpu". |
+| `denoised` | boolean | Whether denoising ran (present when engine is "path"). |
+| `discarded_samples` | integer | Count of discarded NaN or Inf path samples (present when engine is "path"). |
+| `engine` | string | Engine that rendered the image: "cpu", "gpu", or "path". |
 | `far` | number | Camera far distance in metres (present for depth pass). |
 | `gpu` | string | Graphics adapter name when rendered on GPU. |
 | `height` | integer | Pixels. |
+| `max_bounces` | integer | Maximum indirect bounce vertices (present when engine is "path"). |
 | `near` | number | Camera near distance in metres (present for depth pass). |
 | `object_ids` | object | Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass). |
-| `output` | string | The PNG file. |
+| `output` | string | The output file. |
 | `pass` | "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
+| `seed` | integer | Deterministic RNG seed (present when engine is "path"). |
+| `spp` | integer | Samples per pixel (present when engine is "path"). |
 | `view` | string | Resolved view name. |
 | `width` | integer | Pixels. |
 
@@ -4235,10 +4282,13 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `render.empty_scene` | The scene has no visible geometry to render. |
 | `render.failed` | The renderer could not draw or save the image. |
 | `render.input_invalid` | The file to draw is absent, damaged or not supported. |
+| `render.invalid_setting` | A path tracer or render parameter is invalid or out of range. |
 | `render.no_adapter` | There is no graphics adapter. |
+| `render.non_finite_sample` | Path tracer discarded one or more NaN or Inf path samples. |
 | `render.output_exists` | The output exists and overwrite is not true. |
 | `render.pass_unsupported` | This version writes only one render pass per call. |
 | `render.size_limit` | The image size is outside the permitted range. |
+| `render.time_limit` | The render exceeded the configured time limit and wrote no output. |
 | `render.unavailable` | This build has no renderer. |
 | `revision.conflict` | The project does not have the expected revision. |
 | `rig.binding_stale` | The mesh topology changed after binding to the rig. |

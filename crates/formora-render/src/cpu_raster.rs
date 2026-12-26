@@ -36,7 +36,7 @@ pub enum RenderPass {
     Wireframe,
 }
 
-/// Rendering engine selection (`auto`, `cpu`, `gpu`).
+/// Rendering engine selection (`auto`, `cpu`, `gpu`, `path`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RenderEngine {
@@ -44,6 +44,7 @@ pub enum RenderEngine {
     Auto,
     Cpu,
     Gpu,
+    Path,
 }
 
 /// Parsed view specification.

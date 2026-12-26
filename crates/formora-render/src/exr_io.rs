@@ -45,6 +45,15 @@ pub struct LinearImage {
     pub data: Vec<f32>,
 }
 
+/// Optional auxiliary guide AOVs stored alongside an EXR image (`albedo.{R,G,B}`, `normal.{X,Y,Z}`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ExrAovs {
+    /// Linear RGB albedo guide per pixel (`width * height`), if present.
+    pub albedo: Option<Vec<[f32; 3]>>,
+    /// World-space normal guide per pixel (`width * height`), if present.
+    pub normal: Option<Vec<[f32; 3]>>,
+}
+
 /// Converts an IEEE 754 binary16 bit pattern to `f32` without `unsafe`.
 pub fn f16_to_f32(bits: u16) -> f32 {
     let sign = u32::from((bits >> 15) & 1) << 31;
@@ -119,6 +128,15 @@ pub fn f32_to_f16(value: f32) -> u16 {
 
 /// Reads an image file (`.exr` or `.png`) from disk into a [`LinearImage`].
 pub fn read_image(path: &Path, field: &str) -> Result<(LinearImage, ImageFormat)> {
+    let (img, fmt, _) = read_image_with_aovs(path, field)?;
+    Ok((img, fmt))
+}
+
+/// Reads an image file (`.exr` or `.png`) from disk along with any embedded OpenEXR AOV guides.
+pub fn read_image_with_aovs(
+    path: &Path,
+    field: &str,
+) -> Result<(LinearImage, ImageFormat, ExrAovs)> {
     let bytes = read_file_bounded(path, field, MAX_IMAGE_FILE_BYTES)?;
     let is_exr = path
         .extension()
@@ -126,11 +144,11 @@ pub fn read_image(path: &Path, field: &str) -> Result<(LinearImage, ImageFormat)
         .is_some_and(|ext| ext.eq_ignore_ascii_case("exr"))
         || bytes.starts_with(&EXR_MAGIC);
     if is_exr {
-        let img = decode_exr(&bytes, path, field, MAX_IMAGE_PIXELS)?;
-        Ok((img, ImageFormat::Exr))
+        let (img, aovs) = decode_exr_with_aovs(&bytes, path, field, MAX_IMAGE_PIXELS)?;
+        Ok((img, ImageFormat::Exr, aovs))
     } else {
         let img = decode_png_linear(&bytes, path, field, MAX_IMAGE_PIXELS)?;
-        Ok((img, ImageFormat::Png))
+        Ok((img, ImageFormat::Png, ExrAovs::default()))
     }
 }
 
@@ -356,7 +374,12 @@ pub fn write_rgba8_png(
 
 /// Writes an uncompressed scanline OpenEXR 2.0 RGBA `FLOAT` file to disk.
 pub fn write_exr_f32(path: &Path, img: &LinearImage) -> Result<()> {
-    let bytes = encode_exr_f32(img)?;
+    write_exr_f32_with_aovs(path, img, &ExrAovs::default())
+}
+
+/// Writes an uncompressed scanline OpenEXR 2.0 RGBA `FLOAT` file with optional embedded AOV channels.
+pub fn write_exr_f32_with_aovs(path: &Path, img: &LinearImage, aovs: &ExrAovs) -> Result<()> {
+    let bytes = encode_exr_f32_with_aovs(img, aovs)?;
     let mut file = File::create(path).map_err(|e| {
         Error::new(
             Code::RenderFailed,
@@ -375,11 +398,19 @@ pub fn write_exr_f32(path: &Path, img: &LinearImage) -> Result<()> {
 
 /// Encodes a [`LinearImage`] into uncompressed scanline OpenEXR 2.0 RGBA `FLOAT` bytes.
 pub fn encode_exr_f32(img: &LinearImage) -> Result<Vec<u8>> {
+    encode_exr_f32_with_aovs(img, &ExrAovs::default())
+}
+
+/// Encodes a [`LinearImage`] and optional `albedo.{R,G,B}` / `normal.{X,Y,Z}` AOVs into
+/// uncompressed scanline OpenEXR 2.0 `FLOAT` bytes.
+pub fn encode_exr_f32_with_aovs(img: &LinearImage, aovs: &ExrAovs) -> Result<Vec<u8>> {
     let w = img.width;
     let h = img.height;
-    let expected = (w as usize)
+    let pixels = (w as usize)
         .checked_mul(h as usize)
-        .and_then(|p| p.checked_mul(4))
+        .ok_or_else(|| Error::new(Code::RenderSizeLimit, "", "EXR image dimensions overflow"))?;
+    let expected = pixels
+        .checked_mul(4)
         .ok_or_else(|| Error::new(Code::RenderSizeLimit, "", "EXR image dimensions overflow"))?;
     if img.data.len() != expected || w == 0 || h == 0 {
         return Err(Error::new(
@@ -392,15 +423,26 @@ pub fn encode_exr_f32(img: &LinearImage) -> Result<Vec<u8>> {
         ));
     }
 
+    let albedo = aovs.albedo.as_deref().filter(|v| v.len() == pixels);
+    let normal = aovs.normal.as_deref().filter(|v| v.len() == pixels);
+
+    // OpenEXR requires channel names sorted alphabetically (ASCII order: A, B, G, R < albedo.* < normal.*).
+    let mut channel_names: Vec<&str> = vec!["A", "B", "G", "R"];
+    if albedo.is_some() {
+        channel_names.extend_from_slice(&["albedo.B", "albedo.G", "albedo.R"]);
+    }
+    if normal.is_some() {
+        channel_names.extend_from_slice(&["normal.X", "normal.Y", "normal.Z"]);
+    }
+
     let mut out = Vec::new();
     out.extend_from_slice(&EXR_MAGIC);
     // Version 2, single-part scanline (flags = 0).
     out.extend_from_slice(&2u32.to_le_bytes());
 
-    // OpenEXR requires channel names sorted alphabetically: A, B, G, R.
     let mut chlist = Vec::new();
-    for name in [b"A", b"B", b"G", b"R"] {
-        chlist.push(name[0]);
+    for name in &channel_names {
+        chlist.extend_from_slice(name.as_bytes());
         chlist.push(0); // null terminator
         chlist.extend_from_slice(&EXR_PIXEL_FLOAT.to_le_bytes());
         chlist.push(0); // pLinear
@@ -437,8 +479,8 @@ pub fn encode_exr_f32(img: &LinearImage) -> Result<Vec<u8>> {
     );
     out.push(0); // end of header
 
-    let row_data_bytes = (w as u64) * 4 * 4; // 4 channels * 4 bytes
-    let chunk_size = 8u64 + row_data_bytes; // y (i32) + data_size (i32) + pixels
+    let row_data_bytes = (w as u64) * (channel_names.len() as u64) * 4;
+    let chunk_size = 8u64 + row_data_bytes;
     let offset_table_pos = out.len();
     let first_chunk_offset = (offset_table_pos + (h as usize) * 8) as u64;
     for y in 0..h {
@@ -447,14 +489,70 @@ pub fn encode_exr_f32(img: &LinearImage) -> Result<Vec<u8>> {
     }
 
     let stride = (w as usize) * 4;
-    // Order matches chlist: A (3), B (2), G (1), R (0).
     for y in 0..h {
+        let row_px = (y as usize) * (w as usize);
         out.extend_from_slice(&(y as i32).to_le_bytes());
         out.extend_from_slice(&(row_data_bytes as i32).to_le_bytes());
-        let row = &img.data[(y as usize) * stride..(y as usize + 1) * stride];
-        for ch in [3usize, 2, 1, 0] {
-            for x in 0..(w as usize) {
-                out.extend_from_slice(&row[x * 4 + ch].to_le_bytes());
+        let row = &img.data[row_px * 4..row_px * 4 + stride];
+        for name in &channel_names {
+            match *name {
+                "A" => {
+                    for x in 0..(w as usize) {
+                        out.extend_from_slice(&row[x * 4 + 3].to_le_bytes());
+                    }
+                }
+                "B" => {
+                    for x in 0..(w as usize) {
+                        out.extend_from_slice(&row[x * 4 + 2].to_le_bytes());
+                    }
+                }
+                "G" => {
+                    for x in 0..(w as usize) {
+                        out.extend_from_slice(&row[x * 4 + 1].to_le_bytes());
+                    }
+                }
+                "R" => {
+                    for x in 0..(w as usize) {
+                        out.extend_from_slice(&row[x * 4].to_le_bytes());
+                    }
+                }
+                "albedo.B" => {
+                    let a = albedo.unwrap();
+                    for x in 0..(w as usize) {
+                        out.extend_from_slice(&a[row_px + x][2].to_le_bytes());
+                    }
+                }
+                "albedo.G" => {
+                    let a = albedo.unwrap();
+                    for x in 0..(w as usize) {
+                        out.extend_from_slice(&a[row_px + x][1].to_le_bytes());
+                    }
+                }
+                "albedo.R" => {
+                    let a = albedo.unwrap();
+                    for x in 0..(w as usize) {
+                        out.extend_from_slice(&a[row_px + x][0].to_le_bytes());
+                    }
+                }
+                "normal.X" => {
+                    let n = normal.unwrap();
+                    for x in 0..(w as usize) {
+                        out.extend_from_slice(&n[row_px + x][0].to_le_bytes());
+                    }
+                }
+                "normal.Y" => {
+                    let n = normal.unwrap();
+                    for x in 0..(w as usize) {
+                        out.extend_from_slice(&n[row_px + x][1].to_le_bytes());
+                    }
+                }
+                "normal.Z" => {
+                    let n = normal.unwrap();
+                    for x in 0..(w as usize) {
+                        out.extend_from_slice(&n[row_px + x][2].to_le_bytes());
+                    }
+                }
+                _ => unreachable!(),
             }
         }
     }
@@ -478,6 +576,17 @@ struct ExrChannel {
 
 /// Decodes an uncompressed scanline OpenEXR 2.0 image (HALF or FLOAT channels) into RGBA `f32`.
 pub fn decode_exr(bytes: &[u8], path: &Path, field: &str, max_pixels: u64) -> Result<LinearImage> {
+    let (img, _) = decode_exr_with_aovs(bytes, path, field, max_pixels)?;
+    Ok(img)
+}
+
+/// Decodes an uncompressed scanline OpenEXR 2.0 image along with optional `albedo.*` / `normal.*` AOVs.
+pub fn decode_exr_with_aovs(
+    bytes: &[u8],
+    path: &Path,
+    field: &str,
+    max_pixels: u64,
+) -> Result<(LinearImage, ExrAovs)> {
     let invalid = |msg: String| Error::new(Code::ImageInvalid, field, msg);
     if bytes.len() < 9 || bytes[0..4] != EXR_MAGIC {
         return Err(invalid(format!(
@@ -649,10 +758,20 @@ pub fn decode_exr(bytes: &[u8], path: &Path, field: &str, max_pixels: u64) -> Re
         offsets.push(off);
     }
 
-    let mut out = vec![0.0f32; (total_pixels as usize) * 4];
+    let pixels_usize = total_pixels as usize;
+    let mut out = vec![0.0f32; pixels_usize * 4];
     for px in out.chunks_exact_mut(4) {
         px[3] = 1.0;
     }
+
+    let has_albedo = channels.iter().any(|c| c.name == "albedo.R")
+        && channels.iter().any(|c| c.name == "albedo.G")
+        && channels.iter().any(|c| c.name == "albedo.B");
+    let has_normal = channels.iter().any(|c| c.name == "normal.X")
+        && channels.iter().any(|c| c.name == "normal.Y")
+        && channels.iter().any(|c| c.name == "normal.Z");
+    let mut albedo_buf = has_albedo.then(|| vec![[0.0f32; 3]; pixels_usize]);
+    let mut normal_buf = has_normal.then(|| vec![[0.0f32; 3]; pixels_usize]);
 
     let w = width as usize;
     let row_stride = w * 4;
@@ -694,37 +813,71 @@ pub fn decode_exr(bytes: &[u8], path: &Path, field: &str, max_pixels: u64) -> Re
             )));
         }
         let row_idx = (y - y_min) as usize;
+        let row_px = row_idx * w;
         let mut cur = start;
         for ch in &channels {
-            let dst_idx = match ch.name.as_str() {
-                "R" => Some(0usize),
-                "G" => Some(1usize),
-                "B" => Some(2usize),
-                "A" => Some(3usize),
-                _ => None,
+            enum Target {
+                Rgba(usize),
+                Albedo(usize),
+                Normal(usize),
+                Skip,
+            }
+            let target = match ch.name.as_str() {
+                "R" => Target::Rgba(0),
+                "G" => Target::Rgba(1),
+                "B" => Target::Rgba(2),
+                "A" => Target::Rgba(3),
+                "albedo.R" if has_albedo => Target::Albedo(0),
+                "albedo.G" if has_albedo => Target::Albedo(1),
+                "albedo.B" if has_albedo => Target::Albedo(2),
+                "normal.X" if has_normal => Target::Normal(0),
+                "normal.Y" if has_normal => Target::Normal(1),
+                "normal.Z" if has_normal => Target::Normal(2),
+                _ => Target::Skip,
+            };
+            let write_val = |out: &mut [f32],
+                             albedo_buf: &mut Option<Vec<[f32; 3]>>,
+                             normal_buf: &mut Option<Vec<[f32; 3]>>,
+                             x: usize,
+                             val: f32| match target {
+                Target::Rgba(d) => out[row_idx * row_stride + x * 4 + d] = val,
+                Target::Albedo(d) => {
+                    if let Some(a) = albedo_buf.as_mut() {
+                        a[row_px + x][d] = val;
+                    }
+                }
+                Target::Normal(d) => {
+                    if let Some(n) = normal_buf.as_mut() {
+                        n[row_px + x][d] = val;
+                    }
+                }
+                Target::Skip => {}
             };
             match ch.pixel_type {
                 EXR_PIXEL_HALF => {
-                    if let Some(d) = dst_idx {
-                        for x in 0..w {
-                            let hbits =
-                                u16::from_le_bytes([bytes[cur + x * 2], bytes[cur + x * 2 + 1]]);
-                            out[row_idx * row_stride + x * 4 + d] = f16_to_f32(hbits);
-                        }
+                    for x in 0..w {
+                        let hbits =
+                            u16::from_le_bytes([bytes[cur + x * 2], bytes[cur + x * 2 + 1]]);
+                        write_val(
+                            &mut out,
+                            &mut albedo_buf,
+                            &mut normal_buf,
+                            x,
+                            f16_to_f32(hbits),
+                        );
                     }
                     cur += w * 2;
                 }
                 EXR_PIXEL_FLOAT => {
-                    if let Some(d) = dst_idx {
-                        for x in 0..w {
-                            let o = cur + x * 4;
-                            out[row_idx * row_stride + x * 4 + d] = f32::from_le_bytes([
-                                bytes[o],
-                                bytes[o + 1],
-                                bytes[o + 2],
-                                bytes[o + 3],
-                            ]);
-                        }
+                    for x in 0..w {
+                        let o = cur + x * 4;
+                        let val = f32::from_le_bytes([
+                            bytes[o],
+                            bytes[o + 1],
+                            bytes[o + 2],
+                            bytes[o + 3],
+                        ]);
+                        write_val(&mut out, &mut albedo_buf, &mut normal_buf, x, val);
                     }
                     cur += w * 4;
                 }
@@ -733,11 +886,17 @@ pub fn decode_exr(bytes: &[u8], path: &Path, field: &str, max_pixels: u64) -> Re
         }
     }
 
-    Ok(LinearImage {
-        width,
-        height,
-        data: out,
-    })
+    Ok((
+        LinearImage {
+            width,
+            height,
+            data: out,
+        },
+        ExrAovs {
+            albedo: albedo_buf,
+            normal: normal_buf,
+        },
+    ))
 }
 
 fn read_cstr(bytes: &[u8], pos: &mut usize, path: &Path, field: &str) -> Result<String> {

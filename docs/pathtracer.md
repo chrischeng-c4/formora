@@ -51,7 +51,7 @@ formora image denoise --file noisy.exr --albedo albedo.exr --normal normal.exr -
 | `albedo` | none | Optional explicit albedo guide image (`.exr` or `.png`) |
 | `normal` | none | Optional explicit world-normal guide image (`.exr` or `.png`) |
 | `overwrite` | `false` | Replace an existing output file |
-| `iterations` | `5` | À-trous wavelet filter passes (`1..=8`) |
+| `iterations` | `3` | À-trous wavelet filter passes (`1..=8`) |
 | `sigma_color` | auto | Positive finite color/luminance edge-stopping scale (estimated from local noise when omitted) |
 | `sigma_normal` | `0.25` | Positive finite normal edge-stopping scale |
 | `sigma_albedo` | `0.15` | Positive finite albedo edge-stopping scale |
