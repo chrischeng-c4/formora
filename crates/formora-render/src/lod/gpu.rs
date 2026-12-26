@@ -2368,6 +2368,24 @@ mod tests {
         assert_eq!(cam_count, 20);
     }
 
+    #[test]
+    fn regression_hiz_odd_width_5x5_does_not_falsely_cull_unoccluded_border() {
+        // 5x5 depth map: cols 0..2 occluded at 0.2, cols 2..5 open background at 1.0.
+        let mut depth = vec![1.0_f32; 25];
+        for y in 0..5 {
+            depth[y * 5] = 0.2;
+            depth[y * 5 + 1] = 0.2;
+        }
+        let hiz = HiZPyramid::from_depth(5, 5, &depth);
+        // Scale z so sphere center z=2.4, r=0.4 gives z_min=0.5 (between 0.2 occluder and 1.0 bg).
+        // Sphere x in [-0.9, -0.1] projects to u in [0.05, 0.45], which overlaps mip-0 col 2 (1.0).
+        let vp = DMat4::from_scale(DVec3::new(1.0, 1.0, 0.25));
+        assert!(
+            !hiz.is_sphere_occluded(vp, DVec3::new(-0.5, 0.0, 2.4), 0.4, HIZ_DEPTH_BIAS),
+            "odd-width Hi-Z must sample mip-1 border texel covering col 2..5"
+        );
+    }
+
     #[cfg(feature = "preview")]
     #[test]
     fn noop_gpu_cluster_pipeline_compiles_and_runs_two_phase_cull() {
