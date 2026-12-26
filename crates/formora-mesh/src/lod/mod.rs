@@ -101,8 +101,12 @@ fn extract_mesh_arrays(mesh: &Mesh) -> Result<ExtractedMesh> {
         )
         .hint("provide a non-empty closed or open manifold triangle mesh"));
     }
-    // Check rough upfront limit before triangulating.
-    check_triangle_limit(face_count)?;
+    // Check rough upfront triangulated count before allocating triangle buffers.
+    let est_tris = mesh
+        .count(Domain::Corner)
+        .saturating_sub(2usize.saturating_mul(face_count))
+        .max(face_count);
+    check_triangle_limit(est_tris)?;
 
     let layers = mesh.layers();
     let has_uv = layers
@@ -138,10 +142,11 @@ fn extract_mesh_arrays(mesh: &Mesh) -> Result<ExtractedMesh> {
             .expect("face vertex belongs to mesh") as u32
     };
 
-    let mut tris = Vec::with_capacity(face_count);
-    let mut tri_uvs = has_uv.then(|| Vec::with_capacity(face_count));
-    let mut tri_normals = has_normal.then(|| Vec::with_capacity(face_count));
-    let mut tri_mats = has_mat.then(|| Vec::with_capacity(face_count));
+    let has_ngon = mesh.count(Domain::Corner) > 3usize.saturating_mul(face_count);
+    let mut tris = Vec::with_capacity(est_tris);
+    let mut tri_uvs = has_uv.then(|| Vec::with_capacity(est_tris));
+    let mut tri_normals = has_normal.then(|| Vec::with_capacity(est_tris));
+    let mut tri_mats = has_mat.then(|| Vec::with_capacity(est_tris));
 
     let read_uv = |corner| -> [f64; 2] {
         match mesh.value("uv", corner) {
@@ -155,28 +160,45 @@ fn extract_mesh_arrays(mesh: &Mesh) -> Result<ExtractedMesh> {
             _ => [0.0, 0.0, 0.0],
         }
     };
-
-    let mut corners_buf = Vec::with_capacity(8);
-    let mut has_ngon = false;
-    for face in mesh.faces() {
-        corners_buf.clear();
-        corners_buf.extend(mesh.face_corners(face));
-        if corners_buf.len() < 3 {
-            return Err(Error::new(
-                Code::LodUnsupportedMesh,
-                "/mesh",
-                "mesh contains a face with fewer than 3 corners",
-            ));
-        }
-        let mat_slot = if has_mat {
+    let read_mat = |face| -> u32 {
+        if has_mat {
             match mesh.value("material_slot", face) {
                 Ok(Attr::I64(v)) if v >= 0 => v as u32,
                 _ => NO_INDEX,
             }
         } else {
             NO_INDEX
-        };
-        if corners_buf.len() == 3 {
+        }
+    };
+
+    if has_ngon {
+        let triangulated = crate::triangulate(mesh);
+        check_triangle_limit(triangulated.triangles.len())?;
+        for cs in triangulated.triangles {
+            let face = mesh.corner_face(cs[0]);
+            tris.push(cs.map(|c| find_vert(mesh.corner_vertex(c))));
+            if let Some(uvs) = tri_uvs.as_mut() {
+                uvs.push(cs.map(read_uv));
+            }
+            if let (Some(ns), Some(name)) = (tri_normals.as_mut(), normal_layer_name) {
+                ns.push(cs.map(|c| read_normal(name, c)));
+            }
+            if let Some(ms) = tri_mats.as_mut() {
+                ms.push(read_mat(face));
+            }
+        }
+    } else {
+        let mut corners_buf = Vec::with_capacity(3);
+        for face in mesh.faces() {
+            corners_buf.clear();
+            corners_buf.extend(mesh.face_corners(face));
+            if corners_buf.len() != 3 {
+                return Err(Error::new(
+                    Code::LodUnsupportedMesh,
+                    "/mesh",
+                    "mesh contains a face with fewer than 3 corners",
+                ));
+            }
             let cs = [corners_buf[0], corners_buf[1], corners_buf[2]];
             tris.push(cs.map(|c| find_vert(mesh.corner_vertex(c))));
             if let Some(uvs) = tri_uvs.as_mut() {
@@ -186,27 +208,10 @@ fn extract_mesh_arrays(mesh: &Mesh) -> Result<ExtractedMesh> {
                 ns.push(cs.map(|c| read_normal(name, c)));
             }
             if let Some(ms) = tri_mats.as_mut() {
-                ms.push(mat_slot);
-            }
-        } else {
-            has_ngon = true;
-            // Fan triangulation preserves exact corner attributes for convex/simple polygons.
-            for i in 1..(corners_buf.len() - 1) {
-                let cs = [corners_buf[0], corners_buf[i], corners_buf[i + 1]];
-                tris.push(cs.map(|c| find_vert(mesh.corner_vertex(c))));
-                if let Some(uvs) = tri_uvs.as_mut() {
-                    uvs.push(cs.map(read_uv));
-                }
-                if let (Some(ns), Some(name)) = (tri_normals.as_mut(), normal_layer_name) {
-                    ns.push(cs.map(|c| read_normal(name, c)));
-                }
-                if let Some(ms) = tri_mats.as_mut() {
-                    ms.push(mat_slot);
-                }
+                ms.push(read_mat(face));
             }
         }
     }
-    let _ = has_ngon;
     check_triangle_limit(tris.len())?;
 
     let mut flags = 0u32;
@@ -295,6 +300,11 @@ pub fn build_lod_from_raw(
                 format!("non-manifold edge ({lo}, {hi}) shared by {count} triangles"),
             )
             .hint("ensure every mesh edge has at most two incident triangles"));
+        }
+        if count == 1 {
+            // Lock open-mesh border vertices so interior QEM collapses cannot deform/pinch borders.
+            seam_locked[lo as usize] = true;
+            seam_locked[hi as usize] = true;
         }
         if count == 2 {
             let (_, _, dir1, t1) = directed_edges[i + 1];
@@ -1042,6 +1052,10 @@ mod tests {
                 .collect()
         };
 
+        assert!(
+            lod.level_count >= 2,
+            "expected multi-level DAG for 16x16 open grid"
+        );
         let b0 = edge_set_of(0);
         assert_eq!(b0.len(), 64);
         let b_last = edge_set_of(lod.level_count - 1);
@@ -1086,6 +1100,9 @@ mod tests {
                 area_sum += 0.5 * cross_z;
             }
         }
-        assert!((area_sum - 12.0).abs() < 1e-9, "expected area 12, got {area_sum}");
+        assert!(
+            (area_sum - 12.0).abs() < 1e-9,
+            "expected area 12, got {area_sum}"
+        );
     }
 }

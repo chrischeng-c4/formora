@@ -103,7 +103,7 @@ Stored as a content-addressed binary file in `assets/<sha256>`, referenced by
 existing project files stay byte-identical.
 
 All multi-byte integers and IEEE-754 floats are little-endian. `-0.0` is normalized to `+0.0`.
-The 112-byte header starts with magic `FORLOD\0\0` (8 bytes), format version `1` (`u32`),
+The 120-byte header starts with magic `FORLOD\0\0` (8 bytes), format version `1` (`u32`),
 `cluster_triangles` (`u32`), `source_mesh_asset` (32-byte raw SHA-256), `bounds_min` (`[f64; 3]`),
 `bounds_max` (`[f64; 3]`), `flags` (`u32`), `vertex_count` (`u32`), `group_count` (`u32`),
 `cluster_count` (`u32`), `level_count` (`u32`), and `triangle_count` (`u32`).
