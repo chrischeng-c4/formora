@@ -7,7 +7,9 @@ use formora::mesh::{MeshHandle, from_bytes};
 use formora::operation::{Project, Registry, Result};
 use formora::operations::registry;
 use formora::project::call;
-use formora::scene::{Command as SceneCommand, Entity, EntityKind, Geometry, Scene, Transform};
+#[cfg(unix)]
+use formora::scene::Geometry;
+use formora::scene::{Command as SceneCommand, Entity, EntityKind, Scene, Transform};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs;
