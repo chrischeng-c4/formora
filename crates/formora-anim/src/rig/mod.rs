@@ -23,7 +23,9 @@ use glam::{DMat4, DVec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_SMOOTH_ITERATIONS: usize = 100;
 
 /// Returns the canonical `Stage::Skinning` evaluator registered with core.
 pub fn evaluator() -> Evaluator {
@@ -373,6 +375,7 @@ fn deform_mesh_positions(
                 let mut b_real = glam::DQuat::from_xyzw(0.0, 0.0, 0.0, 0.0);
                 let mut b_dual = glam::DQuat::from_xyzw(0.0, 0.0, 0.0, 0.0);
                 let mut s_blend = 0.0;
+                let mut w_sum = 0.0;
                 for (bi, w) in influences {
                     let dq = dqs[bi].aligned_to(q_ref);
                     b_real = glam::DQuat::from_xyzw(
@@ -388,11 +391,13 @@ fn deform_mesh_positions(
                         b_dual.w + dq.dual.w * w,
                     );
                     s_blend += dq.scale * w;
+                    w_sum += w;
                 }
+                let scale = if w_sum > 0.0 { s_blend / w_sum } else { 1.0 };
                 let blended = DualQuat {
                     real: b_real,
                     dual: b_dual,
-                    scale: s_blend,
+                    scale,
                 }
                 .normalize();
                 blended.transform_point(p)
@@ -614,23 +619,69 @@ struct BoneRemoveResult {
     reparented: Vec<String>,
 }
 
+fn find_bone_referrers(scene: &Scene, rig_id: &str, bone_name: &str) -> BTreeSet<String> {
+    let matches_bone = |ptr: &str| match parse_target(ptr) {
+        Some(
+            PropertyTarget::RigBoneTranslation { rig, bone, .. }
+            | PropertyTarget::RigBoneScale { rig, bone, .. }
+            | PropertyTarget::RigBoneRotationQuat { rig, bone, .. }
+            | PropertyTarget::RigBoneRotationEulerDegrees { rig, bone, .. },
+        ) => rig == rig_id && bone == bone_name,
+        _ => false,
+    };
+    let mut users = BTreeSet::new();
+    for (action_id, action) in &scene.actions {
+        if action.channels.keys().any(|ptr| matches_bone(ptr)) {
+            users.insert(format!("action/{action_id}"));
+        }
+    }
+    for (target_ptr, driver) in &scene.drivers {
+        if matches_bone(target_ptr) || driver.variables.values().any(|p| matches_bone(p)) {
+            users.insert(format!("driver/{target_ptr}"));
+        }
+    }
+    users
+}
+
 fn bone_remove(cx: &mut EditContext, input: BoneRemoveInput) -> Result<BoneRemoveResult> {
-    let scene = cx.scene_mut();
-    let rig_data = scene
-        .rigs
-        .get_mut(&input.rig)
-        .ok_or_else(|| rig_not_found(&input.rig))?;
-    let removed = rig_data.bones.remove(&input.bone).ok_or_else(|| {
-        Error::new(
-            Code::RigBoneNotFound,
-            "/bone",
-            format!(
-                "rig {} has no bone {}",
-                quoted(&input.rig),
-                quoted(&input.bone)
-            ),
-        )
-    })?;
+    {
+        let scene = cx.scene();
+        let rig_data = scene
+            .rigs
+            .get(&input.rig)
+            .ok_or_else(|| rig_not_found(&input.rig))?;
+        if !rig_data.bones.contains_key(&input.bone) {
+            return Err(Error::new(
+                Code::RigBoneNotFound,
+                "/bone",
+                format!(
+                    "rig {} has no bone {}",
+                    quoted(&input.rig),
+                    quoted(&input.bone)
+                ),
+            ));
+        }
+        let users = find_bone_referrers(scene, &input.rig, &input.bone);
+        if !users.is_empty() {
+            let mut message = format!(
+                "bone {} on rig {} is used",
+                quoted(&input.bone),
+                quoted(&input.rig)
+            );
+            if let Some(first) = users.first() {
+                message = format!("{message} by {first}");
+            }
+            if users.len() > 1 {
+                message = format!("{message} and {} more", users.len() - 1);
+            }
+            let details = Map::from_iter([("referenced_by".into(), users.into_iter().collect())]);
+            return Err(Error::new(Code::SceneInUse, "/bone", message)
+                .hint("first remove the referencing action channels or drivers in details.referenced_by")
+                .details(details));
+        }
+    }
+    let rig_data = cx.scene_mut().rigs.get_mut(&input.rig).expect("checked");
+    let removed = rig_data.bones.remove(&input.bone).expect("checked");
     rig_data.pose.remove(&input.bone);
     let mut reparented = Vec::new();
     for (name, bone) in &mut rig_data.bones {
@@ -890,6 +941,16 @@ fn weights_auto(cx: &mut EditContext, input: WeightsAutoInput) -> Result<Weights
             .get(&input.mesh)
             .ok_or_else(|| mesh_not_found(&input.mesh))?;
         let (topo, rest) = handle.topology()?;
+        if topo.count(topology::Domain::Vertex) > MAX_SKIN_VERTICES {
+            return Err(Error::new(
+                Code::RigLimitExceeded,
+                "/mesh",
+                format!(
+                    "mesh {} exceeds vertex limit of {MAX_SKIN_VERTICES}",
+                    quoted(&input.mesh)
+                ),
+            ));
+        }
         (rig_data, topo.clone(), rest.clone())
     };
     let outcome = weights::compute_auto_weights(&mut mesh, &rig_data, input.max_influences)?;
@@ -982,15 +1043,27 @@ fn weights_edit(cx: &mut EditContext, input: WeightsEditInput) -> Result<Weights
         (topo.clone(), rest.clone())
     };
     let (mode_name, modified) = match input.mode {
-        WeightEditMode::Smooth => (
-            "smooth",
-            weights::smooth_weights(
-                &mut mesh,
-                input.iterations,
-                input.factor,
-                input.select.as_deref(),
-            )?,
-        ),
+        WeightEditMode::Smooth => {
+            if input.iterations > MAX_SMOOTH_ITERATIONS {
+                return Err(Error::new(
+                    Code::RigInvalidValue,
+                    "/iterations",
+                    format!(
+                        "smooth iterations {} exceeds maximum of {MAX_SMOOTH_ITERATIONS}",
+                        input.iterations
+                    ),
+                ));
+            }
+            (
+                "smooth",
+                weights::smooth_weights(
+                    &mut mesh,
+                    input.iterations,
+                    input.factor,
+                    input.select.as_deref(),
+                )?,
+            )
+        }
         WeightEditMode::Mirror => {
             let from = input.from.as_deref().ok_or_else(|| {
                 Error::new(
@@ -1248,13 +1321,14 @@ fn query(cx: &mut QueryContext, input: QueryInput) -> Result<Value> {
         }
 
         if want_vertices || want_bounds {
-            let deformed = if let Some(binding) = scene.skin_bindings.get(mesh_id) {
-                check_binding_fresh(mesh_id, asset, binding)?;
-                let inv_override = binding_inverse_override(&names, binding, &compiled);
-                let palette = compiled.skin_palette_f64(&locals, Some(&inv_override))?;
-                deform_mesh_positions(asset, topo, binding, &names, &palette)?
-            } else {
-                asset.vertices.clone()
+            let deformed = match scene.skin_bindings.get(mesh_id) {
+                Some(binding) if binding.rig == input.rig => {
+                    check_binding_fresh(mesh_id, asset, binding)?;
+                    let inv_override = binding_inverse_override(&names, binding, &compiled);
+                    let palette = compiled.skin_palette_f64(&locals, Some(&inv_override))?;
+                    deform_mesh_positions(asset, topo, binding, &names, &palette)?
+                }
+                _ => asset.vertices.clone(),
             };
             if want_vertices {
                 let mut verts_json = Map::new();
@@ -1369,6 +1443,8 @@ fn validate_op(cx: &mut QueryContext, input: ValidateInput) -> Result<ValidateRe
         }
         let (topo, _) = handle.topology()?;
         let groups = topology::vertex_groups(topo);
+        let mut mesh_unbound = 0usize;
+        let mut mesh_invalid_sums = 0usize;
         for v in topo.vertices() {
             let mut sum = 0.0;
             let mut has_pos = false;
@@ -1383,26 +1459,28 @@ fn validate_op(cx: &mut QueryContext, input: ValidateInput) -> Result<ValidateRe
                 }
             }
             if !has_pos {
-                unbound_vertices += 1;
+                mesh_unbound += 1;
             } else if (sum - 1.0).abs() > 1e-5 {
-                invalid_weight_sums += 1;
+                mesh_invalid_sums += 1;
             }
         }
-        if unbound_vertices > 0 {
+        unbound_vertices += mesh_unbound;
+        invalid_weight_sums += mesh_invalid_sums;
+        if mesh_unbound > 0 {
             issues.push(RigIssue {
                 code: "rig.unbound_vertices".into(),
                 message: format!(
-                    "mesh {} has {unbound_vertices} unbound vertices",
+                    "mesh {} has {mesh_unbound} unbound vertices",
                     quoted(&mesh_id)
                 ),
                 path: format!("/mesh_assets/{mesh_id}"),
             });
         }
-        if invalid_weight_sums > 0 {
+        if mesh_invalid_sums > 0 {
             issues.push(RigIssue {
                 code: "rig.weight_sum_invalid".into(),
                 message: format!(
-                    "mesh {} has {invalid_weight_sums} vertices whose weight sum differs from 1.0",
+                    "mesh {} has {mesh_invalid_sums} vertices whose weight sum differs from 1.0",
                     quoted(&mesh_id)
                 ),
                 path: format!("/mesh_assets/{mesh_id}"),
@@ -2059,5 +2137,48 @@ mod tests {
             ),
             Code::RigNotFound
         );
+
+        // Cover find_bone_referrers with action + driver (target and variable) and scene.in_use.
+        let mut s_ref = s.clone();
+        s_ref.drivers.clear();
+        (s_ref, _, _) = run(
+            &reg,
+            &s_ref,
+            "anim.action_create",
+            json!({"action": "a1", "fps": 30, "start": 0.0, "end": 1.0, "loop": false}),
+        );
+        (s_ref, _, _) = run(
+            &reg,
+            &s_ref,
+            "anim.key_set",
+            json!({
+                "action": "a1",
+                "target": "/rigs/bip/bones/neck/translation/0",
+                "keys": [{"time": 0.0, "value": 0.0}]
+            }),
+        );
+        (s_ref, _, _) = run(
+            &reg,
+            &s_ref,
+            "anim.driver_set",
+            json!({
+                "target": "/rigs/bip/bones/neck/scale/0",
+                "expression": "x + 1.0",
+                "variables": {"x": "/rigs/bip/bones/neck/translation/0"}
+            }),
+        );
+        assert_eq!(
+            err(
+                &reg,
+                &s_ref,
+                "rig.bone_remove",
+                json!({"rig": "bip", "bone": "neck"})
+            ),
+            Code::SceneInUse
+        );
+        let refs = find_bone_referrers(&s_ref, "bip", "neck");
+        assert_eq!(refs.len(), 2);
+        // Non-matching driver and action do not reference unrelated bones.
+        assert!(find_bone_referrers(&s_ref, "bip", "hips").is_empty());
     }
 }

@@ -5,7 +5,7 @@ use crate::scene::{self, Scene, fail, valid_id, valid_vertex_group_id};
 use glam::{DMat3, DMat4, DQuat, DVec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// Maximum number of bones allowed in a single authored rig.
 pub const MAX_BONES_PER_RIG: usize = 1024;
@@ -134,7 +134,32 @@ impl DualQuat {
             .hint("use uniform scale or switch skinning method to linear"));
         }
         let scale = (sx + sy + sz) / 3.0;
-        let rot_mat = DMat3::from_cols(c0 / sx, c1 / sy, c2 / sz);
+        let a0 = c0 / sx;
+        let a1 = c1 / sy;
+        let a2 = c2 / sz;
+        if a0.dot(a1).abs() > 1e-4 || a1.dot(a2).abs() > 1e-4 || a2.dot(a0).abs() > 1e-4 {
+            return Err(Error::new(
+                Code::RigScaleUnsupported,
+                "/method",
+                format!(
+                    "bone {} has sheared axes unsupported by dual_quaternion skinning",
+                    quoted(bone_label)
+                ),
+            )
+            .hint("remove shear or switch skinning method to linear"));
+        }
+        let rot_mat = DMat3::from_cols(a0, a1, a2);
+        if !rot_mat.determinant().is_finite() || rot_mat.determinant() <= 0.0 {
+            return Err(Error::new(
+                Code::RigScaleUnsupported,
+                "/method",
+                format!(
+                    "bone {} has negative/reflected scale unsupported by dual_quaternion skinning",
+                    quoted(bone_label)
+                ),
+            )
+            .hint("use positive uniform scale or switch skinning method to linear"));
+        }
         let real = DQuat::from_mat3(&rot_mat).normalize();
         let translation = matrix.w_axis.truncate();
         Ok(Self::from_trs(real, translation, scale))
@@ -295,11 +320,35 @@ impl Rig {
         let mut rest_locals = vec![DMat4::IDENTITY; names.len()];
         let mut joints = Vec::with_capacity(names.len());
         for &node in &order {
-            rest_locals[node] = match parents[node] {
+            let inv = rest_worlds[node].inverse();
+            if !inv.is_finite() {
+                return Err(Error::new(
+                    Code::RigInvalidValue,
+                    format!("/bones/{}", names[node]),
+                    format!(
+                        "bone {} inverse bind matrix is not finite",
+                        quoted(&names[node])
+                    ),
+                )
+                .hint("reduce bone coordinate magnitude"));
+            }
+            let local = match parents[node] {
                 None => rest_worlds[node],
                 Some(p) => rest_worlds[p].inverse() * rest_worlds[node],
             };
-            joints.push((node, rest_worlds[node].inverse()));
+            if !local.is_finite() {
+                return Err(Error::new(
+                    Code::RigInvalidValue,
+                    format!("/bones/{}", names[node]),
+                    format!(
+                        "bone {} rest local matrix is not finite",
+                        quoted(&names[node])
+                    ),
+                )
+                .hint("reduce bone coordinate magnitude"));
+            }
+            rest_locals[node] = local;
+            joints.push((node, inv));
         }
         Ok((
             Self {
@@ -845,7 +894,6 @@ pub(crate) fn visit_references<'a>(
     mut visit: impl FnMut(crate::references::Referrer<'a>, crate::references::Named, &'a str),
 ) {
     use crate::references::{Named, Referrer};
-    let mut _seen: BTreeSet<&str> = BTreeSet::new();
     for mesh_id in scene.skin_bindings.keys() {
         visit(Referrer::SkinBinding(mesh_id), Named::Mesh, mesh_id);
     }
@@ -1156,5 +1204,39 @@ mod tests {
             .inverse_bind
             .insert("bad bone".into(), DMat4::IDENTITY.to_cols_array_2d());
         assert!(validate(&b_bad_bone).is_err());
+
+        // Sheared matrix, negative reflection scale, and overflow bone frame.
+        let sheared = DMat4::from_cols(
+            DVec3::new(1.0, 0.0, 0.0).extend(0.0),
+            DVec3::new(0.5, 1.0, 0.0).extend(0.0),
+            DVec3::new(0.0, 0.0, 1.0).extend(0.0),
+            DVec3::ZERO.extend(1.0),
+        );
+        assert_eq!(
+            DualQuat::from_matrix_checked(sheared, "sh")
+                .unwrap_err()
+                .code,
+            Code::RigScaleUnsupported
+        );
+        let reflected = DMat4::from_scale(DVec3::new(-1.0, 1.0, 1.0));
+        assert_eq!(
+            DualQuat::from_matrix_checked(reflected, "rf")
+                .unwrap_err()
+                .code,
+            Code::RigScaleUnsupported
+        );
+        let overflow_bones = BTreeMap::from([(
+            "huge".into(),
+            Bone {
+                parent: None,
+                head: [1.5e308, 1.5e308, 0.0],
+                tail: [1.5e308, 1.5e308, 1.0],
+                roll: std::f64::consts::FRAC_PI_4,
+            },
+        )]);
+        assert_eq!(
+            Rig::from_bones(&overflow_bones).unwrap_err().code,
+            Code::RigInvalidValue
+        );
     }
 }

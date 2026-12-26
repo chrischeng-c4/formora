@@ -99,12 +99,12 @@ When set, `Stage::Skinning` evaluates bone poses at `previous_time_seconds` too 
 1. Build symmetric positive semi-definite cotangent Laplacian `L` from component triangles, clamping negative cotangents to `[0.0, 1e6]` so `L` is an M-matrix.
 2. For each vertex `i` and bone segment `[head_b, tail_b]`, compute closest point distance `d(i, b)`. Check segment visibility against all component triangles not incident to vertex `i` (Möller–Trumbore, `t ∈ (1e-6, 1 - 1e-6)`).
 3. If the component has at least one visible bone:
-   - For each vertex with visible bones, let `d_min(i)` be the minimum visible distance. Set `p_b(i) = 1 / m(i)` equally across all visible bones achieving `d_min(i)` within `1e-9` (exact symmetric tie-breaking) and `H_ii = A_i / (d_min(i)^2 + 1e-8)`.
+   - For each vertex with visible bones, let `d_min(i)` be the minimum visible distance. Set `p_b(i) = 1 / m(i)` equally across all visible bones achieving `d_min(i)` within `1e-9` (exact symmetric tie-breaking) and `H_ii = A_i / (d_min(i)^2 + 1e-6)`.
    - For vertices without a visible bone in that component, `H_ii = 0` and `p_b(i) = 0`.
    - For each bone with nonzero prior `p_b`, solve `(L + H) w_b = H p_b` with deterministic `f64` Jacobi-preconditioned Conjugate Gradient (tolerance `1e-10`, fixed maximum `2000` iterations).
 4. If a connected component has zero visible bones:
    - Emit warning `rig.weights_fallback`.
-   - Fall back to smooth inverse-distance weights `w_b(i) = 1 / (d(i, b)^2 + 1e-8)^2`.
+   - Fall back to smooth inverse-distance weights `w_b(i) = 1 / (d(i, b)^2 + 1e-6)^2`.
 5. For each vertex, clamp weights to `>= 0.0`, keep top `max_influences` (default `4`, range `1..=8`, tie-break ascending bone name), normalize positive sums to `1.0`, and normalize `-0.0` to `+0.0`. Isolated vertices with all zero weights fall back to the nearest bone with weight `1.0`.
 6. Write canonical `weight:<bone>` layers back onto the mesh asset (only creating layers for bones with nonzero weight). Updated mesh bytes are staged via `cx.add_asset(...)`.
 
@@ -137,6 +137,7 @@ Generates a symmetric Z-up humanoid standing on `z = 0.0` scaled to `height` (de
 | Bones per rig | `1024` | `rig.limit_exceeded` |
 | Vertices on bound mesh | `1,000,000` | `rig.limit_exceeded` |
 | `max_influences` | `1..=8` (default `4`) | `rig.invalid_value` |
+| `rig.weights_edit` smooth `iterations` | `0..=100` (default `1`) | `rig.invalid_value` |
 | Active weight layers per mesh | `64` (inherited from `docs/mesh.md`) | `mesh.limit_exceeded` |
 | Minimum bone length | `> 1e-9` m | `rig.bone_zero_length` |
 

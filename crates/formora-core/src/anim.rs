@@ -726,6 +726,7 @@ pub(crate) fn validate(scene: &Scene) -> scene::Result<()> {
             ));
         }
         let mut modes: BTreeMap<String, AnimRotationMode> = BTreeMap::new();
+        let mut bone_modes: BTreeMap<(String, String), AnimRotationMode> = BTreeMap::new();
         for (target_ptr, channel) in &action.channels {
             let target = resolve_target(scene, "", target_ptr)?;
             if target.pointer() != *target_ptr {
@@ -738,6 +739,17 @@ pub(crate) fn validate(scene: &Scene) -> scene::Result<()> {
                     if prev != mode {
                         return fail(format!(
                             "action {action_id}: mixes rotation and rotation_euler_degrees on {entity_id}"
+                        ));
+                    }
+                }
+            }
+            if let Some((rig_id, bone_name, mode)) = target.rig_bone_rotation_mode() {
+                if let Some(prev) =
+                    bone_modes.insert((rig_id.to_owned(), bone_name.to_owned()), mode)
+                {
+                    if prev != mode {
+                        return fail(format!(
+                            "action {action_id}: mixes rotation and rotation_euler_degrees on bone {rig_id}/{bone_name}"
                         ));
                     }
                 }
@@ -1336,6 +1348,40 @@ mod tests {
         let ent = parse_target("/entities/e1/translation/0").unwrap();
         assert_eq!(ent.with_mesh_id("other"), ent);
         assert!(ent.rig_bone_rotation_mode().is_none());
+
+        // Validate rejects mixed quaternion/Euler rotation modes on the same rig bone.
+        let mut mixed_bone = scene.clone();
+        mixed_bone.actions.insert(
+            "mixed_bone".into(),
+            Action {
+                fps: 30.0,
+                start: 0.0,
+                end: 1.0,
+                loop_playback: false,
+                channels: BTreeMap::from([
+                    (
+                        "/rigs/hero/bones/shin.L/rotation/3".into(),
+                        Channel::default(),
+                    ),
+                    (
+                        "/rigs/hero/bones/shin.L/rotation_euler_degrees/0".into(),
+                        Channel::default(),
+                    ),
+                ]),
+            },
+        );
+        assert!(validate(&mixed_bone).is_err());
+
+        // Validate rejects non-canonical driver target and variable target.
+        let mut bad_drv = scene.clone();
+        bad_drv.drivers.insert(
+            "/entities/e1/translation/0".into(),
+            Driver {
+                expression: "1.0".into(),
+                variables: BTreeMap::from([("v".into(), "/bad".into())]),
+            },
+        );
+        assert!(validate(&bad_drv).is_err());
 
         // Duplicate entity targets.
         scene

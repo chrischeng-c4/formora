@@ -866,7 +866,11 @@ fn review_416_regressions() {
             "keys": [{"time": 0.0, "value": 10.0}]
         }),
     );
-    let rm_out = ws.run_json("rig.bone_remove", &p, &json!({"rig": "hero", "bone": "neck"}));
+    let rm_out = ws.run_json(
+        "rig.bone_remove",
+        &p,
+        &json!({"rig": "hero", "bone": "neck"}),
+    );
     assert_eq!(rm_out.status.code(), Some(1), "{}", stdout(&rm_out));
     let rm_json: Value = serde_json::from_slice(&rm_out.stdout).unwrap();
     assert_eq!(rm_json["error"]["code"], "scene.in_use", "{rm_json}");
@@ -878,21 +882,24 @@ fn review_416_regressions() {
     );
 
     // 1b. anim::validate rejects mixed quaternion + Euler channels on the same rig bone.
-    let mut bad_scene: Scene =
-        serde_json::from_slice(&fs::read(PathBuf::from(&p).join("project.json")).unwrap()).unwrap();
-    bad_scene
-        .actions
-        .get_mut("nod")
-        .unwrap()
-        .channels
-        .insert(
-            "/rigs/hero/bones/neck/rotation/3".into(),
-            formora_core::anim::Channel::default(),
-        );
-    assert!(
-        bad_scene.validate().is_err(),
-        "anim::validate must reject mixed rotation modes on the same bone"
+    let proj_json_path = PathBuf::from(&p).join("project.json");
+    let orig_proj_bytes = fs::read(&proj_json_path).unwrap();
+    let mut bad_doc: Value = serde_json::from_slice(&orig_proj_bytes).unwrap();
+    bad_doc["actions"]["nod"]["channels"]["/rigs/hero/bones/neck/rotation/3"] =
+        json!({"extrapolation": "hold", "keys": []});
+    fs::write(
+        &proj_json_path,
+        serde_json::to_vec_pretty(&bad_doc).unwrap(),
+    )
+    .unwrap();
+    let bad_load = ws.run(&["rig", "validate", "--project", &p, "--rig", "hero"]);
+    assert_eq!(bad_load.status.code(), Some(1), "{}", stdout(&bad_load));
+    let bad_load_json: Value = serde_json::from_slice(&bad_load.stdout).unwrap();
+    assert_eq!(
+        bad_load_json["error"]["code"], "scene.invalid",
+        "{bad_load_json}"
     );
+    fs::write(&proj_json_path, orig_proj_bytes).unwrap();
 
     // 2. rig.validate tracks per-mesh unbound counts independently (no false positive on clean mesh).
     ws.ok(
