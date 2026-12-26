@@ -1461,7 +1461,7 @@
    "version": "0.3",
    "title": "Material node graph",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Shader Nodes",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/index.html"
@@ -1470,18 +1470,29 @@
     "feature": "Materials",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-materials?application_version=5.8"
    },
-   "today": "Material in crates/formora-core/src/scene.rs has only base_color, roughness and metallic.",
-   "gap": "A JSON node graph, type checks, WGSL generation and CPU evaluation.",
+   "today": "JSON material node graphs live in formora-core/src/material_graph.rs with deterministic WGSL compilation and libm CPU evaluation in formora-render/src/material_graph/, supporting float/vec2/vec3/vec4 with float-only auto-splatting, all 11 output channels, limits (256 nodes, depth 8), strict error codes, and legacy material migration.",
+   "gap": "Texture nodes are added in 0.3-03.",
    "issue": 148,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "material.create",
+    "material.set_graph",
+    "material.compile",
+    "material.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/material_graph.rs::create_set_graph_compile_and_validate_every_node_type_with_naga",
+    "crates/formora/tests/material_graph.rs::permuting_json_key_order_yields_byte_identical_wgsl",
+    "crates/formora/tests/material_graph.rs::graph_cycle_and_validation_errors_leave_revision_unchanged",
+    "crates/formora/tests/material_graph.rs::legacy_material_migrates_to_constant_graph_for_compile_and_evaluate",
+    "crates/formora-render/src/material_graph/tests.rs::hundred_random_graphs_match_cpu_and_gpu_within_two_255ths"
+   ]
   },
   {
    "id": "material.layered-pbr",
    "version": "0.3",
    "title": "Layered PBR shading",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Principled BSDF",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/shader/principled.html"
@@ -1490,18 +1501,25 @@
     "feature": "Substrate Materials",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/substrate-materials-in-unreal-engine?application_version=5.8"
    },
-   "today": "The project preview uses simple point-light shading. render-glb shades GLB files with metallic-roughness PBR, normal maps, emissive factors and alpha modes.",
-   "gap": "No coat, sheen or transmission. No full energy conservation. Projects cannot use the GLB shading.",
+   "today": "Clean-room layered PBR BRDF in formora-render/src/material_graph/brdf.rs (Lambert + height-correlated Smith GGX + Kulla-Conty multiple-scattering energy compensation with VNDF albedo LUT + energy-conserving clearcoat, Charlie sheen, and transmission) paired with matching WGSL shading helpers.",
+   "gap": "Subsurface scattering, hair, and anisotropy are excluded from 0.3-02.",
    "issue": 148,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "material.create",
+    "material.compile",
+    "material.evaluate"
+   ],
+   "tests": [
+    "crates/formora-render/src/material_graph/tests.rs::white_furnace_energy_conservation_across_roughness_and_metallic",
+    "crates/formora-render/src/material_graph/tests.rs::clearcoat_over_white_base_never_exceeds_energy_bound_at_any_angle"
+   ]
   },
   {
    "id": "material.reuse",
    "version": "0.3",
    "title": "Material functions and instances",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Node Groups",
     "url": "https://docs.blender.org/manual/en/5.2/interface/controls/nodes/groups.html"
@@ -1510,11 +1528,17 @@
     "feature": "Material Instances",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/instanced-materials-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Instances with parameter overrides and reusable subgraphs.",
+   "today": "Reusable function subgraphs (depth <= 8, cycle-checked) and material.instance parameter overrides with unknown-parameter rejection, parent immutability, rename/duplicate tracking, and instance-chain resolution.",
+   "gap": "",
    "issue": 148,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "material.instance",
+    "material.set_graph",
+    "material.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/material_graph.rs::material_instance_overrides_param_without_mutating_parent_and_rejects_unknown_param"
+   ]
   },
   {
    "id": "material.subsurface-hair",
@@ -1598,7 +1622,7 @@
    "version": "0.3",
    "title": "Sun, point, spot and area lights",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Light Objects",
     "url": "https://docs.blender.org/manual/en/5.2/render/lights/light_object.html"
@@ -1607,18 +1631,26 @@
     "feature": "Light Types and Their Mobility",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/light-types-and-their-mobility-in-unreal-engine?application_version=5.8"
    },
-   "today": "Light in crates/formora-core/src/scene.rs has only color and intensity and is drawn as a point light. render-glb has one sun that is set by command options.",
-   "gap": "Sun, spot and area lights in the scene, physical units, falloff and migration of old data.",
+   "today": "Physical lights (directional in W/m^2, point, spot, area rect/disk in W) with inverse-square attenuation, optional range windowing, legacy EntityKind::Light migration, and light.add/light.set operations.",
+   "gap": "",
    "issue": 150,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "light.add",
+    "light.set"
+   ],
+   "tests": [
+    "crates/formora/tests/lighting.rs::ac1_point_light_radiance_matches_inverse_square_law",
+    "crates/formora/tests/lighting.rs::ac2_directional_light_irradiance_at_0_and_60_degrees",
+    "crates/formora/tests/lighting.rs::ac6_light_limits_and_operations_and_validation",
+    "crates/formora/tests/lighting.rs::legacy_v1_scene_migrates_light_to_physical_point"
+   ]
   },
   {
    "id": "light.environment",
    "version": "0.3",
    "title": "HDRI environment light",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "World Settings",
     "url": "https://docs.blender.org/manual/en/5.2/render/cycles/world_settings.html"
@@ -1627,18 +1659,22 @@
     "feature": "Sky Lights",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-lights-in-unreal-engine?application_version=5.8"
    },
-   "today": "The project preview has ambient light of fixed strength. render-glb has a procedural sky light. Neither reads an environment map.",
-   "gap": "HDR and EXR import, prefiltered IBL and importance sampling tables.",
+   "today": "environment.set configures solid or texture HDRI environments with rotation and strength. Builds 9-band SH diffuse irradiance, irradiance cubemap, prefiltered GGX specular mip chain, and 2D luminance marginal/conditional CDF for 0.3-06 importance sampling.",
+   "gap": "",
    "issue": 150,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "environment.set"
+   ],
+   "tests": [
+    "crates/formora/tests/lighting.rs::ac3_uniform_white_environment_on_lambert_sphere"
+   ]
   },
   {
    "id": "light.shadows",
    "version": "0.3",
    "title": "Real-time shadows",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Lights",
     "url": "https://docs.blender.org/manual/en/5.2/render/lights/index.html"
@@ -1647,11 +1683,17 @@
     "feature": "Virtual Shadow Maps",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/virtual-shadow-maps-in-unreal-engine?application_version=5.8"
    },
-   "today": "render-glb and preview-glb draw one shadow map for one sun, with 16-tap filtering. Projects have no shadows.",
-   "gap": "Shadows for project scenes, cascades and point and spot shadows. No virtual shadow map.",
+   "today": "Project scenes support directional CSM (up to 4 cascades), spot perspective shadow maps, point omnidirectional 6-face shadow cubemaps, slope-scaled depth + normal-offset bias, and PCF/PCSS soft shadow filtering.",
+   "gap": "",
    "issue": 150,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "light.add",
+    "light.set"
+   ],
+   "tests": [
+    "crates/formora/tests/lighting.rs::ac4_cube_shadow_length_under_45_degree_sun",
+    "crates/formora/tests/lighting.rs::ac5_unoccluded_plane_shadow_acne_below_threshold"
+   ]
   },
   {
    "id": "light.linking",

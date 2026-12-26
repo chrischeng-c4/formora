@@ -5,12 +5,17 @@ use crate::cpu_raster::{
 };
 use crate::headless::{DiagnoseRequest, diagnose_with};
 use crate::image_diff::{self, DiffImages, ImageDiff};
+use crate::material_graph::{self, CompiledMaterial, EvalContext};
 use crate::material_project::{self as project, Failure, Query, Receipt, Success};
 use formora_core::error::{Code, Error};
+use formora_core::material_graph::{
+    GraphFunction, GraphNode, MaterialDef, MaterialGraph, MaterialModel, MaterialOutputs,
+    ParamValue, default_layered_graph, legacy_summary, resolve_material, validate_graph,
+};
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
-use formora_core::scene::{RenderQuality, RenderSettings};
+use formora_core::scene::{RenderQuality, RenderSettings, check_new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -114,6 +119,95 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         .without_project()
         .example(json!({
             "file": file, "expected_project_sha256": hash, "output": "imported"
+        })),
+        Operation::edit(
+            "material.create",
+            "Create a layered PBR material with a default constant node graph",
+            material_create,
+        )
+        .example(json!({"id": "paint", "model": "layered"})),
+        Operation::edit(
+            "material.set_graph",
+            "Validate and replace the JSON node graph of a material",
+            material_set_graph,
+        )
+        .example_after(
+            [("material.create", json!({"id": "paint", "model": "layered"}))],
+            json!({
+                "id": "paint",
+                "nodes": {
+                    "base": {"type": "constant", "params": {"value": [0.2, 0.5, 0.8]}},
+                    "rough": {"type": "constant", "params": {"value": 0.4}}
+                },
+                "outputs": {"base_color": "base", "roughness": "rough"}
+            }),
+        ),
+        Operation::edit(
+            "material.instance",
+            "Create a material instance that overrides declared parameters of a parent material",
+            material_instance,
+        )
+        .example_after(
+            [
+                ("material.create", json!({"id": "paint", "model": "layered"})),
+                (
+                    "material.set_graph",
+                    json!({
+                        "id": "paint",
+                        "nodes": {
+                            "tint": {"type": "param", "params": {"name": "tint", "default": [0.2, 0.4, 0.8]}}
+                        },
+                        "outputs": {"base_color": "tint"}
+                    }),
+                ),
+            ],
+            json!({"id": "paint_red", "parent": "paint", "params": {"tint": [0.8, 0.05, 0.05]}}),
+        ),
+        Operation::query(
+            "material.compile",
+            "Compile a material graph or instance into deterministic WGSL and node stats",
+            material_compile,
+        )
+        .example_after(
+            [("material.create", json!({"id": "paint", "model": "layered"}))],
+            json!({"id": "paint"}),
+        ),
+        Operation::query(
+            "material.evaluate",
+            "Evaluate all layered PBR output channels of a material on the CPU at a UV point",
+            material_evaluate,
+        )
+        .example_after(
+            [("material.create", json!({"id": "paint", "model": "layered"}))],
+            json!({"id": "paint", "uv": [0.5, 0.5]}),
+        ),
+        Operation::edit(
+            "light.add",
+            "Add a physical light (directional, point, spot, or area) to the scene",
+            light_add,
+        )
+        .example(json!({
+            "id": "key", "type": "spot", "power": 100.0, "spot_angle_degrees": 45.0
+        })),
+        Operation::edit(
+            "light.set",
+            "Update parameters of an existing physical light",
+            light_set,
+        )
+        .example_after(
+            [(
+                "light.add",
+                json!({"id": "key", "type": "point", "power": 100.0}),
+            )],
+            json!({"id": "key", "power": 200.0}),
+        ),
+        Operation::edit(
+            "environment.set",
+            "Set the scene environment to an HDRI texture or solid linear color",
+            environment_set,
+        )
+        .example(json!({
+            "color": [1.0, 1.0, 1.0], "rotation_degrees": 90.0, "strength": 1.0
         })),
     ] {
         registry.add(operation)?;
@@ -1161,6 +1255,802 @@ fn material_import(_: &mut ExternalContext, input: Import) -> Result<Success> {
 
 fn diff_images(_: &mut QueryContext, input: DiffImages) -> Result<ImageDiff> {
     image_diff::compare_pngs(&input.a, &input.b, input.tolerance)
+}
+
+// ---- material node graphs ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialCreateInput {
+    /// New material ID: 1 to 128 of A-Z a-z 0-9 _ -
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Shading model (`layered`).
+    #[serde(default)]
+    model: MaterialModel,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialTargetOutput {
+    id: String,
+    model: MaterialModel,
+}
+
+fn material_create(
+    cx: &mut EditContext,
+    input: MaterialCreateInput,
+) -> Result<MaterialTargetOutput> {
+    check_new_id("/id", &input.id)?;
+    let scene = cx.scene();
+    if scene.materials.contains_key(&input.id) || scene.material_graphs.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::MaterialExists,
+            "/id",
+            format!("material \"{}\" already exists", input.id),
+        ));
+    }
+    let graph = default_layered_graph();
+    let def = MaterialDef::Graph {
+        model: input.model,
+        graph: graph.clone(),
+    };
+    let mut temp_graphs = BTreeMap::new();
+    temp_graphs.insert(input.id.clone(), def.clone());
+    let resolved = resolve_material(&BTreeMap::new(), &temp_graphs, &input.id)?;
+    let summary = legacy_summary(&resolved);
+    let scene = cx.scene_mut();
+    scene.materials.insert(input.id.clone(), summary);
+    scene.material_graphs.insert(input.id.clone(), def);
+    Ok(MaterialTargetOutput {
+        id: input.id,
+        model: input.model,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialSetGraphInput {
+    /// Existing material ID whose graph will be replaced.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Node definitions keyed by node ID (maximum 256 nodes).
+    #[serde(default)]
+    nodes: BTreeMap<String, GraphNode>,
+    /// Output channel connections for layered PBR.
+    #[serde(default)]
+    outputs: MaterialOutputs,
+    /// Reusable function subgraphs callable via `call` nodes (maximum call depth 8).
+    #[serde(default)]
+    functions: BTreeMap<String, GraphFunction>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialSetGraphOutput {
+    id: String,
+    node_count: usize,
+    function_count: usize,
+    parameter_count: usize,
+}
+
+fn material_set_graph(
+    cx: &mut EditContext,
+    input: MaterialSetGraphInput,
+) -> Result<MaterialSetGraphOutput> {
+    let scene = cx.scene();
+    if !scene.materials.contains_key(&input.id) && !scene.material_graphs.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::MaterialNotFound,
+            "/id",
+            format!("material \"{}\" does not exist", input.id),
+        )
+        .hint("create it with material.create or material.set"));
+    }
+    let model = match scene.material_graphs.get(&input.id) {
+        Some(MaterialDef::Graph { model, .. }) => *model,
+        _ => MaterialModel::Layered,
+    };
+    let graph = MaterialGraph {
+        nodes: input.nodes,
+        outputs: input.outputs,
+        functions: input.functions,
+    };
+    let validated = validate_graph(&graph)?;
+    let node_count = graph.nodes.len()
+        + graph
+            .functions
+            .values()
+            .map(|f| f.nodes.len())
+            .sum::<usize>();
+    let function_count = graph.functions.len();
+    let parameter_count = validated.parameters.len();
+    let def = MaterialDef::Graph { model, graph };
+    let mut trial_graphs = scene.material_graphs.clone();
+    trial_graphs.insert(input.id.clone(), def.clone());
+    let resolved = resolve_material(&scene.materials, &trial_graphs, &input.id)?;
+    let summary = legacy_summary(&resolved);
+    let mut updated_summaries = vec![(input.id.clone(), summary)];
+    // Trial-resolve every instance before mutating the scene so breaking a child returns
+    // `material.unknown_parameter` / `material.type_mismatch` instead of `scene.invalid`.
+    for (other_id, other_def) in &trial_graphs {
+        if other_id != &input.id && matches!(other_def, MaterialDef::Instance { .. }) {
+            let child_resolved = resolve_material(&scene.materials, &trial_graphs, other_id)?;
+            updated_summaries.push((other_id.clone(), legacy_summary(&child_resolved)));
+        }
+    }
+    let scene = cx.scene_mut();
+    for (mat_id, mat_summary) in updated_summaries {
+        scene.materials.insert(mat_id, mat_summary);
+    }
+    scene.material_graphs.insert(input.id.clone(), def);
+    Ok(MaterialSetGraphOutput {
+        id: input.id,
+        node_count,
+        function_count,
+        parameter_count,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialInstanceInput {
+    /// New material instance ID: 1 to 128 of A-Z a-z 0-9 _ -
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Parent material ID (graph, instance, or legacy material).
+    #[schemars(length(min = 1, max = 128))]
+    parent: String,
+    /// Parameter overrides keyed by parameter name declared in the parent graph.
+    #[serde(default)]
+    params: BTreeMap<String, ParamValue>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialInstanceOutput {
+    id: String,
+    parent: String,
+    overridden: Vec<String>,
+}
+
+fn material_instance(
+    cx: &mut EditContext,
+    input: MaterialInstanceInput,
+) -> Result<MaterialInstanceOutput> {
+    check_new_id("/id", &input.id)?;
+    let scene = cx.scene();
+    if scene.materials.contains_key(&input.id) || scene.material_graphs.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::MaterialExists,
+            "/id",
+            format!("material \"{}\" already exists", input.id),
+        ));
+    }
+    if !scene.materials.contains_key(&input.parent)
+        && !scene.material_graphs.contains_key(&input.parent)
+    {
+        return Err(Error::new(
+            Code::MaterialNotFound,
+            "/parent",
+            format!("parent material \"{}\" does not exist", input.parent),
+        ));
+    }
+    let def = MaterialDef::Instance {
+        parent: input.parent.clone(),
+        params: input.params.clone(),
+    };
+    let mut trial_graphs = scene.material_graphs.clone();
+    trial_graphs.insert(input.id.clone(), def.clone());
+    let resolved = resolve_material(&scene.materials, &trial_graphs, &input.id)?;
+    let summary = legacy_summary(&resolved);
+    let overridden: Vec<String> = input.params.keys().cloned().collect();
+    let scene = cx.scene_mut();
+    scene.materials.insert(input.id.clone(), summary);
+    scene.material_graphs.insert(input.id.clone(), def);
+    Ok(MaterialInstanceOutput {
+        id: input.id,
+        parent: input.parent,
+        overridden,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialCompileInput {
+    /// Material ID to compile.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+}
+
+fn material_compile(
+    cx: &mut QueryContext,
+    input: MaterialCompileInput,
+) -> Result<CompiledMaterial> {
+    let scene = cx.scene()?;
+    material_graph::compile_material(&scene.materials, &scene.material_graphs, &input.id)
+}
+
+fn default_eval_normal() -> [f64; 3] {
+    [0.0, 0.0, 1.0]
+}
+
+fn default_eval_vcol() -> [f64; 4] {
+    [1.0, 1.0, 1.0, 1.0]
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialEvaluateInput {
+    /// Material ID to evaluate.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Texture coordinates `[u, v]`.
+    #[serde(default)]
+    uv: [f64; 2],
+    /// World-space surface position in metres (Z up).
+    #[serde(default)]
+    position: [f64; 3],
+    /// Surface normal vector (Z up).
+    #[serde(default = "default_eval_normal")]
+    normal: [f64; 3],
+    /// Linear RGBA vertex color.
+    #[serde(default = "default_eval_vcol")]
+    vertex_color: [f64; 4],
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialEvaluateOutput {
+    id: String,
+    base_color: [f64; 3],
+    metallic: f64,
+    roughness: f64,
+    ior: f64,
+    normal: [f64; 3],
+    emission: [f64; 3],
+    opacity: f64,
+    coat: f64,
+    coat_roughness: f64,
+    sheen: f64,
+    transmission: f64,
+}
+
+fn material_evaluate(
+    cx: &mut QueryContext,
+    input: MaterialEvaluateInput,
+) -> Result<MaterialEvaluateOutput> {
+    let scene = cx.scene()?;
+    let ctx = EvalContext {
+        uv: input.uv,
+        position: input.position,
+        normal: input.normal,
+        vertex_color: input.vertex_color,
+    };
+    let ev = material_graph::evaluate_material(
+        &scene.materials,
+        &scene.material_graphs,
+        &input.id,
+        &ctx,
+    )?;
+    Ok(MaterialEvaluateOutput {
+        id: input.id,
+        base_color: ev.base_color,
+        metallic: ev.metallic,
+        roughness: ev.roughness,
+        ior: ev.ior,
+        normal: ev.normal,
+        emission: ev.emission,
+        opacity: ev.opacity,
+        coat: ev.coat,
+        coat_roughness: ev.coat_roughness,
+        sheen: ev.sheen,
+        transmission: ev.transmission,
+    })
+}
+
+// ---- physical lights & environment (#150) ----
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum LightTypeParam {
+    Directional,
+    Point,
+    Spot,
+    Area,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct LightAddInput {
+    /// Unique light ID (1 to 128 of A-Z a-z 0-9 _ -).
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Light type: directional, point, spot, or area.
+    #[serde(rename = "type")]
+    light_type: LightTypeParam,
+    /// Linear RGB color tint (each component >= 0). Defaults to [1, 1, 1].
+    color: Option<[f64; 3]>,
+    /// World-space position in metres (Z up; unused for directional).
+    position: Option<[f64; 3]>,
+    /// Travel direction vector for directional, spot, or area lights.
+    direction: Option<[f64; 3]>,
+    /// Surface irradiance at normal incidence in W/m^2 (directional only).
+    irradiance: Option<f64>,
+    /// Total radiant power in watts (point, spot, area).
+    power: Option<f64>,
+    /// Optional smooth cutoff distance in metres (> 0).
+    range: Option<f64>,
+    /// Full outer cone angle in degrees (spot only, 1..=179).
+    spot_angle_degrees: Option<f64>,
+    /// Optional full inner cone angle in degrees (spot only, 0..=spot_angle_degrees).
+    inner_angle_degrees: Option<f64>,
+    /// Area emitter shape (area only: rect or disk).
+    shape: Option<formora_core::lighting::AreaShape>,
+    /// Width (rect) or diameter (disk) in metres (area only, > 0).
+    width: Option<f64>,
+    /// Height (rect) in metres (area only, > 0).
+    height: Option<f64>,
+    /// Whether this light casts shadows (default true, max 16 per scene).
+    cast_shadows: Option<bool>,
+    /// Slope-scaled depth bias (default 0.002).
+    shadow_bias: Option<f64>,
+    /// Normal offset bias in metres (default 0.015).
+    normal_bias: Option<f64>,
+    /// PCF/PCSS filter radius in texels (default 1.5).
+    shadow_softness: Option<f64>,
+    /// Enable variable-penumbra soft shadows (PCSS-like).
+    soft_shadows: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct LightSetInput {
+    /// Existing light ID to update.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Optional new light type (`directional`, `point`, `spot`, or `area`).
+    #[serde(rename = "type")]
+    light_type: Option<LightTypeParam>,
+    /// Linear RGB color tint (each component >= 0).
+    color: Option<[f64; 3]>,
+    /// World-space position in metres (Z up; unused for directional).
+    position: Option<[f64; 3]>,
+    /// Travel direction vector for directional, spot, or area lights.
+    direction: Option<[f64; 3]>,
+    /// Surface irradiance at normal incidence in W/m^2 (directional only).
+    irradiance: Option<f64>,
+    /// Total radiant power in watts (point, spot, area).
+    power: Option<f64>,
+    /// Optional smooth cutoff distance in metres (> 0).
+    range: Option<f64>,
+    /// Full outer cone angle in degrees (spot only, 1..=179).
+    spot_angle_degrees: Option<f64>,
+    /// Optional full inner cone angle in degrees (spot only, 0..=spot_angle_degrees).
+    inner_angle_degrees: Option<f64>,
+    /// Area emitter shape (area only: rect or disk).
+    shape: Option<formora_core::lighting::AreaShape>,
+    /// Width (rect) or diameter (disk) in metres (area only, > 0).
+    width: Option<f64>,
+    /// Height (rect) in metres (area only, > 0).
+    height: Option<f64>,
+    /// Whether this light casts shadows (max 16 shadow-casting lights per scene).
+    cast_shadows: Option<bool>,
+    /// Slope-scaled depth bias (>= 0).
+    shadow_bias: Option<f64>,
+    /// Normal offset bias in metres (>= 0).
+    normal_bias: Option<f64>,
+    /// PCF/PCSS filter radius in texels (>= 0).
+    shadow_softness: Option<f64>,
+    /// Enable variable-penumbra soft shadows (PCSS-like).
+    soft_shadows: Option<bool>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct LightOutput {
+    id: String,
+    light: formora_core::lighting::LightDef,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct EnvironmentSetInput {
+    /// Image asset ID in the project for HDRI equirectangular lighting.
+    texture: Option<String>,
+    /// Solid linear RGB radiance color.
+    color: Option<[f64; 3]>,
+    /// Azimuthal rotation around +Z in degrees.
+    rotation_degrees: Option<f64>,
+    /// Linear radiance multiplier (>= 0).
+    strength: Option<f64>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct EnvironmentOutput {
+    environment: formora_core::lighting::EnvironmentDef,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_light_type_fields(
+    light_type: LightTypeParam,
+    direction: bool,
+    irradiance: bool,
+    power: bool,
+    range: bool,
+    spot_angle_degrees: bool,
+    inner_angle_degrees: bool,
+    shape: bool,
+    width: bool,
+    height: bool,
+) -> Result<()> {
+    let bad = |field: &str, expected: &str| {
+        Err(Error::new(
+            Code::LightInvalidValue,
+            format!("/{field}"),
+            format!("field \"{field}\" is only valid for {expected} lights"),
+        ))
+    };
+    match light_type {
+        LightTypeParam::Directional => {
+            if power {
+                return bad("power", "point, spot, or area");
+            }
+            if range {
+                return bad("range", "point, spot, or area");
+            }
+            if spot_angle_degrees {
+                return bad("spot_angle_degrees", "spot");
+            }
+            if inner_angle_degrees {
+                return bad("inner_angle_degrees", "spot");
+            }
+            if shape {
+                return bad("shape", "area");
+            }
+            if width {
+                return bad("width", "area");
+            }
+            if height {
+                return bad("height", "area");
+            }
+        }
+        LightTypeParam::Point => {
+            if direction {
+                return bad("direction", "directional, spot, or area");
+            }
+            if irradiance {
+                return bad("irradiance", "directional");
+            }
+            if spot_angle_degrees {
+                return bad("spot_angle_degrees", "spot");
+            }
+            if inner_angle_degrees {
+                return bad("inner_angle_degrees", "spot");
+            }
+            if shape {
+                return bad("shape", "area");
+            }
+            if width {
+                return bad("width", "area");
+            }
+            if height {
+                return bad("height", "area");
+            }
+        }
+        LightTypeParam::Spot => {
+            if irradiance {
+                return bad("irradiance", "directional");
+            }
+            if shape {
+                return bad("shape", "area");
+            }
+            if width {
+                return bad("width", "area");
+            }
+            if height {
+                return bad("height", "area");
+            }
+        }
+        LightTypeParam::Area => {
+            if irradiance {
+                return bad("irradiance", "directional");
+            }
+            if spot_angle_degrees {
+                return bad("spot_angle_degrees", "spot");
+            }
+            if inner_angle_degrees {
+                return bad("inner_angle_degrees", "spot");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn light_add(cx: &mut EditContext, input: LightAddInput) -> Result<LightOutput> {
+    use formora_core::lighting::{
+        AreaShape, LightDef, LightKind, MAX_LIGHTS, MAX_SHADOW_LIGHTS, validate_light,
+    };
+    check_new_id("/id", &input.id)?;
+    check_light_type_fields(
+        input.light_type,
+        input.direction.is_some(),
+        input.irradiance.is_some(),
+        input.power.is_some(),
+        input.range.is_some(),
+        input.spot_angle_degrees.is_some(),
+        input.inner_angle_degrees.is_some(),
+        input.shape.is_some(),
+        input.width.is_some(),
+        input.height.is_some(),
+    )?;
+    let scene = cx.scene();
+    if scene.lights.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/id",
+            format!("light \"{}\" already exists", input.id),
+        )
+        .hint("use light.set to modify an existing light"));
+    }
+    if scene.lights.len() >= MAX_LIGHTS {
+        return Err(Error::new(
+            Code::LightLimitExceeded,
+            "/id",
+            format!("scene already has {MAX_LIGHTS} lights (maximum {MAX_LIGHTS})"),
+        )
+        .hint("remove an existing light before adding another"));
+    }
+    let cast_shadows = input.cast_shadows.unwrap_or(true);
+    let shadow_count = scene.lights.values().filter(|l| l.cast_shadows).count();
+    if cast_shadows && shadow_count >= MAX_SHADOW_LIGHTS {
+        return Err(Error::new(
+            Code::LightLimitExceeded,
+            "/cast_shadows",
+            format!("scene already has {MAX_SHADOW_LIGHTS} shadow-casting lights (maximum {MAX_SHADOW_LIGHTS})"),
+        )
+        .hint("set cast_shadows to false on this or another light"));
+    }
+
+    let kind = match input.light_type {
+        LightTypeParam::Directional => LightKind::Directional {
+            irradiance: input.irradiance.unwrap_or(1.0),
+            direction: input.direction.unwrap_or([0.0, 0.0, -1.0]),
+        },
+        LightTypeParam::Point => LightKind::Point {
+            power: input.power.unwrap_or(100.0),
+            range: input.range,
+        },
+        LightTypeParam::Spot => LightKind::Spot {
+            power: input.power.unwrap_or(100.0),
+            direction: input.direction.unwrap_or([0.0, 0.0, -1.0]),
+            spot_angle_degrees: input.spot_angle_degrees.unwrap_or(45.0),
+            inner_angle_degrees: input.inner_angle_degrees,
+            range: input.range,
+        },
+        LightTypeParam::Area => LightKind::Area {
+            power: input.power.unwrap_or(100.0),
+            direction: input.direction.unwrap_or([0.0, 0.0, -1.0]),
+            shape: input.shape.unwrap_or(AreaShape::Rect),
+            width: input.width.unwrap_or(1.0),
+            height: input.height.unwrap_or(1.0),
+            range: input.range,
+        },
+    };
+    let light = LightDef {
+        kind,
+        color: input.color.unwrap_or([1.0, 1.0, 1.0]),
+        position: input.position.unwrap_or([0.0, 0.0, 0.0]),
+        cast_shadows,
+        shadow_bias: input.shadow_bias.unwrap_or(0.002),
+        normal_bias: input.normal_bias.unwrap_or(0.015),
+        shadow_softness: input.shadow_softness.unwrap_or(1.5),
+        soft_shadows: input.soft_shadows.unwrap_or(false),
+    };
+    validate_light(&light)?;
+    cx.scene_mut()
+        .lights
+        .insert(input.id.clone(), light.clone());
+    Ok(LightOutput {
+        id: input.id,
+        light,
+    })
+}
+
+fn light_set(cx: &mut EditContext, input: LightSetInput) -> Result<LightOutput> {
+    use formora_core::lighting::{AreaShape, LightKind, MAX_SHADOW_LIGHTS, validate_light};
+    let scene = cx.scene();
+    let Some(existing) = scene.lights.get(&input.id) else {
+        return Err(Error::new(
+            Code::LightNotFound,
+            "/id",
+            format!("no light \"{}\" exists", input.id),
+        )
+        .hint("add it first with light.add"));
+    };
+    let mut updated = existing.clone();
+    if let Some(c) = input.color {
+        updated.color = c;
+    }
+    if let Some(p) = input.position {
+        updated.position = p;
+    }
+    if let Some(cs) = input.cast_shadows {
+        if cs && !existing.cast_shadows {
+            let shadow_count = scene.lights.values().filter(|l| l.cast_shadows).count();
+            if shadow_count >= MAX_SHADOW_LIGHTS {
+                return Err(Error::new(
+                    Code::LightLimitExceeded,
+                    "/cast_shadows",
+                    format!("scene already has {MAX_SHADOW_LIGHTS} shadow-casting lights"),
+                ));
+            }
+        }
+        updated.cast_shadows = cs;
+    }
+    if let Some(b) = input.shadow_bias {
+        updated.shadow_bias = b;
+    }
+    if let Some(b) = input.normal_bias {
+        updated.normal_bias = b;
+    }
+    if let Some(s) = input.shadow_softness {
+        updated.shadow_softness = s;
+    }
+    if let Some(s) = input.soft_shadows {
+        updated.soft_shadows = s;
+    }
+    let effective_type = input.light_type.unwrap_or(match &existing.kind {
+        LightKind::Directional { .. } => LightTypeParam::Directional,
+        LightKind::Point { .. } => LightTypeParam::Point,
+        LightKind::Spot { .. } => LightTypeParam::Spot,
+        LightKind::Area { .. } => LightTypeParam::Area,
+    });
+    check_light_type_fields(
+        effective_type,
+        input.direction.is_some(),
+        input.irradiance.is_some(),
+        input.power.is_some(),
+        input.range.is_some(),
+        input.spot_angle_degrees.is_some(),
+        input.inner_angle_degrees.is_some(),
+        input.shape.is_some(),
+        input.width.is_some(),
+        input.height.is_some(),
+    )?;
+    if let Some(target_type) = input.light_type {
+        updated.kind = match target_type {
+            LightTypeParam::Directional => LightKind::Directional {
+                irradiance: input.irradiance.unwrap_or(1.0),
+                direction: input.direction.unwrap_or([0.0, 0.0, -1.0]),
+            },
+            LightTypeParam::Point => LightKind::Point {
+                power: input.power.unwrap_or(100.0),
+                range: input.range,
+            },
+            LightTypeParam::Spot => LightKind::Spot {
+                power: input.power.unwrap_or(100.0),
+                direction: input.direction.unwrap_or([0.0, 0.0, -1.0]),
+                spot_angle_degrees: input.spot_angle_degrees.unwrap_or(45.0),
+                inner_angle_degrees: input.inner_angle_degrees,
+                range: input.range,
+            },
+            LightTypeParam::Area => LightKind::Area {
+                power: input.power.unwrap_or(100.0),
+                direction: input.direction.unwrap_or([0.0, 0.0, -1.0]),
+                shape: input.shape.unwrap_or(AreaShape::Rect),
+                width: input.width.unwrap_or(1.0),
+                height: input.height.unwrap_or(1.0),
+                range: input.range,
+            },
+        };
+    } else {
+        match &mut updated.kind {
+            LightKind::Directional {
+                irradiance,
+                direction,
+            } => {
+                if let Some(v) = input.irradiance {
+                    *irradiance = v;
+                }
+                if let Some(v) = input.direction {
+                    *direction = v;
+                }
+            }
+            LightKind::Point { power, range } => {
+                if let Some(v) = input.power {
+                    *power = v;
+                }
+                if let Some(v) = input.range {
+                    *range = Some(v);
+                }
+            }
+            LightKind::Spot {
+                power,
+                direction,
+                spot_angle_degrees,
+                inner_angle_degrees,
+                range,
+            } => {
+                if let Some(v) = input.power {
+                    *power = v;
+                }
+                if let Some(v) = input.direction {
+                    *direction = v;
+                }
+                if let Some(v) = input.spot_angle_degrees {
+                    *spot_angle_degrees = v;
+                }
+                if let Some(v) = input.inner_angle_degrees {
+                    *inner_angle_degrees = Some(v);
+                }
+                if let Some(v) = input.range {
+                    *range = Some(v);
+                }
+            }
+            LightKind::Area {
+                power,
+                direction,
+                shape,
+                width,
+                height,
+                range,
+            } => {
+                if let Some(v) = input.power {
+                    *power = v;
+                }
+                if let Some(v) = input.direction {
+                    *direction = v;
+                }
+                if let Some(v) = input.shape {
+                    *shape = v;
+                }
+                if let Some(v) = input.width {
+                    *width = v;
+                }
+                if let Some(v) = input.height {
+                    *height = v;
+                }
+                if let Some(v) = input.range {
+                    *range = Some(v);
+                }
+            }
+        }
+    }
+    validate_light(&updated)?;
+    cx.scene_mut()
+        .lights
+        .insert(input.id.clone(), updated.clone());
+    Ok(LightOutput {
+        id: input.id,
+        light: updated,
+    })
+}
+
+fn environment_set(cx: &mut EditContext, input: EnvironmentSetInput) -> Result<EnvironmentOutput> {
+    use formora_core::lighting::{EnvironmentDef, validate_environment};
+    if input.texture.is_none() && input.color.is_none() {
+        return Err(Error::new(
+            Code::LightInvalidValue,
+            "",
+            "environment.set requires either \"texture\" or \"color\"",
+        )
+        .hint("pass --color R,G,B or --texture <image_id>"));
+    }
+    if let Some(tex) = &input.texture {
+        if !cx.scene().images.contains_key(tex) {
+            return Err(Error::new(
+                Code::InputInvalid,
+                "/texture",
+                format!("no image asset \"{tex}\" exists in the project"),
+            )
+            .hint("create or import the image asset first, or pass --color"));
+        }
+    }
+    let env = EnvironmentDef {
+        texture: input.texture,
+        color: input.color,
+        rotation_degrees: input.rotation_degrees.unwrap_or(0.0),
+        strength: input.strength.unwrap_or(1.0),
+    };
+    validate_environment(&env)?;
+    cx.scene_mut().environment = Some(env.clone());
+    Ok(EnvironmentOutput { environment: env })
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@ use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::json::pointer;
+use crate::material_graph::MaterialDef;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::motion::{RigData, SkinBinding};
 use crate::operation;
@@ -390,6 +391,23 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub terrains: BTreeMap<String, TerrainData>,
+    /// Authored material node graphs and parameter instances keyed by material ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub material_graphs: BTreeMap<String, MaterialDef>,
+    /// Physical light definitions keyed by light ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub lights: BTreeMap<String, crate::lighting::LightDef>,
+    /// Optional HDRI or solid-color environment lighting settings. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<crate::lighting::EnvironmentDef>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -476,6 +494,9 @@ impl Default for Scene {
             ragdolls: BTreeMap::new(),
             constraints: BTreeMap::new(),
             terrains: BTreeMap::new(),
+            material_graphs: BTreeMap::new(),
+            lights: BTreeMap::new(),
+            environment: None,
         }
     }
 }
@@ -801,6 +822,8 @@ impl Scene {
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
         crate::terrain::validate(self)?;
+        crate::material_graph::validate_scene(self)?;
+        crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
         crate::anim::validate(self)
     }
 
@@ -1058,8 +1081,12 @@ impl Command {
             Self::SetMaterial { id, material } => {
                 if let Some(u) = undo.as_deref_mut() {
                     u.record_material(scene, id);
+                    if scene.material_graphs.contains_key(id) {
+                        u.record_material_graph(scene, id);
+                    }
                 }
                 scene.materials.insert(id.clone(), material.clone());
+                scene.material_graphs.remove(id);
             }
             Self::SetActiveCamera { id } => {
                 if let Some(u) = undo.as_deref_mut() {

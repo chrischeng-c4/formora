@@ -25,8 +25,39 @@ struct VertexOut {
     @location(6) surface: vec2<f32>,
 };
 
+const PI: f32 = 3.141592653589793;
+
 fn unit3(v: vec3<f32>) -> vec3<f32> {
     return v * inverseSqrt(max(dot(v, v), 1e-12));
+}
+
+fn range_window(dist: f32, range: f32) -> f32 {
+    if (range <= 0.0) {
+        return 1.0;
+    }
+    if (dist >= range) {
+        return 0.0;
+    }
+    let r = dist / range;
+    let r2 = r * r;
+    let w = clamp(1.0 - r2 * r2, 0.0, 1.0);
+    return w * w;
+}
+
+fn eval_lambert_directional(albedo: vec3<f32>, n: vec3<f32>, travel_dir: vec3<f32>, color: vec3<f32>, irradiance: f32, shadow: f32) -> vec3<f32> {
+    let ndl = max(dot(n, -unit3(travel_dir)), 0.0);
+    return (albedo / PI) * color * (irradiance * ndl * shadow);
+}
+
+fn eval_lambert_point(albedo: vec3<f32>, pos: vec3<f32>, n: vec3<f32>, light_pos: vec3<f32>, color: vec3<f32>, power: f32, range: f32, shadow: f32) -> vec3<f32> {
+    let to_l = light_pos - pos;
+    let dist_sq = max(dot(to_l, to_l), 1e-12);
+    let dist = sqrt(dist_sq);
+    let l_dir = to_l / dist;
+    let ndl = max(dot(n, l_dir), 0.0);
+    let intensity = power / (4.0 * PI);
+    let atten = intensity * range_window(dist, range) / dist_sq;
+    return (albedo / PI) * color * (atten * ndl * shadow);
 }
 
 fn shade_lit(

@@ -15,6 +15,8 @@ pub mod game;
 pub mod image;
 mod instances;
 pub mod json;
+pub mod lighting;
+pub mod material_graph;
 pub mod mesh;
 pub mod motion;
 pub mod operation;

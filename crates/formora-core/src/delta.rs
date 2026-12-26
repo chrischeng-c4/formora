@@ -6,6 +6,7 @@ use crate::anim::{Action, Driver};
 use crate::constraints::Constraint;
 use crate::game::GameData;
 use crate::image::ImageAsset;
+use crate::material_graph::MaterialDef;
 use crate::mesh::MeshHandle;
 use crate::motion::{RigData, SkinBinding};
 use crate::physics::{
@@ -51,6 +52,9 @@ pub(crate) struct SceneDelta {
     pub ragdolls: BTreeSet<String>,
     pub constraints: BTreeSet<String>,
     pub terrains: BTreeSet<String>,
+    pub material_graphs: BTreeSet<String>,
+    pub lights: BTreeSet<String>,
+    pub environment: bool,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -137,6 +141,9 @@ pub(crate) struct SceneUndo {
     pub ragdolls: BTreeMap<String, Option<RagdollData>>,
     pub constraints: BTreeMap<String, Option<Constraint>>,
     pub terrains: BTreeMap<String, Option<TerrainData>>,
+    pub material_graphs: BTreeMap<String, Option<MaterialDef>>,
+    pub lights: BTreeMap<String, Option<crate::lighting::LightDef>>,
+    pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -163,6 +170,8 @@ pub(crate) struct SceneUndo {
     pub was_empty_ragdolls: Option<bool>,
     pub was_empty_constraints: Option<bool>,
     pub was_empty_terrains: Option<bool>,
+    pub was_empty_material_graphs: Option<bool>,
+    pub was_empty_lights: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -214,6 +223,12 @@ impl SceneUndo {
         }
         self.delta.touch_material(id);
         self.step_delta.touch_material(id);
+    }
+
+    pub fn record_material_graph(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(self, scene, material_graphs, was_empty_material_graphs, id);
+        self.delta.material_graphs.insert(id.to_owned());
+        self.step_delta.material_graphs.insert(id.to_owned());
     }
 
     pub fn record_mesh_asset(&mut self, scene: &Scene, id: &str) {
@@ -390,6 +405,11 @@ impl SceneUndo {
         restore_map(&mut scene.ragdolls, &self.ragdolls);
         restore_map(&mut scene.constraints, &self.constraints);
         restore_map(&mut scene.terrains, &self.terrains);
+        restore_map(&mut scene.material_graphs, &self.material_graphs);
+        restore_map(&mut scene.lights, &self.lights);
+        if let Some(env) = &self.environment {
+            scene.environment = env.clone();
+        }
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -521,6 +541,17 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if !delta.terrains.is_empty() {
         crate::terrain::validate(scene)?;
+    }
+    if !delta.material_graphs.is_empty() || !delta.materials_removed.is_empty() {
+        crate::material_graph::validate_scene(scene)?;
+    }
+    if !delta.lights.is_empty() {
+        crate::lighting::validate_lights(&scene.lights).map_err(|e| SceneError(e.message))?;
+    }
+    if delta.environment {
+        if let Some(env) = &scene.environment {
+            crate::lighting::validate_environment(env).map_err(|e| SceneError(e.message))?;
+        }
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1011,6 +1042,37 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         undo.was_empty_drivers,
         to_sorted_value
     );
+    diff_map!(
+        "material_graphs",
+        material_graphs,
+        true,
+        undo.was_empty_material_graphs,
+        to_sorted_value
+    );
+    diff_map!(
+        "lights",
+        lights,
+        true,
+        undo.was_empty_lights,
+        to_sorted_value
+    );
+    if let Some(ref old_env) = undo.environment {
+        let old_val = old_env.as_ref().map(to_sorted_value);
+        let new_val = after.environment.as_ref().map(to_sorted_value);
+        let dummy_before = old_val
+            .map(|r| json!({ "environment": r }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|r| json!({ "environment": r }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("environment") {
+            changes.insert("environment".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("environment");
+        }
+    }
     diff_map!("entities", entities, false, None::<bool>, to_sorted_value);
     if let Some(ref old_game) = undo.game {
         let old_val = (!old_game.is_empty()).then(|| to_sorted_value(old_game));
