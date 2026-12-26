@@ -365,6 +365,9 @@ pub fn decompose(matrix: DMat4, like: DVec3) -> (DVec3, DQuat, DVec3) {
 
 /// Every entity ID, parents before their children.
 pub(crate) fn parents_first(entities: &BTreeMap<String, Entity>) -> Result<Vec<&str>> {
+    if entities.values().all(|e| e.parent.is_none()) {
+        return Ok(entities.keys().map(String::as_str).collect());
+    }
     let mut depths: BTreeMap<&str, usize> = BTreeMap::new();
     let mut order = Vec::with_capacity(entities.len());
     for (id, entity) in entities {
@@ -426,6 +429,10 @@ fn parent_inverse(scene: &Scene, id: &str) -> Result<Option<DMat4>> {
                 "parent_inverse of {id} must be four rows of a finite affine matrix"
             ))
         })
+}
+
+pub(crate) fn parent_inverse_check(scene: &Scene, id: &str) -> Result<()> {
+    parent_inverse(scene, id).map(drop)
 }
 
 /// Checks that need no world matrix, for `Scene::validate`.

@@ -171,7 +171,27 @@ pub(crate) fn call_with(
     // A reader can meet a save that removes the old history. It starts again then, and each
     // time a writer has made progress.
     for _ in 0..MAX_READS {
-        let folder = Folder::open(path, writes)?;
+        let mut folder = Folder::open(path, writes)?;
+        if writes && !batch_uses_diff(name, &input) {
+            // Fast path: mutate `folder.scene` in place with zero full clones.
+            // Keep `folder.scene.revision` at the saved revision so `project.info` inside a batch
+            // still reports the on-disk project revision.
+            let mut scene = std::mem::take(&mut folder.scene);
+            folder.scene.revision = scene.revision;
+            let fast = registry.complete_owned(
+                name,
+                input.clone(),
+                &mut scene,
+                &folder.path,
+                Some(&folder),
+                options,
+                true,
+            );
+            folder.scene = scene;
+            if let Some(completed) = fast {
+                return folder.finish(name, completed?, options, limits);
+            }
+        }
         let completed = registry.complete(name, input.clone(), Some(folder.project()), options);
         if !folder.is_replaced() {
             return folder.finish(name, completed?, options, limits);
@@ -182,6 +202,16 @@ pub(crate) fn call_with(
 }
 
 const MAX_READS: usize = 100;
+
+/// Returns true if a `batch.run` input calls an operation that reads the saved `Folder::scene`.
+fn batch_uses_diff(name: &str, input: &Value) -> bool {
+    if name != "batch.run" {
+        return false;
+    }
+    input["operations"]
+        .as_array()
+        .is_some_and(|ops| ops.iter().any(|s| s["operation"] == "diff.revisions"))
+}
 
 /// Every asset that the scene of a call needs and that the project at `folder` lacks.
 fn all_assets(completed: &Completed, folder: Option<&Path>) -> Result<NewAssets> {
@@ -513,7 +543,7 @@ impl Folder {
         options: Options,
         limits: HistoryLimits,
     ) -> Result<Completed> {
-        let (completed, _) = self.save_and_advance(name, completed, options, limits)?;
+        let (completed, _) = self.save_inner(name, completed, options, limits, false)?;
         Ok(completed)
     }
 
@@ -521,14 +551,42 @@ impl Folder {
     pub(crate) fn save_and_advance(
         &self,
         name: &str,
-        mut completed: Completed,
+        completed: Completed,
         options: Options,
         limits: HistoryLimits,
     ) -> Result<(Completed, Option<Self>)> {
-        let Some([before, after]) = completed.documents.take() else {
+        self.save_inner(name, completed, options, limits, true)
+    }
+
+    fn save_inner(
+        &self,
+        name: &str,
+        mut completed: Completed,
+        options: Options,
+        limits: HistoryLimits,
+        build_next: bool,
+    ) -> Result<(Completed, Option<Self>)> {
+        let (document, step_override) = if let Some(inc) = completed.patch.take() {
+            let revision = completed.revision.unwrap_or_default();
+            let document = match document::patch_bytes(&self.document, &inc.patch, revision) {
+                Some(res) => res?,
+                None => {
+                    let after = completed.scene.as_ref().expect("edited call has scene");
+                    document::to_bytes(&document::of(after))?
+                }
+            };
+            let changes = completed.changes.clone().unwrap_or_default();
+            let step = Step::from_patch(revision, name, changes, inc.patch);
+            (document, Some(step))
+        } else if let Some([before, after]) = completed.documents.take() {
+            let document = document::to_bytes(&after)?;
+            let changes = completed.changes.clone().unwrap_or_default();
+            let revision = completed.revision.unwrap_or_default();
+            let step = Step::new(revision, name, changes, &before, &after);
+            (document, Some(step))
+        } else {
             return Ok((completed, None));
         };
-        let document = document::to_bytes(&after)?;
         let new = all_assets(&completed, Some(&self.path))?;
         if options.dry_run {
             completed.scene = None;
@@ -539,9 +597,7 @@ impl Folder {
             Some(history) => (history, None),
             None => {
                 let mut history = History::load(&self.path, self.hash()).unwrap_or_default();
-                let changes = completed.changes.clone().unwrap_or_default();
-                let revision = completed.revision.unwrap_or_default();
-                let step = Step::new(revision, name, changes, &before, &after);
+                let step = step_override.expect("non-travel edit has step");
                 let step = history.push(&step, limits);
                 (history, step)
             }
@@ -559,18 +615,22 @@ impl Folder {
         if !new.is_empty() {
             assets::clean(&self.path);
         }
-        let next = completed.scene.clone().map(|scene| {
-            let cell = OnceLock::new();
-            let _ = cell.set(hash);
-            Self {
-                path: Arc::clone(&self.path),
-                document,
-                hash: cell,
-                scene,
-                is_replaced: AtomicBool::new(false),
-                lock: None,
-            }
-        });
+        let next = if build_next {
+            completed.scene.clone().map(|scene| {
+                let cell = OnceLock::new();
+                let _ = cell.set(hash);
+                Self {
+                    path: Arc::clone(&self.path),
+                    document,
+                    hash: cell,
+                    scene,
+                    is_replaced: AtomicBool::new(false),
+                    lock: None,
+                }
+            })
+        } else {
+            None
+        };
         Ok((completed, next))
     }
 }

@@ -1,0 +1,1842 @@
+//! Incremental dirty tracking, rollback journal, validation, and patch generation.
+//!
+//! When an edit uses tracked `Command` mutations, only touched fields and keys are recorded,
+//! validated, serialized into `changes` and `history::Step`, and spliced into `project.json`.
+use crate::anim::{Action, Driver};
+use crate::game::GameData;
+use crate::mesh::MeshHandle;
+use crate::physics::{PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint};
+use crate::project::history::{self, Change, Key};
+use crate::scene::{
+    Annotation, Collection, Door, Entity, EntityKind, Geometry, Material, NamedSelection,
+    RenderSettings, Result, Scene, SceneError, fail, valid_id,
+};
+use crate::{instances, references, transforms};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Tracks which top-level fields and collection keys were touched by an edit step or call.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct SceneDelta {
+    pub entities: BTreeSet<String>,
+    pub entities_removed: BTreeSet<String>,
+    pub entities_parent_changed: BTreeSet<String>,
+    pub materials: BTreeSet<String>,
+    pub materials_removed: BTreeSet<String>,
+    pub mesh_assets: BTreeSet<String>,
+    pub mesh_assets_removed: BTreeSet<String>,
+    pub mesh_selections: BTreeSet<String>,
+    pub collections: BTreeSet<String>,
+    pub collections_removed: BTreeSet<String>,
+    pub doors: BTreeSet<String>,
+    pub physics_bodies: BTreeSet<String>,
+    pub physics_colliders: BTreeSet<String>,
+    pub physics_joints: BTreeSet<String>,
+    pub physics_fields: BTreeSet<String>,
+    pub actions: BTreeSet<String>,
+    pub drivers: BTreeSet<String>,
+    pub annotations_from: Option<usize>,
+    pub time_seconds: bool,
+    pub active_camera: bool,
+    pub object_context: bool,
+    pub render_settings: bool,
+    pub game: bool,
+    pub full: bool,
+}
+
+impl SceneDelta {
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn touch_entity(&mut self, id: &str) {
+        self.entities.insert(id.to_owned());
+    }
+
+    pub fn touch_entity_parent(&mut self, id: &str) {
+        self.entities.insert(id.to_owned());
+        self.entities_parent_changed.insert(id.to_owned());
+    }
+
+    pub fn remove_entity(&mut self, id: &str) {
+        self.entities.insert(id.to_owned());
+        self.entities_removed.insert(id.to_owned());
+        self.entities_parent_changed.insert(id.to_owned());
+    }
+
+    pub fn touch_material(&mut self, id: &str) {
+        self.materials.insert(id.to_owned());
+    }
+
+    pub fn touch_mesh_asset(&mut self, id: &str) {
+        self.mesh_assets.insert(id.to_owned());
+    }
+
+    pub fn remove_mesh_asset(&mut self, id: &str) {
+        self.mesh_assets.insert(id.to_owned());
+        self.mesh_assets_removed.insert(id.to_owned());
+    }
+
+    pub fn touch_mesh_selection(&mut self, mesh_id: &str) {
+        self.mesh_selections.insert(mesh_id.to_owned());
+    }
+
+    pub fn touch_door(&mut self, id: &str) {
+        self.doors.insert(id.to_owned());
+    }
+
+    pub fn touch_collection(&mut self, id: &str) {
+        self.collections.insert(id.to_owned());
+    }
+
+    pub fn touch_annotation(&mut self, index: usize) {
+        self.annotations_from = Some(self.annotations_from.map_or(index, |prev| prev.min(index)));
+    }
+}
+
+/// Pre-mutation values for every field/key touched since the start of an edit or batch.
+///
+/// The first touch of any key records its original value so rollback restores the exact
+/// starting state and `build_patch` compares original values directly against the final scene.
+#[derive(Debug, Default)]
+pub(crate) struct SceneUndo {
+    pub entities: BTreeMap<String, Option<Entity>>,
+    pub materials: BTreeMap<String, Option<Material>>,
+    pub mesh_assets: BTreeMap<String, Option<MeshHandle>>,
+    pub mesh_selections: BTreeMap<String, Option<BTreeMap<String, NamedSelection>>>,
+    pub collections: BTreeMap<String, Option<Collection>>,
+    pub doors: BTreeMap<String, Option<Door>>,
+    pub physics_bodies: BTreeMap<String, Option<PhysicsBody>>,
+    pub physics_colliders: BTreeMap<String, Option<PhysicsCollider>>,
+    pub physics_joints: BTreeMap<String, Option<PhysicsJoint>>,
+    pub physics_fields: BTreeMap<String, Option<PhysicsField>>,
+    pub actions: BTreeMap<String, Option<Action>>,
+    pub drivers: BTreeMap<String, Option<Driver>>,
+    pub annotations_orig_len: Option<usize>,
+    pub annotations_saved: BTreeMap<usize, Annotation>,
+    pub time_seconds: Option<f64>,
+    pub active_camera: Option<Option<String>>,
+    pub authoring_context: Option<Option<Value>>,
+    pub object_context: Option<Option<Value>>,
+    pub render_settings: Option<Option<RenderSettings>>,
+    pub game: Option<GameData>,
+    pub was_empty_mesh_assets: Option<bool>,
+    pub was_empty_mesh_selections: Option<bool>,
+    pub was_empty_collections: Option<bool>,
+    pub was_empty_physics_bodies: Option<bool>,
+    pub was_empty_physics_colliders: Option<bool>,
+    pub was_empty_physics_joints: Option<bool>,
+    pub was_empty_physics_fields: Option<bool>,
+    pub was_empty_actions: Option<bool>,
+    pub was_empty_drivers: Option<bool>,
+    pub delta: SceneDelta,
+    /// Per-step delta used for incremental validation inside `batch.run`.
+    pub step_delta: SceneDelta,
+    /// Full pre-call snapshot captured lazily only if an edit requests raw `&mut Scene`.
+    pub full_backup: Option<Scene>,
+}
+
+macro_rules! record_map_key {
+    ($undo:expr, $scene:expr, $map:ident, $empty_flag:ident, $id:expr) => {{
+        let key: &str = $id;
+        if let Some(flag) = Some(&mut $undo.$empty_flag) {
+            flag.get_or_insert_with(|| $scene.$map.is_empty());
+        }
+        if !$undo.$map.contains_key(key) {
+            let prev = $scene.$map.get(key).cloned();
+            $undo.$map.insert(key.to_owned(), prev);
+        }
+    }};
+}
+
+impl SceneUndo {
+    pub fn record_entity(&mut self, scene: &Scene, id: &str, parent_changed: bool) {
+        if !self.entities.contains_key(id) {
+            self.entities
+                .insert(id.to_owned(), scene.entities.get(id).cloned());
+        }
+        if parent_changed {
+            self.delta.touch_entity_parent(id);
+            self.step_delta.touch_entity_parent(id);
+        } else {
+            self.delta.touch_entity(id);
+            self.step_delta.touch_entity(id);
+        }
+    }
+
+    pub fn record_entity_removed(&mut self, scene: &Scene, id: &str) {
+        if !self.entities.contains_key(id) {
+            self.entities
+                .insert(id.to_owned(), scene.entities.get(id).cloned());
+        }
+        self.delta.remove_entity(id);
+        self.step_delta.remove_entity(id);
+    }
+
+    pub fn record_material(&mut self, scene: &Scene, id: &str) {
+        if !self.materials.contains_key(id) {
+            self.materials
+                .insert(id.to_owned(), scene.materials.get(id).cloned());
+        }
+        self.delta.touch_material(id);
+        self.step_delta.touch_material(id);
+    }
+
+    pub fn record_mesh_asset(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(self, scene, mesh_assets, was_empty_mesh_assets, id);
+        self.delta.touch_mesh_asset(id);
+        self.step_delta.touch_mesh_asset(id);
+    }
+
+    pub fn record_mesh_asset_removed(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(self, scene, mesh_assets, was_empty_mesh_assets, id);
+        self.delta.remove_mesh_asset(id);
+        self.step_delta.remove_mesh_asset(id);
+    }
+
+    pub fn record_mesh_selection(&mut self, scene: &Scene, mesh_id: &str) {
+        record_map_key!(
+            self,
+            scene,
+            mesh_selections,
+            was_empty_mesh_selections,
+            mesh_id
+        );
+        self.delta.touch_mesh_selection(mesh_id);
+        self.step_delta.touch_mesh_selection(mesh_id);
+    }
+
+    pub fn record_collection(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(self, scene, collections, was_empty_collections, id);
+        self.delta.touch_collection(id);
+        self.step_delta.touch_collection(id);
+    }
+
+    pub fn record_door(&mut self, scene: &Scene, id: &str) {
+        if !self.doors.contains_key(id) {
+            self.doors
+                .insert(id.to_owned(), scene.doors.get(id).cloned());
+        }
+        self.delta.touch_door(id);
+        self.step_delta.touch_door(id);
+    }
+
+    pub fn record_physics_body(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(self, scene, physics_bodies, was_empty_physics_bodies, id);
+        self.delta.physics_bodies.insert(id.to_owned());
+        self.step_delta.physics_bodies.insert(id.to_owned());
+    }
+
+    pub fn record_physics_collider(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(
+            self,
+            scene,
+            physics_colliders,
+            was_empty_physics_colliders,
+            id
+        );
+        self.delta.physics_colliders.insert(id.to_owned());
+        self.step_delta.physics_colliders.insert(id.to_owned());
+    }
+
+    pub fn record_game(&mut self, scene: &Scene) {
+        if self.game.is_none() {
+            self.game = Some(scene.game.clone());
+        }
+        self.delta.game = true;
+        self.step_delta.game = true;
+    }
+
+    pub fn record_object_context(&mut self, scene: &Scene) {
+        if self.object_context.is_none() {
+            self.object_context = Some(scene.object_context.clone());
+        }
+        self.delta.object_context = true;
+        self.step_delta.object_context = true;
+    }
+
+    pub fn record_time_seconds(&mut self, scene: &Scene) {
+        self.time_seconds.get_or_insert(scene.time_seconds);
+        self.delta.time_seconds = true;
+        self.step_delta.time_seconds = true;
+    }
+
+    pub fn record_active_camera(&mut self, scene: &Scene) {
+        if self.active_camera.is_none() {
+            self.active_camera = Some(scene.active_camera.clone());
+        }
+        self.delta.active_camera = true;
+        self.step_delta.active_camera = true;
+    }
+
+    pub fn record_annotation_push(&mut self, scene: &Scene) {
+        let idx = scene.annotations.len();
+        self.annotations_orig_len.get_or_insert(idx);
+        self.delta.touch_annotation(idx);
+        self.step_delta.touch_annotation(idx);
+    }
+
+    /// Captures a full backup of the pre-call scene if an arbitrary `&mut Scene` edit runs.
+    pub fn ensure_full_backup(&mut self, scene: &Scene) {
+        if self.full_backup.is_none() {
+            let mut backup = scene.clone();
+            self.rollback_tracked(&mut backup);
+            self.full_backup = Some(backup);
+        }
+        self.delta.full = true;
+        self.step_delta.full = true;
+    }
+
+    /// Reverts all tracked mutations back onto `scene` in `O(changed)` time.
+    pub fn rollback_tracked(&self, scene: &mut Scene) {
+        fn restore_map<V: Clone>(
+            map: &mut BTreeMap<String, V>,
+            saved: &BTreeMap<String, Option<V>>,
+        ) {
+            for (k, v) in saved {
+                match v {
+                    Some(val) => {
+                        map.insert(k.clone(), val.clone());
+                    }
+                    None => {
+                        map.remove(k);
+                    }
+                }
+            }
+        }
+        restore_map(&mut scene.entities, &self.entities);
+        restore_map(&mut scene.materials, &self.materials);
+        restore_map(&mut scene.mesh_assets, &self.mesh_assets);
+        restore_map(&mut scene.mesh_selections, &self.mesh_selections);
+        restore_map(&mut scene.collections, &self.collections);
+        restore_map(&mut scene.doors, &self.doors);
+        restore_map(&mut scene.physics_bodies, &self.physics_bodies);
+        restore_map(&mut scene.physics_colliders, &self.physics_colliders);
+        restore_map(&mut scene.physics_joints, &self.physics_joints);
+        restore_map(&mut scene.physics_fields, &self.physics_fields);
+        restore_map(&mut scene.actions, &self.actions);
+        restore_map(&mut scene.drivers, &self.drivers);
+        if let Some(orig_len) = self.annotations_orig_len {
+            scene.annotations.truncate(orig_len);
+            for (idx, ann) in &self.annotations_saved {
+                match (*idx).cmp(&scene.annotations.len()) {
+                    std::cmp::Ordering::Less => scene.annotations[*idx] = ann.clone(),
+                    std::cmp::Ordering::Equal => scene.annotations.push(ann.clone()),
+                    std::cmp::Ordering::Greater => {}
+                }
+            }
+        }
+        if let Some(t) = self.time_seconds {
+            scene.time_seconds = t;
+        }
+        if let Some(cam) = &self.active_camera {
+            scene.active_camera = cam.clone();
+        }
+        if let Some(ctx) = &self.authoring_context {
+            scene.authoring_context = ctx.clone();
+        }
+        if let Some(ctx) = &self.object_context {
+            scene.object_context = ctx.clone();
+        }
+        if let Some(rs) = &self.render_settings {
+            scene.render_settings = rs.clone();
+        }
+        if let Some(game) = &self.game {
+            scene.game = game.clone();
+        }
+    }
+
+    /// Reverts the scene to its exact pre-call state (using `full_backup` if present).
+    pub fn rollback(self, scene: &mut Scene) {
+        if let Some(backup) = self.full_backup {
+            *scene = backup;
+        } else {
+            self.rollback_tracked(scene);
+        }
+    }
+}
+
+/// Validates ONLY the items touched in `delta` and their affected referrers/parent chains.
+///
+/// Precondition: the scene was valid according to `Scene::validate()` before the edits recorded
+/// in `delta` were applied. Falls back to `scene.validate()` whenever `delta.full` is true.
+pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
+    if delta.full {
+        return scene.validate();
+    }
+    if scene.schema_version != 1 {
+        return fail("unsupported scene schema version");
+    }
+    if delta.time_seconds && (!scene.time_seconds.is_finite() || scene.time_seconds < 0.0) {
+        return fail("scene time must be finite and nonnegative");
+    }
+    if delta.render_settings {
+        if let Some(settings) = &scene.render_settings {
+            settings.validate()?;
+        }
+    }
+    // Mesh assets added/modified.
+    for id in &delta.mesh_assets {
+        if let Some(asset) = scene.mesh_assets.get(id) {
+            if !valid_id(id) {
+                return fail(format!("invalid mesh asset ID: {id}"));
+            }
+            scene.check_mesh_pub(id, asset)?;
+        }
+    }
+    // Mesh selections referencing dirty or removed mesh assets.
+    for mesh_id in &delta.mesh_selections {
+        if let Some(selections) = scene.mesh_selections.get(mesh_id) {
+            if !scene.mesh_assets.contains_key(mesh_id) {
+                return fail(format!(
+                    "mesh selection refers to missing mesh asset: {mesh_id}"
+                ));
+            }
+            for name in selections.keys() {
+                if !valid_id(name) {
+                    return fail(format!("invalid mesh selection name: {name}"));
+                }
+            }
+        }
+    }
+    for mesh_id in &delta.mesh_assets_removed {
+        if scene.mesh_selections.contains_key(mesh_id) {
+            return fail(format!(
+                "mesh selection refers to missing mesh asset: {mesh_id}"
+            ));
+        }
+    }
+    // Parent hierarchy check only when any parent link changed or entity was removed.
+    if !delta.entities_parent_changed.is_empty() {
+        transforms::parents_first(&scene.entities)?;
+    }
+    // Transform and entity checks for touched entities.
+    for id in &delta.entities {
+        let Some(entity) = scene.entities.get(id) else {
+            continue;
+        };
+        if !valid_id(id) {
+            return fail(format!("invalid entity ID: {id}"));
+        }
+        transforms::local_matrix(&entity.transform)
+            .map_err(|e| SceneError(format!("invalid transform: {id}: {e}")))?;
+        transforms::parent_inverse_check(scene, id)?;
+        match &entity.content {
+            EntityKind::Empty => {}
+            EntityKind::Instance { collection } => {
+                if !scene.collections.contains_key(collection) {
+                    return fail(format!(
+                        "entity/{id} refers to the missing collection {collection}"
+                    ));
+                }
+            }
+            EntityKind::Mesh { geometry, material } => {
+                let sizes: &[f64] = match geometry {
+                    Geometry::Cube { size } => size,
+                    Geometry::Plane { size } => size,
+                    Geometry::Asset { id: mesh_id } => {
+                        if !scene.mesh_assets.contains_key(mesh_id) {
+                            return fail(format!("missing mesh asset: {mesh_id}"));
+                        }
+                        &[]
+                    }
+                };
+                if !sizes.iter().all(|n| n.is_finite()) || sizes.iter().any(|n| *n <= 0.0) {
+                    return fail(format!("invalid geometry size: {id}"));
+                }
+                if material
+                    .as_ref()
+                    .is_some_and(|m| !scene.materials.contains_key(m))
+                {
+                    return fail(format!("missing material: {id}"));
+                }
+            }
+            EntityKind::Camera {
+                vertical_fov_degrees,
+                near,
+                far,
+            } => {
+                if ![*vertical_fov_degrees, *near, *far]
+                    .iter()
+                    .all(|n| n.is_finite())
+                    || *vertical_fov_degrees <= 0.0
+                    || *vertical_fov_degrees >= 180.0
+                    || *near <= 0.0
+                    || *far <= *near
+                {
+                    return fail(format!("invalid camera: {id}"));
+                }
+            }
+            EntityKind::Light { color, intensity } => {
+                if !color.iter().all(|n| n.is_finite())
+                    || color.iter().any(|n| *n < 0.0)
+                    || !intensity.is_finite()
+                    || *intensity < 0.0
+                {
+                    return fail(format!("invalid light: {id}"));
+                }
+            }
+        }
+    }
+    // If a mesh asset was removed, ensure no entity still references it.
+    if !delta.mesh_assets_removed.is_empty() {
+        for entity in scene.entities.values() {
+            if let EntityKind::Mesh {
+                geometry: Geometry::Asset { id },
+                ..
+            } = &entity.content
+            {
+                if delta.mesh_assets_removed.contains(id) {
+                    return fail(format!("missing mesh asset: {id}"));
+                }
+            }
+        }
+    }
+    // Dirty materials.
+    for id in &delta.materials {
+        if let Some(material) = scene.materials.get(id) {
+            if !valid_id(id)
+                || !material.base_color.iter().all(|n| n.is_finite())
+                || material.base_color.iter().any(|v| !(0.0..=1.0).contains(v))
+                || ![material.roughness, material.metallic]
+                    .iter()
+                    .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+            {
+                return fail(format!("invalid material: {id}"));
+            }
+        }
+    }
+    // If a material was removed, check entities and loaded meshes.
+    if !delta.materials_removed.is_empty() {
+        for (id, asset) in &scene.mesh_assets {
+            scene.check_mesh_pub(id, asset)?;
+        }
+        for (id, entity) in &scene.entities {
+            if let EntityKind::Mesh {
+                material: Some(m), ..
+            } = &entity.content
+            {
+                if delta.materials_removed.contains(m) {
+                    return fail(format!("missing material: {id}"));
+                }
+            }
+        }
+    }
+    // Dirty collections.
+    for id in &delta.collections {
+        if let Some(collection) = scene.collections.get(id) {
+            if !valid_id(id) {
+                return fail(format!("invalid collection ID: {id}"));
+            }
+            for member in &collection.entities {
+                if !scene.entities.contains_key(member) {
+                    return fail(format!(
+                        "collection/{id} refers to the missing entity {member}"
+                    ));
+                }
+            }
+        }
+    }
+    // If an entity or collection was removed, check all references.
+    if !delta.entities_removed.is_empty() || !delta.collections_removed.is_empty() {
+        references::check(scene)?;
+    }
+    // Active camera check when active_camera or the active camera entity changed.
+    if delta.active_camera
+        || scene
+            .active_camera
+            .as_ref()
+            .is_some_and(|cam| delta.entities.contains(cam))
+    {
+        if let Some(id) = &scene.active_camera {
+            if !matches!(
+                scene.entities.get(id).map(|e| &e.content),
+                Some(EntityKind::Camera { .. })
+            ) {
+                return fail("active camera must refer to a camera entity");
+            }
+        }
+    }
+    // Door checks when a door changed OR a door-controlled entity changed.
+    if !delta.doors.is_empty() || !delta.entities_removed.is_empty() {
+        let mut controlled = BTreeSet::new();
+        for (id, door) in &scene.doors {
+            if !valid_id(id)
+                || !controlled.insert(&door.entity)
+                || !crate::scene::unit_rotation(&door.closed_rotation)
+                || !crate::scene::unit_rotation(&door.open_rotation)
+                || !door.duration_seconds.is_finite()
+                || door.duration_seconds <= 0.0
+                || !door.progress.is_finite()
+                || !(0.0..=1.0).contains(&door.progress)
+            {
+                return fail(format!("invalid door: {id}"));
+            }
+            let Some(entity) = scene.entities.get(&door.entity) else {
+                return fail(format!(
+                    "door/{id} refers to the missing entity {}",
+                    door.entity
+                ));
+            };
+            if !door.agrees_with(&entity.transform) {
+                return fail(format!("door rotation disagrees with progress: {id}"));
+            }
+        }
+    } else if !scene.doors.is_empty() && !delta.entities.is_empty() {
+        for (id, door) in &scene.doors {
+            if delta.entities.contains(&door.entity)
+                && !door.agrees_with(&scene.entities[&door.entity].transform)
+            {
+                return fail(format!("door rotation disagrees with progress: {id}"));
+            }
+        }
+    }
+    // Annotations check for touched indices (or all if an entity was removed).
+    if !delta.entities_removed.is_empty() {
+        for note in &scene.annotations {
+            if note.text.trim().is_empty() || !note.position.iter().all(|n| n.is_finite()) {
+                return fail("invalid annotation");
+            }
+        }
+    } else if let Some(from) = delta.annotations_from {
+        for (index, note) in scene.annotations.iter().enumerate().skip(from) {
+            if let Some(entity) = &note.entity {
+                if !scene.entities.contains_key(entity) {
+                    return fail(format!(
+                        "annotation/{index} refers to the missing entity {entity}"
+                    ));
+                }
+            }
+            if note.text.trim().is_empty() || !note.position.iter().all(|n| n.is_finite()) {
+                return fail("invalid annotation");
+            }
+        }
+    }
+    // Physics, game, instances, anim checks only when relevant fields changed or entities/materials removed.
+    if !delta.entities_removed.is_empty()
+        || !delta.physics_bodies.is_empty()
+        || !delta.physics_colliders.is_empty()
+        || !delta.physics_joints.is_empty()
+        || !delta.physics_fields.is_empty()
+    {
+        crate::physics::validate(scene)?;
+    }
+    if !delta.entities_removed.is_empty() || delta.game {
+        crate::game::validate(scene)?;
+    }
+    let has_dirty_instance = delta.entities.iter().any(|id| {
+        matches!(
+            scene.entities.get(id).map(|e| &e.content),
+            Some(EntityKind::Instance { .. })
+        )
+    });
+    if !delta.collections.is_empty() || !delta.entities_removed.is_empty() || has_dirty_instance {
+        instances::check(scene)?;
+    }
+    if !delta.entities_removed.is_empty()
+        || !delta.materials_removed.is_empty()
+        || !delta.actions.is_empty()
+        || !delta.drivers.is_empty()
+    {
+        crate::anim::validate(scene)?;
+    } else if !scene.actions.is_empty() || !scene.drivers.is_empty() {
+        // An entity kind swap (e.g., light -> cube) can invalidate an animation target or driver variable.
+        for id in &delta.entities {
+            if scene
+                .actions
+                .values()
+                .any(|a| a.channels.keys().any(|p| p.contains(id.as_str())))
+                || scene.drivers.iter().any(|(target_ptr, d)| {
+                    target_ptr.contains(id.as_str())
+                        || d.variables.values().any(|p| p.contains(id.as_str()))
+                })
+            {
+                crate::anim::validate(scene)?;
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Result of computing an incremental edit patch in `O(changed)` time.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct IncrementalPatch {
+    pub patch: Vec<Change>,
+    pub changes: Value,
+}
+
+fn to_sorted_value(value: &impl Serialize) -> Value {
+    let mut val = serde_json::to_value(value).expect("scene value is JSON");
+    val.sort_all_objects();
+    val
+}
+
+fn mesh_handle_value(handle: &MeshHandle) -> Value {
+    json!({ "asset": handle.id().to_string() })
+}
+
+/// Builds the exact `Vec<history::Change>` and `changes` JSON for a tracked edit in `O(changed)`.
+pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
+    let mut patch = Vec::new();
+    let mut changes = Map::new();
+    let mut changed_fields: Vec<&'static str> = Vec::new();
+
+    macro_rules! diff_map {
+        ($field:literal, $map:ident, $omittable:expr, $empty_flag:expr, $val_fn:expr) => {
+            if !undo.$map.is_empty() {
+                let before_empty = $empty_flag.unwrap_or(false);
+                let after_empty = after.$map.is_empty();
+                if $omittable && (before_empty || after_empty) {
+                    if !(before_empty && after_empty) {
+                        if before_empty {
+                            // Whole map field was absent and is now non-empty.
+                            let mut obj = Map::new();
+                            let mut added = Vec::new();
+                            for (k, v) in &after.$map {
+                                added.push(Value::String(k.clone()));
+                                obj.insert(k.clone(), ($val_fn)(v));
+                            }
+                            patch.push(Change {
+                                field: $field.into(),
+                                key: None,
+                                before: None,
+                                after: Some(Value::Object(obj)),
+                            });
+                            if !added.is_empty() {
+                                changes.insert($field.into(), json!({ "added": added }));
+                            }
+                        } else {
+                            // Whole map field was non-empty and is now absent.
+                            let mut obj = Map::new();
+                            let mut removed = Vec::new();
+                            for (k, old) in &undo.$map {
+                                if let Some(val) = old {
+                                    removed.push(Value::String(k.clone()));
+                                    obj.insert(k.clone(), ($val_fn)(val));
+                                }
+                            }
+                            patch.push(Change {
+                                field: $field.into(),
+                                key: None,
+                                before: Some(Value::Object(obj)),
+                                after: None,
+                            });
+                            if !removed.is_empty() {
+                                changes.insert($field.into(), json!({ "removed": removed }));
+                            }
+                        }
+                    }
+                } else {
+                    let mut added = Vec::new();
+                    let mut changed = Vec::new();
+                    let mut removed = Vec::new();
+                    for (k, old_opt) in &undo.$map {
+                        let old_val = old_opt.as_ref().map($val_fn);
+                        let new_val = after.$map.get(k).map($val_fn);
+                        if !history::same(old_val.as_ref(), new_val.as_ref()) {
+                            patch.push(Change {
+                                field: $field.into(),
+                                key: Some(Key::Name(k.clone())),
+                                before: old_val.clone(),
+                                after: new_val.clone(),
+                            });
+                        }
+                        match (old_val, new_val) {
+                            (None, Some(_)) => added.push(Value::String(k.clone())),
+                            (Some(_), None) => removed.push(Value::String(k.clone())),
+                            (Some(a), Some(b)) if a != b => {
+                                changed.push(Value::String(k.clone()));
+                            }
+                            _ => {}
+                        }
+                    }
+                    let mut entry = Map::new();
+                    if !added.is_empty() {
+                        entry.insert("added".into(), Value::Array(added));
+                    }
+                    if !changed.is_empty() {
+                        entry.insert("changed".into(), Value::Array(changed));
+                    }
+                    if !removed.is_empty() {
+                        entry.insert("removed".into(), Value::Array(removed));
+                    }
+                    if !entry.is_empty() {
+                        changes.insert($field.into(), Value::Object(entry));
+                    }
+                }
+            }
+        };
+    }
+
+    // Emit fields in strict UTF-8 byte order matching `history::between`.
+    diff_map!(
+        "actions",
+        actions,
+        true,
+        undo.was_empty_actions,
+        to_sorted_value
+    );
+    if let Some(ref old_cam) = undo.active_camera {
+        let old_val = to_sorted_value(old_cam);
+        let new_val = to_sorted_value(&after.active_camera);
+        if !history::identical(&old_val, &new_val) {
+            patch.push(Change {
+                field: "active_camera".into(),
+                key: None,
+                before: Some(old_val.clone()),
+                after: Some(new_val.clone()),
+            });
+        }
+        if old_val != new_val {
+            changed_fields.push("active_camera");
+        }
+    }
+    if let Some(orig_len) = undo.annotations_orig_len {
+        let new_len = after.annotations.len();
+        let mut added = Vec::new();
+        let mut changed = Vec::new();
+        let mut removed = Vec::new();
+        let mut indices: Vec<usize> = (0..new_len).collect();
+        indices.extend((new_len..orig_len).rev());
+        for idx in indices {
+            let old_ann = if idx < orig_len {
+                undo.annotations_saved
+                    .get(&idx)
+                    .or_else(|| after.annotations.get(idx))
+                    .map(to_sorted_value)
+            } else {
+                None
+            };
+            let new_ann = after.annotations.get(idx).map(to_sorted_value);
+            if !history::same(old_ann.as_ref(), new_ann.as_ref()) {
+                patch.push(Change {
+                    field: "annotations".into(),
+                    key: Some(Key::Index(idx)),
+                    before: old_ann.clone(),
+                    after: new_ann.clone(),
+                });
+            }
+            match (old_ann, new_ann) {
+                (None, Some(_)) => added.push(json!(idx)),
+                (Some(_), None) => removed.push(json!(idx)),
+                (Some(a), Some(b)) if a != b => changed.push(json!(idx)),
+                _ => {}
+            }
+        }
+        removed.sort_by_key(|v| v.as_u64().unwrap_or(0));
+        let mut entry = Map::new();
+        if !added.is_empty() {
+            entry.insert("added".into(), Value::Array(added));
+        }
+        if !changed.is_empty() {
+            entry.insert("changed".into(), Value::Array(changed));
+        }
+        if !removed.is_empty() {
+            entry.insert("removed".into(), Value::Array(removed));
+        }
+        if !entry.is_empty() {
+            changes.insert("annotations".into(), Value::Object(entry));
+        }
+    }
+    if let Some(ref old_ctx) = undo.authoring_context {
+        let old_val = old_ctx.clone().map(|mut v| {
+            v.sort_all_objects();
+            v
+        });
+        let new_val = after.authoring_context.clone().map(|mut v| {
+            v.sort_all_objects();
+            v
+        });
+        let dummy_before = old_val
+            .map(|c| json!({ "authoring_context": c }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|c| json!({ "authoring_context": c }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("authoring_context") {
+            changes.insert("authoring_context".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("authoring_context");
+        }
+    }
+    diff_map!(
+        "collections",
+        collections,
+        true,
+        undo.was_empty_collections,
+        to_sorted_value
+    );
+    diff_map!("doors", doors, false, None::<bool>, to_sorted_value);
+    diff_map!(
+        "drivers",
+        drivers,
+        true,
+        undo.was_empty_drivers,
+        to_sorted_value
+    );
+    diff_map!("entities", entities, false, None::<bool>, to_sorted_value);
+    if let Some(ref old_game) = undo.game {
+        let old_val = (!old_game.is_empty()).then(|| to_sorted_value(old_game));
+        let new_val = (!after.game.is_empty()).then(|| to_sorted_value(&after.game));
+        let dummy_before = old_val
+            .map(|g| json!({ "game": g }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|g| json!({ "game": g }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        if let Some(diff) = crate::changes::between(&dummy_before, &dummy_after).get("game") {
+            changes.insert("game".into(), diff.clone());
+        }
+    }
+    diff_map!("materials", materials, false, None::<bool>, to_sorted_value);
+    diff_map!(
+        "mesh_assets",
+        mesh_assets,
+        true,
+        undo.was_empty_mesh_assets,
+        mesh_handle_value
+    );
+    diff_map!(
+        "mesh_selections",
+        mesh_selections,
+        true,
+        undo.was_empty_mesh_selections,
+        to_sorted_value
+    );
+    if let Some(ref old_ctx) = undo.object_context {
+        let old_val = old_ctx.clone().map(|mut v| {
+            v.sort_all_objects();
+            v
+        });
+        let new_val = after.object_context.clone().map(|mut v| {
+            v.sort_all_objects();
+            v
+        });
+        let dummy_before = old_val
+            .map(|c| json!({ "object_context": c }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|c| json!({ "object_context": c }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("object_context") {
+            changes.insert("object_context".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("object_context");
+        }
+    }
+    diff_map!(
+        "physics_bodies",
+        physics_bodies,
+        true,
+        undo.was_empty_physics_bodies,
+        to_sorted_value
+    );
+    diff_map!(
+        "physics_colliders",
+        physics_colliders,
+        true,
+        undo.was_empty_physics_colliders,
+        to_sorted_value
+    );
+    diff_map!(
+        "physics_fields",
+        physics_fields,
+        true,
+        undo.was_empty_physics_fields,
+        to_sorted_value
+    );
+    diff_map!(
+        "physics_joints",
+        physics_joints,
+        true,
+        undo.was_empty_physics_joints,
+        to_sorted_value
+    );
+    if let Some(ref old_rs) = undo.render_settings {
+        let old_val = old_rs.as_ref().map(to_sorted_value);
+        let new_val = after.render_settings.as_ref().map(to_sorted_value);
+        let dummy_before = old_val
+            .map(|r| json!({ "render_settings": r }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|r| json!({ "render_settings": r }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("render_settings") {
+            changes.insert("render_settings".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("render_settings");
+        }
+    }
+    if let Some(old_t) = undo.time_seconds {
+        let old_val = to_sorted_value(&old_t);
+        let new_val = to_sorted_value(&after.time_seconds);
+        if !history::identical(&old_val, &new_val) {
+            patch.push(Change {
+                field: "time_seconds".into(),
+                key: None,
+                before: Some(old_val.clone()),
+                after: Some(new_val.clone()),
+            });
+        }
+        if old_val != new_val {
+            changed_fields.push("time_seconds");
+        }
+    }
+
+    if !changed_fields.is_empty() {
+        changed_fields.sort_unstable();
+        changes.insert("fields".into(), json!({ "changed": changed_fields }));
+    }
+
+    IncrementalPatch {
+        patch,
+        changes: Value::Object(changes),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::anim::{Channel, Extrapolation, Interpolation, Keyframe};
+    use crate::game::{EndCondition, GameValue};
+    use crate::mesh::MeshAsset;
+    use crate::physics::{PhysicsBody, PhysicsBodyKind, PhysicsCollider, PhysicsShape};
+    use crate::project::document;
+    use crate::project::history::Step;
+    use crate::scene::{Command, SelectionDomain, Transform};
+
+    fn sample_mesh() -> MeshAsset {
+        serde_json::from_value(json!({
+            "vertices": {"a": [0.0, 0.0, 0.0], "b": [1.0, 0.0, 0.0], "c": [0.0, 1.0, 0.0]},
+            "triangles": {"t": {
+                "vertices": ["a", "b", "c"], "uv_layers": {}, "corner_normals": null, "material_slot": null
+            }},
+            "material_slots": []
+        }))
+        .unwrap()
+    }
+
+    fn assert_matches_oracle(before: &Scene, after: &Scene, undo: &SceneUndo) {
+        let before_doc = document::of(before);
+        let after_doc = document::of(after);
+        let expected_changes = crate::changes::between(&before_doc, &after_doc);
+        let expected_step = Step::new(
+            1,
+            "test.op",
+            expected_changes.clone(),
+            &before_doc,
+            &after_doc,
+        );
+        let inc = build_patch(undo, after);
+        let got_step = Step::from_patch(1, "test.op", inc.changes.clone(), inc.patch);
+        assert_eq!(inc.changes, expected_changes, "changes mismatch");
+        assert_eq!(
+            serde_json::to_vec(&got_step).unwrap(),
+            serde_json::to_vec(&expected_step).unwrap(),
+            "step patch mismatch"
+        );
+        // Verify rollback restores `before` exactly.
+        let mut rolled = after.clone();
+        undo.rollback_tracked(&mut rolled);
+        assert_eq!(rolled, *before, "rollback mismatch");
+    }
+
+    #[test]
+    fn delta_build_patch_and_rollback_match_oracle_for_all_fields() {
+        let mut base = Scene::default();
+        base.annotations.push(Annotation {
+            entity: None,
+            position: [0.0, 0.0, 0.0],
+            text: "old".into(),
+        });
+        base.authoring_context = Some(json!({"a": 1}));
+        base.object_context = Some(json!({"states": {"e1": {"hidden": true}}}));
+        base.render_settings = Some(RenderSettings::default());
+        base.game
+            .rules
+            .variables
+            .insert("score".into(), GameValue::Int(1));
+
+        // 1. Add optional maps from empty, modify scalars & contexts, push annotation.
+        let mut after = base.clone();
+        let mut undo = SceneUndo::default();
+        undo.record_entity(&after, "e1", false);
+        after.entities.insert(
+            "e1".into(),
+            Entity {
+                name: "e1".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Camera {
+                    vertical_fov_degrees: 60.0,
+                    near: 0.1,
+                    far: 100.0,
+                },
+            },
+        );
+        undo.record_material(&after, "m1");
+        after.materials.insert(
+            "m1".into(),
+            Material {
+                base_color: [1.0, 0.0, 0.0, 1.0],
+                roughness: 0.5,
+                metallic: 0.0,
+            },
+        );
+        undo.record_mesh_asset(&after, "mesh1");
+        after
+            .mesh_assets
+            .insert("mesh1".into(), sample_mesh().into());
+        undo.record_mesh_selection(&after, "mesh1");
+        after.mesh_selections.insert(
+            "mesh1".into(),
+            BTreeMap::from([(
+                "sel".into(),
+                NamedSelection {
+                    domain: SelectionDomain::Vertex,
+                    ids: vec!["a".into()],
+                },
+            )]),
+        );
+        undo.record_collection(&after, "col1");
+        after.collections.insert(
+            "col1".into(),
+            Collection {
+                entities: BTreeSet::from(["e1".into()]),
+                visible: true,
+            },
+        );
+        undo.record_door(&after, "d1");
+        after.doors.insert(
+            "d1".into(),
+            Door {
+                entity: "e1".into(),
+                closed_rotation: [0.0, 0.0, 0.0, 1.0],
+                open_rotation: [
+                    0.0,
+                    0.0,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                ],
+                duration_seconds: 1.0,
+                progress: 0.0,
+                target_open: false,
+                trigger_revision: 0,
+            },
+        );
+        undo.record_physics_body(&after, "e1");
+        after
+            .physics_bodies
+            .insert("e1".into(), PhysicsBody::new(PhysicsBodyKind::Dynamic));
+        undo.record_physics_collider(&after, "e1");
+        after.physics_colliders.insert(
+            "e1".into(),
+            PhysicsCollider {
+                shape: PhysicsShape::Sphere { radius: 0.5 },
+                position: [0.0; 3],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                friction: 0.5,
+                restitution: 0.0,
+                density: None,
+                layers: 1,
+                mask: u32::MAX,
+                sensor: false,
+            },
+        );
+        undo.record_active_camera(&after);
+        after.active_camera = Some("e1".into());
+        undo.record_time_seconds(&after);
+        after.time_seconds = -0.0;
+        undo.record_annotation_push(&after);
+        after.annotations.push(Annotation {
+            entity: Some("e1".into()),
+            position: [1.0, 2.0, 3.0],
+            text: "new".into(),
+        });
+        undo.annotations_orig_len.get_or_insert(1);
+        undo.annotations_saved
+            .insert(0, after.annotations[0].clone());
+        after.annotations[0].text = "updated".into();
+        undo.authoring_context = Some(after.authoring_context.clone());
+        after.authoring_context = Some(json!(42));
+        undo.record_object_context(&after);
+        after.object_context = None;
+        undo.render_settings = Some(after.render_settings.clone());
+        after.render_settings = Some(RenderSettings {
+            exposure: 1.5,
+            ..RenderSettings::default()
+        });
+        undo.record_game(&after);
+        after.game.rules.end_conditions.insert(
+            "end".into(),
+            EndCondition::MaxTicks {
+                ticks: 10,
+                outcome: "win".into(),
+            },
+        );
+        // Actions & drivers.
+        undo.was_empty_actions = Some(true);
+        undo.actions.insert("act1".into(), None);
+        after.actions.insert(
+            "act1".into(),
+            Action {
+                fps: 30.0,
+                start: 0.0,
+                end: 1.0,
+                loop_playback: false,
+                channels: BTreeMap::from([(
+                    "/entities/e1/translation/0".into(),
+                    Channel {
+                        extrapolation: Extrapolation::Hold,
+                        keys: vec![Keyframe {
+                            time: 0.0,
+                            value: 0.0,
+                            interpolation: Interpolation::Linear,
+                            in_tangent: None,
+                            out_tangent: None,
+                        }],
+                    },
+                )]),
+            },
+        );
+        undo.was_empty_drivers = Some(true);
+        undo.drivers
+            .insert("/entities/e1/translation/1".into(), None);
+        after.drivers.insert(
+            "/entities/e1/translation/1".into(),
+            Driver {
+                expression: "1.0".into(),
+                variables: BTreeMap::new(),
+            },
+        );
+        assert_matches_oracle(&base, &after, &undo);
+
+        // 2. Remove optional maps back to empty (covers non-empty -> empty branch).
+        let before2 = after.clone();
+        let mut after2 = before2.clone();
+        let mut undo2 = SceneUndo::default();
+        undo2.record_mesh_asset_removed(&after2, "mesh1");
+        after2.mesh_assets.remove("mesh1");
+        undo2.record_mesh_selection(&after2, "mesh1");
+        after2.mesh_selections.remove("mesh1");
+        undo2.record_collection(&after2, "col1");
+        after2.collections.remove("col1");
+        undo2.record_physics_body(&after2, "e1");
+        after2.physics_bodies.remove("e1");
+        undo2.record_physics_collider(&after2, "e1");
+        after2.physics_colliders.remove("e1");
+        undo2.was_empty_actions = Some(false);
+        undo2
+            .actions
+            .insert("act1".into(), after2.actions.remove("act1"));
+        undo2.was_empty_drivers = Some(false);
+        undo2.drivers.insert(
+            "/entities/e1/translation/1".into(),
+            after2.drivers.remove("/entities/e1/translation/1"),
+        );
+        undo2.authoring_context = Some(after2.authoring_context.clone());
+        after2.authoring_context = None;
+        undo2.render_settings = Some(after2.render_settings.clone());
+        after2.render_settings = None;
+        undo2.record_game(&after2);
+        after2.game = GameData::default();
+        undo2.annotations_orig_len = Some(after2.annotations.len());
+        undo2
+            .annotations_saved
+            .insert(1, after2.annotations.pop().unwrap());
+        assert_matches_oracle(&before2, &after2, &undo2);
+
+        // 3. Ensure full_backup rollback path works cleanly.
+        let mut full = base.clone();
+        let mut undo_full = SceneUndo::default();
+        undo_full.record_time_seconds(&full);
+        full.time_seconds = 5.0;
+        undo_full.ensure_full_backup(&full);
+        assert!(undo_full.delta.full);
+        full.time_seconds = 99.0;
+        undo_full.rollback(&mut full);
+        assert_eq!(full, base);
+
+        // 4. DeleteEntity tracked removes collections/physics/game/object_context cleanly.
+        let mut del_scene = after.clone();
+        del_scene.doors.clear();
+        del_scene.active_camera = None;
+        del_scene.annotations.clear();
+        del_scene.actions.clear();
+        del_scene.drivers.clear();
+        del_scene
+            .game
+            .components
+            .insert("e1".into(), crate::game::EntityGameComponents::default());
+        del_scene.object_context = Some(json!({"states": {"e1": {"hidden": true}}}));
+        let del_before = del_scene.clone();
+        let mut del_undo = SceneUndo::default();
+        Command::DeleteEntity { id: "e1".into() }
+            .apply_tracked(&mut del_scene, &mut del_undo)
+            .unwrap();
+        assert_matches_oracle(&del_before, &del_scene, &del_undo);
+    }
+
+    #[test]
+    fn incremental_validate_catches_every_error_class() {
+        let mut scene = Scene::default();
+        let mut undo = SceneUndo::default();
+        // Wrong schema version.
+        scene.schema_version = 9;
+        assert!(validate(&scene, &undo.delta).is_err());
+        scene.schema_version = 1;
+
+        // Invalid time_seconds.
+        undo.record_time_seconds(&scene);
+        scene.time_seconds = -1.0;
+        assert!(validate(&scene, &undo.step_delta).is_err());
+        scene.time_seconds = 0.0;
+
+        // Invalid render settings.
+        undo.step_delta.clear();
+        undo.step_delta.render_settings = true;
+        scene.render_settings = Some(RenderSettings {
+            exposure: 999.0,
+            ..RenderSettings::default()
+        });
+        assert!(validate(&scene, &undo.step_delta).is_err());
+        scene.render_settings = None;
+
+        // Invalid mesh asset ID and removed mesh still referenced by selection/entity.
+        let mut d = SceneDelta::default();
+        d.touch_mesh_asset("bad id");
+        scene
+            .mesh_assets
+            .insert("bad id".into(), sample_mesh().into());
+        assert!(validate(&scene, &d).is_err());
+        scene.mesh_assets.remove("bad id");
+
+        scene.mesh_assets.insert("m".into(), sample_mesh().into());
+        scene.mesh_selections.insert("m".into(), BTreeMap::new());
+        let mut d = SceneDelta::default();
+        d.remove_mesh_asset("m");
+        scene.mesh_assets.remove("m");
+        assert!(validate(&scene, &d).is_err());
+        scene.mesh_selections.clear();
+
+        scene.entities.insert(
+            "ent".into(),
+            Entity {
+                name: "ent".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Asset { id: "m".into() },
+                    material: None,
+                },
+            },
+        );
+        assert!(validate(&scene, &d).is_err());
+        scene.entities.clear();
+
+        // Invalid selection name & missing mesh asset.
+        scene.mesh_selections.insert(
+            "missing".into(),
+            BTreeMap::from([(
+                "ok".into(),
+                NamedSelection {
+                    domain: SelectionDomain::Vertex,
+                    ids: vec![],
+                },
+            )]),
+        );
+        let mut d = SceneDelta::default();
+        d.touch_mesh_selection("missing");
+        assert!(validate(&scene, &d).is_err());
+        scene
+            .mesh_assets
+            .insert("missing".into(), sample_mesh().into());
+        scene.mesh_selections.insert(
+            "missing".into(),
+            BTreeMap::from([(
+                "bad id".into(),
+                NamedSelection {
+                    domain: SelectionDomain::Vertex,
+                    ids: vec![],
+                },
+            )]),
+        );
+        assert!(validate(&scene, &d).is_err());
+        scene.mesh_selections.clear();
+        scene.mesh_assets.clear();
+
+        // Invalid entity ID, bad transform, missing material, missing collection, bad camera, bad light.
+        for (id, ent) in [
+            (
+                "bad id",
+                Entity {
+                    name: "x".into(),
+                    parent: None,
+                    transform: Transform::default(),
+                    content: EntityKind::Empty,
+                },
+            ),
+            (
+                "e",
+                Entity {
+                    name: "x".into(),
+                    parent: None,
+                    transform: Transform {
+                        translation: [f64::NAN, 0.0, 0.0],
+                        ..Transform::default()
+                    },
+                    content: EntityKind::Empty,
+                },
+            ),
+            (
+                "e",
+                Entity {
+                    name: "x".into(),
+                    parent: None,
+                    transform: Transform::default(),
+                    content: EntityKind::Instance {
+                        collection: "nope".into(),
+                    },
+                },
+            ),
+            (
+                "e",
+                Entity {
+                    name: "x".into(),
+                    parent: None,
+                    transform: Transform::default(),
+                    content: EntityKind::Mesh {
+                        geometry: Geometry::Cube {
+                            size: [0.0, 1.0, 1.0],
+                        },
+                        material: None,
+                    },
+                },
+            ),
+            (
+                "e",
+                Entity {
+                    name: "x".into(),
+                    parent: None,
+                    transform: Transform::default(),
+                    content: EntityKind::Mesh {
+                        geometry: Geometry::Plane { size: [1.0, 1.0] },
+                        material: Some("nope".into()),
+                    },
+                },
+            ),
+            (
+                "e",
+                Entity {
+                    name: "x".into(),
+                    parent: None,
+                    transform: Transform::default(),
+                    content: EntityKind::Camera {
+                        vertical_fov_degrees: 200.0,
+                        near: 0.1,
+                        far: 10.0,
+                    },
+                },
+            ),
+            (
+                "e",
+                Entity {
+                    name: "x".into(),
+                    parent: None,
+                    transform: Transform::default(),
+                    content: EntityKind::Light {
+                        color: [-1.0, 0.0, 0.0],
+                        intensity: 1.0,
+                    },
+                },
+            ),
+        ] {
+            let mut s = Scene::default();
+            s.entities.insert(id.into(), ent);
+            let mut d = SceneDelta::default();
+            d.touch_entity(id);
+            assert!(validate(&s, &d).is_err(), "expected error for {id}");
+        }
+
+        // Invalid material & removed material referenced by entity.
+        let mut s = Scene::default();
+        s.materials.insert(
+            "bad".into(),
+            Material {
+                base_color: [2.0, 0.0, 0.0, 1.0],
+                roughness: 0.5,
+                metallic: 0.0,
+            },
+        );
+        let mut d = SceneDelta::default();
+        d.touch_material("bad");
+        assert!(validate(&s, &d).is_err());
+
+        let mut s = Scene::default();
+        s.entities.insert(
+            "e".into(),
+            Entity {
+                name: "e".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Cube {
+                        size: [1.0, 1.0, 1.0],
+                    },
+                    material: Some("m".into()),
+                },
+            },
+        );
+        let mut d = SceneDelta::default();
+        d.materials_removed.insert("m".into());
+        assert!(validate(&s, &d).is_err());
+
+        // Invalid collection ID & missing member.
+        let mut s = Scene::default();
+        s.collections.insert(
+            "bad id".into(),
+            Collection {
+                entities: BTreeSet::new(),
+                visible: true,
+            },
+        );
+        let mut d = SceneDelta::default();
+        d.touch_collection("bad id");
+        assert!(validate(&s, &d).is_err());
+        let mut s = Scene::default();
+        s.collections.insert(
+            "c".into(),
+            Collection {
+                entities: BTreeSet::from(["missing".into()]),
+                visible: true,
+            },
+        );
+        let mut d = SceneDelta::default();
+        d.touch_collection("c");
+        assert!(validate(&s, &d).is_err());
+
+        // Invalid active camera & invalid door & invalid annotation.
+        let s = Scene {
+            active_camera: Some("missing".into()),
+            ..Scene::default()
+        };
+        let d = SceneDelta {
+            active_camera: true,
+            ..SceneDelta::default()
+        };
+        assert!(validate(&s, &d).is_err());
+
+        let mut s = Scene::default();
+        s.doors.insert(
+            "bad id".into(),
+            Door {
+                entity: "missing".into(),
+                closed_rotation: [0.0, 0.0, 0.0, 1.0],
+                open_rotation: [0.0, 0.0, 0.0, 1.0],
+                duration_seconds: 1.0,
+                progress: 0.0,
+                target_open: false,
+                trigger_revision: 0,
+            },
+        );
+        let mut d = SceneDelta::default();
+        d.touch_door("bad id");
+        assert!(validate(&s, &d).is_err());
+
+        let mut s = Scene::default();
+        s.doors.insert(
+            "d".into(),
+            Door {
+                entity: "missing".into(),
+                closed_rotation: [0.0, 0.0, 0.0, 1.0],
+                open_rotation: [0.0, 0.0, 0.0, 1.0],
+                duration_seconds: 1.0,
+                progress: 0.0,
+                target_open: false,
+                trigger_revision: 0,
+            },
+        );
+        let mut d = SceneDelta::default();
+        d.touch_door("d");
+        assert!(validate(&s, &d).is_err());
+
+        let mut s = Scene::default();
+        s.annotations.push(Annotation {
+            entity: Some("missing".into()),
+            position: [0.0; 3],
+            text: "hi".into(),
+        });
+        let mut d = SceneDelta::default();
+        d.touch_annotation(0);
+        assert!(validate(&s, &d).is_err());
+
+        let mut s = Scene::default();
+        s.annotations.push(Annotation {
+            entity: None,
+            position: [0.0; 3],
+            text: "   ".into(),
+        });
+        let mut d = SceneDelta::default();
+        d.touch_annotation(0);
+        assert!(validate(&s, &d).is_err());
+        let mut d2 = SceneDelta::default();
+        d2.remove_entity("x");
+        assert!(validate(&s, &d2).is_err());
+
+        // Full fallback path.
+        let mut s = Scene::default();
+        let d = SceneDelta {
+            full: true,
+            ..SceneDelta::default()
+        };
+        assert!(validate(&s, &d).is_ok());
+        s.time_seconds = -1.0;
+        assert!(validate(&s, &d).is_err());
+
+        // Entity kind swap checked against animations/drivers.
+        let mut s = Scene::default();
+        s.entities.insert(
+            "e1".into(),
+            Entity {
+                name: "e1".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        );
+        s.drivers.insert(
+            "/entities/e1/intensity".into(),
+            Driver {
+                expression: "1".into(),
+                variables: BTreeMap::new(),
+            },
+        );
+        let mut d = SceneDelta::default();
+        d.touch_entity("e1");
+        assert!(validate(&s, &d).is_err());
+
+        // Physics & game validation trigger cleanly when dirty.
+        let mut s = Scene::default();
+        s.physics_bodies
+            .insert("missing".into(), PhysicsBody::new(PhysicsBodyKind::Static));
+        let mut d = SceneDelta::default();
+        d.physics_bodies.insert("missing".into());
+        assert!(validate(&s, &d).is_err());
+
+        let mut s = Scene::default();
+        s.game
+            .rules
+            .variables
+            .insert("bad id".into(), GameValue::Int(1));
+        let d = SceneDelta {
+            game: true,
+            ..SceneDelta::default()
+        };
+        assert!(validate(&s, &d).is_err());
+
+        // Trigger door-disagreeing check on entity transform edit, removed entity referencing door, and material removal with loaded mesh.
+        let mut s = Scene::default();
+        s.entities.insert(
+            "e1".into(),
+            Entity {
+                name: "e1".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        );
+        s.doors.insert(
+            "d1".into(),
+            Door {
+                entity: "e1".into(),
+                closed_rotation: [0.0, 0.0, 0.0, 1.0],
+                open_rotation: [
+                    0.0,
+                    0.0,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                ],
+                duration_seconds: 1.0,
+                progress: 0.5,
+                target_open: true,
+                trigger_revision: 0,
+            },
+        );
+        let mut d = SceneDelta::default();
+        d.touch_entity("e1");
+        assert!(validate(&s, &d).is_err());
+        s.entities.remove("e1");
+        let mut d = SceneDelta::default();
+        d.remove_entity("e1");
+        assert!(validate(&s, &d).is_err());
+
+        let mut mesh = sample_mesh();
+        mesh.material_slots.push(Some("mat".into()));
+        let mut s = Scene::default();
+        s.mesh_assets.insert("mesh1".into(), mesh.into());
+        let mut d = SceneDelta::default();
+        d.materials_removed.insert("mat".into());
+        assert!(validate(&s, &d).is_err());
+
+        // Missing entity on door when doors is dirty directly.
+        let mut s = Scene::default();
+        s.entities.insert(
+            "ok".into(),
+            Entity {
+                name: "ok".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        );
+        s.doors.insert(
+            "d1".into(),
+            Door {
+                entity: "ok".into(),
+                closed_rotation: [0.0, 0.0, 0.0, 1.0],
+                open_rotation: [
+                    0.0,
+                    0.0,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                ],
+                duration_seconds: 1.0,
+                progress: 0.5,
+                target_open: true,
+                trigger_revision: 0,
+            },
+        );
+        let mut d = SceneDelta::default();
+        d.touch_door("d1");
+        assert!(validate(&s, &d).is_err());
+
+        // Parent cycle caught via entities_parent_changed.
+        let mut s = Scene::default();
+        s.entities.insert(
+            "a".into(),
+            Entity {
+                name: "a".into(),
+                parent: Some("b".into()),
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        );
+        s.entities.insert(
+            "b".into(),
+            Entity {
+                name: "b".into(),
+                parent: Some("a".into()),
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        );
+        let mut d = SceneDelta::default();
+        d.touch_entity_parent("a");
+        assert!(validate(&s, &d).is_err());
+    }
+
+    #[test]
+    fn regression_review_310_instance_depth_and_driver_variable_validation() {
+        // Creating an instance that exceeds MAX_INSTANCE_DEPTH touches only `delta.entities`.
+        let depth = crate::evaluated::MAX_INSTANCE_DEPTH;
+        let mut s = Scene::default();
+        for i in 0..=depth {
+            let cid = format!("c{i}");
+            let mut members = BTreeSet::new();
+            if i > 0 {
+                let inst_id = format!("i{}", i - 1);
+                s.entities.insert(
+                    inst_id.clone(),
+                    Entity {
+                        name: inst_id.clone(),
+                        parent: None,
+                        transform: Transform::default(),
+                        content: EntityKind::Instance {
+                            collection: format!("c{}", i - 1),
+                        },
+                    },
+                );
+                members.insert(inst_id);
+            }
+            s.collections.insert(
+                cid,
+                Collection {
+                    entities: members,
+                    visible: true,
+                },
+            );
+        }
+        s.validate().unwrap();
+        // Add an instance of the deepest collection (depth == MAX_INSTANCE_DEPTH -> rejected).
+        s.entities.insert(
+            "too_deep".into(),
+            Entity {
+                name: "too_deep".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Instance {
+                    collection: format!("c{depth}"),
+                },
+            },
+        );
+        assert!(s.validate().is_err(), "oracle must reject deep instance");
+        let mut d = SceneDelta::default();
+        d.touch_entity("too_deep");
+        assert!(
+            validate(&s, &d).is_err(),
+            "delta::validate must reject deep instance when only delta.entities is dirty"
+        );
+
+        // Changing entity kind of a driver variable target must run `anim::validate`.
+        let mut s = Scene::default();
+        s.entities.insert(
+            "e1".into(),
+            Entity {
+                name: "e1".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Light {
+                    color: [1.0, 1.0, 1.0],
+                    intensity: 10.0,
+                },
+            },
+        );
+        s.entities.insert(
+            "e2".into(),
+            Entity {
+                name: "e2".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        );
+        s.drivers.insert(
+            "/entities/e2/translation/0".into(),
+            Driver {
+                expression: "lit".into(),
+                variables: BTreeMap::from([("lit".into(), "/entities/e1/intensity".into())]),
+            },
+        );
+        s.validate().unwrap();
+        s.entities.get_mut("e1").unwrap().content = EntityKind::Empty;
+        assert!(
+            s.validate().is_err(),
+            "oracle must reject driver variable targeting non-light"
+        );
+        let mut d = SceneDelta::default();
+        d.touch_entity("e1");
+        assert!(
+            validate(&s, &d).is_err(),
+            "delta::validate must catch invalid driver.variables target when entity kind changes"
+        );
+    }
+}

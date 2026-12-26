@@ -529,6 +529,10 @@ impl Scene {
 
     /// Accepts a mesh that nobody has read. [`Scene::mesh`] checks it then.
     fn check_mesh(&self, id: &str, handle: &MeshHandle) -> Result<()> {
+        self.check_mesh_pub(id, handle)
+    }
+
+    pub(crate) fn check_mesh_pub(&self, id: &str, handle: &MeshHandle) -> Result<()> {
         let Some(mesh) = handle.loaded() else {
             return Ok(());
         };
@@ -797,11 +801,34 @@ impl Command {
     /// An error has the path of the command field, for example `/id`. The scene can be half
     /// changed after an error, so apply it to a copy.
     pub fn apply(&self, scene: &mut Scene) -> operation::Result<()> {
+        self.apply_inner(scene, None)
+    }
+
+    /// Applies the command while recording pre-mutation values into `undo`.
+    pub(crate) fn apply_tracked(
+        &self,
+        scene: &mut Scene,
+        undo: &mut crate::delta::SceneUndo,
+    ) -> operation::Result<()> {
+        self.apply_inner(scene, Some(undo))
+    }
+
+    fn apply_inner(
+        &self,
+        scene: &mut Scene,
+        mut undo: Option<&mut crate::delta::SceneUndo>,
+    ) -> operation::Result<()> {
         match self {
             Self::SetMeshAsset { id, asset } => {
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_mesh_asset(scene, id);
+                }
                 let handle: MeshHandle = asset.clone().into();
                 if self_has_selections(scene, id) {
                     if let Ok((mesh, _)) = handle.topology() {
+                        if let Some(u) = undo.as_deref_mut() {
+                            u.record_mesh_selection(scene, id);
+                        }
                         scene.prune_mesh_selections(id, mesh);
                     }
                 }
@@ -811,6 +838,12 @@ impl Command {
                 if positions.is_empty() {
                     let message = "mesh vertex edit must not be empty";
                     return Err(Error::new(Code::InputInvalid, "/positions", message));
+                }
+                if !scene.mesh_assets.contains_key(id) {
+                    return Err(unknown_mesh("/id", id));
+                }
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_mesh_asset(scene, id);
                 }
                 let asset = scene
                     .mesh_assets
@@ -828,9 +861,16 @@ impl Command {
                 }
             }
             Self::DeleteMeshAsset { id } => {
-                if scene.mesh_assets.remove(id).is_none() {
+                if !scene.mesh_assets.contains_key(id) {
                     return Err(unknown_mesh("/id", id));
                 }
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_mesh_asset_removed(scene, id);
+                    if scene.mesh_selections.contains_key(id) {
+                        u.record_mesh_selection(scene, id);
+                    }
+                }
+                scene.mesh_assets.remove(id);
                 scene.mesh_selections.remove(id);
             }
             Self::CreateEntity { id, entity } => {
@@ -838,21 +878,63 @@ impl Command {
                     let message = format!("entity exists: {id}");
                     return Err(Error::new(Code::EntityExists, "/id", message));
                 }
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_entity(scene, id, entity.parent.is_some());
+                }
                 scene.entities.insert(id.clone(), entity.clone());
             }
-            Self::SetTransform { id, transform } => match scene.entities.get_mut(id) {
-                Some(entity) => entity.transform = transform.clone(),
-                None => return Err(unknown_entity(scene, "/id", id)),
-            },
-            Self::DeleteEntity { id } => {
-                if !remove_entity(scene, id) {
+            Self::SetTransform { id, transform } => {
+                if !scene.entities.contains_key(id) {
                     return Err(unknown_entity(scene, "/id", id));
                 }
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_entity(scene, id, false);
+                }
+                scene.entities.get_mut(id).expect("checked").transform = transform.clone();
+            }
+            Self::DeleteEntity { id } => {
+                if !scene.entities.contains_key(id) {
+                    return Err(unknown_entity(scene, "/id", id));
+                }
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_entity_removed(scene, id);
+                    for (cid, col) in &scene.collections {
+                        if col.entities.contains(id) {
+                            u.record_collection(scene, cid);
+                        }
+                    }
+                    if scene.physics_bodies.contains_key(id) {
+                        u.record_physics_body(scene, id);
+                    }
+                    if scene.physics_colliders.contains_key(id) {
+                        u.record_physics_collider(scene, id);
+                    }
+                    if scene.game.components.contains_key(id) {
+                        u.record_game(scene);
+                    }
+                    if scene
+                        .object_context
+                        .as_ref()
+                        .and_then(|c| c.get("states")?.get(id))
+                        .is_some()
+                    {
+                        u.record_object_context(scene);
+                    }
+                }
+                remove_entity(scene, id);
             }
             Self::SetMaterial { id, material } => {
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_material(scene, id);
+                }
                 scene.materials.insert(id.clone(), material.clone());
             }
-            Self::SetActiveCamera { id } => scene.active_camera = id.clone(),
+            Self::SetActiveCamera { id } => {
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_active_camera(scene);
+                }
+                scene.active_camera = id.clone();
+            }
             Self::CreateDoor {
                 id,
                 entity,
@@ -864,10 +946,19 @@ impl Command {
                     let message = format!("door exists: {id}");
                     return Err(Error::new(Code::DoorExists, "/id", message));
                 }
-                match scene.entities.get_mut(entity) {
-                    Some(entity) => entity.transform.rotation = (*closed_rotation).into(),
-                    None => return Err(unknown_entity(scene, "/entity", entity)),
+                if !scene.entities.contains_key(entity) {
+                    return Err(unknown_entity(scene, "/entity", entity));
                 }
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_entity(scene, entity, false);
+                    u.record_door(scene, id);
+                }
+                scene
+                    .entities
+                    .get_mut(entity)
+                    .expect("checked")
+                    .transform
+                    .rotation = (*closed_rotation).into();
                 scene.doors.insert(
                     id.clone(),
                     Door {
@@ -885,18 +976,27 @@ impl Command {
                 id,
                 duration_seconds,
             } => {
-                scene
-                    .doors
-                    .get_mut(id)
-                    .ok_or_else(|| unknown_door(id))?
-                    .duration_seconds = *duration_seconds
+                if !scene.doors.contains_key(id) {
+                    return Err(unknown_door(id));
+                }
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_door(scene, id);
+                }
+                scene.doors.get_mut(id).expect("checked").duration_seconds = *duration_seconds;
             }
             Self::TriggerDoor { id, open } => {
-                let door = scene.doors.get_mut(id).ok_or_else(|| unknown_door(id))?;
-                door.trigger_revision = door
+                let next_rev = scene
+                    .doors
+                    .get(id)
+                    .ok_or_else(|| unknown_door(id))?
                     .trigger_revision
                     .checked_add(1)
                     .ok_or_else(|| invalid("door trigger revision exhausted"))?;
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_door(scene, id);
+                }
+                let door = scene.doors.get_mut(id).expect("checked");
+                door.trigger_revision = next_rev;
                 door.target_open = *open;
             }
             Self::Advance { seconds } => {
@@ -904,7 +1004,24 @@ impl Command {
                     let message = "time step must be finite and nonnegative";
                     return Err(Error::new(Code::InputInvalid, "/seconds", message));
                 }
+                if let Some(u) = undo.as_deref_mut() {
+                    u.record_time_seconds(scene);
+                }
                 scene.time_seconds += seconds;
+                let door_ids: Vec<String> = if undo.is_some() {
+                    scene.doors.keys().cloned().collect()
+                } else {
+                    Vec::new()
+                };
+                if let Some(u) = undo.as_deref_mut() {
+                    for did in &door_ids {
+                        let entity_id = scene.doors[did].entity.clone();
+                        u.record_door(scene, did);
+                        if scene.entities.contains_key(&entity_id) {
+                            u.record_entity(scene, &entity_id, false);
+                        }
+                    }
+                }
                 for door in scene.doors.values_mut() {
                     let delta = seconds / door.duration_seconds;
                     door.progress = if door.target_open {
@@ -925,7 +1042,12 @@ impl Command {
                     .into();
                 }
             }
-            Self::Annotate { annotation } => scene.annotations.push(annotation.clone()),
+            Self::Annotate { annotation } => {
+                if let Some(u) = undo {
+                    u.record_annotation_push(scene);
+                }
+                scene.annotations.push(annotation.clone());
+            }
         }
         Ok(())
     }
@@ -1280,6 +1402,202 @@ mod selection_tests {
         assert_eq!(
             SelectionDomain::from_topology_domain(SelectionDomain::Face.to_topology_domain()),
             Some(SelectionDomain::Face)
+        );
+    }
+
+    #[test]
+    fn command_apply_tracked_covers_mesh_door_and_advance_paths() {
+        use crate::delta::SceneUndo;
+        let mesh: MeshAsset = serde_json::from_value(serde_json::json!({
+            "vertices": {"a": [0.0, 0.0, 0.0], "b": [1.0, 0.0, 0.0], "c": [0.0, 1.0, 0.0]},
+            "triangles": {"t": {
+                "vertices": ["a", "b", "c"], "uv_layers": {}, "corner_normals": null, "material_slot": null
+            }},
+            "material_slots": []
+        }))
+        .unwrap();
+        let mut scene = Scene::default();
+        let mut undo = SceneUndo::default();
+        Command::SetMeshAsset {
+            id: "m".into(),
+            asset: mesh,
+        }
+        .apply_tracked(&mut scene, &mut undo)
+        .unwrap();
+        scene.mesh_selections.insert(
+            "m".into(),
+            BTreeMap::from([(
+                "sel".into(),
+                NamedSelection {
+                    domain: SelectionDomain::Vertex,
+                    ids: vec!["a".into()],
+                },
+            )]),
+        );
+        // Replacing a mesh asset that already has selections prunes stale IDs.
+        let smaller_mesh: MeshAsset = serde_json::from_value(serde_json::json!({
+            "vertices": {"x": [0.0, 0.0, 0.0], "y": [1.0, 0.0, 0.0], "z": [0.0, 1.0, 0.0]},
+            "triangles": {"t": {
+                "vertices": ["x", "y", "z"], "uv_layers": {}, "corner_normals": null, "material_slot": null
+            }},
+            "material_slots": []
+        }))
+        .unwrap();
+        Command::SetMeshAsset {
+            id: "m".into(),
+            asset: smaller_mesh,
+        }
+        .apply_tracked(&mut scene, &mut undo)
+        .unwrap();
+        assert!(scene.mesh_selections["m"]["sel"].ids.is_empty());
+        Command::SetMeshVertices {
+            id: "m".into(),
+            positions: BTreeMap::from([("x".into(), [0.5, 0.0, 0.0])]),
+        }
+        .apply_tracked(&mut scene, &mut undo)
+        .unwrap();
+        assert!(
+            Command::SetMeshVertices {
+                id: "m".into(),
+                positions: BTreeMap::from([("nope".into(), [0.0, 0.0, 0.0])]),
+            }
+            .apply_tracked(&mut scene, &mut undo)
+            .is_err()
+        );
+        assert!(
+            Command::SetMeshVertices {
+                id: "missing".into(),
+                positions: BTreeMap::from([("a".into(), [0.0, 0.0, 0.0])]),
+            }
+            .apply_tracked(&mut scene, &mut undo)
+            .is_err()
+        );
+        assert!(
+            Command::SetMeshVertices {
+                id: "m".into(),
+                positions: BTreeMap::new(),
+            }
+            .apply_tracked(&mut scene, &mut undo)
+            .is_err()
+        );
+        Command::DeleteMeshAsset { id: "m".into() }
+            .apply_tracked(&mut scene, &mut undo)
+            .unwrap();
+        assert!(scene.mesh_assets.is_empty());
+        assert!(scene.mesh_selections.is_empty());
+        assert!(
+            Command::DeleteMeshAsset { id: "m".into() }
+                .apply_tracked(&mut scene, &mut undo)
+                .is_err()
+        );
+        Command::CreateEntity {
+            id: "e".into(),
+            entity: Entity {
+                name: "e".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        }
+        .apply_tracked(&mut scene, &mut undo)
+        .unwrap();
+        Command::CreateDoor {
+            id: "d".into(),
+            entity: "e".into(),
+            closed_rotation: [0.0, 0.0, 0.0, 1.0],
+            open_rotation: [
+                0.0,
+                0.0,
+                std::f64::consts::FRAC_1_SQRT_2,
+                std::f64::consts::FRAC_1_SQRT_2,
+            ],
+            duration_seconds: 1.0,
+        }
+        .apply_tracked(&mut scene, &mut undo)
+        .unwrap();
+        Command::SetDoorDuration {
+            id: "d".into(),
+            duration_seconds: 2.0,
+        }
+        .apply_tracked(&mut scene, &mut undo)
+        .unwrap();
+        Command::TriggerDoor {
+            id: "d".into(),
+            open: true,
+        }
+        .apply_tracked(&mut scene, &mut undo)
+        .unwrap();
+        Command::Advance { seconds: 0.5 }
+            .apply_tracked(&mut scene, &mut undo)
+            .unwrap();
+        // Cover error paths on tracked CreateDoor / SetDoorDuration / TriggerDoor / Advance.
+        assert!(
+            Command::CreateDoor {
+                id: "d".into(),
+                entity: "e".into(),
+                closed_rotation: [0.0, 0.0, 0.0, 1.0],
+                open_rotation: [
+                    0.0,
+                    0.0,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                ],
+                duration_seconds: 1.0,
+            }
+            .apply_tracked(&mut scene, &mut undo)
+            .is_err()
+        );
+        assert!(
+            Command::CreateDoor {
+                id: "d2".into(),
+                entity: "missing".into(),
+                closed_rotation: [0.0, 0.0, 0.0, 1.0],
+                open_rotation: [
+                    0.0,
+                    0.0,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                ],
+                duration_seconds: 1.0,
+            }
+            .apply_tracked(&mut scene, &mut undo)
+            .is_err()
+        );
+        assert!(
+            Command::SetDoorDuration {
+                id: "missing".into(),
+                duration_seconds: 1.0,
+            }
+            .apply_tracked(&mut scene, &mut undo)
+            .is_err()
+        );
+        assert!(
+            Command::TriggerDoor {
+                id: "missing".into(),
+                open: true,
+            }
+            .apply_tracked(&mut scene, &mut undo)
+            .is_err()
+        );
+        assert!(
+            Command::Advance { seconds: -1.0 }
+                .apply_tracked(&mut scene, &mut undo)
+                .is_err()
+        );
+        assert!(
+            Command::DeleteEntity {
+                id: "missing".into(),
+            }
+            .apply_tracked(&mut scene, &mut undo)
+            .is_err()
+        );
+        assert!(
+            Command::SetTransform {
+                id: "missing".into(),
+                transform: Transform::default(),
+            }
+            .apply_tracked(&mut scene, &mut undo)
+            .is_err()
         );
     }
 }

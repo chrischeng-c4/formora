@@ -1,16 +1,18 @@
 //! `batch.run`: many operations on one project, all of them or none. See `docs/operations.md`.
+use crate::delta::SceneUndo;
 use crate::error::{Code, Error, quoted};
 use crate::json::pointer;
 use crate::operation::{
-    MAX_INPUT_BYTES, Operation, Project, ProjectUse, Registry, Result, Warning, decode,
-    next_revision,
+    MAX_INPUT_BYTES, Operation, Project, Registry, Result, Warning, decode, next_revision,
 };
+use crate::project::Folder;
 use crate::project::assets::{NewAssets, is_about_asset};
 use crate::scene::Scene;
 use crate::schema;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::path::Path;
 
 const MAX_STEPS: usize = 1000;
 /// The most bytes of all step inputs together, of all results, and of all warnings.
@@ -62,12 +64,42 @@ pub(crate) fn run(
     assets: &mut NewAssets,
     warnings: &mut Vec<Warning>,
 ) -> Result<(Value, Option<Scene>)> {
+    let mut working = project.scene.clone();
+    let mut undo = SceneUndo::default();
+    let (result, edited) = run_tracked(
+        registry,
+        input,
+        &mut working,
+        &mut undo,
+        project.path,
+        project.folder,
+        assets,
+        warnings,
+    )?;
+    Ok((result, edited.then_some(working)))
+}
+
+/// Runs a batch directly against a mutable `scene`, validating only each step's `step_delta`.
+///
+/// On error the caller is responsible for rolling back `undo` (and restoring `revision`).
+#[expect(clippy::too_many_arguments, reason = "internal batch runner")]
+pub(crate) fn run_tracked(
+    registry: &Registry,
+    input: Value,
+    scene: &mut Scene,
+    undo: &mut SceneUndo,
+    project_path: Option<&Path>,
+    folder: Option<&Folder>,
+    assets: &mut NewAssets,
+    warnings: &mut Vec<Warning>,
+) -> Result<(Value, bool)> {
     let steps = decode::<Batch>(input)?.operations;
     if steps.len() > MAX_STEPS {
         let message = format!("a batch has at most {MAX_STEPS} steps, not {}", steps.len());
         return Err(Error::new(Code::LimitExceeded, "/operations", message));
     }
-    let mut scene = None;
+    let base_revision = scene.revision;
+    let mut edited = false;
     let mut results = Vec::with_capacity(steps.len());
     let (mut inputs_left, mut results_left, mut warnings_left) = (MAX_BYTES, MAX_BYTES, MAX_BYTES);
     for (number, step) in steps.into_iter().enumerate() {
@@ -78,20 +110,25 @@ pub(crate) fn run(
         })?;
         let mut input = Value::Object(step.input);
         replace(&mut input, &results, &mut inputs_left).map_err(|stop| stop.error(&at))?;
-        let current = Project {
-            scene: scene.as_ref().unwrap_or(project.scene),
-            ..project
-        };
-        let current = (operation.project() != ProjectUse::None).then_some(current);
         let warned = warnings.len();
-        let (result, after) = schema::check(&operation.input_schema(), &input)
-            .and_then(|()| registry.apply(operation, input, current, assets, warnings))
+        let (result, step_edited) = schema::check(operation.input_schema_ref(), &input)
+            .and_then(|()| {
+                registry.apply_tracked(
+                    operation,
+                    input,
+                    scene,
+                    undo,
+                    project_path,
+                    folder,
+                    assets,
+                    warnings,
+                )
+            })
             .map_err(|error| in_step(&at, error))?;
-        if let Some(mut after) = after {
+        if step_edited {
             // The whole batch is one change.
-            after.revision =
-                next_revision(project.scene.revision).map_err(|error| in_step(&at, error))?;
-            scene = Some(after);
+            scene.revision = next_revision(base_revision).map_err(|error| in_step(&at, error))?;
+            edited = true;
         }
         charge(&mut results_left, json_bytes(&result), "results", &at)?;
         // A step can warn about a whole asset again, whatever the size of its input.
@@ -99,7 +136,7 @@ pub(crate) fn run(
         charge(&mut warnings_left, added, "warnings", &at)?;
         results.push(result);
     }
-    Ok((json!({ "results": results }), scene))
+    Ok((json!({ "results": results }), edited))
 }
 
 /// Takes the bytes that the step at `at` added from what is left of one limit.

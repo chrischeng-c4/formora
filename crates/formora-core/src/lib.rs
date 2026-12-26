@@ -6,6 +6,7 @@ pub mod anim;
 mod batch;
 pub mod call;
 pub mod changes;
+pub(crate) mod delta;
 pub mod error;
 pub mod evaluated;
 pub mod files;

@@ -1,5 +1,6 @@
 //! Operations: what an agent can do, registered once. See `docs/operations.md`.
 use crate::batch;
+use crate::delta::{self, SceneUndo};
 use crate::error::{Code, Error, did_you_mean, quoted, shortened_message};
 use crate::evaluated::{Run as Evaluate, Stage};
 use crate::files::{is_inside, same_file};
@@ -14,7 +15,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::fmt;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -128,10 +129,11 @@ impl<'a> QueryContext<'a> {
     }
 }
 
-/// What an edit receives: a copy of the scene that replaces the project if the call succeeds.
+/// What an edit receives: a mutable scene that replaces the project if the call succeeds.
 pub struct EditContext<'a> {
     scene: &'a mut Scene,
-    project: Project<'a>,
+    undo: Option<&'a mut SceneUndo>,
+    folder: Option<&'a Folder>,
     assets: &'a mut NewAssets,
     registry: &'a Registry,
     warnings: &'a mut Vec<Warning>,
@@ -150,7 +152,11 @@ impl<'a> EditContext<'a> {
     /// The content of an asset of the project, or of one that this call added. It is checked
     /// against its name.
     pub fn asset(&self, id: &AssetId) -> Result<Arc<[u8]>> {
-        read_asset(id, self.assets, Some(self.project))
+        if let Some(bytes) = self.assets.get(id) {
+            return Ok(Arc::clone(bytes));
+        }
+        let folder = self.folder.ok_or_else(project_required)?;
+        assets::read(folder.path(), id).map(Arc::from)
     }
 
     /// Keeps large data as an asset. Put the ID into the document. The file is written if the
@@ -162,8 +168,20 @@ impl<'a> EditContext<'a> {
         Ok(id)
     }
 
+    /// Applies a [`crate::scene::Command`] incrementally, recording only touched keys for
+    /// validation, `changes`, undo patches, and rollback on error.
+    pub(crate) fn apply_command(&mut self, command: crate::scene::Command) -> Result<()> {
+        match self.undo.as_deref_mut() {
+            Some(undo) => command.apply_tracked(self.scene, undo),
+            None => command.apply(self.scene),
+        }
+    }
+
     /// The registry sets `revision` after the handler, so a change to it has no effect.
     pub fn scene_mut(&mut self) -> &mut Scene {
+        if let Some(undo) = self.undo.as_deref_mut() {
+            undo.ensure_full_backup(self.scene);
+        }
         self.scene
     }
 
@@ -281,7 +299,9 @@ pub struct Operation {
     project: ProjectUse,
     examples: Vec<Example>,
     input: fn() -> Value,
+    input_cache: OnceLock<Value>,
     output: fn() -> Value,
+    output_cache: OnceLock<Value>,
     run: Run,
 }
 
@@ -312,7 +332,9 @@ impl Operation {
             project: ProjectUse::Required,
             examples: Vec::new(),
             input,
+            input_cache: OnceLock::new(),
             output,
+            output_cache: OnceLock::new(),
             run,
         }
     }
@@ -478,13 +500,21 @@ impl Operation {
         &self.examples
     }
 
-    /// Generated on each call: a process uses few of the schemas.
+    /// Cached per operation so repeated calls and large batches build each schema once.
+    pub(crate) fn input_schema_ref(&self) -> &Value {
+        self.input_cache.get_or_init(self.input)
+    }
+
+    pub(crate) fn output_schema_ref(&self) -> &Value {
+        self.output_cache.get_or_init(self.output)
+    }
+
     pub fn input_schema(&self) -> Value {
-        (self.input)()
+        self.input_schema_ref().clone()
     }
 
     pub fn output_schema(&self) -> Value {
-        (self.output)()
+        self.output_schema_ref().clone()
     }
 }
 
@@ -710,7 +740,7 @@ impl Registry {
             ProjectUse::None | ProjectUse::New => None,
             _ => Some(project.ok_or_else(project_required)?),
         };
-        schema::check(&operation.input_schema(), &input)?;
+        schema::check(operation.input_schema_ref(), &input)?;
         if let (ProjectUse::Required, Some(project)) = (operation.project, project) {
             project.scene.validate().map_err(scene_invalid)?;
         }
@@ -767,8 +797,7 @@ impl Registry {
         })
     }
 
-    /// Calls the handler. The input has passed the schema, and the scene of an edit is
-    /// valid. The new scene still has the old revision.
+    /// Calls the handler on a cloned scene (fallback when caller has only `&Scene`).
     pub(crate) fn apply(
         &self,
         operation: &Operation,
@@ -801,15 +830,17 @@ impl Registry {
             Run::Edit(run) => {
                 let project = project.ok_or_else(project_required)?;
                 let mut after = project.scene.clone();
+                let mut undo = SceneUndo::default();
                 let context = &mut EditContext {
                     scene: &mut after,
-                    project,
+                    undo: Some(&mut undo),
+                    folder: project.folder,
                     assets,
                     registry: self,
                     warnings,
                 };
                 let result = run(context, input)?;
-                after.validate().map_err(scene_invalid)?;
+                delta::validate(&after, &undo.step_delta).map_err(scene_invalid)?;
                 scene = Some(after);
                 result
             }
@@ -817,6 +848,69 @@ impl Registry {
             Run::Batch | Run::Create(_) | Run::Travel(_) => unreachable!("not a step"),
         };
         Ok((result, scene))
+    }
+
+    /// Calls a query, external, or edit handler directly against a mutable `scene` with
+    /// incremental `SceneUndo` tracking (zero full scene clones for tracked edits).
+    #[expect(clippy::too_many_arguments, reason = "internal dispatch helper")]
+    pub(crate) fn apply_tracked(
+        &self,
+        operation: &Operation,
+        input: Value,
+        scene: &mut Scene,
+        undo: &mut SceneUndo,
+        project_path: Option<&Path>,
+        folder: Option<&Folder>,
+        assets: &mut NewAssets,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<(Value, bool)> {
+        undo.step_delta.clear();
+        let mut edited = false;
+        let result = match &operation.run {
+            Run::Query(run) => {
+                let project = (operation.project != ProjectUse::None).then_some(Project {
+                    scene: &*scene,
+                    path: project_path,
+                    folder,
+                });
+                run(
+                    &mut QueryContext {
+                        project,
+                        assets,
+                        registry: self,
+                        warnings,
+                        dry_run: false,
+                    },
+                    input,
+                )?
+            }
+            Run::Edit(run) => {
+                let context = &mut EditContext {
+                    scene,
+                    undo: Some(undo),
+                    folder,
+                    assets,
+                    registry: self,
+                    warnings,
+                };
+                let result = run(context, input)?;
+                delta::validate(scene, &undo.step_delta).map_err(scene_invalid)?;
+                edited = true;
+                result
+            }
+            Run::Batch | Run::Create(_) | Run::Travel(_) | Run::External(_) => {
+                unreachable!("not a step")
+            }
+        };
+        Ok((result, edited))
+    }
+
+    pub(crate) fn is_batch(&self, operation: &Operation) -> bool {
+        matches!(operation.run, Run::Batch)
+    }
+
+    pub(crate) fn is_edit_op(&self, operation: &Operation) -> bool {
+        matches!(operation.run, Run::Edit(_))
     }
 
     /// Mistakes in the schemas and examples of all operations, one sentence each.

@@ -218,6 +218,15 @@ A mesh that is changed is copied first if somebody else holds it.
 The rules inside a mesh, and those between it and the rest of the scene, such as its material slots, are checked when a mesh is stored and when it is read,
 not on every call.
 
+### Cost proportional to the change
+
+A small edit in a large scene does not pay for unchanged items:
+
+- **Direct loading**: `project.json` is deserialized directly into `Scene` with unread `MeshHandle::stored` handles in one pass, without building a full `serde_json::Value` tree. If deserialization fails, a fallback check inspects `schema_version` so that unsupported versions still report `schema.unsupported_version` before field errors.
+- **Cached input schemas**: each registered `Operation` caches its generated draft-2020-12 input schema so a 1000-step `batch.run` does not rebuild the schema on every step.
+- **Incremental edits and batches**: `Command`-based edits in `formora-core` mutate the working scene in place while recording the original values of only the touched fields and keys in a rollback journal and a delta set. A `batch.run` keeps one working scene across all steps instead of cloning the full scene per step, validates only the touched items and any affected referrers or parent chains after each step, and rolls back the entire batch on any error so `revision` and all files stay unchanged. Operations that take arbitrary `&mut Scene` access still clone and validate in full as a fallback.
+- **Incremental `changes`, undo patches and canonical `project.json`**: `changes` and `history::Step` patches are built from only the touched fields and keys (preserving `-0.0` vs `0.0` bits in history patches and treating absent, `null` and empty collections identically in `changes`). When the previous `project.json` is already in canonical form, the save splices only the changed byte ranges and `revision`; otherwise it falls back to formatting the full document canonically. The resulting `project.json`, `assets/`, `history/step-*.json`, `history/index-*.json` and `changes` are byte-for-byte identical to full-document serialization, and the crash-safety write order above is unchanged.
+
 ### Large data in an operation
 
 `EditContext::add_asset(bytes)` takes data and returns its `AssetId`, which the operation puts into the document. `asset(&id)` of every context
