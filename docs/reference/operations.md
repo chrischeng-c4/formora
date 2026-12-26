@@ -48,6 +48,14 @@
 | [`mesh.attribute_set`](#meshattribute_set) | edit | Create a named attribute layer or update values on a mesh |
 | [`mesh.create`](#meshcreate) | edit | Create or replace a mesh from vertex positions and face index lists |
 | [`mesh.delete_asset`](#meshdelete_asset) | edit | Delete a mesh asset that no entity uses |
+| [`mesh.primitive_circle`](#meshprimitive_circle) | edit | Create a centered XY circle mesh (ngon, triangle fan, or wire) and matching scene entity |
+| [`mesh.primitive_cone`](#meshprimitive_cone) | edit | Create a centered Z-up cone or frustum mesh and matching scene entity |
+| [`mesh.primitive_cube`](#meshprimitive_cube) | edit | Create a centered axis-aligned box mesh and matching scene entity |
+| [`mesh.primitive_cylinder`](#meshprimitive_cylinder) | edit | Create a centered Z-up closed cylinder mesh and matching scene entity |
+| [`mesh.primitive_ico_sphere`](#meshprimitive_ico_sphere) | edit | Create a centered geodesic icosphere mesh and matching scene entity |
+| [`mesh.primitive_plane`](#meshprimitive_plane) | edit | Create a centered XY plane or subdivided grid mesh and matching scene entity |
+| [`mesh.primitive_torus`](#meshprimitive_torus) | edit | Create a centered Z-up torus mesh and matching scene entity |
+| [`mesh.primitive_uv_sphere`](#meshprimitive_uv_sphere) | edit | Create a centered Z-up UV sphere mesh and matching scene entity |
 | [`mesh.query`](#meshquery) | query | Query paginated elements, adjacency, attributes and counts of a mesh |
 | [`mesh.select`](#meshselect) | edit | Select mesh vertices, edges, or faces by condition and optionally save by name |
 | [`mesh.selection_combine`](#meshselection_combine) | edit | Combine two selections or invert one using union, intersection, difference, or invert |
@@ -1054,6 +1062,236 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
 formora ops run mesh.delete_asset --project room.formora --input '{"mesh":"tri"}'
+```
+
+### mesh.primitive_circle
+
+Create a centered XY circle mesh (ngon, triangle fan, or wire) and matching scene entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `fill` | "ngon" or "triangle_fan" or "none" | - | Face fill mode: ngon (default), triangle_fan, or none (wire loop). |
+| `mesh` | string | required | The new mesh asset and entity ID. |
+| `radius` | number | `1.0` | Circle radius in metres (finite and > 0). |
+| `segments` | integer | `32` | Perimeter vertex count, from 3 to 4096 (at most 1024 when fill is ngon). |
+| `translation` | list of 3 numbers | `[0.0,0.0,0.0]` | World translation [x, y, z] in metres for the created entity. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `entity` | string | The created scene entity ID (equal to `mesh`). |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run mesh.primitive_circle --project room.formora --input '{"fill":"ngon","mesh":"ring","radius":1.0,"segments":32}'
+```
+
+### mesh.primitive_cone
+
+Create a centered Z-up cone or frustum mesh and matching scene entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `height` | number | `2.0` | Cone height along Z in metres (finite and > 0). |
+| `mesh` | string | required | The new mesh asset and entity ID. |
+| `radius` | number | `1.0` | Bottom radius in metres (finite and >= 0). Cannot both be 0 with top_radius. |
+| `segments` | integer | `32` | Radial segment count, from 3 to 4096. |
+| `top_radius` | number | `0.0` | Top radius in metres (finite and >= 0). Cannot both be 0 with radius. |
+| `translation` | list of 3 numbers | `[0.0,0.0,0.0]` | World translation [x, y, z] in metres for the created entity. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `entity` | string | The created scene entity ID (equal to `mesh`). |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run mesh.primitive_cone --project room.formora --input '{"height":2.0,"mesh":"cone","radius":1.0,"segments":32,"top_radius":0.0}'
+```
+
+### mesh.primitive_cube
+
+Create a centered axis-aligned box mesh and matching scene entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | The new mesh asset and entity ID. A new ID has 1 to 128 of A-Z a-z 0-9 _ - |
+| `size` | list of 3 numbers | `[2.0,2.0,2.0]` | Box extents [x, y, z] in metres. Each component must be finite and > 0. |
+| `translation` | list of 3 numbers | `[0.0,0.0,0.0]` | World translation [x, y, z] in metres for the created entity. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `entity` | string | The created scene entity ID (equal to `mesh`). |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[0.45,0.45,0.05]}'
+```
+
+### mesh.primitive_cylinder
+
+Create a centered Z-up closed cylinder mesh and matching scene entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `height` | number | `2.0` | Cylinder height along Z in metres (finite and > 0). |
+| `mesh` | string | required | The new mesh asset and entity ID. |
+| `radius` | number | `1.0` | Cylinder radius in metres (finite and > 0). |
+| `segments` | integer | `32` | Radial segment count, from 3 to 4096. |
+| `translation` | list of 3 numbers | `[0.0,0.0,0.0]` | World translation [x, y, z] in metres for the created entity. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `entity` | string | The created scene entity ID (equal to `mesh`). |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run mesh.primitive_cylinder --project room.formora --input '{"height":0.45,"mesh":"leg","radius":0.025,"segments":32}'
+```
+
+### mesh.primitive_ico_sphere
+
+Create a centered geodesic icosphere mesh and matching scene entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `level` | integer | `2` | Subdivision level from 1 (base icosahedron, V=12, F=20) to 8. |
+| `mesh` | string | required | The new mesh asset and entity ID. |
+| `radius` | number | `1.0` | Sphere radius in metres (finite and > 0). |
+| `translation` | list of 3 numbers | `[0.0,0.0,0.0]` | World translation [x, y, z] in metres for the created entity. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `entity` | string | The created scene entity ID (equal to `mesh`). |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run mesh.primitive_ico_sphere --project room.formora --input '{"level":3,"mesh":"blob","radius":0.3}'
+```
+
+### mesh.primitive_plane
+
+Create a centered XY plane or subdivided grid mesh and matching scene entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cuts` | list of 2 integers | `[0,0]` | Interior subdivision cuts along [x, y], each from 0 to 2000. |
+| `mesh` | string | required | The new mesh asset and entity ID. |
+| `size` | list of 2 numbers | `[2.0,2.0]` | Plane extents [x, y] in metres. Each component must be finite and > 0. |
+| `translation` | list of 3 numbers | `[0.0,0.0,0.0]` | World translation [x, y, z] in metres for the created entity. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `entity` | string | The created scene entity ID (equal to `mesh`). |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run mesh.primitive_plane --project room.formora --input '{"cuts":[4,4],"mesh":"floor","size":[2.0,2.0]}'
+```
+
+### mesh.primitive_torus
+
+Create a centered Z-up torus mesh and matching scene entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `major_radius` | number | `1.0` | Distance from origin to tube center in metres (finite and > 0). |
+| `major_segments` | integer | `48` | Segments around the main ring, from 3 to 4096. |
+| `mesh` | string | required | The new mesh asset and entity ID. |
+| `minor_radius` | number | `0.25` | Tube radius in metres (finite and > 0). |
+| `minor_segments` | integer | `24` | Segments around the tube cross-section, from 3 to 4096. |
+| `translation` | list of 3 numbers | `[0.0,0.0,0.0]` | World translation [x, y, z] in metres for the created entity. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `entity` | string | The created scene entity ID (equal to `mesh`). |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run mesh.primitive_torus --project room.formora --input '{"major_radius":1.0,"major_segments":48,"mesh":"torus","minor_radius":0.25,"minor_segments":24}'
+```
+
+### mesh.primitive_uv_sphere
+
+Create a centered Z-up UV sphere mesh and matching scene entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | The new mesh asset and entity ID. |
+| `radius` | number | `1.0` | Sphere radius in metres (finite and > 0). |
+| `rings` | integer | `16` | Latitudinal rings, from 2 to 4096. |
+| `segments` | integer | `32` | Longitudinal segments, from 3 to 4096. |
+| `translation` | list of 3 numbers | `[0.0,0.0,0.0]` | World translation [x, y, z] in metres for the created entity. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `entity` | string | The created scene entity ID (equal to `mesh`). |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run mesh.primitive_uv_sphere --project room.formora --input '{"mesh":"ball","radius":1.0,"rings":16,"segments":32}'
 ```
 
 ### mesh.query
@@ -2451,6 +2689,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `material.unsupported_producer` | The producer of the material project is not supported. |
 | `material.unsupported_profile` | The profile of the material project is not supported. |
 | `material.unsupported_scene_state` | The scene has content that the profile excludes. |
+| `mesh.already_exists` | A mesh asset already has this ID. |
 | `mesh.attribute_exists` | A layer already has this name. |
 | `mesh.attribute_mismatch` | The value or element does not match the domain or type of the layer. |
 | `mesh.attribute_not_found` | No layer has this name. |
@@ -2462,6 +2701,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.invalid_edit` | The elements do not fit the edit. |
 | `mesh.invalid_encoding` | The bytes are not a mesh in the form that encode writes. |
 | `mesh.invalid_face` | A face has fewer than 3 corners or repeats a vertex in a row. |
+| `mesh.invalid_parameter` | A primitive parameter is not finite or out of range. |
 | `mesh.invalid_reference` | An ID, index or removed handle names no element. |
 | `mesh.invalid_selector` | The selection condition is unknown, malformed, too deep or does not apply to this domain. |
 | `mesh.invalid_value` | A number is not finite or out of range, or a name or text has a wrong length. |

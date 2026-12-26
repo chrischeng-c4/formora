@@ -336,6 +336,9 @@ impl<'a> Known<'a> {
                 }
                 (None, _, _) => match (name.as_str(), domain, column) {
                     ("normal", Domain::Corner, Vec3(values)) => known.normal = Some(values),
+                    ("uv", Domain::Corner, Vec2(values)) if !layers.contains_key("uv:uv") => {
+                        known.uvs.push(("uv", values));
+                    }
                     ("color", Domain::Corner, Vec4(values)) => known.color = Some(values),
                     ("face_normal", Face, Vec3(values)) => known.face_normal = Some(values),
                     ("material_slot", Face, I64(values)) => known.material_slot = Some(values),

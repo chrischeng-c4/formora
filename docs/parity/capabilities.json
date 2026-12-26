@@ -690,7 +690,7 @@
    "version": "0.2",
    "title": "Primitive shapes",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Mesh Primitives",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/primitives.html"
@@ -699,11 +699,30 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "Geometry in crates/formora-core/src/scene.rs has only Cube and Plane.",
-   "gap": "No sphere, cylinder, cone, torus, grid or circle.",
+   "today": "Eight procedural primitive operations create cube, plane, circle, cylinder, cone, UV sphere, icosphere and torus meshes with corner UV layer uv and matching scene entities.",
+   "gap": "None for #134; Suzanne is intentionally excluded.",
    "issue": 134,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.primitive_cube",
+    "mesh.primitive_plane",
+    "mesh.primitive_circle",
+    "mesh.primitive_cylinder",
+    "mesh.primitive_cone",
+    "mesh.primitive_uv_sphere",
+    "mesh.primitive_ico_sphere",
+    "mesh.primitive_torus"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_primitives.rs::ac1_cylinder_segments_32_topology",
+    "crates/formora/tests/mesh_primitives.rs::ac2_uv_sphere_32x16_topology",
+    "crates/formora/tests/mesh_primitives.rs::ac3_ico_sphere_levels_and_radius",
+    "crates/formora/tests/mesh_primitives.rs::ac4_torus_48x24_topology",
+    "crates/formora/tests/mesh_primitives.rs::ac5_cylinder_volume_exact",
+    "crates/formora/tests/mesh_primitives.rs::ac6_all_closed_shapes_manifold_positive_volume_and_uv",
+    "crates/formora/tests/mesh_primitives.rs::ac7_invalid_parameters_and_existing_ids",
+    "crates/formora/tests/mesh_primitives.rs::ac8_cube_translation_and_measure_bounds",
+    "crates/formora/tests/mesh_primitives.rs::open_shapes_and_issue_cli_commands"
+   ]
   },
   {
    "id": "mesh.selection",

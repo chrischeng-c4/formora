@@ -1254,6 +1254,20 @@ fn scene_failures(table: &mut Table) {
             vec![tri, weight, step("scene.inspect", json!({"mesh": "tri"}))],
         ),
         (
+            "mesh.already_exists",
+            vec![
+                step("mesh.primitive_cube", json!({"mesh": "dup"})),
+                step("mesh.primitive_cube", json!({"mesh": "dup"})),
+            ],
+        ),
+        (
+            "mesh.invalid_parameter",
+            vec![step(
+                "mesh.primitive_cylinder",
+                json!({"mesh": "bad_cyl", "segments": 2}),
+            )],
+        ),
+        (
             "collection.exists",
             vec![collection.clone(), collection.clone()],
         ),
