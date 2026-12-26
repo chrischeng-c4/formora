@@ -2849,16 +2849,21 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `cluster_lod` | boolean | `false` | Enable cluster-LOD culling and rendering for visible meshes with a built FORLOD asset. |
 | `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
 | `height` | integer | `1024` | Pixels, from 16 to 8192. |
+| `occlusion_culling` | boolean | `true` | Enable two-phase Hi-Z occlusion culling when cluster_lod is true. |
 | `output` | string | required | The PNG file to write. |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
 | `passes` | list of "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render passes to output. Writes one pass per call. |
+| `pixel_error` | number | `1.0` | Maximum allowed projected screen-space error in pixels (>= 0, finite) when cluster_lod is true. |
 | `view` | string | - | Viewpoint: front, back, left, right, top, bottom, iso, or camera:<id>. Defaults to active camera or front. |
 | `width` | integer | `1024` | Pixels, from 16 to 8192. |
 
 | Result | Type | Meaning |
 |---|---|---|
+| `clusters_drawn` | integer | Clusters surviving frustum culling, LOD cut selection, and Hi-Z occlusion (when cluster_lod is true). |
+| `clusters_total` | integer | Total DAG clusters across all visible cluster-LOD mesh instances (when cluster_lod is true). |
 | `engine` | string | Engine that rendered the image: "cpu" or "gpu". |
 | `far` | number | Camera far distance in metres (present for depth pass). |
 | `gpu` | string | Graphics adapter name when rendered on GPU. |
@@ -2867,6 +2872,7 @@ Effect: external. Needs `--project`.
 | `object_ids` | object | Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass). |
 | `output` | string | The PNG file. |
 | `pass` | "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
+| `triangles_drawn` | integer | Sum of triangles in the drawn clusters (when cluster_lod is true). |
 | `view` | string | Resolved view name. |
 | `width` | integer | Pixels. |
 
@@ -4005,6 +4011,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `io.path_escape` | An external URI or companion file path leaves the source folder. |
 | `io.unsupported_feature` | The file requires an extension or feature that is not supported. |
 | `limit.exceeded` | The input is larger than a stated limit. |
+| `lod.cluster_limit` | More than 1,000,000 clusters are visible at once. |
 | `lod.not_found` | No cluster LOD asset exists for this mesh. |
 | `lod.stale` | The mesh asset changed after its cluster LOD was built. |
 | `lod.triangle_limit` | The mesh exceeds the cluster LOD limit of 20,000,000 triangles. |
@@ -4106,6 +4113,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `ragdoll.skeleton_not_found` | No rig with this ID exists for ragdoll creation. |
 | `render.empty_scene` | The scene has no visible geometry to render. |
 | `render.failed` | The renderer could not draw or save the image. |
+| `render.gpu_culling_unsupported` | The GPU adapter lacks compute or indirect draw support for cluster culling; fell back to CPU selection. |
 | `render.input_invalid` | The file to draw is absent, damaged or not supported. |
 | `render.no_adapter` | There is no graphics adapter. |
 | `render.output_exists` | The output exists and overwrite is not true. |

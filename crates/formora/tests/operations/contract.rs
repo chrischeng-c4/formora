@@ -989,7 +989,7 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 10] = [
+const WARNINGS: [&str; 11] = [
     "anim.ik_unreachable",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
@@ -997,13 +997,14 @@ const WARNINGS: [&str; 10] = [
     "mesh.selection_empty",
     "mesh.self_intersecting_polygon",
     "ragdoll.short_bone_merged",
+    "render.gpu_culling_unsupported",
     "rig.weights_fallback",
     "usd.corner_colors_not_shaded",
     "usd.ignored",
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 14] = [
+const NOT_RUN: [&str; 15] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -1029,6 +1030,8 @@ const NOT_RUN: [&str; 14] = [
     "physics.wrong_kind",
     // Upfront 20M triangle limit exceeds project topology MAX_FACES (tested in formora_mesh::lod::tests).
     "lod.triangle_limit",
+    // 1,000,000 visible cluster limit exceeds fixture size (tested in formora_render::lod::gpu::tests).
+    "lod.cluster_limit",
 ];
 
 #[derive(Default)]

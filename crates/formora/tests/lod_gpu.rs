@@ -80,29 +80,13 @@ fn run_err(args: &[&str], expected_code: &str) -> Value {
 
 fn run_op(project: &str, op: &str, input: Value) -> Value {
     let text = input.to_string();
-    run_ok(&[
-        "ops",
-        "run",
-        op,
-        "--project",
-        project,
-        "--input",
-        &text,
-    ])
+    run_ok(&["ops", "run", op, "--project", project, "--input", &text])
 }
 
 fn run_op_err(project: &str, op: &str, input: Value, expected_code: &str) -> Value {
     let text = input.to_string();
     run_err(
-        &[
-            "ops",
-            "run",
-            op,
-            "--project",
-            project,
-            "--input",
-            &text,
-        ],
+        &["ops", "run", op, "--project", project, "--input", &text],
         expected_code,
     )
 }
@@ -128,19 +112,11 @@ fn decode_rgba8(path: &Path) -> (u32, u32, Vec<u8>) {
 }
 
 fn build_sphere_scene(project: &str, mesh: &str, level: u32, cluster_triangles: usize) {
+    // `mesh.primitive_ico_sphere` creates both the mesh asset and a matching entity at origin.
     run_op(
         project,
         "mesh.primitive_ico_sphere",
         json!({ "mesh": mesh, "radius": 1.0, "level": level }),
-    );
-    run_op(
-        project,
-        "scene.create",
-        json!({
-            "id": "sphere_ent",
-            "kind": "mesh",
-            "mesh": mesh,
-        }),
     );
     run_op(
         project,
@@ -410,7 +386,9 @@ fn ac3_occluded_and_behind_camera_clusters_are_not_drawn() {
         0
     );
     assert_eq!(
-        frustum_culled["result"]["triangles_drawn"].as_u64().unwrap(),
+        frustum_culled["result"]["triangles_drawn"]
+            .as_u64()
+            .unwrap(),
         0
     );
 }
@@ -541,7 +519,10 @@ fn ac5_no_adapter_and_ac6_byte_identical_determinism() {
         }),
     );
     assert_eq!(fs::read(&c1).unwrap(), fs::read(&c2).unwrap());
-    assert_eq!(r1["result"]["clusters_drawn"], r2["result"]["clusters_drawn"]);
+    assert_eq!(
+        r1["result"]["clusters_drawn"],
+        r2["result"]["clusters_drawn"]
+    );
     assert_eq!(
         r1["result"]["triangles_drawn"],
         r2["result"]["triangles_drawn"]

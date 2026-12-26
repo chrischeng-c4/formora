@@ -10,6 +10,7 @@ use crate::suite::{self, ImageCompareInput, ImageCompareResult, RenderSuiteInput
 use formora_core::error::{Code, Error};
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
+    Warning,
 };
 use formora_core::scene::{RenderQuality, RenderSettings};
 use schemars::JsonSchema;
@@ -217,6 +218,14 @@ fn default_passes() -> Vec<RenderPass> {
     vec![RenderPass::Color]
 }
 
+fn default_pixel_error() -> f64 {
+    1.0
+}
+
+fn default_true() -> bool {
+    true
+}
+
 fn default_contact_views() -> Vec<String> {
     vec!["front".into(), "right".into(), "top".into(), "iso".into()]
 }
@@ -353,6 +362,15 @@ struct RenderImage {
     /// Rendering backend: auto (GPU if available, else CPU), cpu, or gpu.
     #[serde(default)]
     engine: RenderEngine,
+    /// Enable cluster-LOD culling and rendering for visible meshes with a built FORLOD asset.
+    #[serde(default)]
+    cluster_lod: bool,
+    /// Maximum allowed projected screen-space error in pixels (>= 0, finite) when cluster_lod is true.
+    #[serde(default = "default_pixel_error")]
+    pixel_error: f64,
+    /// Enable two-phase Hi-Z occlusion culling when cluster_lod is true.
+    #[serde(default = "default_true")]
+    occlusion_culling: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -381,6 +399,15 @@ struct Image {
     /// Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass).
     #[serde(skip_serializing_if = "Option::is_none")]
     object_ids: Option<BTreeMap<String, String>>,
+    /// Total DAG clusters across all visible cluster-LOD mesh instances (when cluster_lod is true).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clusters_total: Option<u64>,
+    /// Clusters surviving frustum culling, LOD cut selection, and Hi-Z occlusion (when cluster_lod is true).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clusters_drawn: Option<u64>,
+    /// Sum of triangles in the drawn clusters (when cluster_lod is true).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    triangles_drawn: Option<u64>,
 }
 
 /// An in-memory rendered PNG paired with its JSON summary.
@@ -403,6 +430,12 @@ pub struct ImageBytesRequest {
     pub passes: Vec<RenderPass>,
     #[serde(default)]
     pub engine: RenderEngine,
+    #[serde(default)]
+    pub cluster_lod: bool,
+    #[serde(default = "default_pixel_error")]
+    pub pixel_error: f64,
+    #[serde(default = "default_true")]
+    pub occlusion_culling: bool,
 }
 
 /// Parameters for rendering a contact sheet in memory (shared by CLI and MCP).
@@ -417,6 +450,12 @@ pub struct ContactSheetBytesRequest {
     pub passes: Vec<RenderPass>,
     #[serde(default)]
     pub engine: RenderEngine,
+    #[serde(default)]
+    pub cluster_lod: bool,
+    #[serde(default = "default_pixel_error")]
+    pub pixel_error: f64,
+    #[serde(default = "default_true")]
+    pub occlusion_culling: bool,
 }
 
 /// Render one view and pass into PNG bytes using the same pipeline as `render.image`.
@@ -438,6 +477,9 @@ pub fn render_image_bytes(
         &req.passes,
         req.engine,
         max_side,
+        req.cluster_lod,
+        req.pixel_error,
+        req.occlusion_culling,
     )?;
     let png = buffer.encode_png()?;
     let mut summary = json!({
@@ -459,6 +501,11 @@ pub fn render_image_bytes(
     }
     if let Some(object_ids) = meta.object_ids {
         summary["object_ids"] = json!(object_ids);
+    }
+    if let Some(stats) = meta.cluster_stats {
+        summary["clusters_total"] = json!(stats.clusters_total);
+        summary["clusters_drawn"] = json!(stats.clusters_drawn);
+        summary["triangles_drawn"] = json!(stats.triangles_drawn);
     }
     Ok(RenderedBytes { png, summary })
 }
@@ -514,6 +561,8 @@ struct ImageMeta {
     near: Option<f64>,
     far: Option<f64>,
     object_ids: Option<BTreeMap<String, String>>,
+    cluster_stats: Option<crate::lod::gpu::ClusterLodStats>,
+    warnings: Vec<Warning>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -526,6 +575,9 @@ fn render_image_buffer(
     passes: &[RenderPass],
     engine: RenderEngine,
     max_side: u32,
+    cluster_lod: bool,
+    pixel_error: f64,
+    occlusion_culling: bool,
 ) -> Result<(RasterBuffer, ImageMeta)> {
     check_size(
         [("width", width), ("height", height)],
@@ -533,6 +585,9 @@ fn render_image_buffer(
         max_side,
     )?;
     let pass = single_pass(passes)?;
+    if cluster_lod {
+        crate::lod::gpu::check_pixel_error(pixel_error)?;
+    }
     let evaluated = registry.evaluate(scene)?;
     let view_spec = match view {
         Some(text) => ViewSpec::parse(text, "/view")?,
@@ -541,6 +596,129 @@ fn render_image_buffer(
             None => ViewSpec::Front,
         },
     };
+    if cluster_lod {
+        let lod_scene = crate::lod::gpu::prepare_cluster_lod_scene(&evaluated, scene)?;
+        let camera = build_camera(
+            &evaluated,
+            lod_scene.bounds,
+            &view_spec,
+            width,
+            height,
+            "/view",
+        )?;
+        #[cfg_attr(not(feature = "preview"), allow(unused_mut))]
+        let mut warnings = Vec::new();
+        let (buffer, stats, used_engine, gpu_name) = match engine {
+            RenderEngine::Cpu => {
+                let (buf, st) = crate::lod::gpu::render_cluster_lod_cpu(
+                    &lod_scene,
+                    &camera,
+                    width,
+                    height,
+                    pass,
+                    pixel_error,
+                    occlusion_culling,
+                )?;
+                (buf, st, "cpu", None)
+            }
+            RenderEngine::Gpu => {
+                #[cfg(feature = "preview")]
+                {
+                    let (buf, st, name, fallback_warn) = crate::lod::gpu::render_cluster_lod_gpu(
+                        &lod_scene,
+                        &camera,
+                        width,
+                        height,
+                        pass,
+                        pixel_error,
+                        occlusion_culling,
+                    )?;
+                    if fallback_warn {
+                        warnings.push(Warning {
+                            code: Code::RenderGpuCullingUnsupported,
+                            message: "adapter lacks compute or indirect draw support for cluster culling; fell back to CPU selection".into(),
+                            path: String::new(),
+                        });
+                    }
+                    (buf, st, "gpu", Some(name))
+                }
+                #[cfg(not(feature = "preview"))]
+                {
+                    return Err(Error::new(
+                        Code::RenderNoAdapter,
+                        "",
+                        "no GPU adapter is available in this build",
+                    )
+                    .hint("use --engine cpu or --engine auto, or build with --features preview"));
+                }
+            }
+            RenderEngine::Auto => {
+                #[cfg(feature = "preview")]
+                {
+                    match crate::lod::gpu::render_cluster_lod_gpu(
+                        &lod_scene,
+                        &camera,
+                        width,
+                        height,
+                        pass,
+                        pixel_error,
+                        occlusion_culling,
+                    ) {
+                        Ok((buf, st, name, fallback_warn)) => {
+                            if fallback_warn {
+                                warnings.push(Warning {
+                                    code: Code::RenderGpuCullingUnsupported,
+                                    message: "adapter lacks compute or indirect draw support for cluster culling; fell back to CPU selection".into(),
+                                    path: String::new(),
+                                });
+                            }
+                            (buf, st, "gpu", Some(name))
+                        }
+                        Err(err) if err.code == Code::RenderNoAdapter => {
+                            let (buf, st) = crate::lod::gpu::render_cluster_lod_cpu(
+                                &lod_scene,
+                                &camera,
+                                width,
+                                height,
+                                pass,
+                                pixel_error,
+                                occlusion_culling,
+                            )?;
+                            (buf, st, "cpu", None)
+                        }
+                        Err(err) => return Err(err),
+                    }
+                }
+                #[cfg(not(feature = "preview"))]
+                {
+                    let (buf, st) = crate::lod::gpu::render_cluster_lod_cpu(
+                        &lod_scene,
+                        &camera,
+                        width,
+                        height,
+                        pass,
+                        pixel_error,
+                        occlusion_culling,
+                    )?;
+                    (buf, st, "cpu", None)
+                }
+            }
+        };
+        return Ok((
+            buffer,
+            ImageMeta {
+                view: view_spec.canonical_name(),
+                pass,
+                engine: used_engine.into(),
+                gpu: gpu_name,
+                near: (pass == RenderPass::Depth).then_some(camera.near),
+                far: (pass == RenderPass::Depth).then_some(camera.far),
+                object_ids: (pass == RenderPass::ObjectId).then_some(lod_scene.object_ids),
+                cluster_stats: Some(stats),
+                warnings,
+            },
+        ));
+    }
     let render_scene = prepare_scene(&evaluated)?;
     let camera = build_camera(
         &evaluated,
@@ -562,6 +740,8 @@ fn render_image_buffer(
             near: (pass == RenderPass::Depth).then_some(camera.near),
             far: (pass == RenderPass::Depth).then_some(camera.far),
             object_ids: (pass == RenderPass::ObjectId).then_some(render_scene.object_ids),
+            cluster_stats: None,
+            warnings: Vec::new(),
         },
     ))
 }
@@ -688,8 +868,14 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
         &input.passes,
         input.engine,
         MAX_IMAGE_SIDE,
+        input.cluster_lod,
+        input.pixel_error,
+        input.occlusion_culling,
     )?;
     buffer.write_png(&input.output)?;
+    for warning in meta.warnings {
+        cx.warn(warning);
+    }
     Ok(Image {
         output: input.output,
         width: input.width,
@@ -701,6 +887,9 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
         near: meta.near,
         far: meta.far,
         object_ids: meta.object_ids,
+        clusters_total: meta.cluster_stats.map(|s| s.clusters_total),
+        clusters_drawn: meta.cluster_stats.map(|s| s.clusters_drawn),
+        triangles_drawn: meta.cluster_stats.map(|s| s.triangles_drawn),
     })
 }
 
