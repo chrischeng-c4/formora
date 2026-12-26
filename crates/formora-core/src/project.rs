@@ -28,6 +28,14 @@ mod tests;
 
 pub use assets::NewAssets;
 
+pub(crate) fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    disk::replace(path, bytes)
+}
+
+pub(crate) fn sync_folder_now(path: &Path) -> io::Result<()> {
+    disk::sync_folder(path)
+}
+
 /// The `schema_version` of `project.json`.
 pub const SCHEMA_VERSION: u32 = 2;
 /// The most bytes of `project.json`.

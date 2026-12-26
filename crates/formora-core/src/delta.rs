@@ -134,6 +134,7 @@ pub(crate) struct SceneUndo {
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
     pub ragdolls: BTreeMap<String, Option<RagdollData>>,
     pub constraints: BTreeMap<String, Option<Constraint>>,
+    pub sim_caches: BTreeMap<String, Option<crate::sim_cache::SimCacheManifest>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -159,6 +160,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_characters: Option<bool>,
     pub was_empty_ragdolls: Option<bool>,
     pub was_empty_constraints: Option<bool>,
+    pub was_empty_sim_caches: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -385,6 +387,7 @@ impl SceneUndo {
         restore_map(&mut scene.characters, &self.characters);
         restore_map(&mut scene.ragdolls, &self.ragdolls);
         restore_map(&mut scene.constraints, &self.constraints);
+        restore_map(&mut scene.sim_caches, &self.sim_caches);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -1096,6 +1099,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         physics_joints,
         true,
         undo.was_empty_physics_joints,
+        to_sorted_value
+    );
+    diff_map!(
+        "sim_caches",
+        sim_caches,
+        true,
+        undo.was_empty_sim_caches,
         to_sorted_value
     );
     if let Some(ref old_rs) = undo.render_settings {

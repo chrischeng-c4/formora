@@ -168,6 +168,43 @@ impl<'a> EditContext<'a> {
         Ok(id)
     }
 
+    /// Writes a content-addressed asset immediately to `assets/` on disk (for incremental bakers).
+    /// Returns the asset ID without waiting for the operation to finish.
+    pub fn write_asset_atomic(&mut self, bytes: Vec<u8>) -> Result<AssetId> {
+        assets::check_size(&bytes)?;
+        let id = AssetId::of(&bytes);
+        let folder = self.folder.ok_or_else(project_required)?;
+        let mut batch = NewAssets::new();
+        let arc: Arc<[u8]> = bytes.into();
+        batch.insert(id, Arc::clone(&arc));
+        assets::write(folder.path(), &batch).map_err(|error| {
+            Error::new(
+                Code::ProjectIo,
+                format!("/assets/{id}"),
+                format!("cannot write asset: {error}"),
+            )
+        })?;
+        self.assets.insert(id, arc);
+        Ok(id)
+    }
+
+    /// Atomically flushes the current scene document to `project.json` on disk (for incremental
+    /// bakers that must preserve completed frames across interrupts or budget limits).
+    pub fn flush_scene(&mut self) -> Result<()> {
+        let folder = self.folder.ok_or_else(project_required)?;
+        let bytes = document::to_bytes(&document::of(self.scene))?;
+        let path = folder.document_path();
+        crate::project::write_bytes_atomic(&path, &bytes)
+            .and_then(|()| crate::project::sync_folder_now(folder.path()))
+            .map_err(|error| {
+                Error::new(
+                    Code::ProjectIo,
+                    "",
+                    format!("cannot flush project.json: {error}"),
+                )
+            })
+    }
+
     /// Applies a [`crate::scene::Command`] incrementally, recording only touched keys for
     /// validation, `changes`, undo patches, and rollback on error.
     pub(crate) fn apply_command(&mut self, command: crate::scene::Command) -> Result<()> {

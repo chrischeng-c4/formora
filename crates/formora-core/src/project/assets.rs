@@ -60,7 +60,7 @@ pub(crate) fn check_size(bytes: &[u8]) -> Result<()> {
 }
 
 /// Writes the assets that the project does not have, or has with a damaged content.
-pub(super) fn write(project: &Path, assets: &NewAssets) -> io::Result<()> {
+pub(crate) fn write(project: &Path, assets: &NewAssets) -> io::Result<()> {
     if assets.is_empty() {
         return Ok(());
     }

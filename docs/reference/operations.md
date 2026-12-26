@@ -147,6 +147,12 @@
 | [`shapekey.query`](#shapekeyquery) | query | List shape keys on a mesh or query blended vertex positions at an optional action/time |
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
+| [`sim.bake`](#simbake) | edit | Bake simulation frames into content-addressed cache assets with checkpoints |
+| [`sim.compare`](#simcompare) | query | Compare two simulation caches within a tolerance (exit 2 on mismatch) |
+| [`sim.export`](#simexport) | external | Export a cached simulation frame as OBJ, PLY, or raw voxel bytes |
+| [`sim.frame_get`](#simframe_get) | query | Read a cached simulation frame channel summary, hash, and paginated items |
+| [`sim.free`](#simfree) | edit | Remove a simulation cache reference from the project |
+| [`sim.status`](#simstatus) | query | List simulation caches with frame ranges, byte sizes, seed, and staleness |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
@@ -3007,7 +3013,10 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `allow_stale` | boolean | `false` | Allow rendering from a stale simulation cache. |
+| `cache` | string | - | Optional simulation cache ID to evaluate at `frame`. |
 | `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
+| `frame` | integer | - | Simulation frame number to render from `cache` (requires `cache`). |
 | `height` | integer | `1024` | Pixels, from 16 to 8192. |
 | `output` | string | required | The PNG file to write. |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
@@ -3821,6 +3830,184 @@ formora ops run shapekey.create --project room.formora --input '{"key":"smile","
 formora ops run shapekey.set --project room.formora --input '{"key":"smile","mesh":"body","value":0.5}'
 ```
 
+### sim.bake
+
+Bake simulation frames into content-addressed cache assets with checkpoints.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cache` | string | `"main"` | Cache identifier (default `"main"`). |
+| `end` | integer | required | Last frame to bake (inclusive, up to 100,000). |
+| `fps` | number | `60.0` | Simulation frame rate in Hz (default `60.0`). |
+| `gravity` | list of 3 numbers | `[0.0,0.0,-9.81]` | Gravity vector in m/s² (default `[0, 0, -9.81]`). |
+| `max_bytes` | integer | `4294967296` | Maximum cache size in bytes (default 4 GiB). |
+| `overwrite` | boolean | `false` | Replace any existing cache and start from frame 1. |
+| `seed` | integer | `0` | Explicit simulation seed. |
+| `start` | integer | `1` | First frame to bake (1-indexed, default `1`). |
+| `substeps` | integer | `1` | Solver substeps per frame (1 to 32, default `1`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cache` | string |  |
+| `end_frame` | integer |  |
+| `frames_baked` | integer |  |
+| `input_hash` | string |  |
+| `resumed_from` | integer |  |
+| `seed` | integer |  |
+| `solver_version` | string |  |
+| `start_frame` | integer |  |
+| `total_bytes` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube","translation":[0.0,0.0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"box","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"box","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run sim.bake --project room.formora --input '{"cache":"main","end":5,"seed":42,"start":1}'
+```
+
+### sim.compare
+
+Compare two simulation caches within a tolerance (exit 2 on mismatch).
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `a` | string | required | First cache identifier. |
+| `b` | string | required | Second cache identifier. |
+| `channel` | string | - | Optional channel name to compare; compares all channels when omitted. |
+| `tolerance` | number | `0.0` | Maximum allowed absolute difference per component (default `0.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `a` | string |  |
+| `b` | string |  |
+| `differences` | list of objects |  |
+| `frame_count` | integer |  |
+| `max_error` | number |  |
+| `passed` | boolean |  |
+| `tolerance` | number |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube","translation":[0.0,0.0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"box","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"box","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run sim.bake --project room.formora --input '{"cache":"a","end":5,"seed":42,"start":1}'
+formora ops run sim.bake --project room.formora --input '{"cache":"b","end":5,"seed":42,"start":1}'
+formora ops run sim.compare --project room.formora --input '{"a":"a","b":"b","tolerance":0.0}'
+```
+
+### sim.export
+
+Export a cached simulation frame as OBJ, PLY, or raw voxel bytes.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `allow_stale` | boolean | `false` | Allow exporting a stale cache. |
+| `cache` | string | `"main"` | Cache identifier (default `"main"`). |
+| `entity` | string | - | Optional entity filter. |
+| `format` | "obj" or "ply" or "voxel" | required | Export format: `obj`, `ply`, or `voxel`. |
+| `frame` | integer | required | Frame number to export. |
+| `output` | string | required | Output file or directory path. |
+| `overwrite` | boolean | `false` | Replace existing output files. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cache` | string |  |
+| `files` | list of strings |  |
+| `format` | "obj" or "ply" or "voxel" |  |
+| `frame` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube","translation":[0.0,0.0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"box","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"box","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run sim.bake --project room.formora --input '{"cache":"main","end":5,"seed":42,"start":1}'
+formora ops run sim.export --project room.formora --input '{"cache":"main","entity":"box","format":"obj","frame":1,"output":"box.obj"}'
+```
+
+### sim.frame_get
+
+Read a cached simulation frame channel summary, hash, and paginated items.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `allow_stale` | boolean | `false` | Allow reading from a stale cache. |
+| `cache` | string | `"main"` | Cache identifier (default `"main"`). |
+| `channel` | string | `"rigid_bodies"` | Channel name (default `"rigid_bodies"`). |
+| `entity` | string | - | Optional entity or channel item ID filter. |
+| `frame` | integer | required | Frame number to inspect (1-indexed). |
+| `limit` | integer | `100` | Maximum number of items to return (default `100`). |
+| `offset` | integer | `0` | Pagination offset into the items list (default `0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cache` | string |  |
+| `channel` | string |  |
+| `frame` | integer |  |
+| `hash` | string |  |
+| `items` | list of any JSON |  |
+| `limit` | integer |  |
+| `offset` | integer |  |
+| `stale` | boolean |  |
+| `summary` | any JSON |  |
+| `total` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube","translation":[0.0,0.0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"box","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"box","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run sim.bake --project room.formora --input '{"cache":"main","end":5,"seed":42,"start":1}'
+formora ops run sim.frame_get --project room.formora --input '{"cache":"main","frame":1}'
+```
+
+### sim.free
+
+Remove a simulation cache reference from the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cache` | string | `"main"` | Cache identifier to remove (default `"main"`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cache` | string |  |
+| `freed_bytes` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube","translation":[0.0,0.0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"box","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"box","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run sim.bake --project room.formora --input '{"cache":"main","end":5,"seed":42,"start":1}'
+formora ops run sim.free --project room.formora --input '{"cache":"main"}'
+```
+
+### sim.status
+
+List simulation caches with frame ranges, byte sizes, seed, and staleness.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cache` | string | - | Optional cache ID filter. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `caches` | list of objects |  |
+
+```sh
+formora ops run sim.status --project room.formora --input '{}'
+```
+
 ### state_machine.set
 
 Create or replace a JSON state machine document and optionally bind it to an entity.
@@ -4280,6 +4467,11 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `shapekey.value_out_of_range` | A shape key value is outside its permitted range. |
 | `shapekey.vertex_count_mismatch` | The target mesh topology or vertex count does not match the basis mesh. |
 | `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
+| `sim.cache_budget_exceeded` | The simulation cache exceeded its byte budget. |
+| `sim.cache_corrupt` | A simulation cache file is missing, truncated, or damaged. |
+| `sim.cache_not_found` | No simulation cache has this ID. |
+| `sim.cache_stale` | The scene or simulation parameters changed after the cache was baked. |
+| `sim.frame_missing` | The requested frame is not present in the simulation cache. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |

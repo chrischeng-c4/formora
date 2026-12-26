@@ -293,6 +293,12 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub physics_fields: BTreeMap<String, PhysicsField>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub sim_caches: BTreeMap<String, crate::sim_cache::SimCacheManifest>,
     #[serde(default, skip_serializing_if = "GameData::is_empty")]
     pub game: GameData,
     pub active_camera: Option<String>,
@@ -451,6 +457,7 @@ impl Default for Scene {
             physics_colliders: BTreeMap::new(),
             physics_joints: BTreeMap::new(),
             physics_fields: BTreeMap::new(),
+            sim_caches: BTreeMap::new(),
             game: GameData::default(),
             active_camera: None,
             annotations: Vec::new(),

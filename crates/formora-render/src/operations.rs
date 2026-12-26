@@ -330,6 +330,15 @@ struct RenderImage {
     /// Rendering backend: auto (GPU if available, else CPU), cpu, or gpu.
     #[serde(default)]
     engine: RenderEngine,
+    /// Optional simulation cache ID to evaluate at `frame`.
+    #[serde(default)]
+    cache: Option<String>,
+    /// Simulation frame number to render from `cache` (requires `cache`).
+    #[serde(default)]
+    frame: Option<u32>,
+    /// Allow rendering from a stale simulation cache.
+    #[serde(default)]
+    allow_stale: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -511,6 +520,17 @@ fn render_image_buffer(
     )?;
     let pass = single_pass(passes)?;
     let evaluated = registry.evaluate(scene)?;
+    render_evaluated_buffer(&evaluated, width, height, view, pass, engine)
+}
+
+fn render_evaluated_buffer(
+    evaluated: &formora_core::evaluated::EvaluatedScene,
+    width: u32,
+    height: u32,
+    view: Option<&str>,
+    pass: RenderPass,
+    engine: RenderEngine,
+) -> Result<(RasterBuffer, ImageMeta)> {
     let view_spec = match view {
         Some(text) => ViewSpec::parse(text, "/view")?,
         None => match &evaluated.active_camera {
@@ -518,9 +538,9 @@ fn render_image_buffer(
             None => ViewSpec::Front,
         },
     };
-    let render_scene = prepare_scene(&evaluated)?;
+    let render_scene = prepare_scene(evaluated)?;
     let camera = build_camera(
-        &evaluated,
+        evaluated,
         render_scene.bounds,
         &view_spec,
         width,
@@ -654,18 +674,45 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
         MIN_IMAGE_SIDE,
         MAX_IMAGE_SIDE,
     )?;
-    let _ = single_pass(&input.passes)?;
+    let pass = single_pass(&input.passes)?;
     check_output_folder(cx, &input.output, input.overwrite)?;
-    let (buffer, meta) = render_image_buffer(
-        cx.registry(),
-        cx.scene()?,
-        input.width,
-        input.height,
-        input.view.as_deref(),
-        &input.passes,
-        input.engine,
-        MAX_IMAGE_SIDE,
-    )?;
+    let (buffer, meta) = if let Some(cache_id) = input.cache.as_deref() {
+        let frame = input.frame.ok_or_else(|| {
+            Error::new(
+                Code::InputInvalid,
+                "/frame",
+                "frame is required when cache is specified",
+            )
+        })?;
+        let scene = cx.scene()?;
+        let evaluated = load_cached_evaluated_scene(cx, scene, cache_id, frame, input.allow_stale)?;
+        render_evaluated_buffer(
+            &evaluated,
+            input.width,
+            input.height,
+            input.view.as_deref(),
+            pass,
+            input.engine,
+        )?
+    } else {
+        if input.frame.is_some() {
+            return Err(Error::new(
+                Code::InputInvalid,
+                "/frame",
+                "frame requires cache to be specified",
+            ));
+        }
+        render_image_buffer(
+            cx.registry(),
+            cx.scene()?,
+            input.width,
+            input.height,
+            input.view.as_deref(),
+            &input.passes,
+            input.engine,
+            MAX_IMAGE_SIDE,
+        )?
+    };
     buffer.write_png(&input.output)?;
     Ok(Image {
         output: input.output,
@@ -679,6 +726,57 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
         far: meta.far,
         object_ids: meta.object_ids,
     })
+}
+
+fn load_cached_evaluated_scene(
+    cx: &ExternalContext,
+    scene: &formora_core::scene::Scene,
+    cache_id: &str,
+    frame: u32,
+    allow_stale: bool,
+) -> Result<formora_core::evaluated::EvaluatedScene> {
+    use formora_core::sim_cache::{
+        apply_channels_to_evaluated, cache_not_found, cache_stale, check_cache_id, decode_channel,
+        frame_missing, is_manifest_stale, map_corrupt, parse_cache_asset_id,
+    };
+    check_cache_id(cache_id, "/cache")?;
+    let manifest = scene
+        .sim_caches
+        .get(cache_id)
+        .ok_or_else(|| cache_not_found(cache_id, "/cache"))?;
+    if is_manifest_stale(scene, manifest) && !allow_stale {
+        return Err(cache_stale(cache_id, "/cache"));
+    }
+    let frame_map = manifest
+        .frames
+        .get(&frame)
+        .ok_or_else(|| frame_missing(cache_id, frame, "/frame"))?;
+    let mut channels = Vec::new();
+    for (ch_name, id_str) in frame_map {
+        let path = format!("/frame/{ch_name}");
+        let asset_id = parse_cache_asset_id(id_str, &path)?;
+        let raw = cx.asset(&asset_id).map_err(|e| map_corrupt(&path, e))?;
+        channels.push(decode_channel(&raw, &path)?);
+    }
+    let prev_channels = if frame > 0 {
+        if let Some(prev_map) = manifest.frames.get(&(frame - 1)) {
+            let mut list = Vec::new();
+            for (ch_name, id_str) in prev_map {
+                let path = format!("/frame/{ch_name}");
+                let asset_id = parse_cache_asset_id(id_str, &path)?;
+                let raw = cx.asset(&asset_id).map_err(|e| map_corrupt(&path, e))?;
+                list.push(decode_channel(&raw, &path)?);
+            }
+            Some(list)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let mut evaluated = cx.registry().evaluate(scene)?;
+    apply_channels_to_evaluated(&mut evaluated, &channels, prev_channels.as_deref())?;
+    Ok(evaluated)
 }
 
 #[derive(Deserialize, JsonSchema)]
