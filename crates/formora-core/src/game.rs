@@ -34,6 +34,24 @@ pub const MAX_FSM_STATES: usize = 256;
 pub const MAX_FSM_TRANSITIONS: usize = 1_024;
 pub const MAX_SCRIPTS: usize = 256;
 pub const MAX_EVENTS_HISTORY: usize = 10_000;
+pub const MAX_INPUT_BINDINGS: usize = 256;
+pub const MAX_INPUT_CODES_PER_DEVICE: usize = 32;
+pub const MAX_CHARACTER_SIZE: f64 = 100.0;
+pub const MAX_TRIGGER_EXTENT: f64 = 1e6;
+pub const MAX_CAMERA_DISTANCE: f64 = 1_000.0;
+pub const MAX_CAMERA_HEIGHT: f64 = 1_000.0;
+pub const MAX_CAMERA_CLIP_RADIUS: f64 = 10.0;
+pub const MAX_CAMERA_PITCH_ABS: f64 = 89.9;
+pub const MAX_LOOK_SPEED: f64 = 3_600.0;
+pub const DEFAULT_MOVE_SPEED: f64 = 2.0;
+pub const DEFAULT_CAMERA_DISTANCE: f64 = 4.0;
+pub const DEFAULT_CAMERA_HEIGHT: f64 = 2.0;
+pub const DEFAULT_CAMERA_SMOOTHING: f64 = 0.15;
+pub const DEFAULT_CAMERA_CLIP_RADIUS: f64 = 0.2;
+pub const DEFAULT_EYE_HEIGHT: f64 = 1.6;
+pub const DEFAULT_PITCH_MIN: f64 = -89.0;
+pub const DEFAULT_PITCH_MAX: f64 = 89.0;
+pub const DEFAULT_LOOK_SPEED: f64 = 90.0;
 
 /// Valid comparison operators for state machine variable conditions.
 pub const FSM_COMPARE_OPS: [&str; 6] = ["==", "!=", "<", "<=", ">", ">="];
@@ -57,6 +75,42 @@ fn default_one() -> f64 {
 
 fn default_outcome() -> String {
     "ended".to_owned()
+}
+
+fn default_move_speed() -> f64 {
+    DEFAULT_MOVE_SPEED
+}
+
+fn default_camera_distance() -> f64 {
+    DEFAULT_CAMERA_DISTANCE
+}
+
+fn default_camera_height() -> f64 {
+    DEFAULT_CAMERA_HEIGHT
+}
+
+fn default_camera_smoothing() -> f64 {
+    DEFAULT_CAMERA_SMOOTHING
+}
+
+fn default_camera_clip_radius() -> f64 {
+    DEFAULT_CAMERA_CLIP_RADIUS
+}
+
+fn default_eye_height() -> f64 {
+    DEFAULT_EYE_HEIGHT
+}
+
+fn default_pitch_min() -> f64 {
+    DEFAULT_PITCH_MIN
+}
+
+fn default_pitch_max() -> f64 {
+    DEFAULT_PITCH_MAX
+}
+
+fn default_look_speed() -> f64 {
+    DEFAULT_LOOK_SPEED
 }
 
 fn valid_vec3(v: &[f64; 3]) -> bool {
@@ -403,6 +457,160 @@ impl ScriptAsset {
     }
 }
 
+/// Device key/button/axis codes bound to one logical input action or axis.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InputBindingCodes {
+    /// Keyboard codes (e.g. "KeyW", "KeyJ", "ArrowUp").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keyboard: Vec<String>,
+    /// Mouse codes (e.g. "MouseLeft", "MouseX", "MouseY").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mouse: Vec<String>,
+    /// Gamepad codes (e.g. "ButtonSouth", "LeftStickY", "RightStickX").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gamepad: Vec<String>,
+}
+
+/// Logical input action and axis mappings stored in `project.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InputMap {
+    /// Discrete actions (button presses, value in -1.0..=1.0).
+    #[serde(
+        default,
+        deserialize_with = "crate::scene::unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub actions: BTreeMap<String, InputBindingCodes>,
+    /// Continuous axes (value in -1.0..=1.0).
+    #[serde(
+        default,
+        deserialize_with = "crate::scene::unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub axes: BTreeMap<String, InputBindingCodes>,
+}
+
+impl InputMap {
+    pub fn contains(&self, name: &str) -> bool {
+        self.actions.contains_key(name) || self.axes.contains_key(name)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.actions.is_empty() && self.axes.is_empty()
+    }
+}
+
+/// Horizontal collision disc character component.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CharacterComponent {
+    /// Collision disc radius in metres (> 0, <= 100).
+    pub radius: f64,
+    /// Character height in metres (> 0, <= 100).
+    pub height: f64,
+    /// Movement speed in metres/second for mapped move axes (default 2.0).
+    #[serde(default = "default_move_speed")]
+    pub speed: f64,
+}
+
+/// Planar melee attack sector component using `strike::ArcStrike`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MeleeComponent {
+    /// Attack reach in metres (> 0, <= 100).
+    pub reach: f64,
+    /// Sector half-angle in degrees (0..=180).
+    pub half_angle_degrees: f64,
+    /// Strike height above character base in metres (0..=100, default 1.0).
+    #[serde(default = "default_one")]
+    pub height: f64,
+}
+
+/// Shape of a trigger volume centered on its entity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TriggerShape {
+    Box {
+        /// Full box extents [x, y, z] in metres; all > 0 and <= 1e6.
+        size: [f64; 3],
+    },
+    Sphere {
+        /// Sphere radius in metres; > 0 and <= 1e6.
+        radius: f64,
+    },
+}
+
+/// Trigger volume component emitting enter/exit events once per crossing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TriggerComponent {
+    /// Volume shape (box or sphere), centered on the entity world position.
+    pub shape: TriggerShape,
+    /// Event emitted on entry (boundary-inclusive).
+    pub on_enter: String,
+    /// Optional event emitted on exit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_exit: Option<String>,
+    /// Original emit shorthand passed to `game.set_trigger`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emit: Option<String>,
+}
+
+/// Camera rig mode for `game.set_camera`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraMode {
+    #[default]
+    Follow,
+    FirstPerson,
+}
+
+/// Camera follow / first-person rig attached to a camera entity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CameraRigComponent {
+    /// Target entity ID followed or inhabited by the camera.
+    pub target: String,
+    /// Camera mode: `follow` (default) or `first_person`.
+    #[serde(default)]
+    pub mode: CameraMode,
+    /// Horizontal follow distance behind target in metres (> 0, <= 1000).
+    #[serde(default = "default_camera_distance")]
+    pub distance: f64,
+    /// Vertical offset above target origin in metres (-1000..=1000).
+    #[serde(default = "default_camera_height")]
+    pub height: f64,
+    /// Fixed per-tick smoothing factor in `(0.0, 1.0]` for `follow` mode.
+    #[serde(default = "default_camera_smoothing")]
+    pub smoothing: f64,
+    /// Obstacle clipping disc radius in metres (>= 0, <= 10) for `follow` mode.
+    #[serde(default = "default_camera_clip_radius")]
+    pub clip_radius: f64,
+    /// Eye height above target origin in metres (>= 0, <= 100) for `first_person` mode.
+    #[serde(default = "default_eye_height")]
+    pub eye_height: f64,
+    /// Initial pitch angle in degrees (clamped to `[pitch_min_degrees, pitch_max_degrees]`).
+    #[serde(default)]
+    pub pitch_degrees: f64,
+    /// Minimum pitch angle in degrees (-89.9..=89.9).
+    #[serde(default = "default_pitch_min")]
+    pub pitch_min_degrees: f64,
+    /// Maximum pitch angle in degrees (-89.9..=89.9).
+    #[serde(default = "default_pitch_max")]
+    pub pitch_max_degrees: f64,
+    /// Initial yaw angle in degrees around +Z (`0` faces `+X`).
+    #[serde(default)]
+    pub yaw_degrees: f64,
+    /// Pitch angular rate in degrees/second at `look_pitch = 1.0`.
+    #[serde(default = "default_look_speed")]
+    pub pitch_speed_degrees: f64,
+    /// Yaw angular rate in degrees/second at `look_yaw = 1.0`.
+    #[serde(default = "default_look_speed")]
+    pub yaw_speed_degrees: f64,
+}
+
 /// Authored game components attached to one entity.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -411,6 +619,14 @@ pub struct EntityGameComponents {
     pub velocity: Option<VelocityComponent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub random: Option<RandomComponent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character: Option<CharacterComponent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub melee: Option<MeleeComponent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<TriggerComponent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_rig: Option<CameraRigComponent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_machine: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -427,6 +643,10 @@ impl EntityGameComponents {
     pub fn is_empty(&self) -> bool {
         self.velocity.is_none()
             && self.random.is_none()
+            && self.character.is_none()
+            && self.melee.is_none()
+            && self.trigger.is_none()
+            && self.camera_rig.is_none()
             && self.state_machine.is_none()
             && self.script.is_none()
             && self.variables.is_empty()
@@ -481,6 +701,8 @@ pub struct GameData {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub scripts: BTreeMap<String, ScriptAsset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_map: Option<InputMap>,
 }
 
 impl GameData {
@@ -489,6 +711,7 @@ impl GameData {
             && self.rules.is_empty()
             && self.state_machines.is_empty()
             && self.scripts.is_empty()
+            && self.input_map.is_none()
     }
 }
 
@@ -581,6 +804,81 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
                 || rng.variable.as_deref().is_some_and(|v| !valid_id(v))
             {
                 return fail(format!("invalid game random component: {entity_id}"));
+            }
+        }
+        if let Some(ch) = &comps.character {
+            if !ch.radius.is_finite()
+                || ch.radius <= 0.0
+                || ch.radius > MAX_CHARACTER_SIZE
+                || !ch.height.is_finite()
+                || ch.height <= 0.0
+                || ch.height > MAX_CHARACTER_SIZE
+                || !ch.speed.is_finite()
+                || ch.speed < 0.0
+                || ch.speed > MAX_VALUE
+            {
+                return fail(format!("invalid game character component: {entity_id}"));
+            }
+        }
+        if let Some(melee) = &comps.melee {
+            if !melee.reach.is_finite()
+                || melee.reach <= 0.0
+                || melee.reach > MAX_CHARACTER_SIZE
+                || !melee.half_angle_degrees.is_finite()
+                || !(0.0..=180.0).contains(&melee.half_angle_degrees)
+                || !melee.height.is_finite()
+                || !(0.0..=MAX_CHARACTER_SIZE).contains(&melee.height)
+            {
+                return fail(format!("invalid game melee component: {entity_id}"));
+            }
+        }
+        if let Some(trigger) = &comps.trigger {
+            let valid_shape = match trigger.shape {
+                TriggerShape::Box { size } => size
+                    .iter()
+                    .all(|s| s.is_finite() && *s > 0.0 && *s <= MAX_TRIGGER_EXTENT),
+                TriggerShape::Sphere { radius } => {
+                    radius.is_finite() && radius > 0.0 && radius <= MAX_TRIGGER_EXTENT
+                }
+            };
+            if !valid_shape
+                || trigger.on_enter.trim().is_empty()
+                || trigger
+                    .on_exit
+                    .as_deref()
+                    .is_some_and(|e| e.trim().is_empty())
+            {
+                return fail(format!("invalid game trigger component: {entity_id}"));
+            }
+        }
+        if let Some(rig) = &comps.camera_rig {
+            if !scene.entities.contains_key(&rig.target)
+                || !rig.distance.is_finite()
+                || rig.distance <= 0.0
+                || rig.distance > MAX_CAMERA_DISTANCE
+                || !rig.height.is_finite()
+                || rig.height.abs() > MAX_CAMERA_HEIGHT
+                || !rig.smoothing.is_finite()
+                || rig.smoothing <= 0.0
+                || rig.smoothing > 1.0
+                || !rig.clip_radius.is_finite()
+                || !(0.0..=MAX_CAMERA_CLIP_RADIUS).contains(&rig.clip_radius)
+                || !rig.eye_height.is_finite()
+                || !(0.0..=MAX_CHARACTER_SIZE).contains(&rig.eye_height)
+                || !rig.pitch_degrees.is_finite()
+                || !rig.pitch_min_degrees.is_finite()
+                || !rig.pitch_max_degrees.is_finite()
+                || rig.pitch_min_degrees < -MAX_CAMERA_PITCH_ABS
+                || rig.pitch_max_degrees > MAX_CAMERA_PITCH_ABS
+                || rig.pitch_min_degrees > rig.pitch_max_degrees
+                || !rig.yaw_degrees.is_finite()
+                || rig.yaw_degrees.abs() > MAX_VALUE
+                || !rig.pitch_speed_degrees.is_finite()
+                || !(0.0..=MAX_LOOK_SPEED).contains(&rig.pitch_speed_degrees)
+                || !rig.yaw_speed_degrees.is_finite()
+                || !(0.0..=MAX_LOOK_SPEED).contains(&rig.yaw_speed_degrees)
+            {
+                return fail(format!("invalid game camera_rig component: {entity_id}"));
             }
         }
         if comps.variables.len() > MAX_GAME_VARIABLES {
@@ -771,6 +1069,25 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
             || script.fuel_limit > MAX_SCRIPT_FUEL
         {
             return fail(format!("invalid script definition: {id}"));
+        }
+    }
+    if let Some(map) = &game.input_map {
+        if map.actions.len() > MAX_INPUT_BINDINGS || map.axes.len() > MAX_INPUT_BINDINGS {
+            return fail(format!(
+                "input map exceeds limit of {MAX_INPUT_BINDINGS} bindings"
+            ));
+        }
+        for (name, codes) in map.actions.iter().chain(&map.axes) {
+            if !valid_id(name) {
+                return fail(format!("invalid input binding name: {name}"));
+            }
+            for list in [&codes.keyboard, &codes.mouse, &codes.gamepad] {
+                if list.len() > MAX_INPUT_CODES_PER_DEVICE
+                    || list.iter().any(|c| c.trim().is_empty())
+                {
+                    return fail(format!("invalid input codes for binding: {name}"));
+                }
+            }
         }
     }
     Ok(())

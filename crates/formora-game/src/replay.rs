@@ -223,6 +223,76 @@ pub fn load_replay(path: &Path) -> Result<Replay> {
     Ok(replay)
 }
 
+/// Atomically writes an input log JSON file to `path` with sorted keys and trailing newline.
+pub fn write_input_log(path: &Path, log: &InputLog, overwrite: bool) -> Result<()> {
+    if path.exists() && !overwrite {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/input_log",
+            format!("input log file already exists: {}", path.display()),
+        )
+        .hint("pass overwrite: true or choose a new path"));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if !parent.exists() {
+        fs::create_dir_all(parent).map_err(|e| {
+            Error::new(
+                Code::InputInvalid,
+                "/input_log",
+                format!("cannot create directory {}: {e}", parent.display()),
+            )
+        })?;
+    }
+    let mut value = serde_json::to_value(log).expect("input log serializes to JSON");
+    value.sort_all_objects();
+    let mut bytes = serde_json::to_vec_pretty(&value).expect("JSON value serializes");
+    bytes.push(b'\n');
+    let name = path
+        .file_name()
+        .ok_or_else(|| {
+            Error::new(
+                Code::InputInvalid,
+                "/input_log",
+                "input log path needs a filename",
+            )
+        })?
+        .to_string_lossy();
+    let tmp = parent.join(format!(
+        ".{name}.formora-{}-{}.tmp",
+        std::process::id(),
+        NEXT_TMP.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| {
+            Error::new(
+                Code::InputInvalid,
+                "/input_log",
+                format!("cannot create input log file {}: {e}", path.display()),
+            )
+        })?;
+    let res = (|| {
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)
+    })();
+    if let Err(e) = res {
+        let _ = fs::remove_file(&tmp);
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/input_log",
+            format!("failed writing input log file {}: {e}", path.display()),
+        ));
+    }
+    Ok(())
+}
+
 /// Atomically writes a replay file to `path` with sorted keys and trailing newline.
 pub fn write_replay(path: &Path, replay: &Replay, overwrite: bool) -> Result<()> {
     if path.exists() && !overwrite {

@@ -32,11 +32,11 @@ A test keeps this table equal to the data.
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 0 | 6 | 20 | 26 | 6 |
 | 0.5 Physics and effects | 7 | 3 | 17 | 27 | 5 |
-| 0.6 Games and multiplayer | 6 | 5 | 17 | 28 | 5 |
+| 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 35 | 37 | 163 | 235 | 42 |
+| All | 39 | 34 | 162 | 235 | 42 |
 
 ## What works today
 
@@ -73,12 +73,13 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   (`physics.queries`) and contacts and states to read (`physics.debug_record`). From Rust only, the runtime also has a door hinge
   and disc sliding on a plane (`character.controller`). Skin matrices exist but there is no ragdoll physics (`character.ragdoll`). Emitter profiles exist but there is
   no particle simulation (`particle.emitter`).
-- **Games.** The crate `formora-game` and the eight game/play operations run a deterministic fixed-tick loop
+- **Games.** The crate `formora-game` and the game/play/input operations run a deterministic fixed-tick loop
   (`game.fixed-tick`), game variables and end conditions (`game.rules`), ordered input replay with 60-tick
   SHA-256 checkpoints (`game.replay`), FIFO events and tick timers (`game.events`), declarative state machines
-  (`game.state-machine`), and sandboxed WASM/WAT scripts (`script.sandbox`). From Rust only: camera clipping (`camera.follow`), sliding and ray hits
-  (`game.collision-trigger`), a melee arc (`game.melee`), path finding on a plane (`nav.navmesh`, `stream.navmesh`)
-  and line of sight (`ai.perception`).
+  (`game.state-machine`), sandboxed WASM/WAT scripts (`script.sandbox`), action/axis input mapping (`input.mapping`),
+  follow and first-person cameras with obstacle clipping (`camera.follow`), character collision, hinged doors,
+  triggers, and sight queries (`game.collision-trigger`), and melee arc detection (`game.melee`). From Rust only:
+  path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
 - **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
@@ -127,7 +128,7 @@ Rigid bodies have no operation or scene data yet. Missing are cloth and soft bod
 
 ### 0.6 Games and multiplayer
 
-There are still no saves (`save.game`), input mapping (`input.mapping`), AI
+There are still no saves (`save.game`), AI
 (`ai.behavior-tree`, `nav.avoidance`), audio (`audio.spatial`, `audio.mixing`, `audio.events`, `audio.mixdown`),
 game UI (`ui.declarative`) or networking (`net.authority-replication`, `net.prediction`, `net.diagnostics`).
 

@@ -89,9 +89,15 @@ pub struct QueryContext<'a> {
     assets: &'a NewAssets,
     registry: &'a Registry,
     warnings: &'a mut Vec<Warning>,
+    dry_run: bool,
 }
 
 impl<'a> QueryContext<'a> {
+    /// True when the caller asked for `--dry-run`.
+    pub fn is_dry_run(&self) -> bool {
+        self.dry_run
+    }
+
     /// `project.required` if the operation was registered with [`Operation::without_project`].
     pub fn scene(&self) -> Result<&'a Scene> {
         let project = self.project.ok_or_else(project_required)?;
@@ -688,6 +694,17 @@ impl Registry {
     /// Checks the input and runs the operation. Nothing is saved.
     /// An operation without a project does not get the one that the caller has.
     pub fn run(&self, name: &str, input: Value, project: Option<Project>) -> Result<Outcome> {
+        self.run_with_dry_run(name, input, project, false)
+    }
+
+    /// Same as [`Registry::run`], forwarding `dry_run` to [`QueryContext::is_dry_run`].
+    pub(crate) fn run_with_dry_run(
+        &self,
+        name: &str,
+        input: Value,
+        project: Option<Project>,
+        dry_run: bool,
+    ) -> Result<Outcome> {
         let operation = self.find(name)?;
         let project = match operation.project {
             ProjectUse::None | ProjectUse::New => None,
@@ -711,6 +728,7 @@ impl Registry {
                     assets: &assets,
                     registry: self,
                     warnings: &mut warnings,
+                    dry_run,
                 };
                 let (scene, result) = run(context, input)?;
                 scene.validate().map_err(scene_invalid)?;
@@ -767,6 +785,7 @@ impl Registry {
                     assets,
                     registry: self,
                     warnings,
+                    dry_run: false,
                 },
                 input,
             )?,

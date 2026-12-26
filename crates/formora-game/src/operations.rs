@@ -1,26 +1,33 @@
 //! The eight `game.*`, `state_machine.*`, `script.*`, and `play.*` operations registered once.
 //! See `docs/game.md`.
 use crate::events::{EventFsmScriptSystem, GameEvent};
-use crate::replay::{load_input_log, load_replay, write_replay};
+use crate::replay::{InputLog, load_input_log, load_replay, write_input_log, write_replay};
 use crate::runtime::{
     GameOutcome, ReplayResult, RunSummary, Runtime, StateQueryResult, verify_replay_with_assets,
 };
 use crate::script::{
     ScriptCheckProblem, ScriptCheckResult, check_script_bytes, parse_and_validate_script,
 };
+use crate::spatial::validate_input_events;
+use crate::template::build_template;
 use formora_core::error::{Code, Error, quoted};
 use formora_core::game::{
-    DEFAULT_TICK_RATE, EndCondition, FSM_COMPARE_OPS, GameValue, MAX_END_CONDITIONS,
-    MAX_EVENT_PAYLOAD_BYTES, MAX_FSM_STATES, MAX_FSM_TRANSITIONS, MAX_GAME_VARIABLES,
-    MAX_SCRIPT_BYTES, MAX_SCRIPT_FUEL, MAX_SCRIPTS, MAX_STATE_MACHINES, MAX_TICKS, MAX_VALUE,
-    RandomComponent, ScriptAsset, StateMachine, StateMachineState, StateTransition,
-    VelocityComponent,
+    CameraMode, CameraRigComponent, CharacterComponent, DEFAULT_CAMERA_CLIP_RADIUS,
+    DEFAULT_CAMERA_DISTANCE, DEFAULT_CAMERA_HEIGHT, DEFAULT_CAMERA_SMOOTHING, DEFAULT_EYE_HEIGHT,
+    DEFAULT_LOOK_SPEED, DEFAULT_PITCH_MAX, DEFAULT_PITCH_MIN, DEFAULT_TICK_RATE, EndCondition,
+    FSM_COMPARE_OPS, GameValue, InputBindingCodes, InputMap, MAX_CAMERA_CLIP_RADIUS,
+    MAX_CAMERA_DISTANCE, MAX_CAMERA_HEIGHT, MAX_CAMERA_PITCH_ABS, MAX_CHARACTER_SIZE,
+    MAX_END_CONDITIONS, MAX_EVENT_PAYLOAD_BYTES, MAX_FSM_STATES, MAX_FSM_TRANSITIONS,
+    MAX_GAME_VARIABLES, MAX_INPUT_BINDINGS, MAX_INPUT_CODES_PER_DEVICE, MAX_LOOK_SPEED,
+    MAX_SCRIPT_BYTES, MAX_SCRIPT_FUEL, MAX_SCRIPTS, MAX_STATE_MACHINES, MAX_TICKS,
+    MAX_TRIGGER_EXTENT, MAX_VALUE, MeleeComponent, RandomComponent, ScriptAsset, StateMachine,
+    StateMachineState, StateTransition, TriggerComponent, TriggerShape, VelocityComponent,
 };
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
 use formora_core::project::AssetId;
-use formora_core::scene::{Scene, check_new_id};
+use formora_core::scene::{EntityKind, Scene, check_new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -42,7 +49,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     for operation in [
         Operation::edit(
             "game.set_component",
-            "Set or remove an entity game component (velocity, random) or rule (variable, end_condition)",
+            "Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition)",
             set_component,
         )
         .example_after(
@@ -53,6 +60,53 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
                 "value": {"linear": [1.5, 0.0, 0.0]}
             }),
         ),
+        Operation::edit(
+            "input.set_map",
+            "Define logical action and axis mappings to keyboard, mouse, and gamepad codes",
+            input_set_map,
+        )
+        .example(json!({
+            "actions": {"attack": {"keyboard": ["KeyJ"], "mouse": ["MouseLeft"]}},
+            "axes": {"move_forward": {"keyboard": ["KeyW", "KeyS"], "gamepad": ["LeftStickY"]}}
+        })),
+        Operation::edit(
+            "game.set_camera",
+            "Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode",
+            game_set_camera,
+        )
+        .example_after(
+            [
+                cube(),
+                ("scene.create", json!({"id": "main", "kind": "camera"})),
+            ],
+            json!({
+                "camera": "main",
+                "target": "crate",
+                "mode": "follow",
+                "distance": 4.0,
+                "height": 2.0
+            }),
+        ),
+        Operation::edit(
+            "game.set_trigger",
+            "Attach a box or sphere trigger volume emitting enter/exit events once per crossing",
+            game_set_trigger,
+        )
+        .example_after(
+            [cube()],
+            json!({
+                "entity": "crate",
+                "shape": "box",
+                "size": [1.0, 1.0, 2.0],
+                "emit": "goal.reached"
+            }),
+        ),
+        Operation::create(
+            "game.template",
+            "Create a new project from a built-in playable game template (robot_course)",
+            game_template,
+        )
+        .example(json!({"name": "robot_course"})),
         Operation::edit(
             "state_machine.set",
             "Create or replace a JSON state machine document and optionally bind it to an entity",
@@ -105,6 +159,21 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             play_events,
         )
         .example_after([cube()], json!({"ticks": 60, "seed": 7})),
+        Operation::query(
+            "play.query_sight",
+            "Query distance and line-of-sight visibility between two entities at a given tick using Occluders",
+            play_query_sight,
+        )
+        .example_after(
+            [
+                ("scene.create", json!({"id": "guard", "kind": "cube"})),
+                (
+                    "scene.create",
+                    json!({"id": "robot", "kind": "cube", "translation": [4.0, 0.0, 0.0]}),
+                ),
+            ],
+            json!({"from": "guard", "to": "robot", "at_tick": 0}),
+        ),
         Operation::query(
             "play.replay",
             "Replay a recorded file and verify every 60-tick checkpoint hash",
@@ -462,12 +531,106 @@ fn set_component(cx: &mut EditContext, input: SetComponentInput) -> Result<SetCo
                 removed: removing,
             })
         }
+        "character" => {
+            let entity_id = require_entity_field(cx, &input.entity)?;
+            if removing {
+                if let Some(comps) = cx.scene_mut().game.components.get_mut(&entity_id) {
+                    comps.character = None;
+                }
+                cleanup_entity_components(cx, &entity_id);
+            } else {
+                let raw = input.value.expect("checked above");
+                let ch: CharacterComponent = serde_json::from_value(raw).map_err(|e| {
+                    Error::new(
+                        Code::InputInvalid,
+                        "/value",
+                        format!("invalid character component: {e}"),
+                    )
+                })?;
+                if !ch.radius.is_finite()
+                    || ch.radius <= 0.0
+                    || ch.radius > MAX_CHARACTER_SIZE
+                    || !ch.height.is_finite()
+                    || ch.height <= 0.0
+                    || ch.height > MAX_CHARACTER_SIZE
+                    || !ch.speed.is_finite()
+                    || ch.speed < 0.0
+                    || ch.speed > MAX_VALUE
+                {
+                    return Err(Error::new(
+                        Code::InputInvalid,
+                        "/value",
+                        format!(
+                            "character requires finite 0 < radius/height <= {MAX_CHARACTER_SIZE} and 0 <= speed <= {MAX_VALUE}"
+                        ),
+                    ));
+                }
+                cx.scene_mut()
+                    .game
+                    .components
+                    .entry(entity_id.clone())
+                    .or_default()
+                    .character = Some(ch);
+            }
+            Ok(SetComponentOutput {
+                component: input.component,
+                entity: Some(entity_id),
+                name: None,
+                removed: removing,
+            })
+        }
+        "melee" => {
+            let entity_id = require_entity_field(cx, &input.entity)?;
+            if removing {
+                if let Some(comps) = cx.scene_mut().game.components.get_mut(&entity_id) {
+                    comps.melee = None;
+                }
+                cleanup_entity_components(cx, &entity_id);
+            } else {
+                let raw = input.value.expect("checked above");
+                let melee: MeleeComponent = serde_json::from_value(raw).map_err(|e| {
+                    Error::new(
+                        Code::InputInvalid,
+                        "/value",
+                        format!("invalid melee component: {e}"),
+                    )
+                })?;
+                if !melee.reach.is_finite()
+                    || melee.reach <= 0.0
+                    || melee.reach > MAX_CHARACTER_SIZE
+                    || !melee.half_angle_degrees.is_finite()
+                    || !(0.0..=180.0).contains(&melee.half_angle_degrees)
+                    || !melee.height.is_finite()
+                    || !(0.0..=MAX_CHARACTER_SIZE).contains(&melee.height)
+                {
+                    return Err(Error::new(
+                        Code::InputInvalid,
+                        "/value",
+                        format!(
+                            "melee requires finite 0 < reach <= {MAX_CHARACTER_SIZE}, 0 <= half_angle_degrees <= 180, 0 <= height <= {MAX_CHARACTER_SIZE}"
+                        ),
+                    ));
+                }
+                cx.scene_mut()
+                    .game
+                    .components
+                    .entry(entity_id.clone())
+                    .or_default()
+                    .melee = Some(melee);
+            }
+            Ok(SetComponentOutput {
+                component: input.component,
+                entity: Some(entity_id),
+                name: None,
+                removed: removing,
+            })
+        }
         other => Err(Error::new(
             Code::GameComponentUnknown,
             "/component",
             format!("unknown game component {}", quoted(other)),
         )
-        .hint("use velocity, random, variable, or end_condition")),
+        .hint("use velocity, random, character, melee, variable, or end_condition")),
     }
 }
 
@@ -1069,9 +1232,12 @@ fn play_run(cx: &mut ExternalContext, input: PlayRunInput) -> Result<RunSummary>
         Some(path) => load_input_log(Path::new(path))?,
         None => Vec::new(),
     };
+    validate_input_events(runtime.input_map(), &events, "/input_log")?;
     let script_assets = load_script_assets(scene, |id| cx.asset(id))?;
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
-    let use_sys = sys.has_active_components() || events.iter().any(|e| e.action == "emit_event");
+    let use_sys = sys.has_active_components()
+        || runtime.has_spatial()
+        || events.iter().any(|e| e.action == "emit_event");
     let checkpoints = if use_sys {
         sys.run_ticks(&mut runtime, input.ticks, &events)?
     } else {
@@ -1119,9 +1285,12 @@ fn play_state(cx: &mut QueryContext, input: PlayStateInput) -> Result<StateQuery
         Some(path) => load_input_log(Path::new(path))?,
         None => Vec::new(),
     };
+    validate_input_events(runtime.input_map(), &events, "/input_log")?;
     let script_assets = load_script_assets(scene, |id| cx.asset(id))?;
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
-    let use_sys = sys.has_active_components() || events.iter().any(|e| e.action == "emit_event");
+    let use_sys = sys.has_active_components()
+        || runtime.has_spatial()
+        || events.iter().any(|e| e.action == "emit_event");
     if use_sys {
         let _ = sys.run_ticks(&mut runtime, input.at_tick, &events)?;
     } else {
@@ -1177,6 +1346,7 @@ fn play_events(cx: &mut QueryContext, input: PlayEventsInput) -> Result<PlayEven
         Some(path) => load_input_log(Path::new(path))?,
         None => Vec::new(),
     };
+    validate_input_events(runtime.input_map(), &input_events, "/input_log")?;
     let script_assets = load_script_assets(scene, |id| cx.asset(id))?;
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
     let _ = sys.run_ticks(&mut runtime, input.ticks, &input_events)?;
@@ -1224,4 +1394,634 @@ fn play_replay(cx: &mut QueryContext, input: PlayReplayInput) -> Result<ReplayRe
     let replay = load_replay(Path::new(&input.replay))?;
     let script_assets = load_script_assets(scene, |id| cx.asset(id))?;
     verify_replay_with_assets(scene, &replay, &script_assets)
+}
+
+// ---- input.set_map ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct InputSetMapInput {
+    /// Discrete actions mapped to keyboard, mouse, and gamepad codes.
+    #[serde(default)]
+    actions: BTreeMap<String, InputBindingCodes>,
+    /// Continuous axes mapped to keyboard, mouse, and gamepad codes.
+    #[serde(default)]
+    axes: BTreeMap<String, InputBindingCodes>,
+    /// Remove the input map from the project when true.
+    #[serde(default)]
+    remove: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct InputSetMapOutput {
+    actions: usize,
+    axes: usize,
+    removed: bool,
+}
+
+fn input_set_map(cx: &mut EditContext, input: InputSetMapInput) -> Result<InputSetMapOutput> {
+    if input.remove {
+        cx.scene_mut().game.input_map = None;
+        return Ok(InputSetMapOutput {
+            actions: 0,
+            axes: 0,
+            removed: true,
+        });
+    }
+    if input.actions.len() > MAX_INPUT_BINDINGS || input.axes.len() > MAX_INPUT_BINDINGS {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "",
+            format!("input map supports at most {MAX_INPUT_BINDINGS} actions and axes"),
+        ));
+    }
+    for (section, map) in [("/actions", &input.actions), ("/axes", &input.axes)] {
+        for (name, codes) in map {
+            check_new_id(&format!("{section}/{name}"), name)?;
+            for (device, list) in [
+                ("keyboard", &codes.keyboard),
+                ("mouse", &codes.mouse),
+                ("gamepad", &codes.gamepad),
+            ] {
+                if list.len() > MAX_INPUT_CODES_PER_DEVICE {
+                    return Err(Error::new(
+                        Code::LimitExceeded,
+                        format!("{section}/{name}/{device}"),
+                        format!("at most {MAX_INPUT_CODES_PER_DEVICE} codes per device"),
+                    ));
+                }
+                if list.iter().any(|c| c.trim().is_empty()) {
+                    return Err(Error::new(
+                        Code::InputInvalid,
+                        format!("{section}/{name}/{device}"),
+                        "device code must not be empty",
+                    ));
+                }
+            }
+        }
+    }
+    let actions = input.actions.len();
+    let axes = input.axes.len();
+    cx.scene_mut().game.input_map = Some(InputMap {
+        actions: input.actions,
+        axes: input.axes,
+    });
+    Ok(InputSetMapOutput {
+        actions,
+        axes,
+        removed: false,
+    })
+}
+
+// ---- game.set_camera ----
+
+fn default_cam_distance() -> f64 {
+    DEFAULT_CAMERA_DISTANCE
+}
+fn default_cam_height() -> f64 {
+    DEFAULT_CAMERA_HEIGHT
+}
+fn default_cam_smoothing() -> f64 {
+    DEFAULT_CAMERA_SMOOTHING
+}
+fn default_cam_clip_radius() -> f64 {
+    DEFAULT_CAMERA_CLIP_RADIUS
+}
+fn default_cam_eye_height() -> f64 {
+    DEFAULT_EYE_HEIGHT
+}
+fn default_cam_pitch_min() -> f64 {
+    DEFAULT_PITCH_MIN
+}
+fn default_cam_pitch_max() -> f64 {
+    DEFAULT_PITCH_MAX
+}
+fn default_cam_look_speed() -> f64 {
+    DEFAULT_LOOK_SPEED
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SetCameraInput {
+    /// Camera entity ID.
+    camera: String,
+    /// Target entity ID followed or inhabited by the camera.
+    target: Option<String>,
+    /// Camera mode: `follow` (default) or `first_person`.
+    #[serde(default)]
+    mode: CameraMode,
+    /// Follow horizontal distance in metres (> 0, <= 1000). Default 4.0.
+    #[serde(default = "default_cam_distance")]
+    distance: f64,
+    /// Follow vertical height offset in metres (-1000..=1000). Default 2.0.
+    #[serde(default = "default_cam_height")]
+    height: f64,
+    /// Fixed per-tick smoothing factor in (0.0, 1.0] for follow mode. Default 0.15.
+    #[serde(default = "default_cam_smoothing")]
+    smoothing: f64,
+    /// Collision disc radius in metres for follow mode planar::clip. Default 0.2.
+    #[serde(default = "default_cam_clip_radius")]
+    clip_radius: f64,
+    /// Eye height above target position in metres for first_person mode. Default 1.6.
+    #[serde(default = "default_cam_eye_height")]
+    eye_height: f64,
+    /// Initial pitch angle in degrees. Default 0.0.
+    #[serde(default)]
+    pitch_degrees: f64,
+    /// Minimum pitch angle in degrees (-89.9..=89.9). Default -89.0.
+    #[serde(default = "default_cam_pitch_min")]
+    pitch_min_degrees: f64,
+    /// Maximum pitch angle in degrees (-89.9..=89.9). Default 89.0.
+    #[serde(default = "default_cam_pitch_max")]
+    pitch_max_degrees: f64,
+    /// Initial yaw angle in degrees around +Z (0 faces +X). Default 0.0.
+    #[serde(default)]
+    yaw_degrees: f64,
+    /// Pitch angular rate in degrees/second at look_pitch = 1.0. Default 90.0.
+    #[serde(default = "default_cam_look_speed")]
+    pitch_speed_degrees: f64,
+    /// Yaw angular rate in degrees/second at look_yaw = 1.0. Default 90.0.
+    #[serde(default = "default_cam_look_speed")]
+    yaw_speed_degrees: f64,
+    /// Remove the camera rig from the camera entity when true.
+    #[serde(default)]
+    remove: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct SetCameraOutput {
+    camera: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<String>,
+    mode: CameraMode,
+    removed: bool,
+}
+
+fn game_set_camera(cx: &mut EditContext, input: SetCameraInput) -> Result<SetCameraOutput> {
+    let Some(cam_ent) = cx.scene().entities.get(&input.camera) else {
+        return Err(Error::new(
+            Code::EntityNotFound,
+            "/camera",
+            format!("camera entity {} does not exist", quoted(&input.camera)),
+        ));
+    };
+    if !matches!(cam_ent.content, EntityKind::Camera { .. }) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/camera",
+            format!("entity {} is not a camera", quoted(&input.camera)),
+        ));
+    }
+    if input.remove {
+        if let Some(comps) = cx.scene_mut().game.components.get_mut(&input.camera) {
+            comps.camera_rig = None;
+        }
+        cleanup_entity_components(cx, &input.camera);
+        return Ok(SetCameraOutput {
+            camera: input.camera,
+            target: None,
+            mode: input.mode,
+            removed: true,
+        });
+    }
+    let Some(target) = input.target else {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/target",
+            "target entity ID is required",
+        ));
+    };
+    if !cx.scene().entities.contains_key(&target) {
+        return Err(Error::new(
+            Code::CameraTargetNotFound,
+            "/target",
+            format!("camera target entity {} does not exist", quoted(&target)),
+        )
+        .hint("create the target entity before calling game.set_camera"));
+    }
+    if !input.distance.is_finite() || input.distance <= 0.0 || input.distance > MAX_CAMERA_DISTANCE
+    {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/distance",
+            format!("distance must be in (0, {MAX_CAMERA_DISTANCE}]"),
+        ));
+    }
+    if !input.height.is_finite() || input.height.abs() > MAX_CAMERA_HEIGHT {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/height",
+            format!("height must be finite within +-{MAX_CAMERA_HEIGHT}"),
+        ));
+    }
+    if !input.smoothing.is_finite() || input.smoothing <= 0.0 || input.smoothing > 1.0 {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/smoothing",
+            "smoothing must be in (0.0, 1.0]",
+        ));
+    }
+    if !input.clip_radius.is_finite()
+        || !(0.0..=MAX_CAMERA_CLIP_RADIUS).contains(&input.clip_radius)
+    {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/clip_radius",
+            format!("clip_radius must be in 0..={MAX_CAMERA_CLIP_RADIUS}"),
+        ));
+    }
+    if !input.eye_height.is_finite() || !(0.0..=MAX_CHARACTER_SIZE).contains(&input.eye_height) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/eye_height",
+            format!("eye_height must be in 0..={MAX_CHARACTER_SIZE}"),
+        ));
+    }
+    if !input.pitch_min_degrees.is_finite()
+        || !input.pitch_max_degrees.is_finite()
+        || input.pitch_min_degrees < -MAX_CAMERA_PITCH_ABS
+        || input.pitch_max_degrees > MAX_CAMERA_PITCH_ABS
+        || input.pitch_min_degrees > input.pitch_max_degrees
+    {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/pitch_min_degrees",
+            format!(
+                "pitch bounds must satisfy -{MAX_CAMERA_PITCH_ABS} <= min <= max <= {MAX_CAMERA_PITCH_ABS}"
+            ),
+        ));
+    }
+    if !input.pitch_degrees.is_finite()
+        || !input.yaw_degrees.is_finite()
+        || input.yaw_degrees.abs() > MAX_VALUE
+    {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/pitch_degrees",
+            "pitch_degrees and yaw_degrees must be finite",
+        ));
+    }
+    if !input.pitch_speed_degrees.is_finite()
+        || !(0.0..=MAX_LOOK_SPEED).contains(&input.pitch_speed_degrees)
+        || !input.yaw_speed_degrees.is_finite()
+        || !(0.0..=MAX_LOOK_SPEED).contains(&input.yaw_speed_degrees)
+    {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/pitch_speed_degrees",
+            format!("look speeds must be in 0..={MAX_LOOK_SPEED}"),
+        ));
+    }
+    let rig = CameraRigComponent {
+        target: target.clone(),
+        mode: input.mode,
+        distance: input.distance,
+        height: input.height,
+        smoothing: input.smoothing,
+        clip_radius: input.clip_radius,
+        eye_height: input.eye_height,
+        pitch_degrees: input
+            .pitch_degrees
+            .clamp(input.pitch_min_degrees, input.pitch_max_degrees),
+        pitch_min_degrees: input.pitch_min_degrees,
+        pitch_max_degrees: input.pitch_max_degrees,
+        yaw_degrees: input.yaw_degrees,
+        pitch_speed_degrees: input.pitch_speed_degrees,
+        yaw_speed_degrees: input.yaw_speed_degrees,
+    };
+    cx.scene_mut()
+        .game
+        .components
+        .entry(input.camera.clone())
+        .or_default()
+        .camera_rig = Some(rig);
+    Ok(SetCameraOutput {
+        camera: input.camera,
+        target: Some(target),
+        mode: input.mode,
+        removed: false,
+    })
+}
+
+// ---- game.set_trigger ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SetTriggerInput {
+    /// Entity ID that carries the trigger volume.
+    entity: String,
+    /// Shape kind: `box` or `sphere`.
+    #[serde(default)]
+    shape: Option<String>,
+    /// Box extents `[x, y, z]` in metres (required for `box`).
+    size: Option<[f64; 3]>,
+    /// Sphere radius in metres (required for `sphere`).
+    radius: Option<f64>,
+    /// Event shorthand (`"goal"` -> `goal.enter` / `goal.exit`; `"goal.reached"` -> `on_enter = goal.reached`).
+    emit: Option<String>,
+    /// Explicit event name emitted on entry (boundary-inclusive).
+    on_enter: Option<String>,
+    /// Explicit event name emitted on exit.
+    on_exit: Option<String>,
+    /// Remove the trigger component when true.
+    #[serde(default)]
+    remove: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct SetTriggerOutput {
+    entity: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shape: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    on_enter: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    on_exit: Option<String>,
+    removed: bool,
+}
+
+fn game_set_trigger(cx: &mut EditContext, input: SetTriggerInput) -> Result<SetTriggerOutput> {
+    if !cx.scene().entities.contains_key(&input.entity) {
+        return Err(Error::new(
+            Code::EntityNotFound,
+            "/entity",
+            format!("entity {} does not exist", quoted(&input.entity)),
+        ));
+    }
+    if input.remove {
+        if let Some(comps) = cx.scene_mut().game.components.get_mut(&input.entity) {
+            comps.trigger = None;
+        }
+        cleanup_entity_components(cx, &input.entity);
+        return Ok(SetTriggerOutput {
+            entity: input.entity,
+            shape: None,
+            on_enter: None,
+            on_exit: None,
+            removed: true,
+        });
+    }
+    let shape_name = input.shape.as_deref().unwrap_or("");
+    let shape = match shape_name {
+        "box" => {
+            let Some(size) = input.size else {
+                return Err(Error::new(
+                    Code::TriggerInvalidShape,
+                    "/size",
+                    "box trigger requires size [x, y, z]",
+                ));
+            };
+            if input.radius.is_some()
+                || !size
+                    .iter()
+                    .all(|v| v.is_finite() && *v > 0.0 && *v <= MAX_TRIGGER_EXTENT)
+            {
+                return Err(Error::new(
+                    Code::TriggerInvalidShape,
+                    "/size",
+                    format!("box trigger size values must be finite in (0, {MAX_TRIGGER_EXTENT}]"),
+                ));
+            }
+            TriggerShape::Box { size }
+        }
+        "sphere" => {
+            let Some(radius) = input.radius else {
+                return Err(Error::new(
+                    Code::TriggerInvalidShape,
+                    "/radius",
+                    "sphere trigger requires radius",
+                ));
+            };
+            if input.size.is_some()
+                || !radius.is_finite()
+                || radius <= 0.0
+                || radius > MAX_TRIGGER_EXTENT
+            {
+                return Err(Error::new(
+                    Code::TriggerInvalidShape,
+                    "/radius",
+                    format!("sphere trigger radius must be finite in (0, {MAX_TRIGGER_EXTENT}]"),
+                ));
+            }
+            TriggerShape::Sphere { radius }
+        }
+        other => {
+            return Err(Error::new(
+                Code::TriggerInvalidShape,
+                "/shape",
+                format!(
+                    "invalid trigger shape {}; expected box or sphere",
+                    quoted(other)
+                ),
+            )
+            .hint("pass shape: \"box\" with size, or shape: \"sphere\" with radius"));
+        }
+    };
+    if input.emit.as_deref().is_some_and(|e| e.trim().is_empty()) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/emit",
+            "trigger event names must not be empty",
+        ));
+    }
+    let (on_enter, on_exit) = match (input.on_enter, input.emit) {
+        (Some(enter), emit) => (
+            enter,
+            input.on_exit.or_else(|| {
+                emit.filter(|e| !e.contains('.'))
+                    .map(|e| format!("{e}.exit"))
+            }),
+        ),
+        (None, Some(emit)) if emit.contains('.') => (emit, input.on_exit),
+        (None, Some(emit)) => (
+            format!("{emit}.enter"),
+            input.on_exit.or_else(|| Some(format!("{emit}.exit"))),
+        ),
+        (None, None) => {
+            return Err(Error::new(
+                Code::InputInvalid,
+                "/emit",
+                "trigger requires emit or on_enter",
+            ));
+        }
+    };
+    if on_enter.trim().is_empty() || on_exit.as_deref().is_some_and(|e| e.trim().is_empty()) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/emit",
+            "trigger event names must not be empty",
+        ));
+    }
+    let trigger = TriggerComponent {
+        shape,
+        on_enter: on_enter.clone(),
+        on_exit: on_exit.clone(),
+        emit: None,
+    };
+    cx.scene_mut()
+        .game
+        .components
+        .entry(input.entity.clone())
+        .or_default()
+        .trigger = Some(trigger);
+    Ok(SetTriggerOutput {
+        entity: input.entity,
+        shape: Some(shape_name.to_owned()),
+        on_enter: Some(on_enter),
+        on_exit,
+        removed: false,
+    })
+}
+
+// ---- game.template ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct GameTemplateInput {
+    /// Built-in template name (currently: `robot_course`).
+    name: String,
+    /// Optional path outside the project to write the bundled winning input log JSON file.
+    input_log: Option<String>,
+    /// Allow overwriting an existing input log file.
+    #[serde(default)]
+    overwrite: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct GameTemplateOutput {
+    schema_version: u32,
+    name: String,
+    entities: usize,
+    recommended_ticks: u64,
+    winning_input_log: InputLog,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    input_log_path: Option<String>,
+}
+
+fn game_template(
+    cx: &mut QueryContext,
+    input: GameTemplateInput,
+) -> Result<(Scene, GameTemplateOutput)> {
+    let tpl = build_template(&input.name)?;
+    let input_log_path = if cx.is_dry_run() {
+        None
+    } else if let Some(path) = &input.input_log {
+        write_input_log(Path::new(path), &tpl.winning_input_log, input.overwrite)?;
+        Some(path.clone())
+    } else {
+        None
+    };
+    let output = GameTemplateOutput {
+        schema_version: formora_core::project::SCHEMA_VERSION,
+        name: tpl.name,
+        entities: tpl.scene.entities.len(),
+        recommended_ticks: tpl.recommended_ticks,
+        winning_input_log: tpl.winning_input_log,
+        input_log_path,
+    };
+    Ok((tpl.scene, output))
+}
+
+// ---- play.query_sight ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PlayQuerySightInput {
+    /// Observer entity ID.
+    from: String,
+    /// Target entity ID.
+    to: String,
+    /// Tick index to evaluate geometry at (0..=1,000,000). Defaults to 0.
+    #[serde(default)]
+    at_tick: u64,
+    /// Fixed tick rate in Hz (1..=240). Defaults to 60.
+    #[serde(default = "default_tick_rate")]
+    tick_rate: u32,
+    /// Explicit PRNG seed. Defaults to 0.
+    #[serde(default)]
+    seed: u64,
+    /// Optional path to a JSON input log file.
+    input_log: Option<String>,
+    /// Optional vertical eye offset in metres added to both endpoints. Defaults to 0.0.
+    #[serde(default)]
+    eye_height: f64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct PlayQuerySightOutput {
+    from: String,
+    to: String,
+    at_tick: u64,
+    distance: f64,
+    visible: bool,
+    start: [f64; 3],
+    end: [f64; 3],
+}
+
+fn play_query_sight(
+    cx: &mut QueryContext,
+    input: PlayQuerySightInput,
+) -> Result<PlayQuerySightOutput> {
+    if !input.eye_height.is_finite() || input.eye_height.abs() > MAX_CHARACTER_SIZE {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/eye_height",
+            format!("eye_height must be finite within +-{MAX_CHARACTER_SIZE}"),
+        ));
+    }
+    let scene = cx.scene()?;
+    if !scene.entities.contains_key(&input.from) {
+        return Err(Error::new(
+            Code::EntityNotFound,
+            "/from",
+            format!("entity {} does not exist", quoted(&input.from)),
+        ));
+    }
+    if !scene.entities.contains_key(&input.to) {
+        return Err(Error::new(
+            Code::EntityNotFound,
+            "/to",
+            format!("entity {} does not exist", quoted(&input.to)),
+        ));
+    }
+    let mut runtime = Runtime::from_scene(scene, input.tick_rate, input.seed, input.at_tick)?;
+    let events = match &input.input_log {
+        Some(path) => load_input_log(Path::new(path))?,
+        None => Vec::new(),
+    };
+    validate_input_events(runtime.input_map(), &events, "/input_log")?;
+    let script_assets = load_script_assets(scene, |id| cx.asset(id))?;
+    let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
+    let use_sys = sys.has_active_components()
+        || runtime.has_spatial()
+        || events.iter().any(|e| e.action == "emit_event");
+    if input.at_tick > 0 {
+        if use_sys {
+            let _ = sys.run_ticks(&mut runtime, input.at_tick, &events)?;
+        } else {
+            let _ = runtime.run(input.at_tick, &events)?;
+        }
+    }
+    let from_pos = runtime.entities()[&input.from].position;
+    let to_pos = runtime.entities()[&input.to].position;
+    let start = [from_pos[0], from_pos[1], from_pos[2] + input.eye_height];
+    let end = [to_pos[0], to_pos[1], to_pos[2] + input.eye_height];
+    let dx = end[0] - start[0];
+    let dy = end[1] - start[1];
+    let dz = end[2] - start[2];
+    let distance = libm::sqrt(dx * dx + dy * dy + dz * dz);
+    let occluders =
+        runtime
+            .spatial()
+            .build_occluders(scene, runtime.entities(), &input.from, &input.to)?;
+    let blocked = occluders.blocks(start.map(|v| v as f32), end.map(|v| v as f32));
+    Ok(PlayQuerySightOutput {
+        from: input.from,
+        to: input.to,
+        at_tick: runtime.completed_ticks(),
+        distance,
+        visible: !blocked,
+        start,
+        end,
+    })
 }

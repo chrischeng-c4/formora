@@ -1,6 +1,7 @@
 //! Fixed-tick deterministic runtime, state extension trait, and canonical state hashing.
 use crate::replay::{InputEvent, Replay, ReplayCheckpoint, validate_input_order};
 use crate::rng::DeterministicRng;
+use crate::spatial::{SpatialRuntime, validate_input_events};
 use formora_core::error::{Code, Error};
 use formora_core::game::{
     CHECKPOINT_INTERVAL, EndCondition, GameValue, MAX_ENTITIES, MAX_TICK_RATE, MAX_TICKS,
@@ -297,6 +298,7 @@ pub struct Runtime {
     input_digest: [u8; 32],
     extensions: Vec<Box<dyn RuntimeSystem>>,
     extra_snapshots: BTreeMap<String, Value>,
+    spatial: SpatialRuntime,
 }
 
 impl Runtime {
@@ -345,6 +347,7 @@ impl Runtime {
             .map(|(k, v)| (k.clone(), v.normalized()))
             .collect();
         let end_conditions = scene.game.rules.end_conditions.clone();
+        let spatial = SpatialRuntime::from_scene(scene, &entities)?;
         Ok(Self {
             tick_rate,
             seed,
@@ -358,7 +361,24 @@ impl Runtime {
             input_digest: [0_u8; 32],
             extensions: Vec::new(),
             extra_snapshots: BTreeMap::new(),
+            spatial,
         })
+    }
+
+    pub fn input_map(&self) -> Option<&formora_core::game::InputMap> {
+        self.spatial.input_map.as_ref()
+    }
+
+    pub fn has_spatial(&self) -> bool {
+        self.spatial.is_active()
+    }
+
+    pub fn spatial(&self) -> &SpatialRuntime {
+        &self.spatial
+    }
+
+    pub fn entities(&self) -> &BTreeMap<String, EntityRuntimeState> {
+        &self.entities
     }
 
     /// Registers a custom [`RuntimeSystem`] extension executed after built-in systems.
@@ -393,6 +413,22 @@ impl Runtime {
             &mut self.input_count,
             &mut self.input_digest,
         );
+        if self.spatial.is_active() {
+            self.spatial
+                .apply_mapped_inputs(tick_inputs, tick, &mut self.entities);
+            for ev in tick_inputs {
+                if ev.action == "emit_event" {
+                    if let Some(name) = ev
+                        .value
+                        .as_ref()
+                        .and_then(|v| v.get("name"))
+                        .and_then(Value::as_str)
+                    {
+                        self.spatial.handle_event(name, ev.entity.as_deref());
+                    }
+                }
+            }
+        }
 
         // 2. Random system (entities processed in sorted ID order).
         for (entity_id, spec) in &self.random_specs {
@@ -406,26 +442,27 @@ impl Runtime {
             }
         }
 
-        // 3. Motion system (entities processed in sorted ID order).
+        // 3. Doors & Motion system (entities processed in sorted ID order).
         let inv_rate = 1.0 / f64::from(tick_rate);
         let completed = tick + 1;
-        for state in self.entities.values_mut() {
-            let elapsed_steps = (completed - state.base_tick) as f64;
-            for axis in 0..3 {
-                if state.linear_velocity[axis] != 0.0 {
-                    let disp = (state.linear_velocity[axis] * elapsed_steps) / f64::from(tick_rate);
-                    let next = state.base_position[axis] + disp;
-                    if disp.is_finite() && next.is_finite() {
-                        state.position[axis] = normalize_f64(next);
-                    }
-                }
-            }
-            if state.angular_velocity != [0.0, 0.0, 0.0] {
-                integrate_angular(&mut state.rotation, state.angular_velocity, inv_rate);
-            }
+        if self.spatial.is_active() {
+            self.spatial.step_doors(tick_rate, &mut self.entities);
+        }
+        integrate_all_entities(
+            &mut self.entities,
+            &self.spatial,
+            tick_rate,
+            completed,
+            inv_rate,
+        );
+
+        // 4. Triggers, combat & cameras.
+        if self.spatial.is_active() {
+            let _ = self.spatial.step_triggers_and_combat(&self.entities);
+            self.spatial.step_cameras(tick_rate, &mut self.entities);
         }
 
-        // 4. Rules system (end conditions evaluated in sorted ID order).
+        // 5. Rules system (end conditions evaluated in sorted ID order).
         self.ended = evaluate_end_conditions(
             &self.end_conditions,
             &self.entities,
@@ -433,7 +470,7 @@ impl Runtime {
             completed,
         );
 
-        // 5. Custom registered RuntimeSystem extensions.
+        // 6. Custom registered RuntimeSystem extensions.
         for system in &mut self.extensions {
             let mut ctx = TickContext {
                 tick,
@@ -475,6 +512,10 @@ impl Runtime {
             &mut self.input_count,
             &mut self.input_digest,
         );
+        if self.spatial.is_active() {
+            self.spatial
+                .apply_mapped_inputs(tick_inputs, tick, &mut self.entities);
+        }
 
         for (entity_id, spec) in &self.random_specs {
             let mut rng = DeterministicRng::for_tick(seed, &spec.stream_id, entity_id, tick);
@@ -489,20 +530,25 @@ impl Runtime {
 
         let inv_rate = 1.0 / f64::from(tick_rate);
         let completed = tick + 1;
-        for state in self.entities.values_mut() {
-            let elapsed_steps = (completed - state.base_tick) as f64;
-            for axis in 0..3 {
-                if state.linear_velocity[axis] != 0.0 {
-                    let disp = (state.linear_velocity[axis] * elapsed_steps) / f64::from(tick_rate);
-                    let next = state.base_position[axis] + disp;
-                    if disp.is_finite() && next.is_finite() {
-                        state.position[axis] = normalize_f64(next);
-                    }
-                }
-            }
-            if state.angular_velocity != [0.0, 0.0, 0.0] {
-                integrate_angular(&mut state.rotation, state.angular_velocity, inv_rate);
-            }
+        if self.spatial.is_active() {
+            self.spatial.step_doors(tick_rate, &mut self.entities);
+        }
+        integrate_all_entities(
+            &mut self.entities,
+            &self.spatial,
+            tick_rate,
+            completed,
+            inv_rate,
+        );
+
+        if self.spatial.is_active() {
+            let spatial_events = self.spatial.step_triggers_and_combat(&self.entities);
+            system.queue_external_events(
+                spatial_events
+                    .into_iter()
+                    .map(|ev| (ev.name, ev.entity, ev.payload)),
+            );
+            self.spatial.step_cameras(tick_rate, &mut self.entities);
         }
 
         self.ended = evaluate_end_conditions(
@@ -526,6 +572,11 @@ impl Runtime {
                 input_digest: &mut self.input_digest,
             };
             system.tick(&mut ctx);
+            if self.spatial.is_active() {
+                for (name, entity) in system.take_last_tick_events() {
+                    self.spatial.handle_event(&name, entity.as_deref());
+                }
+            }
             for ext in &mut self.extensions {
                 ext.tick(&mut ctx);
             }
@@ -538,6 +589,7 @@ impl Runtime {
     /// Runs up to `ticks` ticks applying ordered `inputs`, collecting checkpoints every 60 ticks.
     pub fn run(&mut self, ticks: u64, inputs: &[InputEvent]) -> Result<Vec<ReplayCheckpoint>> {
         validate_input_order(inputs, "/input_log")?;
+        validate_input_events(self.spatial.input_map.as_ref(), inputs, "/input_log")?;
         if ticks > MAX_TICKS {
             return Err(Error::new(
                 Code::PlayTickLimit,
@@ -584,6 +636,15 @@ impl Runtime {
             let mut snap = raw.clone();
             normalize_json(&mut snap);
             map.insert(name.clone(), snap);
+        }
+        if self.spatial.is_active() {
+            let mut spatial_map = BTreeMap::new();
+            self.spatial
+                .insert_snapshots(&self.entities, &mut spatial_map);
+            for (name, mut snap) in spatial_map {
+                normalize_json(&mut snap);
+                map.insert(name, snap);
+            }
         }
         for system in &self.extensions {
             let mut snap = system.snapshot();
@@ -759,9 +820,11 @@ pub fn verify_replay_with_assets(
     }
     validate_input_order(&replay.inputs, "/replay")?;
     let mut runtime = Runtime::from_scene(scene, replay.tick_rate, replay.seed, replay.ticks)?;
+    validate_input_events(runtime.input_map(), &replay.inputs, "/replay")?;
     let mut sys = crate::events::EventFsmScriptSystem::from_scene(scene, script_assets)?;
-    let use_sys =
-        sys.has_active_components() || replay.inputs.iter().any(|ev| ev.action == "emit_event");
+    let use_sys = sys.has_active_components()
+        || runtime.has_spatial()
+        || replay.inputs.iter().any(|ev| ev.action == "emit_event");
     if use_sys {
         runtime.set_extra_snapshots(sys.system_snapshots());
     }
@@ -845,6 +908,58 @@ pub fn verify_replay_with_assets(
         checkpoints_total,
         final_state_sha256: final_hash,
     })
+}
+
+fn integrate_all_entities(
+    entities: &mut BTreeMap<String, EntityRuntimeState>,
+    spatial: &SpatialRuntime,
+    tick_rate: u32,
+    completed: u64,
+    inv_rate: f64,
+) {
+    let char_ids: Vec<String> = entities
+        .keys()
+        .filter(|id| spatial.has_character(id))
+        .cloned()
+        .collect();
+    for char_id in char_ids {
+        let (pos, lin, ang) = {
+            let st = &entities[&char_id];
+            (st.position, st.linear_velocity, st.angular_velocity)
+        };
+        let disp = [lin[0] * inv_rate, lin[1] * inv_rate, lin[2] * inv_rate];
+        let next_pos = if disp != [0.0, 0.0, 0.0] {
+            spatial.move_character(&char_id, entities, pos, disp)
+        } else {
+            pos
+        };
+        if let Some(st) = entities.get_mut(&char_id) {
+            st.position = next_pos;
+            st.base_position = next_pos;
+            st.base_tick = completed;
+            if ang != [0.0, 0.0, 0.0] {
+                integrate_angular(&mut st.rotation, ang, inv_rate);
+            }
+        }
+    }
+    for (id, state) in entities.iter_mut() {
+        if spatial.has_character(id) {
+            continue;
+        }
+        let elapsed_steps = (completed - state.base_tick) as f64;
+        for axis in 0..3 {
+            if state.linear_velocity[axis] != 0.0 {
+                let disp = (state.linear_velocity[axis] * elapsed_steps) / f64::from(tick_rate);
+                let next = state.base_position[axis] + disp;
+                if disp.is_finite() && next.is_finite() {
+                    state.position[axis] = normalize_f64(next);
+                }
+            }
+        }
+        if state.angular_velocity != [0.0, 0.0, 0.0] {
+            integrate_angular(&mut state.rotation, state.angular_velocity, inv_rate);
+        }
+    }
 }
 
 fn integrate_angular(rotation: &mut [f64; 4], angular: [f64; 3], dt: f64) {

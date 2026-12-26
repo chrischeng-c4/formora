@@ -2982,68 +2982,94 @@
    "version": "0.6",
    "title": "Input action mapping",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Enhanced Input",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/enhanced-input-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "crates/formora/src/preview/window.rs only handles the controls of the preview window.",
+   "today": "input.set_map defines action and axis bindings to keyboard, mouse, and gamepad codes in game.input_map. Input logs validate unknown actions (input.unknown_action) and -1..=1 value bounds (input.value_out_of_range) while keeping legacy actions backward-compatible.",
+   "gap": "",
    "issue": 177,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "input.set_map"
+   ],
+   "tests": [
+    "crates/formora/tests/game_spatial_operations.rs::ac5_arc_strike_hits_in_range_and_misses_out_of_range",
+    "crates/formora/tests/game_spatial_operations.rs::ac8_ac9_first_person_camera_eye_height_pitch_clamp_and_deterministic_replay",
+    "crates/formora/tests/game_spatial_operations.rs::error_codes_177_are_reported_cleanly"
+   ]
   },
   {
    "id": "camera.follow",
    "version": "0.6",
    "title": "Game camera and obstacle avoidance",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Gameplay Camera System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-camera-system?application_version=5.8"
    },
-   "today": "clip in crates/formora/src/runtime/planar.rs cuts a camera segment.",
-   "gap": "No camera component, following or smoothing.",
+   "today": "game.set_camera configures follow cameras (distance, height, fixed per-tick smoothing, planar::clip obstacle avoidance) and first_person cameras (locked eye height, clamped pitch, zero lag/clipping) deterministically from simulation state.",
+   "gap": "",
    "issue": 177,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "game.set_camera"
+   ],
+   "tests": [
+    "crates/formora/tests/game_spatial_operations.rs::ac4_follow_camera_clips_wall_and_converges_without_wall",
+    "crates/formora/tests/game_spatial_operations.rs::ac8_ac9_first_person_camera_eye_height_pitch_clamp_and_deterministic_replay"
+   ]
   },
   {
    "id": "game.collision-trigger",
    "version": "0.6",
    "title": "Character collision, rays and trigger volumes",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Collision",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/collision-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime/planar.rs has slide and Hinge. crates/formora/src/runtime.rs has raycast.",
-   "gap": "No trigger volumes or enter and exit events. Not connected to a game loop.",
+   "today": "formora-game integrates planar::slide for character discs, Hinge::panel for hinged doors, Occluders via play.query_sight, boundary-inclusive edge-triggered box/sphere triggers via game.set_trigger, and the robot_course template via game.template.",
+   "gap": "",
    "issue": 177,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "game.set_trigger",
+    "game.template",
+    "play.query_sight"
+   ],
+   "tests": [
+    "crates/formora/tests/game_spatial_operations.rs::ac1_character_stops_at_radius_from_wall_without_penetrating",
+    "crates/formora/tests/game_spatial_operations.rs::ac2_thin_wall_prevents_high_speed_tunneling",
+    "crates/formora/tests/game_spatial_operations.rs::ac3_trigger_emits_enter_and_exit_exactly_once_with_inclusive_boundary",
+    "crates/formora/tests/game_spatial_operations.rs::ac6_query_sight_respects_wall_occlusion",
+    "crates/formora/tests/game_spatial_operations.rs::ac7_robot_course_template_validates_and_wins_with_bundled_inputs"
+   ]
   },
   {
    "id": "game.melee",
    "version": "0.6",
    "title": "Melee hit detection",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Gameplay Targeting System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gameplay-targeting-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime/strike.rs has ArcStrike and swing timing.",
-   "gap": "Not connected to events or a game loop.",
+   "today": "formora-game::strike provides ArcStrike and Swing timing wired to the melee component and attack input action, emitting strike.hit and strike.miss events in the fixed-tick runtime.",
+   "gap": "",
    "issue": 177,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "game.set_component"
+   ],
+   "tests": [
+    "crates/formora/tests/game_spatial_operations.rs::ac5_arc_strike_hits_in_range_and_misses_out_of_range",
+    "crates/formora/tests/runtime_round3.rs::solid_barriers_block_melee_at_strike_height"
+   ]
   },
   {
    "id": "nav.navmesh",

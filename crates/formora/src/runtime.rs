@@ -1,6 +1,7 @@
 //! Headless, read-only runtime for validated scene snapshots.
 use crate::scene::{EntityKind, Result, Scene, SceneError};
 use crate::transforms::world_matrices;
+use formora_game::occluders::{intersects_bounds, triangle_parameter};
 use formora_mesh::surfaces::Surfaces;
 use glam::DVec3;
 use std::{collections::BTreeMap, path::Path};
@@ -241,58 +242,10 @@ impl PreparedScene {
     }
 }
 
-/// Double-sided exact triangle test shared by the scene and occlusion trees.
-fn triangle_parameter(
-    origin: DVec3,
-    direction: DVec3,
-    a: DVec3,
-    edge1: DVec3,
-    edge2: DVec3,
-) -> Option<f64> {
-    let p = direction.cross(edge2);
-    let determinant = edge1.dot(p);
-    if determinant == 0.0 || !determinant.is_finite() {
-        return None;
-    }
-    let offset = origin - a;
-    let u = offset.dot(p) / determinant;
-    if !(0.0..=1.0).contains(&u) {
-        return None;
-    }
-    let cross = offset.cross(edge1);
-    let v = direction.dot(cross) / determinant;
-    if !(0.0..=1.0 - u).contains(&v) {
-        return None;
-    }
-    let parameter = edge2.dot(cross) / determinant;
-    parameter.is_finite().then_some(parameter)
-}
-
 fn normalize(value: DVec3) -> Option<DVec3> {
     let scale = value.abs().max_element();
     if !value.is_finite() || scale == 0.0 {
         return None;
     }
     Some((value / scale).normalize())
-}
-
-fn intersects_bounds(origin: DVec3, direction: DVec3, range: f64, min: DVec3, max: DVec3) -> bool {
-    let mut near: f64 = 0.0;
-    let mut far = range;
-    for axis in 0..3 {
-        if direction[axis] == 0.0 {
-            if origin[axis] < min[axis] || origin[axis] > max[axis] {
-                return false;
-            }
-        } else {
-            let a = (min[axis] - origin[axis]) / direction[axis];
-            let b = (max[axis] - origin[axis]) / direction[axis];
-            near = near.max(a.min(b));
-            far = far.min(a.max(b));
-            if near > far {
-                return false;
-            }
-        }
-    }
-    true
 }

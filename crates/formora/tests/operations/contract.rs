@@ -1831,6 +1831,104 @@ fn game_failures(table: &mut Table) {
         "play.events",
         &json!({"ticks": 1, "input_log": cascade_ws.path("ping.json")}),
     );
+
+    // #177 error codes: camera.target_not_found, trigger.invalid_shape, game.template_unknown,
+    // input.unknown_action, input.value_out_of_range, character.start_blocked.
+    let sp_ws = Workspace::room();
+    sp_ws.call(
+        "scene.create",
+        &json!({"id": "main_cam", "kind": "camera"}),
+        &[],
+        0,
+    );
+    table.run(
+        "camera.target_not_found",
+        &sp_ws,
+        "game.set_camera",
+        &json!({"camera": "main_cam", "target": "no_such_target"}),
+    );
+    table.run(
+        "trigger.invalid_shape",
+        &sp_ws,
+        "game.set_trigger",
+        &json!({"entity": "floor", "shape": "pyramid", "emit": "goal"}),
+    );
+    let tpl_err = sp_ws.formora(
+        &[
+            "game",
+            "template",
+            "--name",
+            "no_such_template",
+            "--project",
+            &sp_ws.path("bad_tpl.formora").to_string_lossy(),
+        ],
+        b"",
+    );
+    assert_eq!(tpl_err.status.code(), Some(1));
+    let tpl_json: Value = serde_json::from_slice(&tpl_err.stdout).unwrap();
+    assert_eq!(tpl_json["error"]["code"], "game.template_unknown");
+    table.0.insert("game.template_unknown".into());
+
+    sp_ws.call(
+        "input.set_map",
+        &json!({"actions": {"attack": {"keyboard": ["KeyJ"]}}}),
+        &[],
+        0,
+    );
+    sp_ws.write(
+        "bad_action.json",
+        serde_json::to_vec(&json!({
+            "schema_version": 1,
+            "events": [{"tick": 0, "action": "unknown_move", "value": 1.0}]
+        }))
+        .unwrap(),
+    );
+    table.run(
+        "input.unknown_action",
+        &sp_ws,
+        "play.run",
+        &json!({"ticks": 1, "input_log": sp_ws.path("bad_action.json")}),
+    );
+    sp_ws.write(
+        "bad_val.json",
+        serde_json::to_vec(&json!({
+            "schema_version": 1,
+            "events": [{"tick": 0, "action": "attack", "value": 2.0}]
+        }))
+        .unwrap(),
+    );
+    table.run(
+        "input.value_out_of_range",
+        &sp_ws,
+        "play.run",
+        &json!({"ticks": 1, "input_log": sp_ws.path("bad_val.json")}),
+    );
+
+    let blk_ws = Workspace::room();
+    blk_ws.call(
+        "scene.create",
+        &json!({"id": "blocker", "kind": "cube", "size": [2.0, 2.0, 2.0], "translation": [0.0, 0.0, 1.0]}),
+        &[],
+        0,
+    );
+    blk_ws.call(
+        "scene.create",
+        &json!({"id": "hero", "kind": "cube", "size": [0.5, 0.5, 1.6], "translation": [0.0, 0.0, 0.0]}),
+        &[],
+        0,
+    );
+    blk_ws.call(
+        "game.set_component",
+        &json!({"entity": "hero", "component": "character", "value": {"radius": 0.3, "height": 1.6}}),
+        &[],
+        0,
+    );
+    table.run(
+        "character.start_blocked",
+        &blk_ws,
+        "play.run",
+        &json!({"ticks": 1}),
+    );
 }
 
 /// The codes of the contract of a call.

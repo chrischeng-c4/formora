@@ -702,6 +702,18 @@ fn referred<'a>(scene: &'a Scene, of: KindOf, text: &str) -> Result<BTreeSet<&'a
             }
             Some(Referrer::StateMachine(id))
         }
+        Some(("camera_rig", id)) if !id.is_empty() => {
+            if scene
+                .game
+                .components
+                .get(id)
+                .is_none_or(|c| c.camera_rig.is_none())
+            {
+                let message = format!("there is no camera rig {}", quoted(id));
+                return Err(Error::new(Code::InputInvalid, PATH, message));
+            }
+            Some(Referrer::CameraRig(id))
+        }
         Some(("annotation", index)) => index
             .parse()
             .ok()
@@ -712,7 +724,7 @@ fn referred<'a>(scene: &'a Scene, of: KindOf, text: &str) -> Result<BTreeSet<&'a
     let Some(wanted) = wanted else {
         let message = format!("{} names no referrer", quoted(text));
         return Err(invalid(PATH, message).hint(
-            "use entity/ID, mesh/ID, collection/ID, door/ID, physics_joint/ID, game_end_condition/ID, state_machine/ID, annotation/N or active_camera",
+            "use entity/ID, mesh/ID, collection/ID, door/ID, physics_joint/ID, game_end_condition/ID, state_machine/ID, camera_rig/ID, annotation/N or active_camera",
         ));
     };
     let target = of.named();
