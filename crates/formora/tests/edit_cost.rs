@@ -120,6 +120,8 @@ fn oracle_load_scene(bytes: &[u8], project_path: &Path) -> Scene {
     scene
 }
 
+type OracleResult = (Option<Vec<u8>>, Option<Value>, Option<u64>);
+
 /// Independent full-clone + full-validate + full-document oracle for a single call on `bytes`.
 fn oracle_call(
     bytes: &[u8],
@@ -127,7 +129,7 @@ fn oracle_call(
     name: &str,
     input: Value,
     options: Options,
-) -> Result<(Option<Vec<u8>>, Option<Value>, Option<u64>)> {
+) -> Result<OracleResult> {
     let before_scene = oracle_load_scene(bytes, project_path);
     before_scene.validate().unwrap();
     let before_doc = oracle_document_value(&before_scene);
@@ -456,7 +458,7 @@ impl Rng {
             ),
             2 => ("scene.create", json!({"id": e, "kind": "camera"})),
             3 => ("scene.create", json!({"id": e, "kind": "mesh", "mesh": m})),
-            4 | 5 | 6 => ("scene.set_transform", json!({"id": e, "translation": pos})),
+            4..=6 => ("scene.set_transform", json!({"id": e, "translation": pos})),
             7 => (
                 "scene.set_transform",
                 json!({"id": e, "translation": [1.0, 2.0, 3.0], "relative": true}),
@@ -495,7 +497,7 @@ impl Rng {
             15 => ("collection.delete", json!({"id": col})),
             16 => (
                 "door.create",
-                json!({"id": door, "entity": e, "closed_rotation": [0, 0, 0, 1], "open_rotation": [0, 0, 0.7071067811865475, 0.7071067811865476], "duration_seconds": 2.0}),
+                json!({"id": door, "entity": e, "closed_rotation": [0, 0, 0, 1], "open_rotation": [0.0, 0.0, std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2], "duration_seconds": 2.0}),
             ),
             17 => (
                 "door.trigger",
@@ -651,7 +653,7 @@ fn ac5_broken_references_and_bad_revision_match_oracle() {
             "id": "d1",
             "entity": "child",
             "closed_rotation": [0, 0, 0, 1],
-            "open_rotation": [0, 0, 0.7071067811865475, 0.7071067811865476],
+            "open_rotation": [0.0, 0.0, std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2],
             "duration_seconds": 1.0
         }),
     )
