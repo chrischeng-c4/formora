@@ -795,7 +795,11 @@ fn replicated_entity_delete_is_blocked_and_rename_updates_net_config() {
     );
 
     // Renaming a referenced entity must update game.net.replicated_entities cleanly.
-    let (ren_code, ren_body) = ops_run("scene.rename", &proj, &json!({"id": "p0", "to": "hero"}));
+    let (ren_code, ren_body) = ops_run(
+        "scene.rename",
+        &proj,
+        &json!({"id": "p0", "new_id": "hero"}),
+    );
     assert_eq!(ren_code, 0, "expected rename to succeed: {ren_body}");
 
     let (sim_code, sim_body) = ops_run(

@@ -97,7 +97,7 @@ For `net.simulate`, events may also carry an optional `"client": <0..15>` field 
 
 ### Server-only events (`net.simulate`)
 
-`net.simulate` accepts an optional `server_events` array (or JSON file path via `server_events_file`) containing authoritative server-only events such as:
+`net.simulate` accepts an optional `server_events` array containing authoritative server-only events such as:
 
 ```json
 { "tick": 60, "action": "teleport", "entity": "p0", "value": [1.0, 0.0, 0.0] }

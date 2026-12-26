@@ -17,6 +17,7 @@ pub(crate) enum Referrer<'a> {
     GameEndCondition(&'a str),
     StateMachine(&'a str),
     CameraRig(&'a str),
+    NetConfig,
     /// The position in `annotations`.
     Annotation(usize),
     Action(&'a str),
@@ -38,6 +39,7 @@ impl fmt::Display for Referrer<'_> {
             Self::GameEndCondition(id) => write!(f, "game_end_condition/{id}"),
             Self::StateMachine(id) => write!(f, "state_machine/{id}"),
             Self::CameraRig(id) => write!(f, "camera_rig/{id}"),
+            Self::NetConfig => f.write_str("net_config"),
             Self::Annotation(index) => write!(f, "annotation/{index}"),
             Self::Action(id) => write!(f, "action/{id}"),
             Self::Driver(target) => write!(f, "driver/{target}"),
@@ -117,6 +119,13 @@ macro_rules! references {
         for (id, comps) in $scene.game.components.$iter() {
             if let Some(rig) = & $($mutable)? comps.camera_rig {
                 $visit(Referrer::CameraRig(id), Named::Entity, & $($mutable)? rig.target);
+            }
+        }
+        if let Some(net) = & $($mutable)? $scene.game.net {
+            if let Some(entities) = & $($mutable)? net.replicated_entities {
+                for entity in entities.$iter() {
+                    $visit(Referrer::NetConfig, Named::Entity, entity);
+                }
             }
         }
         for (index, annotation) in $scene.annotations.$iter().enumerate() {
