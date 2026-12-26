@@ -358,7 +358,7 @@ pub(crate) fn normals_op(cx: &mut EditContext, input: NormalsInput) -> Result<No
             compute_corner_normals(&mut mesh, sharp_angle, false)?
         }
         NormalsMode::Smooth => compute_corner_normals(&mut mesh, sharp_angle, false)?,
-        NormalsMode::Sharp => compute_corner_normals(&mut mesh, sharp_angle, false)?,
+        NormalsMode::Sharp => compute_corner_normals(&mut mesh, sharp_angle, true)?,
     };
 
     let all_faces: Vec<Face> = mesh.faces().collect();

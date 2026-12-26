@@ -103,6 +103,25 @@ fn check_join_faces_no_hole(mesh: &Mesh, edge: Edge) -> std::result::Result<(Fac
         )));
     }
 
+    // Check for vertex-pinch holes: two faces sharing k contiguous edges must share exactly k + 1 vertices.
+    let v0: BTreeSet<Vertex> = mesh
+        .face_corners(f0)
+        .map(|c| mesh.corner_vertex(c))
+        .collect();
+    let v1: BTreeSet<Vertex> = mesh
+        .face_corners(f1)
+        .map(|c| mesh.corner_vertex(c))
+        .collect();
+    let shared_verts: usize = v0.intersection(&v1).count();
+    if shared_verts != shared.len() + 1 {
+        return Err(dissolve_invalid(format!(
+            "dissolving edge {} between faces {} and {} would create a pinched face or hole",
+            mesh.id(edge),
+            mesh.id(f0),
+            mesh.id(f1)
+        )));
+    }
+
     // Also check that the merged corner count is valid (3..=1024).
     let remaining = e0.len() + e1.len() - 2 * shared.len();
     if !(3..=1024).contains(&remaining) {
@@ -321,6 +340,23 @@ pub(crate) fn dissolve_op(cx: &mut EditContext, input: DissolveInput) -> Result<
                         mesh.remove_vertex(v).map_err(|e| mesh_err("/mesh", e))?;
                         dissolved_vertices += 1;
                     } else if edges.len() == 2 {
+                        let f0: BTreeSet<Face> = mesh.edge_faces(edges[0]).into_iter().collect();
+                        let f1: BTreeSet<Face> = mesh.edge_faces(edges[1]).into_iter().collect();
+                        if f0 != f1 {
+                            return Err(dissolve_invalid(format!(
+                                "vertex {} borders different face sets and cannot be dissolved",
+                                mesh.id(v)
+                            )));
+                        }
+                        for &f in &f0 {
+                            if mesh.face_corners(f).count() <= 3 {
+                                return Err(dissolve_invalid(format!(
+                                    "dissolving vertex {} would collapse triangular face {}",
+                                    mesh.id(v),
+                                    mesh.id(f)
+                                )));
+                            }
+                        }
                         let other = {
                             let [a, b] = mesh.edge_vertices(edges[0]);
                             if a == v { b } else { a }

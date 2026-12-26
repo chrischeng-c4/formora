@@ -698,9 +698,11 @@ fn symmetrize_closed_half_cube_produces_clean_manifold_cube() {
         "mesh.symmetrize",
         &json!({"mesh": "half", "axis": "x", "keep": "positive"}),
     );
-    assert_eq!(res["result"]["vertices"], 8, "{res}");
-    assert_eq!(res["result"]["edges"], 12, "{res}");
-    assert_eq!(res["result"]["faces"], 6, "{res}");
+    // Skipping the coplanar x=0 cap keeps the 4 seam vertices along the midline: V=12, E=20, F=10, Euler=2.
+    assert_eq!(res["result"]["vertices"], 12, "{res}");
+    assert_eq!(res["result"]["edges"], 20, "{res}");
+    assert_eq!(res["result"]["faces"], 10, "{res}");
+    assert_eq!(res["result"]["euler_characteristic"], 2, "{res}");
     let cube = ws.load_mesh("half");
     let report = formora_mesh::check::validate(&cube, 100);
     let non_manifold = report
@@ -722,11 +724,11 @@ fn dissolve_rejects_vertex_pinch_hole_and_triangle_collapse() {
     let ws = Workspace::init();
     // Two quads sharing edge (v0, v1) and ALSO sharing isolated opposite vertex v3 (pinch hole).
     let positions = vec![
-        [0.0, 0.0, 0.0],   // 0
-        [1.0, 0.0, 0.0],   // 1
-        [2.0, 1.0, 0.0],   // 2
-        [0.5, 2.0, 0.0],   // 3 (shared opposite vertex)
-        [-1.0, 1.0, 0.0],  // 4
+        [0.0, 0.0, 0.0],  // 0
+        [1.0, 0.0, 0.0],  // 1
+        [2.0, 1.0, 0.0],  // 2
+        [0.5, 2.0, 0.0],  // 3 (shared opposite vertex)
+        [-1.0, 1.0, 0.0], // 4
     ];
     let faces = vec![vec![0, 1, 2, 3], vec![1, 0, 4, 3]];
     ws.op_ok(
@@ -775,10 +777,7 @@ fn merge_rejects_conflicting_params_and_handles_tiny_distance() {
         "mesh.primitive_cube",
         &json!({"mesh": "cube", "size": [2, 2, 2]}),
     );
-    let res = ws.op_ok(
-        "mesh.merge",
-        &json!({"mesh": "cube", "by_distance": 1e-20}),
-    );
+    let res = ws.op_ok("mesh.merge", &json!({"mesh": "cube", "by_distance": 1e-20}));
     assert_eq!(res["result"]["vertices"], 8, "{res}");
 
     ws.op_err(

@@ -112,6 +112,33 @@ pub(crate) fn join_op(cx: &mut EditContext, input: JoinInput) -> Result<JoinResu
         .any(|l| (l.name == "uv" || l.name.starts_with("uv:")) && l.domain == Domain::Corner);
     let uv_count = if has_uv { dst.count(Domain::Corner) } else { 0 };
 
+    if input.remove_sources.unwrap_or(false) {
+        // Refuse to remove any source mesh still referenced by an entity.
+        for mesh_id in &input.meshes {
+            if mesh_id == &input.into {
+                continue;
+            }
+            for (entity_id, entity) in &cx.scene().entities {
+                if let formora_core::scene::EntityKind::Mesh {
+                    geometry: formora_core::scene::Geometry::Asset { ref id },
+                    ..
+                } = entity.content
+                {
+                    if id == mesh_id {
+                        return Err(formora_core::error::Error::new(
+                            formora_core::error::Code::SceneInUse,
+                            "/remove_sources",
+                            format!(
+                                "source mesh {:?} is still used by entity {:?}",
+                                mesh_id, entity_id
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
     let counts = MeshCounts::of(&dst);
     let asset = store_topology(cx, &input.into, dst, None);
     if input.remove_sources.unwrap_or(false) {

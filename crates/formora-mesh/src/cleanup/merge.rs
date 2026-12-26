@@ -73,9 +73,17 @@ fn dist_sq(a: [f64; 3], b: [f64; 3]) -> f64 {
     dx * dx + dy * dy + dz * dz
 }
 
-fn cell_key(p: [f64; 3], cell_size: f64) -> (i64, i64, i64) {
-    let q = |v: f64| libm::floor(v / cell_size) as i64;
-    (q(p[0]), q(p[1]), q(p[2]))
+fn cell_key(p: [f64; 3], cell_size: f64) -> Option<(i64, i64, i64)> {
+    const SAFE_BOUND: f64 = 1e15;
+    let q = |v: f64| -> Option<i64> {
+        let scaled = libm::floor(v / cell_size);
+        if scaled.is_finite() && (-SAFE_BOUND..=SAFE_BOUND).contains(&scaled) {
+            Some(scaled as i64)
+        } else {
+            None
+        }
+    };
+    Some((q(p[0])?, q(p[1])?, q(p[2])?))
 }
 
 pub(crate) fn merge_by_distance(mesh: &mut Mesh, verts: &[Vertex], distance: f64) -> Result<usize> {
@@ -100,25 +108,43 @@ pub(crate) fn merge_by_distance(mesh: &mut Mesh, verts: &[Vertex], distance: f64
             }
         }
     } else {
-        // Deterministic spatial grid with BTreeMap.
-        let mut grid: BTreeMap<(i64, i64, i64), Vec<usize>> = BTreeMap::new();
-        for (i, &p) in positions.iter().enumerate() {
-            let key = cell_key(p, distance);
-            for dz in -1..=1 {
-                for dy in -1..=1 {
-                    for dx in -1..=1 {
-                        let neighbor = (key.0 + dx, key.1 + dy, key.2 + dz);
-                        if let Some(bucket) = grid.get(&neighbor) {
-                            for &j in bucket {
-                                if dist_sq(positions[i], positions[j]) <= dist_limit_sq {
-                                    uf_union(&mut parent, j, i);
+        // Check whether all coordinates fit safely in the spatial hash grid.
+        let keys: Option<Vec<(i64, i64, i64)>> =
+            positions.iter().map(|&p| cell_key(p, distance)).collect();
+        if let Some(keys) = keys {
+            // Deterministic spatial grid with BTreeMap.
+            let mut grid: BTreeMap<(i64, i64, i64), Vec<usize>> = BTreeMap::new();
+            for (i, key) in keys.into_iter().enumerate() {
+                for dz in -1i64..=1 {
+                    for dy in -1i64..=1 {
+                        for dx in -1i64..=1 {
+                            if let (Some(nx), Some(ny), Some(nz)) = (
+                                key.0.checked_add(dx),
+                                key.1.checked_add(dy),
+                                key.2.checked_add(dz),
+                            ) {
+                                if let Some(bucket) = grid.get(&(nx, ny, nz)) {
+                                    for &j in bucket {
+                                        if dist_sq(positions[i], positions[j]) <= dist_limit_sq {
+                                            uf_union(&mut parent, j, i);
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                grid.entry(key).or_default().push(i);
             }
-            grid.entry(key).or_default().push(i);
+        } else {
+            // Fallback for extreme coordinate / tiny distance ratios where grid indices would overflow.
+            for i in 0..n {
+                for j in (i + 1)..n {
+                    if dist_sq(positions[i], positions[j]) <= dist_limit_sq {
+                        uf_union(&mut parent, i, j);
+                    }
+                }
+            }
         }
     }
 
@@ -174,6 +200,18 @@ pub(crate) fn merge_op(cx: &mut EditContext, input: MergeInput) -> Result<MergeR
         if !p.iter().all(|v| v.is_finite()) {
             return Err(invalid_param("/point", "point coordinates must be finite"));
         }
+    }
+    if input.target.is_some() && input.by_distance.is_some() {
+        return Err(invalid_param(
+            "/by_distance",
+            "by_distance and target are mutually exclusive",
+        ));
+    }
+    if input.point.is_some() && !matches!(input.target, Some(MergeTarget::Point)) {
+        return Err(invalid_param(
+            "/point",
+            "point is only allowed when target is 'point'",
+        ));
     }
     if matches!(input.target, Some(MergeTarget::Point)) && input.point.is_none() {
         return Err(invalid_param(

@@ -120,23 +120,37 @@ fn clip_polygon_halfspace(
 
         if a_in != b_in {
             clipped = true;
-            let denom = da - db;
+            // Canonicalize edge endpoint order so adjacent faces produce bit-identical seam points.
+            let pos_key = |p: [f64; 3]| {
+                (
+                    norm_zero(p[0]).to_bits(),
+                    norm_zero(p[1]).to_bits(),
+                    norm_zero(p[2]).to_bits(),
+                )
+            };
+            let (p0, p1, attr0, attr1) = if pos_key(a.pos) <= pos_key(b.pos) {
+                (a.pos, b.pos, &a.corner_attrs, &b.corner_attrs)
+            } else {
+                (b.pos, a.pos, &b.corner_attrs, &a.corner_attrs)
+            };
+            let d0 = sign * p0[axis];
+            let d1 = sign * p1[axis];
+            let denom = d0 - d1;
             let t = if denom.abs() > 1e-30 {
-                (da / denom).clamp(0.0, 1.0)
+                (d0 / denom).clamp(0.0, 1.0)
             } else {
                 0.5
             };
             let s = 1.0 - t;
             let mut pos = [
-                a.pos[0] * s + b.pos[0] * t,
-                a.pos[1] * s + b.pos[1] * t,
-                a.pos[2] * s + b.pos[2] * t,
+                p0[0] * s + p1[0] * t,
+                p0[1] * s + p1[1] * t,
+                p0[2] * s + p1[2] * t,
             ];
             pos[axis] = 0.0;
-            let corner_attrs = a
-                .corner_attrs
+            let corner_attrs = attr0
                 .iter()
-                .zip(b.corner_attrs.iter())
+                .zip(attr1.iter())
                 .map(|((name, va), (_, vb))| (name.clone(), lerp_attr(va, vb, t)))
                 .collect();
             out.push(PolyVert {
@@ -187,6 +201,7 @@ pub(crate) fn symmetrize_op(
     let mut kept_vert_map: BTreeMap<Vertex, Vertex> = BTreeMap::new();
     let mut mirror_vert_map: BTreeMap<Vertex, Vertex> = BTreeMap::new();
     let mut seam_vert_map: BTreeMap<(u64, u64, u64), Vertex> = BTreeMap::new();
+    let mut seam_positions: Vec<([f64; 3], Vertex)> = Vec::new();
     let mut welded_seam_vertices = 0usize;
     let mut clipped_faces = 0usize;
 
@@ -196,6 +211,27 @@ pub(crate) fn symmetrize_op(
             v.to_bits()
         };
         (key(p[0]), key(p[1]), key(p[2]))
+    };
+    let tol_sq = tol * tol;
+    let find_existing_seam = |seam_map: &BTreeMap<(u64, u64, u64), Vertex>,
+                              seam_pos: &[([f64; 3], Vertex)],
+                              pos: [f64; 3]|
+     -> Option<Vertex> {
+        let sk = quantize_seam(pos);
+        if let Some(&v) = seam_map.get(&sk) {
+            return Some(v);
+        }
+        if tol > 0.0 {
+            for &(sp, sv) in seam_pos {
+                let dx = sp[0] - pos[0];
+                let dy = sp[1] - pos[1];
+                let dz = sp[2] - pos[2];
+                if dx * dx + dy * dy + dz * dz <= tol_sq {
+                    return Some(sv);
+                }
+            }
+        }
+        None
     };
 
     let mut get_or_add_kept = |dst: &mut Mesh, pv: &PolyVert| -> Result<Vertex> {
@@ -211,8 +247,7 @@ pub(crate) fn symmetrize_op(
                 pv.pos
             };
             if pv.on_seam {
-                let sk = quantize_seam(pos);
-                if let Some(&existing) = seam_vert_map.get(&sk) {
+                if let Some(existing) = find_existing_seam(&seam_vert_map, &seam_positions, pos) {
                     kept_vert_map.insert(orig, existing);
                     welded_seam_vertices += 1;
                     return Ok(existing);
@@ -224,7 +259,8 @@ pub(crate) fn symmetrize_op(
                             .map_err(|e| mesh_err("/mesh", e))?;
                     }
                 }
-                seam_vert_map.insert(sk, nv);
+                seam_vert_map.insert(quantize_seam(pos), nv);
+                seam_positions.push((pos, nv));
                 kept_vert_map.insert(orig, nv);
                 return Ok(nv);
             }
@@ -241,13 +277,13 @@ pub(crate) fn symmetrize_op(
         // New vertex created by clipping onto the symmetry plane.
         let mut pos = pv.pos;
         pos[axis] = 0.0;
-        let sk = quantize_seam(pos);
-        if let Some(&existing) = seam_vert_map.get(&sk) {
+        if let Some(existing) = find_existing_seam(&seam_vert_map, &seam_positions, pos) {
             welded_seam_vertices += 1;
             return Ok(existing);
         }
         let nv = dst.add_vertex(pos).map_err(|e| mesh_err("/mesh", e))?;
-        seam_vert_map.insert(sk, nv);
+        seam_vert_map.insert(quantize_seam(pos), nv);
+        seam_positions.push((pos, nv));
         Ok(nv)
     };
 
@@ -280,6 +316,11 @@ pub(crate) fn symmetrize_op(
             });
         }
         let (clipped_poly, was_clipped) = clip_polygon_halfspace(poly, axis, sign, tol);
+        // Drop faces that lie entirely on the symmetry plane (e.g. a closed half-mesh cap)
+        // so mirroring does not leave an internal non-manifold wall.
+        if !clipped_poly.is_empty() && clipped_poly.iter().all(|pv| pv.on_seam) {
+            continue;
+        }
         if was_clipped && clipped_poly.len() >= 3 {
             clipped_faces += 1;
         }
