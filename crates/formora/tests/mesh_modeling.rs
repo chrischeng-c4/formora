@@ -823,3 +823,118 @@ fn modeling_is_deterministic_and_supports_cli_aliases() {
     assert_eq!(doc1["result"]["asset"], doc2["result"]["asset"]);
     assert_eq!(b1["result"]["asset"], b2["result"]["asset"]);
 }
+
+#[test]
+fn subdivide_and_bevel_preserve_and_interpolate_corner_uvs() {
+    let ws = Workspace::init();
+    ws.op_ok(
+        "mesh.primitive_plane",
+        &json!({"mesh": "uv_plane", "size": [1.0, 1.0]}),
+    );
+    ws.op_ok(
+        "mesh.subdivide",
+        &json!({"mesh": "uv_plane", "select": "all", "cuts": 1}),
+    );
+    let (pm, _) = ws.mesh_and_sha("uv_plane");
+    let mut found_center_uv = false;
+    let mut nonzero_uvs = 0usize;
+    for f in pm.faces() {
+        for c in pm.face_corners(f) {
+            let TopoValue::Vec2(uv) = pm.value("uv", c).unwrap() else {
+                panic!("expected vec2 uv");
+            };
+            if uv[0].abs() > 1e-9 || uv[1].abs() > 1e-9 {
+                nonzero_uvs += 1;
+            }
+            if (uv[0] - 0.5).abs() < 1e-12 && (uv[1] - 0.5).abs() < 1e-12 {
+                found_center_uv = true;
+            }
+        }
+    }
+    assert!(found_center_uv, "expected subdivided center corner UV (0.5, 0.5)");
+    assert!(nonzero_uvs > 8, "expected interpolated non-zero UVs after subdivide, got {nonzero_uvs}");
+
+    // Edge bevel preserves and interpolates corner UVs across shrunk faces, strips, and corner patches.
+    create_unit_cube(&ws, "uv_cube");
+    ws.op_ok(
+        "mesh.bevel",
+        &json!({"mesh": "uv_cube", "select": "all", "width": 0.1, "segments": 1}),
+    );
+    let (bm, _) = ws.mesh_and_sha("uv_cube");
+    let mut bevel_nonzero_uvs = 0usize;
+    for f in bm.faces() {
+        for c in bm.face_corners(f) {
+            let TopoValue::Vec2(uv) = bm.value("uv", c).unwrap() else {
+                panic!("expected vec2 uv");
+            };
+            if uv[0].abs() > 1e-9 || uv[1].abs() > 1e-9 {
+                bevel_nonzero_uvs += 1;
+            }
+        }
+    }
+    assert!(
+        bevel_nonzero_uvs > 50,
+        "expected preserved/interpolated corner UVs after bevel, got {bevel_nonzero_uvs}"
+    );
+    // Vertex bevel preserves corner UVs too.
+    create_unit_cube(&ws, "uv_vbevel");
+    ws.op_ok(
+        "mesh.bevel",
+        &json!({
+            "mesh": "uv_vbevel",
+            "select": {"domain": "vertex", "where": {"all": []}},
+            "width": 0.1,
+            "segments": 1
+        }),
+    );
+    let (vbm, _) = ws.mesh_and_sha("uv_vbevel");
+    let mut vb_nonzero_uvs = 0usize;
+    for f in vbm.faces() {
+        for c in vbm.face_corners(f) {
+            let TopoValue::Vec2(uv) = vbm.value("uv", c).unwrap() else {
+                panic!("expected vec2 uv");
+            };
+            if uv[0].abs() > 1e-9 || uv[1].abs() > 1e-9 {
+                vb_nonzero_uvs += 1;
+            }
+        }
+    }
+    assert!(
+        vb_nonzero_uvs > 30,
+        "expected preserved corner UVs after vertex bevel, got {vb_nonzero_uvs}"
+    );
+}
+
+#[test]
+fn loop_cut_supports_more_than_510_cuts_without_hitting_face_corner_limit() {
+    let ws = Workspace::init();
+    create_unit_cube(&ws, "cube600");
+    let doc = ws.op_ok(
+        "mesh.loop_cut",
+        &json!({"mesh": "cube600", "edge": "e0", "cuts": 600, "slide": 0.0}),
+    );
+    assert_eq!(doc["result"]["vertices"], 8 + 4 * 600);
+    assert_eq!(doc["result"]["faces"], 6 + 4 * 600);
+    assert_eq!(doc["result"]["edges"], 12 + 8 * 600);
+    let (mesh, _) = ws.mesh_and_sha("cube600");
+    assert!((signed_volume(&mesh) - 1.0).abs() < 1e-12);
+    for f in mesh.faces() {
+        assert_eq!(mesh.face_corners(f).count(), 4);
+    }
+}
+
+#[test]
+fn vertex_bevel_rejects_segments_greater_than_one() {
+    let ws = Workspace::init();
+    create_unit_cube(&ws, "vb_seg");
+    ws.op_error(
+        "mesh.bevel",
+        &json!({
+            "mesh": "vb_seg",
+            "select": {"domain": "vertex", "where": {"all": []}},
+            "width": 0.1,
+            "segments": 2
+        }),
+        "mesh.invalid_parameter",
+    );
+}
