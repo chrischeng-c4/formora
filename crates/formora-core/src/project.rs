@@ -224,6 +224,20 @@ fn all_assets(completed: &Completed, folder: Option<&Path>) -> Result<NewAssets>
             assets.insert(mesh.id(), bytes.into());
         }
     }
+    for mesh_keys in completed
+        .scene
+        .iter()
+        .flat_map(|scene| scene.shape_keys.values())
+    {
+        for key in mesh_keys.keys.values() {
+            if !folder.is_some_and(|folder| key.asset.is_stored_in(folder)) {
+                if let Some(bytes) = key.asset.cached_bytes() {
+                    assets::check_size(&bytes)?;
+                    assets.insert(key.asset.id(), bytes);
+                }
+            }
+        }
+    }
     Ok(assets)
 }
 

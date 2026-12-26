@@ -23,7 +23,7 @@ fn entity_exists(path: &str, id: &str) -> Error {
 }
 
 /// `scene.in_use` with `details.referenced_by`. `what` names the thing that is used.
-pub(super) fn in_use(what: &str, id: &str, referrers: BTreeSet<String>) -> Error {
+pub(crate) fn in_use(what: &str, id: &str, referrers: BTreeSet<String>) -> Error {
     let mut message = format!("the {what} {} is used", quoted(id));
     if let Some(first) = referrers.first() {
         message = format!("{message} by {}", shortened(first));

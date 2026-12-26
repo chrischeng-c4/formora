@@ -212,17 +212,42 @@ fn ac1_single_key_moves_vertex_by_weighted_delta() {
     let sha = created["result"]["asset"].as_str().unwrap();
     let asset_bytes = fs::read(ws.project().join("assets").join(sha)).unwrap();
     assert_eq!(&asset_bytes[0..8], b"FORSKEY\0");
-    assert_eq!(u32::from_le_bytes(asset_bytes[8..12].try_into().unwrap()), 1);
-    assert_eq!(u32::from_le_bytes(asset_bytes[12..16].try_into().unwrap()), 3);
-    assert_eq!(u32::from_le_bytes(asset_bytes[16..20].try_into().unwrap()), 1);
+    assert_eq!(
+        u32::from_le_bytes(asset_bytes[8..12].try_into().unwrap()),
+        1
+    );
+    assert_eq!(
+        u32::from_le_bytes(asset_bytes[12..16].try_into().unwrap()),
+        3
+    );
+    assert_eq!(
+        u32::from_le_bytes(asset_bytes[16..20].try_into().unwrap()),
+        1
+    );
     assert_eq!(asset_bytes.len(), 20 + 28);
 
     ws.ok_cli(&[
-        "shapekey", "set", "--project", &p, "--mesh", "body", "--key", "smile", "--value", "0.5",
+        "shapekey",
+        "set",
+        "--project",
+        &p,
+        "--mesh",
+        "body",
+        "--key",
+        "smile",
+        "--value",
+        "0.5",
     ]);
 
     let q = ws.ok_cli(&[
-        "shapekey", "query", "--project", &p, "--mesh", "body", "--vertex", "2",
+        "shapekey",
+        "query",
+        "--project",
+        &p,
+        "--mesh",
+        "body",
+        "--vertex",
+        "2",
     ]);
     assert_vec3_close(vertex_pos(&q, 2), [0.0, 1.0, 0.005], 1e-9);
 }
@@ -254,11 +279,7 @@ fn ac2_two_keys_sum_linearly_on_same_vertex() {
         }),
     );
 
-    let q = ws.ok(
-        "shapekey.query",
-        &p,
-        &json!({"mesh": "body", "vertex": 1}),
-    );
+    let q = ws.ok("shapekey.query", &p, &json!({"mesh": "body", "vertex": 1}));
     let expected = [
         1.0 + 0.75 * 0.02,
         0.0 + 0.75 * -0.04,
@@ -272,11 +293,7 @@ fn ac2_two_keys_sum_linearly_on_same_vertex() {
         &p,
         &json!({"mesh": "body", "key": "side", "muted": true}),
     );
-    let q_muted = ws.ok(
-        "shapekey.query",
-        &p,
-        &json!({"mesh": "body", "vertex": 1}),
-    );
+    let q_muted = ws.ok("shapekey.query", &p, &json!({"mesh": "body", "vertex": 1}));
     assert_vec3_close(vertex_pos(&q_muted, 1), [1.0, 0.0, 0.04], 1e-9);
 }
 
@@ -294,14 +311,14 @@ fn ac3_all_zero_weights_keep_basis_bit_identical() {
             "offsets": [{"vertex": 2, "delta": [0.1, 0.2, 0.3]}]
         }),
     );
-    let q = ws.ok(
-        "shapekey.query",
-        &p,
-        &json!({"mesh": "body", "vertex": 2}),
-    );
+    let q = ws.ok("shapekey.query", &p, &json!({"mesh": "body", "vertex": 2}));
     assert_eq!(vertex_pos(&q, 2), [0.0, 1.0, 0.123456789]);
     let pos_bits: [u64; 3] = vertex_pos(&q, 2).map(f64::to_bits);
-    let expected_bits: [u64; 3] = [0.0_f64.to_bits(), 1.0_f64.to_bits(), 0.123456789_f64.to_bits()];
+    let expected_bits: [u64; 3] = [
+        0.0_f64.to_bits(),
+        1.0_f64.to_bits(),
+        0.123456789_f64.to_bits(),
+    ];
     assert_eq!(pos_bits, expected_bits);
 }
 
@@ -388,8 +405,18 @@ fn ac5_linear_keyframe_animation_at_half_second() {
     );
 
     let q = ws.ok_cli(&[
-        "shapekey", "query", "--project", &p, "--mesh", "body", "--vertex", "2", "--action",
-        "expr", "--time", "0.5",
+        "shapekey",
+        "query",
+        "--project",
+        &p,
+        "--mesh",
+        "body",
+        "--vertex",
+        "2",
+        "--action",
+        "expr",
+        "--time",
+        "0.5",
     ]);
     assert_vec3_close(vertex_pos(&q, 2), [0.0, 1.0, 0.005], 1e-9);
     assert!((q["result"]["keys"][0]["effective_value"].as_f64().unwrap() - 0.5).abs() < 1e-9);
@@ -398,7 +425,10 @@ fn ac5_linear_keyframe_animation_at_half_second() {
 #[test]
 fn ac6_shapekey_runs_before_skinning_so_delta_rotates_90_degrees() {
     // Rotate every vertex 90 degrees around the +X axis: (x, y, z) -> (x, -z, y).
-    fn rotate_90_x(_scene: &Scene, evaluated: &mut EvaluatedScene) -> formora::operation::Result<()> {
+    fn rotate_90_x(
+        _scene: &Scene,
+        evaluated: &mut EvaluatedScene,
+    ) -> formora::operation::Result<()> {
         for mesh in evaluated.meshes.values_mut() {
             let asset = mesh.mesh.make_mut()?;
             for pos in asset.vertices.values_mut() {
@@ -572,7 +602,11 @@ fn stale_topology_detection_and_error_codes_and_limits() {
         &p,
         &json!({"mesh": "body", "positions": {"v2": [0.0, 1.0, 0.5]}}),
     );
-    ws.ok("shapekey.set", &p, &json!({"mesh": "body", "key": "smile", "value": 1.0}));
+    ws.ok(
+        "shapekey.set",
+        &p,
+        &json!({"mesh": "body", "key": "smile", "value": 1.0}),
+    );
     let q = ws.ok("shapekey.query", &p, &json!({"mesh": "body", "vertex": 2}));
     assert_vec3_close(vertex_pos(&q, 2), [0.0, 1.0, 0.51], 1e-9);
 
@@ -598,7 +632,11 @@ fn stale_topology_detection_and_error_codes_and_limits() {
     assert_eq!(err_c["error"]["code"], "shapekey.stale");
 
     // Removal still works on stale keys so agents can clean up.
-    ws.ok("shapekey.remove", &p, &json!({"mesh": "body", "key": "smile"}));
+    ws.ok(
+        "shapekey.remove",
+        &p,
+        &json!({"mesh": "body", "key": "smile"}),
+    );
     assert!(ws.project_json().get("shape_keys").is_none());
 }
 
@@ -701,7 +739,11 @@ fn driver_references_rename_and_undo_roundtrip() {
     let doc = ws.project_json();
     assert!(doc["shape_keys"].get("head").is_some());
     assert!(doc["shape_keys"].get("body").is_none());
-    assert!(doc["drivers"].get("/shape_keys/head/keys/smile/value").is_some());
+    assert!(
+        doc["drivers"]
+            .get("/shape_keys/head/keys/smile/value")
+            .is_some()
+    );
 
     // Undo driver, rename, shapekey.create -> matches baseline bytes except revision.
     ws.ok("history.undo", &p, &json!({"steps": 3}));

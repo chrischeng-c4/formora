@@ -3,7 +3,7 @@ mod collections;
 mod feedback;
 mod query;
 mod rename;
-mod structure;
+pub(crate) mod structure;
 
 use crate::error::{Code, Error, quoted};
 use crate::evaluated::MAX_INSTANCE_DEPTH;

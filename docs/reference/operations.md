@@ -107,6 +107,10 @@
 | [`script.add`](#scriptadd) | edit | Import a WASM or WAT script as a content-addressed asset and optionally attach it to an entity |
 | [`script.check`](#scriptcheck) | query | Validate a script's syntax, exports, imports, and size without executing it |
 | [`serve.run`](#serverun) | external | Serve JSON-line requests for a project over stdio or a Unix socket |
+| [`shapekey.create`](#shapekeycreate) | edit | Create a relative shape key from sparse vertex offsets or a same-topology target mesh |
+| [`shapekey.query`](#shapekeyquery) | query | List shape keys on a mesh or query blended vertex positions at an optional action/time |
+| [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
+| [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
@@ -2640,6 +2644,120 @@ Effect: external. Needs `--project`.
 formora ops run serve.run --project room.formora --input '{}'
 ```
 
+### shapekey.create
+
+Create a relative shape key from sparse vertex offsets or a same-topology target mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `key` | string | required | New shape key name (1 to 128 of A-Z a-z 0-9 _ -). |
+| `max` | number | - | Maximum allowed weight (default 1.0, within [-10.0, 10.0]). |
+| `mesh` | string | required | Existing basis mesh asset ID. |
+| `min` | number | - | Minimum allowed weight (default 0.0, within [-10.0, 10.0]). |
+| `muted` | boolean | - | When true, exclude this key from evaluation (default false). |
+| `offsets` | list of objects | - | Sparse relative vertex displacements. Mutually exclusive with target_mesh. |
+| `target_mesh` | string | - | Existing same-topology target mesh asset ID to diff against mesh. Mutually exclusive with offsets. |
+| `value` | number | - | Initial resting blend weight (default 0.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | Content-addressed SHA-256 ID of the sparse binary delta asset in assets/. |
+| `delta_count` | integer | Number of non-zero sparse deltas stored in the asset. |
+| `key` | string | Created shape key name. |
+| `mesh` | string | Mesh asset ID. |
+| `topology_sha256` | string | Basis mesh topology SHA-256 digest. |
+
+```sh
+formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t0":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["v0","v1","v2"]}},"vertices":{"v0":[0.0,0.0,0.0],"v1":[1.0,0.0,0.0],"v2":[0.0,1.0,0.0]}},"mesh":"body"}'
+formora ops run shapekey.create --project room.formora --input '{"key":"smile","mesh":"body","offsets":[{"delta":[0.0,0.0,0.01],"vertex":2}]}'
+```
+
+### shapekey.query
+
+List shape keys on a mesh or query blended vertex positions at an optional action/time.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | - | Optional action ID to evaluate before drivers. |
+| `include_vertices` | boolean | `false` | When true and vertex is omitted, return blended positions for all vertices. |
+| `limit` | integer | `100` | Maximum keys per page (1 to 1000). The default is 100. |
+| `mesh` | string | required | Existing mesh asset ID. |
+| `offset` | integer | `0` | Zero-based offset for key pagination. The default is 0. |
+| `time` | number | - | Optional evaluation time in seconds (defaults to scene time_seconds). |
+| `vertex` | integer | - | Optional vertex index (sorted vertex ID order) to return blended position for. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `basis_vertex_count` | integer |  |
+| `keys` | list of objects |  |
+| `mesh` | string |  |
+| `next_offset` | integer |  |
+| `topology_sha256` | string |  |
+| `total` | integer |  |
+| `vertices` | list of objects |  |
+
+```sh
+formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t0":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["v0","v1","v2"]}},"vertices":{"v0":[0.0,0.0,0.0],"v1":[1.0,0.0,0.0],"v2":[0.0,1.0,0.0]}},"mesh":"body"}'
+formora ops run shapekey.create --project room.formora --input '{"key":"smile","mesh":"body","offsets":[{"delta":[0.0,0.0,0.01],"vertex":2}]}'
+formora ops run shapekey.query --project room.formora --input '{"mesh":"body","vertex":2}'
+```
+
+### shapekey.remove
+
+Remove a shape key from a mesh unless referenced by an action or driver.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `key` | string | required | Existing shape key name to remove. |
+| `mesh` | string | required | Existing mesh asset ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `key` | string | Removed shape key name. |
+| `mesh` | string | Mesh asset ID. |
+
+```sh
+formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t0":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["v0","v1","v2"]}},"vertices":{"v0":[0.0,0.0,0.0],"v1":[1.0,0.0,0.0],"v2":[0.0,1.0,0.0]}},"mesh":"body"}'
+formora ops run shapekey.create --project room.formora --input '{"key":"smile","mesh":"body","offsets":[{"delta":[0.0,0.0,0.01],"vertex":2}]}'
+formora ops run shapekey.remove --project room.formora --input '{"key":"smile","mesh":"body"}'
+```
+
+### shapekey.set
+
+Update a shape key's value, range bounds or muted flag.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `key` | string | required | Existing shape key name on the mesh. |
+| `max` | number | - | New maximum allowed weight (within [-10.0, 10.0]). |
+| `mesh` | string | required | Existing mesh asset ID. |
+| `min` | number | - | New minimum allowed weight (within [-10.0, 10.0]). |
+| `muted` | boolean | - | When true, exclude this key from evaluation. |
+| `value` | number | - | New resting blend weight. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `key` | string | Shape key name. |
+| `max` | number | Updated maximum bound. |
+| `mesh` | string | Mesh asset ID. |
+| `min` | number | Updated minimum bound. |
+| `muted` | boolean | Updated muted flag. |
+| `value` | number | Updated blend weight. |
+
+```sh
+formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t0":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["v0","v1","v2"]}},"vertices":{"v0":[0.0,0.0,0.0],"v1":[1.0,0.0,0.0],"v2":[0.0,1.0,0.0]}},"mesh":"body"}'
+formora ops run shapekey.create --project room.formora --input '{"key":"smile","mesh":"body","offsets":[{"delta":[0.0,0.0,0.01],"vertex":2}]}'
+formora ops run shapekey.set --project room.formora --input '{"key":"smile","mesh":"body","value":0.5}'
+```
+
 ### state_machine.set
 
 Create or replace a JSON state machine document and optionally bind it to an entity.
@@ -2871,6 +2989,14 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `script.trap` | Script execution trapped or wrote an invalid value. |
 | `serve.address_in_use` | The socket path is already in use. |
 | `serve.busy` | The server has reached its connection or in-flight request limit. |
+| `shapekey.limit_exceeded` | A mesh exceeded the shape key limit. |
+| `shapekey.name_conflict` | A shape key with this name already exists on the mesh. |
+| `shapekey.not_found` | No shape key with this name exists on the mesh. |
+| `shapekey.stale` | The mesh topology changed after shape keys were created. |
+| `shapekey.value_not_finite` | A shape key value, bound or delta is not finite. |
+| `shapekey.value_out_of_range` | A shape key value is outside its permitted range. |
+| `shapekey.vertex_count_mismatch` | The target mesh topology or vertex count does not match the basis mesh. |
+| `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |

@@ -114,6 +114,7 @@ fn apply_id_renames(
         KindOf::Meshes => {
             move_keys(&mut scene.mesh_assets, renames);
             move_keys(&mut scene.mesh_selections, renames);
+            move_keys(&mut scene.shape_keys, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Mesh {
                     if let Some(new_id) = renames.get(reference.as_str()) {
@@ -121,6 +122,7 @@ fn apply_id_renames(
                     }
                 }
             });
+            anim::rename_mesh_targets(scene, renames);
         }
         KindOf::Materials => {
             move_keys(&mut scene.materials, renames);

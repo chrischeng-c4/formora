@@ -723,7 +723,11 @@ fn matrix_shapekey_cli_lifecycle() {
         "--input",
         &mesh.to_string(),
     ]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     let out = ws.run_str(&[
         "ops",
@@ -734,7 +738,11 @@ fn matrix_shapekey_cli_lifecycle() {
         "--input",
         r#"{"mesh":"body","key":"smile","offsets":[{"vertex":2,"delta":[0,0,0.01]}]}"#,
     ]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     let out = ws.run_str(&[
         "shapekey",
@@ -748,7 +756,11 @@ fn matrix_shapekey_cli_lifecycle() {
         "--value",
         "0.5",
     ]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     let out = ws.run_str(&[
         "shapekey",
@@ -760,7 +772,11 @@ fn matrix_shapekey_cli_lifecycle() {
         "--vertex",
         "2",
     ]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
     let q = json_out(&out);
     let z = q["result"]["vertices"][0]["position"][2].as_f64().unwrap();
     assert!((z - 0.005).abs() <= 1e-9, "expected z=0.005, got {z}");
@@ -775,5 +791,9 @@ fn matrix_shapekey_cli_lifecycle() {
         "--key",
         "smile",
     ]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 }
