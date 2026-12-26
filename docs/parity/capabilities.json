@@ -986,7 +986,7 @@
    "version": "0.2",
    "title": "Non-destructive modifier stack",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "The Modifier Stack",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/introduction.html#modifier-stack"
@@ -995,18 +995,32 @@
     "feature": "Geometry Scripting",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No stack, evaluation or apply.",
+   "today": "Non-destructive stack (max 32) supporting mirror, array, solidify, subdivision, decimate, remesh, shrinkwrap, displace, boolean, triangulate, and weld with content-hash caching, cycle detection, face limits, and Stage::Modifier evaluator.",
+   "gap": "",
    "issue": 140,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "modifier.add",
+    "modifier.set",
+    "modifier.move",
+    "modifier.remove",
+    "modifier.apply",
+    "modifier.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/modifiers.rs::ac2_mirror_open_half_cube_matches_full_cube",
+    "crates/formora/tests/modifiers.rs::ac3_array_count_5_offset_2_bounds_x_9",
+    "crates/formora/tests/modifiers.rs::ac4_solidify_unit_plane_volume_and_euler",
+    "crates/formora/tests/modifiers.rs::ac7_shrinkwrap_cycle_returns_modifier_cycle",
+    "crates/formora/tests/modifiers.rs::ac8_modify_param_and_revert_keeps_hash_and_base_asset",
+    "crates/formora/tests/modifiers.rs::modifier_move_remove_enable_and_apply_through"
+   ]
   },
   {
    "id": "modifier.subdivision",
    "version": "0.2",
    "title": "Subdivision surfaces and creases",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Subdivision Surface Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/subdivision_surface.html"
@@ -1015,18 +1029,25 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No Catmull-Clark.",
+   "today": "Catmull-Clark subdivision levels 0..=6 with edge crease weights (0..=1) and smooth, keep_corners, and sharp boundary rules.",
+   "gap": "",
    "issue": 140,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "modifier.add",
+    "modifier.evaluate",
+    "modifier.apply"
+   ],
+   "tests": [
+    "crates/formora/tests/modifiers.rs::ac1_cube_subdivision_level_1_exact_5_9",
+    "crates/formora/tests/modifiers.rs::subdivision_edge_crease_and_boundary_rules"
+   ]
   },
   {
    "id": "modifier.reduce",
    "version": "0.2",
    "title": "Decimate, remesh and LOD",
    "required": true,
-   "status": "missing",
+   "status": "partial",
    "blender": {
     "feature": "Decimate Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
@@ -1035,11 +1056,18 @@
     "feature": "Static Mesh Automatic LOD Generation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/static-mesh-automatic-lod-generation-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "This version does decimate and remesh. Management of LOD chains is not in this version.",
+   "today": "Quadric error metrics (QEM) decimate modifier and narrow-band voxel Surface Nets remesh modifier.",
+   "gap": "Management of LOD chains is not in this version.",
    "issue": 140,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "modifier.add",
+    "modifier.evaluate",
+    "modifier.apply"
+   ],
+   "tests": [
+    "crates/formora/tests/modifiers.rs::ac5_decimate_icosphere_ratio_025",
+    "crates/formora/tests/modifiers.rs::ac6_remesh_unit_sphere_voxel_005"
+   ]
   },
   {
    "id": "procedural.graph",

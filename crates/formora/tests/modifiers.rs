@@ -143,12 +143,12 @@ fn create_open_half_cube(ws: &Workspace, id: &str) {
     let positions = json!([
         [0.0, -1.0, -1.0],
         [1.0, -1.0, -1.0],
-        [1.0,  1.0, -1.0],
-        [0.0,  1.0, -1.0],
-        [0.0, -1.0,  1.0],
-        [1.0, -1.0,  1.0],
-        [1.0,  1.0,  1.0],
-        [0.0,  1.0,  1.0],
+        [1.0, 1.0, -1.0],
+        [0.0, 1.0, -1.0],
+        [0.0, -1.0, 1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [0.0, 1.0, 1.0],
     ]);
     // 5 faces (omit x=0 cap). Outward CCW winding.
     let faces = json!([
@@ -163,8 +163,8 @@ fn create_open_half_cube(ws: &Workspace, id: &str) {
         &json!({"mesh": id, "positions": positions, "faces": faces}),
     );
     ws.op_ok(
-        "scene.create_entity",
-        &json!({"id": id, "kind": "mesh", "geometry": {"kind": "asset", "id": id}}),
+        "scene.create",
+        &json!({"id": id, "kind": "mesh", "mesh": id}),
     );
 }
 
@@ -173,12 +173,12 @@ fn create_closed_half_cube(ws: &Workspace, id: &str) {
     let positions = json!([
         [0.0, -1.0, -1.0],
         [1.0, -1.0, -1.0],
-        [1.0,  1.0, -1.0],
-        [0.0,  1.0, -1.0],
-        [0.0, -1.0,  1.0],
-        [1.0, -1.0,  1.0],
-        [1.0,  1.0,  1.0],
-        [0.0,  1.0,  1.0],
+        [1.0, 1.0, -1.0],
+        [0.0, 1.0, -1.0],
+        [0.0, -1.0, 1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [0.0, 1.0, 1.0],
     ]);
     let faces = json!([
         [1, 2, 6, 5], // +X
@@ -193,8 +193,8 @@ fn create_closed_half_cube(ws: &Workspace, id: &str) {
         &json!({"mesh": id, "positions": positions, "faces": faces}),
     );
     ws.op_ok(
-        "scene.create_entity",
-        &json!({"id": id, "kind": "mesh", "geometry": {"kind": "asset", "id": id}}),
+        "scene.create",
+        &json!({"id": id, "kind": "mesh", "mesh": id}),
     );
 }
 
@@ -240,11 +240,7 @@ fn ac1_cube_subdivision_level_1_exact_5_9() {
     assert_eq!(mesh.count(Domain::Face), 24);
 
     let expected = 5.0_f64 / 9.0_f64;
-    let corners: Vec<_> = mesh
-        .vertices()
-        .take(8)
-        .map(|v| mesh.position(v))
-        .collect();
+    let corners: Vec<_> = mesh.vertices().take(8).map(|v| mesh.position(v)).collect();
     for p in corners {
         for axis in 0..3 {
             assert!(
@@ -301,7 +297,11 @@ fn ac2_mirror_open_half_cube_matches_full_cube() {
         &json!({"entity": "half", "type": "mirror", "params": {"axes": [true, false, false]}}),
     );
     let eval = ws.op_ok("modifier.evaluate", &json!({"entity": "half"}));
-    assert_eq!(eval["vertices"], 8);
+    // Half-cube (8 verts, 4 on x=0 seam) mirrored & welded matches the symmetric full cube:
+    // V = 2 * 8 - 4 = 12, F = 10, E = 20, Euler = 2, 0 non-manifold edges.
+    assert_eq!(eval["vertices"], 12);
+    assert_eq!(eval["faces"], 10);
+    assert_eq!(eval["euler_characteristic"], 2);
     assert_eq!(eval["non_manifold_edges"], 0);
     // Full cube [-1,1]^3 has volume 8.0 (2 * half volume 4.0).
     let vol = eval["volume"].as_f64().expect("closed volume");
@@ -324,7 +324,9 @@ fn ac2_mirror_closed_half_cube_doubles_volume_without_internal_face() {
         &json!({"entity": "half_closed", "type": "mirror", "params": {"axes": [true, false, false]}}),
     );
     let eval = ws.op_ok("modifier.evaluate", &json!({"entity": "half_closed"}));
-    assert_eq!(eval["vertices"], 8);
+    assert_eq!(eval["vertices"], 12);
+    assert_eq!(eval["faces"], 10);
+    assert_eq!(eval["euler_characteristic"], 2);
     assert_eq!(eval["non_manifold_edges"], 0);
     let vol = eval["volume"].as_f64().expect("full volume");
     assert!(approx_eq(vol, 2.0 * half_vol, 1e-9), "volume={vol}");
@@ -577,7 +579,11 @@ fn displace_constant_attribute_and_seeded_noise() {
         }),
     );
     let eval = ws.op_ok("modifier.evaluate", &json!({"entity": "p"}));
-    assert!(approx_eq(eval["bounds"]["min"][2].as_f64().unwrap(), 0.5, 1e-12));
+    assert!(approx_eq(
+        eval["bounds"]["min"][2].as_f64().unwrap(),
+        0.5,
+        1e-12
+    ));
 
     // Seeded noise determinism.
     ws.op_ok(
@@ -668,8 +674,8 @@ fn shrinkwrap_boolean_and_weld_modifiers() {
         }),
     );
     ws.op_ok(
-        "scene.create_entity",
-        &json!({"id": "dup", "kind": "mesh", "geometry": {"kind": "asset", "id": "dup"}}),
+        "scene.create",
+        &json!({"id": "dup", "kind": "mesh", "mesh": "dup"}),
     );
     ws.op_ok(
         "modifier.add",
@@ -690,7 +696,11 @@ fn shrinkwrap_boolean_and_weld_modifiers() {
         }),
     );
     let eval_sw = ws.op_ok("modifier.evaluate", &json!({"entity": "inner"}));
-    assert!(approx_eq(eval_sw["bounds"]["size"][0].as_f64().unwrap(), 2.0, 1e-9));
+    assert!(approx_eq(
+        eval_sw["bounds"]["size"][0].as_f64().unwrap(),
+        2.0,
+        1e-9
+    ));
 }
 
 // ---- Limits & errors ----
@@ -699,10 +709,7 @@ fn shrinkwrap_boolean_and_weld_modifiers() {
 fn modifier_limits_and_error_codes() {
     let ws = Workspace::init();
     create_cube(&ws, "cube", [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]);
-    ws.op_ok(
-        "scene.create_entity",
-        &json!({"id": "empty", "kind": "empty"}),
-    );
+    ws.op_ok("scene.create", &json!({"id": "empty", "kind": "empty"}));
 
     // Non-mesh entity -> modifier.invalid_type.
     ws.op_err(

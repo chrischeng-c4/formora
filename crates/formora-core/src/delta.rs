@@ -7,6 +7,7 @@ use crate::constraints::Constraint;
 use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::mesh::MeshHandle;
+use crate::modifier::Modifier;
 use crate::motion::{RigData, SkinBinding};
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
@@ -49,6 +50,7 @@ pub(crate) struct SceneDelta {
     pub characters: BTreeSet<String>,
     pub ragdolls: BTreeSet<String>,
     pub constraints: BTreeSet<String>,
+    pub modifiers: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -134,6 +136,7 @@ pub(crate) struct SceneUndo {
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
     pub ragdolls: BTreeMap<String, Option<RagdollData>>,
     pub constraints: BTreeMap<String, Option<Constraint>>,
+    pub modifiers: BTreeMap<String, Option<Vec<Modifier>>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -159,6 +162,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_characters: Option<bool>,
     pub was_empty_ragdolls: Option<bool>,
     pub was_empty_constraints: Option<bool>,
+    pub was_empty_modifiers: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -252,6 +256,12 @@ impl SceneUndo {
         record_map_key!(self, scene, characters, was_empty_characters, entity_id);
         self.delta.characters.insert(entity_id.to_owned());
         self.step_delta.characters.insert(entity_id.to_owned());
+    }
+
+    pub fn record_modifiers(&mut self, scene: &Scene, entity_id: &str) {
+        record_map_key!(self, scene, modifiers, was_empty_modifiers, entity_id);
+        self.delta.modifiers.insert(entity_id.to_owned());
+        self.step_delta.modifiers.insert(entity_id.to_owned());
     }
 
     #[cfg(test)]
@@ -385,6 +395,7 @@ impl SceneUndo {
         restore_map(&mut scene.characters, &self.characters);
         restore_map(&mut scene.ragdolls, &self.ragdolls);
         restore_map(&mut scene.constraints, &self.constraints);
+        restore_map(&mut scene.modifiers, &self.modifiers);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -513,6 +524,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     if !delta.constraints.is_empty() || !delta.rigs.is_empty() || !delta.entities_removed.is_empty()
     {
         crate::constraints::validate(scene)?;
+    }
+    if !delta.modifiers.is_empty() || !delta.entities_removed.is_empty() {
+        crate::modifier::validate(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1068,6 +1082,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         characters,
         true,
         undo.was_empty_characters,
+        to_sorted_value
+    );
+    diff_map!(
+        "modifiers",
+        modifiers,
+        true,
+        undo.was_empty_modifiers,
         to_sorted_value
     );
     diff_map!(

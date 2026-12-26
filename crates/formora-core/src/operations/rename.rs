@@ -87,6 +87,7 @@ fn apply_id_renames(
             move_keys(&mut scene.physics_bodies, renames);
             move_keys(&mut scene.physics_colliders, renames);
             move_keys(&mut scene.characters, renames);
+            move_keys(&mut scene.modifiers, renames);
             move_keys(&mut scene.game.components, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Entity {
@@ -112,6 +113,7 @@ fn apply_id_renames(
             }
             anim::rename_entity_targets(scene, renames);
             crate::constraints::rename_entity_targets(scene, renames);
+            crate::modifier::rename_entity_targets(scene, renames);
         }
         KindOf::Meshes => {
             move_keys(&mut scene.mesh_assets, renames);
