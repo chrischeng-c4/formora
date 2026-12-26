@@ -329,26 +329,120 @@ fn closed_signed_volume(mesh: &Mesh) -> Option<f64> {
 
 fn build_cache_key(
     base_hash: &str,
+    entity_world: DMat4,
     enabled_mods: &[&Modifier],
     target_hashes: &BTreeMap<String, (String, DMat4)>,
 ) -> String {
     let mut buf = Vec::new();
     buf.extend_from_slice(base_hash.as_bytes());
     buf.push(0);
+    for col in entity_world.to_cols_array() {
+        buf.extend_from_slice(&col.to_le_bytes());
+    }
+    buf.push(0);
     let mods_json = serde_json::to_vec(enabled_mods).expect("modifiers serialize");
     buf.extend_from_slice(&mods_json);
     buf.push(0);
-    for (target_id, (t_hash, rel_mat)) in target_hashes {
+    for (target_id, (t_hash, t_world)) in target_hashes {
         buf.extend_from_slice(target_id.as_bytes());
         buf.push(b':');
         buf.extend_from_slice(t_hash.as_bytes());
         buf.push(b':');
-        for col in rel_mat.to_cols_array() {
+        for col in t_world.to_cols_array() {
             buf.extend_from_slice(&col.to_le_bytes());
         }
         buf.push(0);
     }
     AssetId::of(&buf).to_string()
+}
+
+/// Returns transitive enabled-modifier dependencies of `root` in evaluation order, ending with `root`.
+/// Fails with `modifier.cycle` if a cycle exists along the reachable subgraph.
+fn dependency_order_for(scene: &Scene, root: &str) -> Result<Vec<String>> {
+    fn dfs<'a>(
+        scene: &'a Scene,
+        node: &'a str,
+        state: &mut BTreeMap<&'a str, u8>,
+        out: &mut Vec<String>,
+    ) -> Result<()> {
+        match state.get(node).copied().unwrap_or(0) {
+            2 => return Ok(()),
+            1 => {
+                return Err(Error::new(
+                    Code::ModifierCycle,
+                    "/params/target",
+                    format!("modifier dependency cycle involving entity {node}"),
+                ));
+            }
+            _ => {}
+        }
+        state.insert(node, 1);
+        if let Some(stack) = scene.modifiers.get(node) {
+            for m in stack {
+                if !m.enabled {
+                    continue;
+                }
+                if let Some(target) = m.target_entity() {
+                    if target == node {
+                        return Err(Error::new(
+                            Code::ModifierCycle,
+                            "/params/target",
+                            format!("modifier on {node} cannot depend on itself"),
+                        ));
+                    }
+                    if scene.modifiers.contains_key(target) {
+                        dfs(scene, target, state, out)?;
+                    }
+                }
+            }
+        }
+        state.insert(node, 2);
+        out.push(node.to_owned());
+        Ok(())
+    }
+
+    let mut state = BTreeMap::new();
+    let mut order = Vec::new();
+    dfs(scene, root, &mut state, &mut order)?;
+    Ok(order)
+}
+
+fn is_mesh_shared(scene: &Scene, owner_entity: &str, mesh_id: &str) -> bool {
+    scene.entities.iter().any(|(id, entity)| {
+        id != owner_entity
+            && matches!(
+                &entity.content,
+                EntityKind::Mesh {
+                    geometry: Geometry::Asset { id: asset_id },
+                    ..
+                } if asset_id == mesh_id
+            )
+    })
+}
+
+fn allocate_unique_mesh_id(scene: &Scene, entity_id: &str) -> String {
+    let truncate_prefix = |suffix_len: usize| -> String {
+        let max_prefix = 128usize.saturating_sub(suffix_len);
+        let mut end = entity_id.len().min(max_prefix);
+        while end > 0 && !entity_id.is_char_boundary(end) {
+            end -= 1;
+        }
+        entity_id[..end].to_owned()
+    };
+    let suffix = "_mesh";
+    let candidate = format!("{}{suffix}", truncate_prefix(suffix.len()));
+    if !scene.mesh_assets.contains_key(&candidate) {
+        return candidate;
+    }
+    let mut n = 1usize;
+    loop {
+        let suf = format!("_mesh_{n}");
+        let candidate = format!("{}{suf}", truncate_prefix(suf.len()));
+        if !scene.mesh_assets.contains_key(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
 }
 
 fn evaluate_stack_for_entity(
@@ -405,12 +499,11 @@ fn evaluate_stack_for_entity(
                 .get(target_id)
                 .copied()
                 .unwrap_or(DMat4::IDENTITY);
-            let rel = entity_world.inverse() * t_world;
-            target_hashes.insert(target_id.to_owned(), (t_eval.content_hash.clone(), rel));
+            target_hashes.insert(target_id.to_owned(), (t_eval.content_hash.clone(), t_world));
         }
     }
 
-    let key = build_cache_key(&base_hash, &enabled_mods, &target_hashes);
+    let key = build_cache_key(&base_hash, entity_world, &enabled_mods, &target_hashes);
     if let Some(cached) = cache().lock().expect("modifier cache").get(&key) {
         evaluated_map.insert(entity_id.to_owned(), cached.clone());
         return Ok((cached, true));
@@ -435,12 +528,20 @@ fn evaluate_stack_for_entity(
             }
             ModifierKind::Displace(p) => displace::apply(&current, p)?,
             ModifierKind::Boolean(p) => {
+                let inv_entity = entity_world.inverse();
+                if !inv_entity.is_finite() {
+                    return Err(Error::new(
+                        Code::ModifierInvalidParameter,
+                        "/entity",
+                        "entity transform is singular and cannot be inverted for boolean modifier",
+                    ));
+                }
                 let target_eval = &evaluated_map[&p.target];
                 let t_world = world_mats
                     .get(&p.target)
                     .copied()
                     .unwrap_or(DMat4::IDENTITY);
-                let tool_to_target = entity_world.inverse() * t_world;
+                let tool_to_target = inv_entity * t_world;
                 let mode = match p.operation {
                     BooleanModifierOp::Union => BooleanMode::Union,
                     BooleanModifierOp::Difference => BooleanMode::Difference,
@@ -1033,7 +1134,7 @@ fn op_apply(cx: &mut EditContext, input: ApplyInput) -> Result<ApplyResult> {
         None => stack.len(),
     };
 
-    let order = topological_entity_order(scene)?;
+    let order = dependency_order_for(scene, &input.entity)?;
     let world_mats =
         world_matrices_validated(scene).map_err(|e| Error::new(Code::SceneInvalid, "", e.0))?;
     let mut evaluated_map: BTreeMap<String, CachedEval> = BTreeMap::new();
@@ -1065,9 +1166,9 @@ fn op_apply(cx: &mut EditContext, input: ApplyInput) -> Result<ApplyResult> {
         EntityKind::Mesh {
             geometry: Geometry::Asset { id },
             ..
-        } => id.clone(),
+        } if !is_mesh_shared(scene, &input.entity, id) => id.clone(),
         EntityKind::Mesh { .. } => {
-            let new_id = format!("{}_mesh", input.entity);
+            let new_id = allocate_unique_mesh_id(scene, &input.entity);
             if let Some(entity) = scene.entities.get_mut(&input.entity) {
                 if let EntityKind::Mesh { geometry, .. } = &mut entity.content {
                     *geometry = Geometry::Asset { id: new_id.clone() };
@@ -1151,7 +1252,7 @@ fn op_evaluate(cx: &mut QueryContext, input: EvaluateInput) -> Result<EvaluateRe
             (base, hash, false)
         }
         MeshSourceArg::Evaluated => {
-            let order = topological_entity_order(scene)?;
+            let order = dependency_order_for(scene, &input.entity)?;
             let world_mats = world_matrices_validated(scene)
                 .map_err(|e| Error::new(Code::SceneInvalid, "", e.0))?;
             let mut evaluated_map: BTreeMap<String, CachedEval> = BTreeMap::new();
@@ -1213,7 +1314,13 @@ mod tests {
 
     fn unit_cube_scene() -> Scene {
         let mut s = Scene::default();
-        let cube = mesh_from_geometry(&s, &Geometry::Cube { size: [2.0, 2.0, 2.0] }).unwrap();
+        let cube = mesh_from_geometry(
+            &s,
+            &Geometry::Cube {
+                size: [2.0, 2.0, 2.0],
+            },
+        )
+        .unwrap();
         s.mesh_assets
             .insert("a".into(), MeshHandle::from_topology(cube.clone(), None));
         s.mesh_assets
@@ -1255,7 +1362,7 @@ mod tests {
                 enabled: true,
                 kind: ModifierKind::Shrinkwrap(ShrinkwrapParams {
                     target: "b".into(),
-                    mode: ShrinkwrapMode::NearestVertex,
+                    mode: ShrinkwrapMode::NearestSurface,
                     offset: 0.5,
                 }),
             }],
