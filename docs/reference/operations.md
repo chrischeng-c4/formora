@@ -1114,24 +1114,24 @@ Effect: edit. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `cast_shadows` | boolean | - |  |
-| `color` | list of 3 numbers | - |  |
-| `direction` | list of 3 numbers | - |  |
-| `height` | number | - |  |
+| `cast_shadows` | boolean | - | Whether this light casts shadows (max 16 shadow-casting lights per scene). |
+| `color` | list of 3 numbers | - | Linear RGB color tint (each component >= 0). |
+| `direction` | list of 3 numbers | - | Travel direction vector for directional, spot, or area lights. |
+| `height` | number | - | Height (rect) in metres (area only, > 0). |
 | `id` | string | required | Existing light ID to update. |
-| `inner_angle_degrees` | number | - |  |
-| `irradiance` | number | - |  |
-| `normal_bias` | number | - |  |
-| `position` | list of 3 numbers | - |  |
-| `power` | number | - |  |
-| `range` | number | - |  |
-| `shadow_bias` | number | - |  |
-| `shadow_softness` | number | - |  |
-| `shape` | "rect" or "disk" | - |  |
-| `soft_shadows` | boolean | - |  |
-| `spot_angle_degrees` | number | - |  |
-| `type` | "directional" or "point" or "spot" or "area" | - | Optional new light type. |
-| `width` | number | - |  |
+| `inner_angle_degrees` | number | - | Optional full inner cone angle in degrees (spot only, 0..=spot_angle_degrees). |
+| `irradiance` | number | - | Surface irradiance at normal incidence in W/m^2 (directional only). |
+| `normal_bias` | number | - | Normal offset bias in metres (>= 0). |
+| `position` | list of 3 numbers | - | World-space position in metres (Z up; unused for directional). |
+| `power` | number | - | Total radiant power in watts (point, spot, area). |
+| `range` | number | - | Optional smooth cutoff distance in metres (> 0). |
+| `shadow_bias` | number | - | Slope-scaled depth bias (>= 0). |
+| `shadow_softness` | number | - | PCF/PCSS filter radius in texels (>= 0). |
+| `shape` | "rect" or "disk" | - | Area emitter shape (area only: rect or disk). |
+| `soft_shadows` | boolean | - | Enable variable-penumbra soft shadows (PCSS-like). |
+| `spot_angle_degrees` | number | - | Full outer cone angle in degrees (spot only, 1..=179). |
+| `type` | "directional" or "point" or "spot" or "area" | - | Optional new light type (`directional`, `point`, `spot`, or `area`). |
+| `width` | number | - | Width (rect) or diameter (disk) in metres (area only, > 0). |
 
 | Result | Type | Meaning |
 |---|---|---|

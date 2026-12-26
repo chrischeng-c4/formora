@@ -121,6 +121,7 @@ impl ShadowDepthMap {
         &self,
         world_pos: DVec3,
         normal: DVec3,
+        light_pos: Option<DVec3>,
         shadow_bias: f64,
         normal_bias: f64,
         softness: f64,
@@ -136,7 +137,11 @@ impl ShadowDepthMap {
         {
             return 1.0;
         }
-        let ndotl = normal.dot(-self.light_dir).clamp(0.0, 1.0);
+        let to_light = match light_pos {
+            Some(lp) => safe_normalize(lp - world_pos).unwrap_or(-self.light_dir),
+            None => -self.light_dir,
+        };
+        let ndotl = normal.dot(to_light).clamp(0.0, 1.0);
         let slope = libm::sqrt((1.0 - ndotl * ndotl).max(0.0)) / ndotl.max(0.15);
         let bias = shadow_bias * (1.0 + slope.min(4.0));
         let ref_depth = (ndc.z - bias) as f32;
@@ -234,6 +239,7 @@ impl PreparedShadow {
                             return map.sample_visibility(
                                 world_pos,
                                 normal,
+                                None,
                                 light.shadow_bias,
                                 light.normal_bias,
                                 light.shadow_softness,
@@ -247,6 +253,7 @@ impl PreparedShadow {
             Self::Spot { map } => map.sample_visibility(
                 world_pos,
                 normal,
+                Some(DVec3::from_array(light.position)),
                 light.shadow_bias,
                 light.normal_bias,
                 light.shadow_softness,
@@ -269,6 +276,7 @@ impl PreparedShadow {
                 faces[face].sample_visibility(
                     world_pos,
                     normal,
+                    Some(*position),
                     light.shadow_bias,
                     light.normal_bias,
                     light.shadow_softness,
@@ -346,7 +354,8 @@ pub fn build_shadow_maps(
                     };
                     let view = glam::dcamera::rh::view::look_at_mat4(pos, pos + dir, up);
                     let near = 0.05;
-                    let far = range.unwrap_or(radius * 4.0).max(near + 0.1);
+                    let dist = libm::sqrt((pos - center).length_squared());
+                    let far = range.unwrap_or(dist + radius * 2.0).max(near + 0.1);
                     let fov = spot_angle_degrees.clamp(1.0, 179.0).to_radians();
                     let proj = glam::dcamera::rh::proj::directx::perspective(fov, 1.0, near, far);
                     let mut map =
@@ -357,7 +366,8 @@ pub fn build_shadow_maps(
                 LightKind::Point { range, .. } => {
                     let pos = DVec3::from_array(light.position);
                     let near = 0.05;
-                    let far = range.unwrap_or(radius * 4.0).max(near + 0.1);
+                    let dist = libm::sqrt((pos - center).length_squared());
+                    let far = range.unwrap_or(dist + radius * 2.0).max(near + 0.1);
                     let proj = glam::dcamera::rh::proj::directx::perspective(
                         std::f64::consts::FRAC_PI_2,
                         1.0,
@@ -390,7 +400,9 @@ pub fn build_shadow_maps(
                         faces: Box::new(faces),
                     })
                 }
-                LightKind::Area { direction, .. } => {
+                LightKind::Area {
+                    direction, range, ..
+                } => {
                     let dir = safe_normalize(DVec3::from_array(*direction))?;
                     let pos = DVec3::from_array(light.position);
                     let up = if dir.z.abs() < 0.99 {
@@ -400,7 +412,8 @@ pub fn build_shadow_maps(
                     };
                     let view = glam::dcamera::rh::view::look_at_mat4(pos, pos + dir, up);
                     let near = 0.05;
-                    let far = radius * 4.0;
+                    let dist = libm::sqrt((pos - center).length_squared());
+                    let far = range.unwrap_or(dist + radius * 2.0).max(near + 0.1);
                     let proj = glam::dcamera::rh::proj::directx::perspective(
                         120.0_f64.to_radians(),
                         1.0,

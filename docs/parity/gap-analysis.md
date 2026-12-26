@@ -29,14 +29,14 @@ A test keeps this table equal to the data.
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
 | 0.2 Modeling | 9 | 3 | 18 | 30 | 1 |
-| 0.3 Materials and rendering | 4 | 5 | 19 | 28 | 5 |
+| 0.3 Materials and rendering | 7 | 3 | 18 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 62 | 25 | 148 | 235 | 42 |
+| All | 65 | 23 | 147 | 235 | 42 |
 
 ## What works today
 
@@ -60,9 +60,8 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   checks (`uv.unwrap`, `uv.pack-check`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
   (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), quaternion, Euler, axis-angle and delta transforms
   and vertex moves (`mesh.transform`), conditional selection with combinators and named selections (`mesh.selection`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and import of one static model package profile (`io.d25-package`).
-- **Materials and rendering.** Material node graphs compile deterministically to WGSL and evaluate on CPU with reusable functions and parameter instances (`material.node-graph`, `material.reuse`), and a clean-room layered PBR BRDF supports energy-conserving GGX multi-scattering, clearcoat, sheen, and transmission (`material.layered-pbr`). `render-glb` draws a GLB file to PNG with metallic-roughness PBR,
-  embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
-  (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
+- **Materials and rendering.** Material node graphs compile deterministically to WGSL and evaluate on CPU with reusable functions and parameter instances (`material.node-graph`, `material.reuse`), and a clean-room layered PBR BRDF supports energy-conserving GGX multi-scattering, clearcoat, sheen, and transmission (`material.layered-pbr`). Physical lights (`directional`, `point`, `spot`, `area` rect/disk) support inverse-square attenuation, range windowing, legacy v1 migration (`light.types`), HDRI/solid environment IBL with SH irradiance, prefiltered GGX mips, and 2D luminance CDF (`light.environment`), and shadows with directional CSM, spot maps, point cubemaps, slope/normal bias, and PCF/PCSS filtering (`light.shadows`). `render-glb` draws a GLB file to PNG with metallic-roughness PBR,
+  embedded PNG textures (`texture.assets`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
   rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
   HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
   A four-pixel reference check covers the material renderer (`quality.image-regression`).
@@ -103,8 +102,7 @@ This is the largest distance from Blender. Missing: proportional editing and sna
 
 ### 0.3 Materials and rendering
 
-No procedural textures (`texture.procedural`), no HDRI environment
-light (`light.environment`), none of these real-time effects (`realtime.gi-reflections`,
+No procedural textures (`texture.procedural`), none of these real-time effects (`realtime.gi-reflections`,
 `realtime.volumetric-fog`, `realtime.anti-aliasing`, `realtime.lens-effects`), no path tracer or baking
 (`offline.path-tracer`, `offline.denoise`, `bake.maps`, `bake.lightmap`), no passes or EXR (`output.passes`,
 `output.exr`) and no virtualized geometry (`geometry.cluster-lod`, `geometry.gpu-cluster-culling`).

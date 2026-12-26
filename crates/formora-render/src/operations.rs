@@ -1605,24 +1605,40 @@ struct LightSetInput {
     /// Existing light ID to update.
     #[schemars(length(min = 1, max = 128))]
     id: String,
-    /// Optional new light type.
+    /// Optional new light type (`directional`, `point`, `spot`, or `area`).
     #[serde(rename = "type")]
     light_type: Option<LightTypeParam>,
+    /// Linear RGB color tint (each component >= 0).
     color: Option<[f64; 3]>,
+    /// World-space position in metres (Z up; unused for directional).
     position: Option<[f64; 3]>,
+    /// Travel direction vector for directional, spot, or area lights.
     direction: Option<[f64; 3]>,
+    /// Surface irradiance at normal incidence in W/m^2 (directional only).
     irradiance: Option<f64>,
+    /// Total radiant power in watts (point, spot, area).
     power: Option<f64>,
+    /// Optional smooth cutoff distance in metres (> 0).
     range: Option<f64>,
+    /// Full outer cone angle in degrees (spot only, 1..=179).
     spot_angle_degrees: Option<f64>,
+    /// Optional full inner cone angle in degrees (spot only, 0..=spot_angle_degrees).
     inner_angle_degrees: Option<f64>,
+    /// Area emitter shape (area only: rect or disk).
     shape: Option<formora_core::lighting::AreaShape>,
+    /// Width (rect) or diameter (disk) in metres (area only, > 0).
     width: Option<f64>,
+    /// Height (rect) in metres (area only, > 0).
     height: Option<f64>,
+    /// Whether this light casts shadows (max 16 shadow-casting lights per scene).
     cast_shadows: Option<bool>,
+    /// Slope-scaled depth bias (>= 0).
     shadow_bias: Option<f64>,
+    /// Normal offset bias in metres (>= 0).
     normal_bias: Option<f64>,
+    /// PCF/PCSS filter radius in texels (>= 0).
     shadow_softness: Option<f64>,
+    /// Enable variable-penumbra soft shadows (PCSS-like).
     soft_shadows: Option<bool>,
 }
 
@@ -1650,11 +1666,119 @@ struct EnvironmentOutput {
     environment: formora_core::lighting::EnvironmentDef,
 }
 
+#[allow(clippy::too_many_arguments)]
+fn check_light_type_fields(
+    light_type: LightTypeParam,
+    direction: bool,
+    irradiance: bool,
+    power: bool,
+    range: bool,
+    spot_angle_degrees: bool,
+    inner_angle_degrees: bool,
+    shape: bool,
+    width: bool,
+    height: bool,
+) -> Result<()> {
+    let bad = |field: &str, expected: &str| {
+        Err(Error::new(
+            Code::LightInvalidValue,
+            format!("/{field}"),
+            format!("field \"{field}\" is only valid for {expected} lights"),
+        ))
+    };
+    match light_type {
+        LightTypeParam::Directional => {
+            if power {
+                return bad("power", "point, spot, or area");
+            }
+            if range {
+                return bad("range", "point, spot, or area");
+            }
+            if spot_angle_degrees {
+                return bad("spot_angle_degrees", "spot");
+            }
+            if inner_angle_degrees {
+                return bad("inner_angle_degrees", "spot");
+            }
+            if shape {
+                return bad("shape", "area");
+            }
+            if width {
+                return bad("width", "area");
+            }
+            if height {
+                return bad("height", "area");
+            }
+        }
+        LightTypeParam::Point => {
+            if direction {
+                return bad("direction", "directional, spot, or area");
+            }
+            if irradiance {
+                return bad("irradiance", "directional");
+            }
+            if spot_angle_degrees {
+                return bad("spot_angle_degrees", "spot");
+            }
+            if inner_angle_degrees {
+                return bad("inner_angle_degrees", "spot");
+            }
+            if shape {
+                return bad("shape", "area");
+            }
+            if width {
+                return bad("width", "area");
+            }
+            if height {
+                return bad("height", "area");
+            }
+        }
+        LightTypeParam::Spot => {
+            if irradiance {
+                return bad("irradiance", "directional");
+            }
+            if shape {
+                return bad("shape", "area");
+            }
+            if width {
+                return bad("width", "area");
+            }
+            if height {
+                return bad("height", "area");
+            }
+        }
+        LightTypeParam::Area => {
+            if irradiance {
+                return bad("irradiance", "directional");
+            }
+            if spot_angle_degrees {
+                return bad("spot_angle_degrees", "spot");
+            }
+            if inner_angle_degrees {
+                return bad("inner_angle_degrees", "spot");
+            }
+        }
+    }
+    Ok(())
+}
+
 fn light_add(cx: &mut EditContext, input: LightAddInput) -> Result<LightOutput> {
     use formora_core::lighting::{
         AreaShape, LightDef, LightKind, MAX_LIGHTS, MAX_SHADOW_LIGHTS, validate_light,
     };
     check_new_id("/id", &input.id)?;
+    check_light_type_fields(
+        input.light_type,
+        input.direction.is_some(),
+        input.irradiance.is_some(),
+        input.power.is_some(),
+        input.range.is_some(),
+        input.spot_angle_degrees.is_some(),
+        input.inner_angle_degrees.is_some(),
+        input.shape.is_some(),
+        input.width.is_some(),
+        input.height.is_some(),
+    )?;
     let scene = cx.scene();
     if scene.lights.contains_key(&input.id) {
         return Err(Error::new(
@@ -1771,6 +1895,24 @@ fn light_set(cx: &mut EditContext, input: LightSetInput) -> Result<LightOutput> 
     if let Some(s) = input.soft_shadows {
         updated.soft_shadows = s;
     }
+    let effective_type = input.light_type.unwrap_or(match &existing.kind {
+        LightKind::Directional { .. } => LightTypeParam::Directional,
+        LightKind::Point { .. } => LightTypeParam::Point,
+        LightKind::Spot { .. } => LightTypeParam::Spot,
+        LightKind::Area { .. } => LightTypeParam::Area,
+    });
+    check_light_type_fields(
+        effective_type,
+        input.direction.is_some(),
+        input.irradiance.is_some(),
+        input.power.is_some(),
+        input.range.is_some(),
+        input.spot_angle_degrees.is_some(),
+        input.inner_angle_degrees.is_some(),
+        input.shape.is_some(),
+        input.width.is_some(),
+        input.height.is_some(),
+    )?;
     if let Some(target_type) = input.light_type {
         updated.kind = match target_type {
             LightTypeParam::Directional => LightKind::Directional {
@@ -1882,6 +2024,14 @@ fn light_set(cx: &mut EditContext, input: LightSetInput) -> Result<LightOutput> 
 
 fn environment_set(cx: &mut EditContext, input: EnvironmentSetInput) -> Result<EnvironmentOutput> {
     use formora_core::lighting::{EnvironmentDef, validate_environment};
+    if input.texture.is_none() && input.color.is_none() {
+        return Err(Error::new(
+            Code::LightInvalidValue,
+            "",
+            "environment.set requires either \"texture\" or \"color\"",
+        )
+        .hint("pass --color R,G,B or --texture <image_id>"));
+    }
     if let Some(tex) = &input.texture {
         if !cx.scene().images.contains_key(tex) {
             return Err(Error::new(

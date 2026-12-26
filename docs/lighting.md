@@ -1,6 +1,6 @@
 # Physical lights, HDRI environment IBL, and shadows
 
-Formora models authored lights and environment lighting using physical radiometric units, right-handed **Z up** coordinates, metres, and **linear** RGB colors. Both the deterministic CPU rasterizer and the unified WGSL GPU renderer evaluate the same lighting model, and the environment importance-sampling CDF is shared with the path tracer (`0.3-06`).
+Formora models authored lights and environment lighting using physical radiometric units, right-handed **Z up** coordinates, metres, and **linear** RGB colors. Physical lights, SH environment IBL, and shadow maps execute on the deterministic CPU rasterizer and `render_linear_hdr`, with matching WGSL building-block helpers in `crates/formora-render/src/core/unified.wgsl`, and the environment importance-sampling CDF is shared with the path tracer (`0.3-06`).
 
 ## Operations
 

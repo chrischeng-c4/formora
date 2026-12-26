@@ -57,6 +57,7 @@ pub struct EvaluatedScene {
     pub material_graphs: BTreeMap<String, crate::material_graph::MaterialDef>,
     pub lights: BTreeMap<String, crate::lighting::LightDef>,
     pub environment: Option<crate::lighting::EnvironmentDef>,
+    pub environment_image: Option<crate::image::ImageAsset>,
     pub active_camera: Option<String>,
     pub annotations: Vec<Annotation>,
     pub volumes: BTreeMap<String, Volume>,
@@ -279,6 +280,12 @@ fn expand(scene: &Scene) -> Result<EvaluatedScene> {
         material_graphs: scene.material_graphs.clone(),
         lights: scene.lights.clone(),
         environment: scene.environment.clone(),
+        environment_image: scene
+            .environment
+            .as_ref()
+            .and_then(|e| e.texture.as_deref())
+            .and_then(|id| scene.images.get(id))
+            .cloned(),
         active_camera: scene.active_camera.clone(),
         annotations: scene.annotations.clone(),
         volumes: BTreeMap::new(),

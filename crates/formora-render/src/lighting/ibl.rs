@@ -181,6 +181,12 @@ impl EnvironmentCdf {
     }
 }
 
+/// Maximum cubemap face size allowed when building IBL maps.
+pub const MAX_IBL_FACE_SIZE: usize = 512;
+
+/// Maximum CDF grid dimension allowed when building an [`EnvironmentCdf`].
+pub const MAX_CDF_DIM: usize = 4096;
+
 /// Environment map source (either solid linear RGB or an equirectangular linear image).
 #[derive(Clone, Debug)]
 pub struct EnvironmentMap {
@@ -211,15 +217,32 @@ impl EnvironmentMap {
         pixels: Vec<[f64; 3]>,
         strength: f64,
         rotation_degrees: f64,
-    ) -> Self {
-        assert_eq!(pixels.len(), width * height);
-        Self {
-            width: width.max(1),
-            height: height.max(1),
+    ) -> formora_core::operation::Result<Self> {
+        let Some(expected) = width.checked_mul(height) else {
+            return Err(formora_core::error::Error::new(
+                formora_core::error::Code::LightInvalidValue,
+                "/environment/texture",
+                "environment image dimensions overflow usize",
+            ));
+        };
+        if width == 0 || height == 0 || pixels.len() != expected {
+            return Err(formora_core::error::Error::new(
+                formora_core::error::Code::LightInvalidValue,
+                "/environment/texture",
+                format!(
+                    "environment image requires non-zero dimensions with {expected} pixels, got {width}x{} ({} pixels)",
+                    height,
+                    pixels.len()
+                ),
+            ));
+        }
+        Ok(Self {
+            width,
+            height,
             pixels,
             strength: strength.max(0.0),
             rotation_rad: rotation_degrees.to_radians(),
-        }
+        })
     }
 
     /// Sample linear radiance along unit world direction `dir`.
@@ -302,7 +325,7 @@ impl EnvironmentMap {
     /// Build a 6-face diffuse irradiance cubemap from the projected SH irradiance.
     pub fn build_irradiance_cubemap(&self, face_size: usize) -> Cubemap {
         let sh = self.build_sh_irradiance();
-        let size = face_size.max(1);
+        let size = face_size.clamp(1, MAX_IBL_FACE_SIZE);
         let faces = std::array::from_fn(|face| {
             let mut data = Vec::with_capacity(size * size);
             for y in 0..size {
@@ -328,9 +351,10 @@ impl EnvironmentMap {
     ) -> Vec<Cubemap> {
         let mips = mip_count.max(1);
         let samples = samples_per_texel.max(1);
+        let capped_base = base_size.clamp(1, MAX_IBL_FACE_SIZE);
         (0..mips)
             .map(|mip| {
-                let size = (base_size >> mip).max(1);
+                let size = (capped_base >> mip).max(1);
                 let roughness = if mips == 1 {
                     0.0
                 } else {
@@ -389,8 +413,8 @@ impl EnvironmentMap {
 
     /// Build a 2D solid-angle-weighted luminance marginal/conditional CDF for importance sampling.
     pub fn build_luminance_cdf(&self, width: usize, height: usize) -> EnvironmentCdf {
-        let w = width.max(1);
-        let h = height.max(1);
+        let w = width.clamp(1, MAX_CDF_DIM);
+        let h = height.clamp(1, MAX_CDF_DIM);
         let d_theta = PI / h as f64;
         let d_phi = (2.0 * PI) / w as f64;
         let mut radiance = Vec::with_capacity(w * h);
@@ -399,10 +423,12 @@ impl EnvironmentMap {
         marginal.push(0.0);
 
         let mut total_weight = 0.0_f64;
+        let mut solid_angle_marginal = Vec::with_capacity(h);
         for row in 0..h {
             let theta = (row as f64 + 0.5) * d_theta;
             let sin_t = libm::sin(theta).max(1e-6);
             let d_omega = sin_t * d_theta * d_phi;
+            solid_angle_marginal.push(d_omega * w as f64);
             let mut row_weights = Vec::with_capacity(w);
             let mut row_sum = 0.0_f64;
             for col in 0..w {
@@ -440,8 +466,17 @@ impl EnvironmentMap {
                 *last = 1.0;
             }
         } else {
-            for (row, v) in marginal.iter_mut().enumerate() {
-                *v = row as f64 / h as f64;
+            // Fall back to solid-angle-weighted uniform sphere distribution so sample() and pdf()
+            // agree exactly at 1 / (4 * PI).
+            let sa_total: f64 = solid_angle_marginal.iter().sum();
+            let mut running = 0.0_f64;
+            marginal[0] = 0.0;
+            for (row, &sa) in solid_angle_marginal.iter().enumerate() {
+                running += sa / sa_total.max(1e-12);
+                marginal[row + 1] = running;
+            }
+            if let Some(last) = marginal.last_mut() {
+                *last = 1.0;
             }
         }
 

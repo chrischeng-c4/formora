@@ -813,6 +813,7 @@ impl Scene {
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
         crate::material_graph::validate_scene(self)?;
+        crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
         crate::anim::validate(self)
     }
 

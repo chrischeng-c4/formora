@@ -150,6 +150,7 @@ pub struct RenderScene {
     pub lights: Vec<RenderLight>,
     pub physical_lights: Vec<(String, formora_core::lighting::LightDef)>,
     pub environment: Option<formora_core::lighting::EnvironmentDef>,
+    pub environment_image: Option<formora_core::image::ImageAsset>,
     pub bounds: [DVec3; 2],
     pub object_ids: BTreeMap<String, String>,
 }
@@ -371,12 +372,14 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     let environment = evaluated.environment.clone();
+    let environment_image = evaluated.environment_image.clone();
 
     Ok(RenderScene {
         triangles,
         lights,
         physical_lights,
         environment,
+        environment_image,
         bounds: [min_b, max_b],
         object_ids,
     })
@@ -813,10 +816,10 @@ pub fn rasterize_cpu(
         Vec::new()
     };
     let physical_env_sh = if use_physical_lighting {
-        scene
-            .environment
-            .as_ref()
-            .map(|env| crate::lighting::build_environment_map(env).build_sh_irradiance())
+        scene.environment.as_ref().map(|env| {
+            crate::lighting::build_environment_map(env, scene.environment_image.as_ref())
+                .build_sh_irradiance()
+        })
     } else {
         None
     };
@@ -1596,6 +1599,7 @@ mod tests {
             lights: vec![],
             physical_lights: vec![],
             environment: None,
+            environment_image: None,
             bounds: [DVec3::new(0.0, 0.0, 0.0), DVec3::new(1.0, 0.0, 1.0)],
             object_ids: BTreeMap::new(),
         };

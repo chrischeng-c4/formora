@@ -11,9 +11,33 @@ use formora_core::lighting::{EnvironmentDef, LightDef};
 use glam::{DVec3, DVec4};
 use std::f64::consts::PI;
 
-/// Build an [`ibl::EnvironmentMap`] from the scene's [`EnvironmentDef`] (solid color fallback if
-/// no texture decoder is attached).
-pub fn build_environment_map(env: &EnvironmentDef) -> ibl::EnvironmentMap {
+/// Build an [`ibl::EnvironmentMap`] from the scene's [`EnvironmentDef`] and optional decoded
+/// [`formora_core::image::ImageAsset`] (falls back to solid `color` when no image is attached).
+pub fn build_environment_map(
+    env: &EnvironmentDef,
+    env_image: Option<&formora_core::image::ImageAsset>,
+) -> ibl::EnvironmentMap {
+    if let Some(asset) = env_image {
+        if let Ok((w, h, rgba)) = asset.asset.decode_rgba8() {
+            let linear_pixels: Vec<[f64; 3]> = rgba
+                .chunks_exact(4)
+                .map(|px| {
+                    let l =
+                        formora_core::image::srgb_u8_to_linear_rgba([px[0], px[1], px[2], px[3]]);
+                    [l[0], l[1], l[2]]
+                })
+                .collect();
+            if let Ok(map) = ibl::EnvironmentMap::from_linear_equirect(
+                w as usize,
+                h as usize,
+                linear_pixels,
+                env.strength,
+                env.rotation_degrees,
+            ) {
+                return map;
+            }
+        }
+    }
     let color = env.color.unwrap_or([1.0, 1.0, 1.0]);
     ibl::EnvironmentMap::solid(color, env.strength, env.rotation_degrees)
 }
@@ -62,10 +86,9 @@ pub fn render_linear_hdr(
 
     let shadow_maps =
         shadows::build_shadow_maps(&scene.physical_lights, &scene.triangles, scene.bounds);
-    let env_sh = scene
-        .environment
-        .as_ref()
-        .map(|env| build_environment_map(env).build_sh_irradiance());
+    let env_sh = scene.environment.as_ref().map(|env| {
+        build_environment_map(env, scene.environment_image.as_ref()).build_sh_irradiance()
+    });
 
     let w_f = width as f64;
     let h_f = height as f64;

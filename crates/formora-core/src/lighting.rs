@@ -301,7 +301,13 @@ pub fn validate_lights(lights: &BTreeMap<String, LightDef>) -> Result<()> {
         .hint("remove an existing light before adding another"));
     }
     let mut shadow_count = 0usize;
-    for light in lights.values() {
+    for (id, light) in lights {
+        if !crate::scene::valid_id(id) {
+            return Err(invalid_value(
+                "/id",
+                format!("invalid light ID {id:?}: must be 1 to 128 of A-Z a-z 0-9 _ -"),
+            ));
+        }
         validate_light(light)?;
         if light.cast_shadows {
             shadow_count += 1;
@@ -325,6 +331,14 @@ pub fn validate_scene(scene: &Scene) -> Result<()> {
     validate_lights(&scene.lights)?;
     if let Some(env) = &scene.environment {
         validate_environment(env)?;
+        if let Some(tex) = &env.texture {
+            if !scene.images.contains_key(tex) {
+                return Err(invalid_value(
+                    "/environment/texture",
+                    format!("environment texture {tex:?} does not exist in scene images"),
+                ));
+            }
+        }
     }
     Ok(())
 }

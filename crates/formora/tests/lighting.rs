@@ -835,7 +835,13 @@ fn review138_environment_map_validation_zero_cdf_and_texture_rendering() {
     for _ in 0..(4 * 2) {
         img_bytes.extend_from_slice(&[255, 0, 0, 255]);
     }
-    let asset = formora_core::image::ImageAsset::from_rgba8(4, 2, &img_bytes).unwrap();
+    let handle = formora_core::image::ImageHandle::from_rgba8(4, 2, &img_bytes).unwrap();
+    let asset = formora_core::image::ImageAsset {
+        asset: handle,
+        width: 4,
+        height: 2,
+        color_space: formora_core::image::ImageColorSpace::Srgb,
+    };
     s.images.insert("red_env".into(), asset);
     s.environment = Some(EnvironmentDef {
         texture: Some("red_env".into()),
