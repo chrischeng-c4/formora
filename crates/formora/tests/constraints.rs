@@ -757,3 +757,179 @@ fn ik_deforms_skinned_mesh_and_rename_updates_constraint_targets() {
     );
     let _ = ws.ok("rig.validate", &p, &json!({"rig": "hero", "mesh": "body"}));
 }
+
+#[test]
+fn review_442_bone_remove_ik_chain_ancestor_in_use() {
+    let ws = Workspace::new();
+    let p = ws.init();
+    setup_two_bone_rig(&ws, &p, [0.0, 0.0, 1.5], [0.0, 1.0, 1.0]);
+    ws.ok(
+        "constraint.add",
+        &p,
+        &json!({
+            "id": "ik_leg",
+            "rig": "hero",
+            "bone": "lower",
+            "type": "ik",
+            "chain_length": 2,
+            "target": "ik_target"
+        }),
+    );
+
+    let out = ws.run_json(
+        "rig.bone_remove",
+        &p,
+        &json!({"rig": "hero", "bone": "upper"}),
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    let val: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val["error"]["code"], "scene.in_use", "{val}");
+    assert_eq!(
+        val["error"]["details"]["referenced_by"],
+        json!(["constraint/ik_leg"]),
+        "{val}"
+    );
+}
+
+#[test]
+fn review_442_hierarchy_and_ik_ancestor_order_and_parent_child_cycle() {
+    let ws = Workspace::new();
+    let p = ws.init();
+
+    // 2a: entity hierarchy propagation (z_parent copies src -> child -> a_follower copies child)
+    ws.ok(
+        "scene.create",
+        &p,
+        &json!({"id": "src", "kind": "empty", "translation": [5.0, 0.0, 0.0]}),
+    );
+    ws.ok(
+        "scene.create",
+        &p,
+        &json!({"id": "z_parent", "kind": "empty", "translation": [0.0, 0.0, 0.0]}),
+    );
+    ws.ok(
+        "scene.create",
+        &p,
+        &json!({"id": "child", "kind": "empty", "parent": "z_parent", "translation": [0.0, 0.0, 0.0]}),
+    );
+    ws.ok(
+        "scene.create",
+        &p,
+        &json!({"id": "a_follower", "kind": "empty", "translation": [0.0, 0.0, 0.0]}),
+    );
+    ws.ok(
+        "constraint.add",
+        &p,
+        &json!({"id": "c_parent", "entity": "z_parent", "type": "copy_location", "target": "src"}),
+    );
+    ws.ok(
+        "constraint.add",
+        &p,
+        &json!({"id": "c_follow", "entity": "a_follower", "type": "copy_location", "target": "child"}),
+    );
+    let cq = ws.ok(
+        "constraint.query",
+        &p,
+        &json!({"entity": "a_follower", "constraint": "c_follow"}),
+    );
+    let w = mat4_from(&cq["result"]["world_transform"]);
+    assert!(
+        (w[3][0] - 5.0).abs() < 1e-6,
+        "a_follower stayed stale at x={}, expected 5.0",
+        w[3][0]
+    );
+
+    // 2b: IK chain ancestor ordering (a_upper -> z_lower IK, b_follower copies a_upper rotation)
+    ws.ok("rig.create", &p, &json!({"rig": "arm"}));
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "arm", "bone": "a_upper", "head": [0, 0, 0], "tail": [0, 0, 1]}),
+    );
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "arm", "bone": "z_lower", "parent": "a_upper", "head": [0, 0, 1], "tail": [0, 0, 2]}),
+    );
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "arm", "bone": "b_follower", "head": [2, 0, 0], "tail": [2, 0, 1]}),
+    );
+    ws.ok(
+        "scene.create",
+        &p,
+        &json!({"id": "arm_tgt", "kind": "empty", "translation": [0.0, 2.0, 0.0]}),
+    );
+    ws.ok(
+        "constraint.add",
+        &p,
+        &json!({"id": "ik_arm", "rig": "arm", "bone": "z_lower", "type": "ik", "chain_length": 2, "target": "arm_tgt"}),
+    );
+    ws.ok(
+        "constraint.add",
+        &p,
+        &json!({
+            "id": "rot_follow",
+            "rig": "arm",
+            "bone": "b_follower",
+            "type": "copy_rotation",
+            "target": {"rig": "arm", "bone": "a_upper"}
+        }),
+    );
+    let rq = ws.ok("rig.query", &p, &json!({"rig": "arm", "select": "bones"}));
+    let m_up = mat4_from(&rq["result"]["bones"]["a_upper"]["world_matrix"]);
+    let m_fl = mat4_from(&rq["result"]["bones"]["b_follower"]["world_matrix"]);
+    let y_up = [m_up[1][0], m_up[1][1], m_up[1][2]];
+    let y_fl = [m_fl[1][0], m_fl[1][1], m_fl[1][2]];
+    assert!(
+        dist(y_up, y_fl) < 1e-6,
+        "b_follower rotation stayed stale: y_up={y_up:?}, y_fl={y_fl:?}"
+    );
+
+    // 2c: parent -> child constraint cycle must be rejected
+    ws.ok("scene.create", &p, &json!({"id": "par", "kind": "empty"}));
+    ws.ok(
+        "scene.create",
+        &p,
+        &json!({"id": "chi", "kind": "empty", "parent": "par"}),
+    );
+    let rev = ws.revision(&p);
+    let code = ws.err_code(
+        "constraint.add",
+        &p,
+        &json!({"id": "par_chi_cyc", "entity": "par", "type": "copy_location", "target": "chi"}),
+    );
+    assert_eq!(code, "constraint.cycle");
+    assert_eq!(ws.revision(&p), rev);
+}
+
+#[test]
+fn review_442_ik_partial_influence_keeps_joints_connected() {
+    let ws = Workspace::new();
+    let p = ws.init();
+    setup_two_bone_rig(&ws, &p, [0.0, 2.0, 0.0], [0.0, 1.0, 0.0]);
+    ws.ok(
+        "constraint.add",
+        &p,
+        &json!({
+            "id": "ik_half",
+            "rig": "hero",
+            "bone": "lower",
+            "type": "ik",
+            "chain_length": 2,
+            "target": "ik_target",
+            "pole": "ik_pole",
+            "influence": 0.5
+        }),
+    );
+
+    let rq = ws.ok("rig.query", &p, &json!({"rig": "hero", "select": "bones"}));
+    let upper_tail = bone_tail(&rq["result"]["bones"], "upper");
+    let lower_head = bone_head(&rq["result"]["bones"], "lower");
+    let gap = dist(upper_tail, lower_head);
+    assert!(
+        gap < 1e-6,
+        "IK influence=0.5 detached lower head from upper tail by {gap} m (upper_tail={upper_tail:?}, lower_head={lower_head:?})"
+    );
+}
