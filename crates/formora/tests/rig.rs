@@ -840,3 +840,215 @@ fn shapekey_runs_before_skinning_and_anim_drives_bones_with_previous_positions()
         "driver bone rotation failed: {cur_drv:?}"
     );
 }
+
+#[test]
+fn review_416_regressions() {
+    let ws = Workspace::new();
+    let p = ws.init();
+
+    // 1a. rig.bone_remove returns scene.in_use (with details.referenced_by) when referenced.
+    ws.ok(
+        "rig.template",
+        &p,
+        &json!({"kind": "biped", "rig": "hero", "mesh": "body", "height": 1.8}),
+    );
+    ws.ok(
+        "anim.action_create",
+        &p,
+        &json!({"action": "nod", "fps": 30, "start": 0.0, "end": 1.0, "loop": false}),
+    );
+    ws.ok(
+        "anim.key_set",
+        &p,
+        &json!({
+            "action": "nod",
+            "target": "/rigs/hero/bones/neck/rotation_euler_degrees/0",
+            "keys": [{"time": 0.0, "value": 10.0}]
+        }),
+    );
+    let rm_out = ws.run_json("rig.bone_remove", &p, &json!({"rig": "hero", "bone": "neck"}));
+    assert_eq!(rm_out.status.code(), Some(1), "{}", stdout(&rm_out));
+    let rm_json: Value = serde_json::from_slice(&rm_out.stdout).unwrap();
+    assert_eq!(rm_json["error"]["code"], "scene.in_use", "{rm_json}");
+    assert!(
+        rm_json["error"]["details"]["referenced_by"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|v| v == "action/nod")),
+        "{rm_json}"
+    );
+
+    // 1b. anim::validate rejects mixed quaternion + Euler channels on the same rig bone.
+    let mut bad_scene: Scene =
+        serde_json::from_slice(&fs::read(PathBuf::from(&p).join("project.json")).unwrap()).unwrap();
+    bad_scene
+        .actions
+        .get_mut("nod")
+        .unwrap()
+        .channels
+        .insert(
+            "/rigs/hero/bones/neck/rotation/3".into(),
+            formora_core::anim::Channel::default(),
+        );
+    assert!(
+        bad_scene.validate().is_err(),
+        "anim::validate must reject mixed rotation modes on the same bone"
+    );
+
+    // 2. rig.validate tracks per-mesh unbound counts independently (no false positive on clean mesh).
+    ws.ok(
+        "mesh.set_asset",
+        &p,
+        &json!({
+            "mesh": "a_unbound",
+            "asset": {
+                "vertices": {
+                    "v0": [0.0, 0.0, 0.0],
+                    "v1": [0.1, 0.0, 0.0],
+                    "v2": [0.0, 0.1, 0.0]
+                },
+                "triangles": {
+                    "t0": {
+                        "vertices": ["v0", "v1", "v2"],
+                        "uv_layers": {},
+                        "corner_normals": null,
+                        "material_slot": null
+                    }
+                },
+                "material_slots": []
+            }
+        }),
+    );
+    ws.ok("rig.bind", &p, &json!({"rig": "hero", "mesh": "a_unbound"}));
+    ws.ok("rig.bind", &p, &json!({"rig": "hero", "mesh": "body"}));
+    ws.ok(
+        "rig.weights_auto",
+        &p,
+        &json!({"mesh": "body", "rig": "hero", "max_influences": 4}),
+    );
+    let val_out = ws.run(&["rig", "validate", "--project", &p, "--rig", "hero"]);
+    assert_eq!(val_out.status.code(), Some(2), "{}", stdout(&val_out));
+    let val_json: Value = serde_json::from_slice(&val_out.stdout).unwrap();
+    assert_eq!(val_json["result"]["unbound_vertices"], 3, "{val_json}");
+    let issues = val_json["result"]["issues"].as_array().unwrap();
+    assert!(
+        !issues.iter().any(|i| i["path"] == "/mesh_assets/body"),
+        "clean mesh body falsely flagged: {val_json}"
+    );
+
+    // 3a. DQS rejects negative/reflected scale with rig.scale_unsupported.
+    ws.ok(
+        "mesh.set_asset",
+        &p,
+        &json!({
+            "mesh": "tri_dq",
+            "asset": {
+                "vertices": {
+                    "v0": [0.0, 0.0, 0.0],
+                    "v1": [1.0, 0.0, 0.0],
+                    "v2": [0.0, 1.0, 0.0]
+                },
+                "triangles": {
+                    "t0": {
+                        "vertices": ["v0", "v1", "v2"],
+                        "uv_layers": {},
+                        "corner_normals": null,
+                        "material_slot": null
+                    }
+                },
+                "material_slots": []
+            }
+        }),
+    );
+    ws.ok("rig.create", &p, &json!({"rig": "dq_rig"}));
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "dq_rig", "bone": "root", "head": [0.0, 0.0, 0.0], "tail": [0.0, 0.0, 1.0]}),
+    );
+    ws.ok(
+        "rig.bind",
+        &p,
+        &json!({"rig": "dq_rig", "mesh": "tri_dq", "method": "dual_quaternion"}),
+    );
+    ws.ok(
+        "paint.weight",
+        &p,
+        &json!({"mesh": "tri_dq", "group": "root", "weights": {"v0": 0.5, "v1": 0.5, "v2": 0.5}}),
+    );
+    // 3b. DQS normalizes scale blend by weight sum so unnormalized weight 0.5 at rest pose keeps v1=[1,0,0].
+    let q_rest = ws.ok(
+        "rig.query",
+        &p,
+        &json!({"rig": "dq_rig", "mesh": "tri_dq", "select": "vertices"}),
+    );
+    assert!(
+        dist3(vec3(&q_rest["result"]["vertices"]["v1"]), [1.0, 0.0, 0.0]) < 1e-6,
+        "DQS shrank v1 at rest pose: {}",
+        q_rest["result"]["vertices"]["v1"]
+    );
+    for neg_scale in [[-1.0, 1.0, 1.0], [-1.0, -1.0, -1.0]] {
+        ws.ok(
+            "rig.pose_set",
+            &p,
+            &json!({"rig": "dq_rig", "bones": {"root": {"scale": neg_scale}}}),
+        );
+        assert_eq!(
+            ws.err_code(
+                "rig.query",
+                &p,
+                &json!({"rig": "dq_rig", "mesh": "tri_dq", "select": "vertices"})
+            ),
+            "rig.scale_unsupported",
+            "expected rig.scale_unsupported for scale {neg_scale:?}"
+        );
+    }
+
+    // 4. rig.query ignores binding belonging to a different rig.
+    ws.ok("rig.create", &p, &json!({"rig": "rig_b"}));
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "rig_b", "bone": "hips", "head": [0.0, 0.0, 0.0], "tail": [0.0, 0.0, 1.0]}),
+    );
+    ws.ok(
+        "rig.pose_set",
+        &p,
+        &json!({"rig": "rig_b", "bones": {"hips": {"translation": [10.0, 0.0, 0.0]}}}),
+    );
+    let q_other = ws.ok(
+        "rig.query",
+        &p,
+        &json!({"rig": "rig_b", "mesh": "body", "select": "bounds"}),
+    );
+    let max_x = q_other["result"]["bounds"][1][0].as_f64().unwrap();
+    assert!(
+        max_x < 2.0,
+        "rig_b must not deform mesh bound to hero (max_x={max_x})"
+    );
+
+    // 5a. Overflow rest bone endpoints rejected at rig.bone_set with rig.invalid_value.
+    assert_eq!(
+        ws.err_code(
+            "rig.bone_set",
+            &p,
+            &json!({
+                "rig": "rig_b",
+                "bone": "huge",
+                "head": [1.5e308, 1.5e308, 0.0],
+                "tail": [1.5e308, 1.5e308, 1.0],
+                "roll_degrees": 45.0
+            })
+        ),
+        "rig.invalid_value"
+    );
+
+    // 5b. Unbounded smooth iterations rejected with rig.invalid_value.
+    assert_eq!(
+        ws.err_code(
+            "rig.weights_edit",
+            &p,
+            &json!({"mesh": "body", "mode": "smooth", "iterations": 100_000_000})
+        ),
+        "rig.invalid_value"
+    );
+}
