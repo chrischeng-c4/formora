@@ -503,3 +503,221 @@ fn receipt_is_ok_reports_both_variants_and_storage_rejects_bad_inputs() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn d25_scene() -> Value {
+    json!({
+        "schema_version": 1,
+        "revision": 7,
+        "time_seconds": -0.0,
+        "entities": {
+            "root": {
+                "name": "d25 root",
+                "parent": null,
+                "transform": {
+                    "translation": [-0.0, 1.0000000000000002, 0.0],
+                    "rotation": {"kind": "euler", "angles": [0.0, 0.0, 0.5]},
+                    "scale": [1.0, 1.0, 1.0]
+                },
+                "content": {"kind": "empty"}
+            },
+            "part": {
+                "name": "d25 mesh part",
+                "parent": "root",
+                "transform": {
+                    "translation": [0.0, 0.0, 0.0],
+                    "rotation": [0.0, 0.0, 0.0, 1.0],
+                    "scale": [1.0, 1.0, 1.0]
+                },
+                "content": {"kind": "mesh", "geometry": {"kind": "asset", "id": "mesh"}, "material": "mat_primary"}
+            }
+        },
+        "mesh_assets": {
+            "mesh": {
+                "vertices": {
+                    "v0": [0.0, 0.0, 0.0],
+                    "v1": [1.0, 0.0, 0.0],
+                    "v2": [1.0, 1.0, 0.0],
+                    "v3": [0.0, 1.0, 0.0],
+                    "v4": [-0.0, 2.0, 0.0],
+                    "isolated": [3.0, 4.0, 5.0]
+                },
+                "triangles": {},
+                "edges": {
+                    "e0": ["v0", "v1"],
+                    "e1": ["v1", "v2"],
+                    "e2": ["v2", "v3"],
+                    "e3": ["v3", "v0"],
+                    "loose": ["v3", "v4"]
+                },
+                "polygons": {
+                    "quad": {
+                        "vertices": ["v0", "v1", "v2", "v3"],
+                        "uv_layers": {
+                            "uv0": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+                        },
+                        "corner_normals": [
+                            [0.0, 0.0, 1.0],
+                            [0.0, 0.0, 1.0],
+                            [0.0, 0.0, 1.0],
+                            [0.0, 0.0, 1.0]
+                        ],
+                        "corner_colors": [
+                            [1.0, 0.0, 0.0, 1.0],
+                            [0.0, 1.0, 0.0, 1.0],
+                            [0.0, 0.0, 1.0, 1.0],
+                            [1.0, 1.0, 1.0, 0.5]
+                        ],
+                        "normal": [0.0, 0.0, 1.0],
+                        "smooth": true,
+                        "material_slot": 0
+                    }
+                },
+                "material_slots": ["mat_primary", "mat_unused_slot", null]
+            }
+        },
+        "materials": {
+            "mat_primary": {"base_color": [0.2, 0.4, 0.6, 1.0], "roughness": 0.5, "metallic": 0.0},
+            "mat_unused_slot": {"base_color": [0.8, 0.2, 0.1, 1.0], "roughness": 0.3, "metallic": 0.2}
+        },
+        "doors": {},
+        "active_camera": null,
+        "annotations": []
+    })
+}
+
+fn d25_manifest(scene_bytes: &[u8]) -> Value {
+    json!({
+        "manifest_schema_version": 1,
+        "scene_file": "model.scene.json",
+        "scene_sha256": sha256(scene_bytes),
+        "scene_schema_version": 1,
+        "scene_profile": "formora-static-d25-v1",
+        "producer_commit": "d25a2a7ed7c16fa8d61f70e9c2f65926e962303d",
+        "roots": ["root"],
+        "meters_per_unit": 1.0,
+        "up_axis": "Z",
+        "coordinate_system": "right_handed",
+        "capabilities": [
+            "polygon_meshes",
+            "loose_edges",
+            "hierarchy",
+            "corner_uvs",
+            "corner_normals",
+            "corner_colors",
+            "smooth_shading",
+            "solid_color_materials"
+        ],
+        "display_exports": []
+    })
+}
+
+fn validate_d25(
+    scene: &Value,
+    change: impl FnOnce(&mut Value),
+) -> Result<PreparedPackage, Failure> {
+    let source = serde_json::to_vec(scene).unwrap();
+    let mut m = d25_manifest(&source);
+    change(&mut m);
+    let bytes = serde_json::to_vec(&m).unwrap();
+    validate_bytes(&bytes, &sha256(&bytes), &source)
+}
+
+#[test]
+fn d25_preserves_polygons_edges_corner_colors_isolated_vertices_and_unused_slots() {
+    let source = d25_scene();
+    let package = validate_d25(&source, |_| {}).unwrap();
+    let source_bytes = serde_json::to_vec(&source).unwrap();
+    assert_eq!(package.scene_bytes, source_bytes);
+    assert_eq!(package.manifest.scene_profile, "formora-static-d25-v1");
+    assert_eq!(
+        package.manifest.producer_commit,
+        "d25a2a7ed7c16fa8d61f70e9c2f65926e962303d"
+    );
+    assert_eq!(package.counts.entities, 2);
+    assert_eq!(package.counts.mesh_assets, 1);
+    assert_eq!(package.counts.vertices, 6);
+    assert_eq!(package.counts.triangles, 0);
+    let counts_json = serde_json::to_value(&package.counts).unwrap();
+    assert_eq!(counts_json["polygons"], 1);
+    assert_eq!(counts_json["edges"], 5);
+    assert_eq!(package.counts.materials, 2);
+
+    let decoded: crate::scene::Scene = serde_json::from_slice(&package.scene_bytes).unwrap();
+    let mesh = decoded.mesh_assets["mesh"].get().unwrap();
+    assert!(mesh.vertices.contains_key("isolated"));
+    assert_eq!(mesh.material_slots.len(), 3);
+    assert_eq!(mesh.material_slots[1].as_deref(), Some("mat_unused_slot"));
+    assert_eq!(mesh.edges.len(), 5);
+    assert_eq!(mesh.polygons["quad"].vertices.len(), 4);
+    assert!(mesh.polygons["quad"].corner_colors.is_some());
+}
+
+#[test]
+fn d25_rejects_wrong_producer_units_and_scene_hash() {
+    failure(
+        validate_d25(&d25_scene(), |m| {
+            m["producer_commit"] = json!("5761e683b01bb82e5efc3cfc931e40a3cc55a8c2");
+        })
+        .unwrap_err(),
+        ErrorCode::UnsupportedProducer,
+    );
+    failure(
+        validate_d25(&d25_scene(), |m| {
+            m["meters_per_unit"] = json!(0.01);
+        })
+        .unwrap_err(),
+        ErrorCode::UnsupportedUnits,
+    );
+    failure(
+        validate_d25(&d25_scene(), |m| {
+            m["up_axis"] = json!("Y");
+        })
+        .unwrap_err(),
+        ErrorCode::UnsupportedUnits,
+    );
+    let source = serde_json::to_vec(&d25_scene()).unwrap();
+    let mbytes = serde_json::to_vec(&d25_manifest(&source)).unwrap();
+    failure(
+        validate_bytes(&mbytes, &sha256(&mbytes), b"tampered").unwrap_err(),
+        ErrorCode::HashMismatch,
+    );
+}
+
+#[test]
+fn d25_rejects_closure_mismatch_invalid_corner_data_and_scene_state() {
+    let mut extra_entity = d25_scene();
+    extra_entity["entities"]["orphan"] = extra_entity["entities"]["root"].clone();
+    failure(
+        validate_d25(&extra_entity, |_| {}).unwrap_err(),
+        ErrorCode::ClosureMismatch,
+    );
+
+    let mut bad_corner_color = d25_scene();
+    bad_corner_color["mesh_assets"]["mesh"]["polygons"]["quad"]["corner_colors"][0][0] = json!(1.5);
+    failure(
+        validate_d25(&bad_corner_color, |_| {}).unwrap_err(),
+        ErrorCode::InvalidScene,
+    );
+
+    let mut bad_normal = d25_scene();
+    bad_normal["mesh_assets"]["mesh"]["polygons"]["quad"]["corner_normals"][0] =
+        json!([2.0, 0.0, 0.0]);
+    failure(
+        validate_d25(&bad_normal, |_| {}).unwrap_err(),
+        ErrorCode::InvalidScene,
+    );
+
+    let mut with_context = d25_scene();
+    with_context["authoring_context"] = json!({"mode": "edit"});
+    failure(
+        validate_d25(&with_context, |_| {}).unwrap_err(),
+        ErrorCode::InvalidScene,
+    );
+
+    let mut with_time = d25_scene();
+    with_time["time_seconds"] = json!(1.0);
+    failure(
+        validate_d25(&with_time, |_| {}).unwrap_err(),
+        ErrorCode::UnsupportedSceneState,
+    );
+}
