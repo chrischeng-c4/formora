@@ -664,13 +664,15 @@ fn review138_scene_validate_checks_lights_ids_and_environment() {
     );
 
     // 3. Environment referencing missing texture must fail Scene::validate().
-    let mut s3 = Scene::default();
-    s3.environment = Some(EnvironmentDef {
-        texture: Some("missing_hdri".into()),
-        color: None,
-        rotation_degrees: 0.0,
-        strength: 1.0,
-    });
+    let s3 = Scene {
+        environment: Some(EnvironmentDef {
+            texture: Some("missing_hdri".into()),
+            color: None,
+            rotation_degrees: 0.0,
+            strength: 1.0,
+        }),
+        ..Default::default()
+    };
     assert!(
         s3.validate().is_err(),
         "Scene::validate must reject missing env.texture"
