@@ -1204,3 +1204,95 @@ fn op_evaluate(cx: &mut QueryContext, input: EvaluateInput) -> Result<EvaluateRe
         volume,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use formora_core::modifier::{ShrinkwrapMode, ShrinkwrapParams};
+    use formora_core::scene::{Entity, Transform};
+
+    fn unit_cube_scene() -> Scene {
+        let mut s = Scene::default();
+        let cube = mesh_from_geometry(&s, &Geometry::Cube { size: [2.0, 2.0, 2.0] }).unwrap();
+        s.mesh_assets
+            .insert("a".into(), MeshHandle::from_topology(cube.clone(), None));
+        s.mesh_assets
+            .insert("b".into(), MeshHandle::from_topology(cube, None));
+        s.entities.insert(
+            "a".into(),
+            Entity {
+                name: "a".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Asset { id: "a".into() },
+                    material: None,
+                },
+            },
+        );
+        s.entities.insert(
+            "b".into(),
+            Entity {
+                name: "b".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Asset { id: "b".into() },
+                    material: None,
+                },
+            },
+        );
+        s
+    }
+
+    #[test]
+    fn review_shrinkwrap_cache_misses_when_both_entities_uniformly_scaled() {
+        let mut s = unit_cube_scene();
+        s.modifiers.insert(
+            "a".into(),
+            vec![Modifier {
+                id: "m1".into(),
+                enabled: true,
+                kind: ModifierKind::Shrinkwrap(ShrinkwrapParams {
+                    target: "b".into(),
+                    mode: ShrinkwrapMode::NearestVertex,
+                    offset: 0.5,
+                }),
+            }],
+        );
+        let wm1 = BTreeMap::from([("a".into(), DMat4::IDENTITY), ("b".into(), DMat4::IDENTITY)]);
+        let mut map1 = BTreeMap::new();
+        let (res1, _) = evaluate_stack_for_entity(&s, &wm1, "a", None, &mut map1).unwrap();
+
+        let scale2 = DMat4::from_scale(DVec3::splat(2.0));
+        let wm2 = BTreeMap::from([("a".into(), scale2), ("b".into(), scale2)]);
+        let mut map2 = BTreeMap::new();
+        let (res2, hit2) = evaluate_stack_for_entity(&s, &wm2, "a", None, &mut map2).unwrap();
+        assert!(!hit2, "cache must miss when world scale changes");
+        assert_ne!(res1.content_hash, res2.content_hash);
+    }
+
+    #[test]
+    fn review_boolean_rejects_singular_transform() {
+        let mut s = unit_cube_scene();
+        s.modifiers.insert(
+            "a".into(),
+            vec![Modifier {
+                id: "m1".into(),
+                enabled: true,
+                kind: ModifierKind::Boolean(BooleanParams {
+                    target: "b".into(),
+                    operation: BooleanModifierOp::Difference,
+                }),
+            }],
+        );
+        let singular = DMat4::from_scale(DVec3::new(0.0, 1.0, 1.0));
+        let wm = BTreeMap::from([("a".into(), singular), ("b".into(), DMat4::IDENTITY)]);
+        let mut map = BTreeMap::new();
+        let err = match evaluate_stack_for_entity(&s, &wm, "a", None, &mut map) {
+            Err(e) => e,
+            Ok(_) => panic!("expected singular transform error"),
+        };
+        assert_eq!(err.code, Code::ModifierInvalidParameter);
+    }
+}
