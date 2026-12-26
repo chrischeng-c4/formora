@@ -907,11 +907,7 @@ fn export_bakes_drivers_with_io_baked_warning() {
     // Regression (#202): verify the driven /entities/mover/translation/2 = x * 0.5
     // actually baked to Formora z = 0.5 (glTF y = 0.5) at t = 1.0 inside drv.glb.
     let fresh = init_project(dir.path(), "drv_imp.formora");
-    let (icode, ival) = ops_run(
-        &fresh,
-        "io.import",
-        &json!({"file": out.to_str().unwrap()}),
-    );
+    let (icode, ival) = ops_run(&fresh, "io.import", &json!({"file": out.to_str().unwrap()}));
     assert_eq!(icode, 0, "drv.glb re-import failed: {ival}");
     let eid = ival["result"]["entities"][0].as_str().unwrap();
     let act = ival["result"]["actions"][0].as_str().unwrap();
@@ -1026,6 +1022,9 @@ fn regression_mismatched_morph_weights_animation_rejected() {
         "io.import",
         &json!({"file": glb_path.to_str().unwrap()}),
     );
-    assert_eq!(code, 1, "expected exit code 1 for mismatched morph weights: {val}");
+    assert_eq!(
+        code, 1,
+        "expected exit code 1 for mismatched morph weights: {val}"
+    );
     assert_eq!(val["error"]["code"], "io.invalid_file");
 }
