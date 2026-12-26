@@ -7,7 +7,9 @@ use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::mesh::MeshHandle;
 use crate::motion::{RigData, SkinBinding};
-use crate::physics::{PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint};
+use crate::physics::{
+    CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
+};
 use crate::project::history::{self, Change, Key};
 use crate::scene::{
     Annotation, Collection, Door, Entity, EntityKind, Geometry, Material, NamedSelection,
@@ -43,6 +45,8 @@ pub(crate) struct SceneDelta {
     pub images: BTreeSet<String>,
     pub rigs: BTreeSet<String>,
     pub skin_bindings: BTreeSet<String>,
+    pub characters: BTreeSet<String>,
+    pub ragdolls: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -125,6 +129,8 @@ pub(crate) struct SceneUndo {
     pub images: BTreeMap<String, Option<ImageAsset>>,
     pub rigs: BTreeMap<String, Option<RigData>>,
     pub skin_bindings: BTreeMap<String, Option<SkinBinding>>,
+    pub characters: BTreeMap<String, Option<CharacterConfig>>,
+    pub ragdolls: BTreeMap<String, Option<RagdollData>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -147,6 +153,8 @@ pub(crate) struct SceneUndo {
     pub was_empty_images: Option<bool>,
     pub was_empty_rigs: Option<bool>,
     pub was_empty_skin_bindings: Option<bool>,
+    pub was_empty_characters: Option<bool>,
+    pub was_empty_ragdolls: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -234,6 +242,19 @@ impl SceneUndo {
         record_map_key!(self, scene, skin_bindings, was_empty_skin_bindings, mesh_id);
         self.delta.skin_bindings.insert(mesh_id.to_owned());
         self.step_delta.skin_bindings.insert(mesh_id.to_owned());
+    }
+
+    pub fn record_character(&mut self, scene: &Scene, entity_id: &str) {
+        record_map_key!(self, scene, characters, was_empty_characters, entity_id);
+        self.delta.characters.insert(entity_id.to_owned());
+        self.step_delta.characters.insert(entity_id.to_owned());
+    }
+
+    #[cfg(test)]
+    pub fn record_ragdoll(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(self, scene, ragdolls, was_empty_ragdolls, id);
+        self.delta.ragdolls.insert(id.to_owned());
+        self.step_delta.ragdolls.insert(id.to_owned());
     }
 
     #[cfg(test)]
@@ -357,6 +378,8 @@ impl SceneUndo {
         restore_map(&mut scene.images, &self.images);
         restore_map(&mut scene.rigs, &self.rigs);
         restore_map(&mut scene.skin_bindings, &self.skin_bindings);
+        restore_map(&mut scene.characters, &self.characters);
+        restore_map(&mut scene.ragdolls, &self.ragdolls);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -699,6 +722,8 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         || !delta.physics_colliders.is_empty()
         || !delta.physics_joints.is_empty()
         || !delta.physics_fields.is_empty()
+        || !delta.characters.is_empty()
+        || !delta.ragdolls.is_empty()
     {
         crate::physics::validate(scene)?;
     }
@@ -1022,6 +1047,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         }
     }
     diff_map!(
+        "characters",
+        characters,
+        true,
+        undo.was_empty_characters,
+        to_sorted_value
+    );
+    diff_map!(
         "physics_bodies",
         physics_bodies,
         true,
@@ -1083,6 +1115,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changed_fields.push("previous_time_seconds");
         }
     }
+    diff_map!(
+        "ragdolls",
+        ragdolls,
+        true,
+        undo.was_empty_ragdolls,
+        to_sorted_value
+    );
     diff_map!("rigs", rigs, true, undo.was_empty_rigs, to_sorted_value);
     diff_map!(
         "shape_keys",
@@ -1764,6 +1803,90 @@ mod tests {
         u.rollback(&mut s);
         assert!(s.skin_bindings.is_empty());
         assert!(s.previous_time_seconds.is_none());
+
+        // Character and ragdoll delta tracking, validation, patch, and rollback.
+        let mut s = Scene::default();
+        s.entities.insert(
+            "hero".into(),
+            Entity {
+                name: "hero".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        );
+        s.rigs.insert("hero_rig".into(), RigData::default());
+        let mut u = SceneUndo::default();
+        u.record_character(&s, "hero");
+        u.record_ragdoll(&s, "hero_rig");
+        s.characters
+            .insert("hero".into(), CharacterConfig::default());
+        let mut bones = BTreeMap::new();
+        bones.insert(
+            "hips".into(),
+            crate::physics::RagdollBone {
+                name: "hips".into(),
+                parent: None,
+                head: [0.0, 0.0, 1.0],
+                tail: [0.0, 0.0, 1.2],
+                radius: 0.04,
+                length: 0.2,
+                mass: 10.0,
+                swing_degrees: 45.0,
+                twist_degrees: 30.0,
+            },
+        );
+        s.ragdolls.insert(
+            "hero_rig".into(),
+            RagdollData {
+                rig: "hero_rig".into(),
+                total_mass: 10.0,
+                bones,
+                merged_into: BTreeMap::new(),
+            },
+        );
+        assert!(validate(&s, &u.delta).is_ok());
+        let patch = build_patch(&u, &s);
+        assert!(patch.changes.get("characters").is_some());
+        assert!(patch.changes.get("ragdolls").is_some());
+        // Invalid character and ragdoll variants caught by physics::validate.
+        let mut bad_char = s.clone();
+        bad_char.characters.get_mut("hero").unwrap().height = 0.2;
+        assert!(validate(&bad_char, &u.delta).is_err());
+        let mut bad_rag = s.clone();
+        bad_rag.ragdolls.get_mut("hero_rig").unwrap().total_mass = 0.0;
+        assert!(validate(&bad_rag, &u.delta).is_err());
+        let mut bad_cap = s.clone();
+        bad_cap
+            .ragdolls
+            .get_mut("hero_rig")
+            .unwrap()
+            .bones
+            .get_mut("hips")
+            .unwrap()
+            .length = 0.05;
+        assert!(validate(&bad_cap, &u.delta).is_err());
+        let mut cyc_rag = s.clone();
+        let rb = &mut cyc_rag.ragdolls.get_mut("hero_rig").unwrap().bones;
+        rb.get_mut("hips").unwrap().parent = Some("chest".into());
+        rb.insert(
+            "chest".into(),
+            crate::physics::RagdollBone {
+                name: "chest".into(),
+                parent: Some("hips".into()),
+                head: [0.0, 0.0, 1.2],
+                tail: [0.0, 0.0, 1.6],
+                radius: 0.04,
+                length: 0.4,
+                mass: 10.0,
+                swing_degrees: 45.0,
+                twist_degrees: 30.0,
+            },
+        );
+        assert!(validate(&cyc_rag, &u.delta).is_err());
+        u.rollback(&mut s);
+        assert!(s.characters.is_empty());
+        assert!(s.ragdolls.is_empty());
 
         // Shape keys add, validate, remove, and missing mesh check.
         let mesh = sample_mesh();

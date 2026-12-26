@@ -915,6 +915,19 @@ impl World {
         })
     }
 
+    pub fn set_damping(&mut self, id: &str, linear: f64, angular: f64) -> Result<()> {
+        check::not_negative(linear, "/linear_damping")?;
+        check::not_negative(angular, "/angular_damping")?;
+        self.change(|state| {
+            let handle = state.record_of(id, BodyKind::Dynamic)?;
+            if let Some(body) = state.bodies.get_mut(handle) {
+                body.set_linear_damping(linear);
+                body.set_angular_damping(angular);
+            }
+            Ok(())
+        })
+    }
+
     pub fn set_kinematic_target(
         &mut self,
         id: &str,

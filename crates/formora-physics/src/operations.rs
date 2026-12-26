@@ -150,6 +150,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     ] {
         registry.add(operation)?;
     }
+    crate::character::register(registry)?;
     Ok(())
 }
 
@@ -1094,7 +1095,7 @@ fn overlap(cx: &mut QueryContext, input: Overlap) -> Result<OverlapOutput> {
 
 // ---- conversion helpers ----
 
-fn build_world_desc(
+pub fn build_world_desc(
     scene: &Scene,
     evaluated: &EvaluatedScene,
     settings: Settings,

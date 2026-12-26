@@ -4,6 +4,7 @@ pub mod occluders;
 pub mod operations;
 pub mod planar;
 pub mod play_window;
+pub mod ragdoll;
 pub mod replay;
 pub mod rng;
 pub mod runtime;

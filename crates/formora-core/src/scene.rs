@@ -7,7 +7,9 @@ use crate::json::pointer;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::motion::{RigData, SkinBinding};
 use crate::operation;
-use crate::physics::{PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint};
+use crate::physics::{
+    CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
+};
 use crate::shapekey::MeshShapeKeys;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};
@@ -358,6 +360,20 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub skin_bindings: BTreeMap<String, SkinBinding>,
+    /// Kinematic capsule character controllers keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub characters: BTreeMap<String, CharacterConfig>,
+    /// Articulated capsule ragdoll definitions keyed by ragdoll ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub ragdolls: BTreeMap<String, RagdollData>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -440,6 +456,8 @@ impl Default for Scene {
             previous_time_seconds: None,
             rigs: BTreeMap::new(),
             skin_bindings: BTreeMap::new(),
+            characters: BTreeMap::new(),
+            ragdolls: BTreeMap::new(),
         }
     }
 }
@@ -1000,6 +1018,9 @@ impl Command {
                     if scene.physics_colliders.contains_key(id) {
                         u.record_physics_collider(scene, id);
                     }
+                    if scene.characters.contains_key(id) {
+                        u.record_character(scene, id);
+                    }
                     if scene.game.components.contains_key(id) {
                         u.record_game(scene);
                     }
@@ -1193,6 +1214,7 @@ pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
     }
     scene.physics_bodies.remove(id);
     scene.physics_colliders.remove(id);
+    scene.characters.remove(id);
     scene.game.components.remove(id);
     forget_placement(&mut scene.object_context, id);
     true

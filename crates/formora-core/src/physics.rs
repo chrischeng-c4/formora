@@ -18,6 +18,116 @@ pub const DEFAULT_MASK: u32 = u32::MAX;
 pub const DEFAULT_GRAVITY: [f64; 3] = [0.0, 0.0, -9.81];
 pub const DEFAULT_FPS: f64 = 60.0;
 pub const MAX_SIMULATE_FRAMES: u64 = 100_000;
+pub const DEFAULT_CHARACTER_RADIUS: f64 = 0.35;
+pub const DEFAULT_CHARACTER_HEIGHT: f64 = 1.8;
+pub const DEFAULT_MAX_SLOPE_DEGREES: f64 = 45.0;
+pub const DEFAULT_STEP_HEIGHT: f64 = 0.35;
+pub const MIN_RAGDOLL_BONE_LENGTH: f64 = 0.02;
+pub const DEFAULT_RAGDOLL_MASS: f64 = 70.0;
+pub const DEFAULT_SWING_DEGREES: f64 = 45.0;
+pub const DEFAULT_TWIST_DEGREES: f64 = 30.0;
+
+fn default_gravity() -> [f64; 3] {
+    DEFAULT_GRAVITY
+}
+
+fn default_character_radius() -> f64 {
+    DEFAULT_CHARACTER_RADIUS
+}
+
+fn default_character_height() -> f64 {
+    DEFAULT_CHARACTER_HEIGHT
+}
+
+fn default_max_slope_degrees() -> f64 {
+    DEFAULT_MAX_SLOPE_DEGREES
+}
+
+fn default_step_height() -> f64 {
+    DEFAULT_STEP_HEIGHT
+}
+
+fn default_swing_degrees() -> f64 {
+    DEFAULT_SWING_DEGREES
+}
+
+fn default_twist_degrees() -> f64 {
+    DEFAULT_TWIST_DEGREES
+}
+
+fn is_default_gravity(g: &[f64; 3]) -> bool {
+    *g == DEFAULT_GRAVITY
+}
+
+/// Kinematic capsule character controller configuration stored per entity in `Scene::characters`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CharacterConfig {
+    /// Capsule radius in metres (default 0.35).
+    #[serde(default = "default_character_radius")]
+    pub radius: f64,
+    /// Total capsule height in metres including both hemisphere caps (default 1.8).
+    #[serde(default = "default_character_height")]
+    pub height: f64,
+    /// Maximum walkable slope angle from horizontal in degrees (default 45.0, range 0.0..=89.9).
+    #[serde(default = "default_max_slope_degrees")]
+    pub max_slope_degrees: f64,
+    /// Maximum auto-step obstacle height in metres (default 0.35, range 0.0..=height).
+    #[serde(default = "default_step_height")]
+    pub step_height: f64,
+    /// Gravity acceleration vector in m/s^2 (default [0, 0, -9.81]).
+    #[serde(
+        default = "default_gravity",
+        skip_serializing_if = "is_default_gravity"
+    )]
+    pub gravity: [f64; 3],
+}
+
+impl Default for CharacterConfig {
+    fn default() -> Self {
+        Self {
+            radius: DEFAULT_CHARACTER_RADIUS,
+            height: DEFAULT_CHARACTER_HEIGHT,
+            max_slope_degrees: DEFAULT_MAX_SLOPE_DEGREES,
+            step_height: DEFAULT_STEP_HEIGHT,
+            gravity: DEFAULT_GRAVITY,
+        }
+    }
+}
+
+/// One bone segment capsule body inside a [`RagdollData`] definition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RagdollBone {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    pub head: [f64; 3],
+    pub tail: [f64; 3],
+    /// Capsule radius in metres.
+    pub radius: f64,
+    /// Total capsule length along its axis in metres.
+    pub length: f64,
+    /// Body mass in kilograms.
+    pub mass: f64,
+    /// Maximum swing cone half-angle in degrees (0..=180).
+    #[serde(default = "default_swing_degrees")]
+    pub swing_degrees: f64,
+    /// Maximum twist angle magnitude in degrees (0..=180).
+    #[serde(default = "default_twist_degrees")]
+    pub twist_degrees: f64,
+}
+
+/// Articulated capsule ragdoll definition keyed by ragdoll ID in `Scene::ragdolls`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RagdollData {
+    pub rig: String,
+    pub total_mass: f64,
+    pub bones: std::collections::BTreeMap<String, RagdollBone>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub merged_into: std::collections::BTreeMap<String, String>,
+}
 
 fn default_density() -> f64 {
     DEFAULT_DENSITY
@@ -422,6 +532,63 @@ pub(crate) fn validate(scene: &Scene) -> Result<(), SceneError> {
                 if !(0.0..=MAX_VALUE).contains(coefficient) {
                     return fail(format!("invalid physics field: {id}"));
                 }
+            }
+        }
+    }
+    for (id, ch) in &scene.characters {
+        if !valid_id(id) || !scene.entities.contains_key(id) {
+            return fail(format!("invalid character entity: {id}"));
+        }
+        if !positive(ch.radius)
+            || !positive(ch.height)
+            || ch.height < 2.0 * ch.radius
+            || !bounded(ch.max_slope_degrees)
+            || !(0.0..=89.9).contains(&ch.max_slope_degrees)
+            || !bounded(ch.step_height)
+            || ch.step_height < 0.0
+            || ch.step_height > ch.height
+            || !bounded_vec(&ch.gravity)
+        {
+            return fail(format!("invalid character config: {id}"));
+        }
+    }
+    for (id, ragdoll) in &scene.ragdolls {
+        if !valid_id(id) || !scene.rigs.contains_key(&ragdoll.rig) {
+            return fail(format!("invalid ragdoll rig reference: {id}"));
+        }
+        if !positive(ragdoll.total_mass) || ragdoll.bones.is_empty() {
+            return fail(format!("invalid ragdoll: {id}"));
+        }
+        for (name, bone) in &ragdoll.bones {
+            if name != &bone.name
+                || !bounded_vec(&bone.head)
+                || !bounded_vec(&bone.tail)
+                || !positive(bone.radius)
+                || !positive(bone.length)
+                || bone.length < 2.0 * bone.radius
+                || !positive(bone.mass)
+                || !(0.0..=180.0).contains(&bone.swing_degrees)
+                || !(0.0..=180.0).contains(&bone.twist_degrees)
+            {
+                return fail(format!("invalid ragdoll bone {id}/{name}"));
+            }
+            if let Some(parent) = &bone.parent {
+                if parent == name || !ragdoll.bones.contains_key(parent) {
+                    return fail(format!(
+                        "invalid ragdoll bone parent {id}/{name} -> {parent}"
+                    ));
+                }
+            }
+        }
+        // Reject multi-bone parent cycles on untrusted project.json files.
+        for start in ragdoll.bones.keys() {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut cur = Some(start.as_str());
+            while let Some(name) = cur {
+                if !seen.insert(name) {
+                    return fail(format!("ragdoll parent cycle detected in {id} at {name}"));
+                }
+                cur = ragdoll.bones.get(name).and_then(|b| b.parent.as_deref());
             }
         }
     }
