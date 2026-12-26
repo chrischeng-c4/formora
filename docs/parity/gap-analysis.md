@@ -28,7 +28,7 @@ A test keeps this table equal to the data.
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
-| 0.2 Modeling | 12 | 2 | 16 | 30 | 1 |
+| 0.2 Modeling | 28 | 1 | 1 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
@@ -36,7 +36,7 @@ A test keeps this table equal to the data.
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 60 | 25 | 150 | 235 | 42 |
+| All | 78 | 24 | 133 | 235 | 42 |
 
 ## What works today
 
