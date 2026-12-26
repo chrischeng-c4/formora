@@ -3058,6 +3058,20 @@ fn light_failures(table: &mut Table) {
     );
 }
 
+fn sky_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "sky.invalid_parameter",
+        &ws,
+        "sky.time",
+        &json!({
+            "latitude_degrees": 91.0,
+            "longitude_degrees": 0.0,
+            "utc": "2026-06-21T12:00:00Z"
+        }),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3069,6 +3083,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     character_ragdoll_failures(&mut table);
     constraint_failures(&mut table);
     terrain_failures(&mut table);
+    sky_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

@@ -55,6 +55,7 @@ pub(crate) struct SceneDelta {
     pub material_graphs: BTreeSet<String>,
     pub lights: BTreeSet<String>,
     pub environment: bool,
+    pub sky: bool,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -144,6 +145,7 @@ pub(crate) struct SceneUndo {
     pub material_graphs: BTreeMap<String, Option<MaterialDef>>,
     pub lights: BTreeMap<String, Option<crate::lighting::LightDef>>,
     pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
+    pub sky: Option<Option<crate::sky::SkyData>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -410,6 +412,9 @@ impl SceneUndo {
         if let Some(env) = &self.environment {
             scene.environment = env.clone();
         }
+        if let Some(sky) = &self.sky {
+            scene.sky = sky.clone();
+        }
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -552,6 +557,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         if let Some(env) = &scene.environment {
             crate::lighting::validate_environment(env).map_err(|e| SceneError(e.message))?;
         }
+    }
+    if delta.sky {
+        crate::sky::validate(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1071,6 +1079,23 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changes.insert("environment".into(), d.clone());
         } else if diff.get("fields").is_some() {
             changed_fields.push("environment");
+        }
+    }
+    if let Some(ref old_sky) = undo.sky {
+        let old_val = old_sky.as_ref().map(to_sorted_value);
+        let new_val = after.sky.as_ref().map(to_sorted_value);
+        let dummy_before = old_val
+            .map(|r| json!({ "sky": r }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|r| json!({ "sky": r }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("sky") {
+            changes.insert("sky".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("sky");
         }
     }
     diff_map!("entities", entities, false, None::<bool>, to_sorted_value);

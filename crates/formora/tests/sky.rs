@@ -127,8 +127,11 @@ fn read_exr_float_rgb(path: &Path) -> (usize, usize, Vec<[f32; 3]>) {
     );
     let mut pixels = vec![[0.0_f32; 3]; width * height];
     for row in 0..height {
-        let offset = u64::from_le_bytes(bytes[pos + row * 8..pos + (row + 1) * 8].try_into().unwrap())
-            as usize;
+        let offset = u64::from_le_bytes(
+            bytes[pos + row * 8..pos + (row + 1) * 8]
+                .try_into()
+                .unwrap(),
+        ) as usize;
         let y = i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
         let chunk_size =
             u32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap()) as usize;
@@ -136,7 +139,11 @@ fn read_exr_float_rgb(path: &Path) -> (usize, usize, Vec<[f32; 3]>) {
         let data = &bytes[offset + 8..offset + 8 + chunk_size];
         for x in 0..width {
             let b = f32::from_le_bytes(data[x * 4..x * 4 + 4].try_into().unwrap());
-            let g = f32::from_le_bytes(data[(width + x) * 4..(width + x) * 4 + 4].try_into().unwrap());
+            let g = f32::from_le_bytes(
+                data[(width + x) * 4..(width + x) * 4 + 4]
+                    .try_into()
+                    .unwrap(),
+            );
             let r = f32::from_le_bytes(
                 data[(2 * width + x) * 4..(2 * width + x) * 4 + 4]
                     .try_into()
@@ -167,16 +174,15 @@ fn ac1_solar_elevation_greenwich_summer_solstice_transit() {
         "2026-06-21T12:01:45Z",
     ]);
     let res = ws.ok(&["sky", "sample", "--project", p, "--direction", "0,0,1"]);
-    let elev = res["result"]["solar"]["elevation_degrees"].as_f64().unwrap();
+    let elev = res["result"]["solar"]["elevation_degrees"]
+        .as_f64()
+        .unwrap();
     assert!(
         (elev - 61.96).abs() <= 0.1,
         "expected solar elevation 61.96 ± 0.1°, got {elev}"
     );
     let az = res["result"]["solar"]["azimuth_degrees"].as_f64().unwrap();
-    assert!(
-        (0.0..360.0).contains(&az),
-        "azimuth out of 0..360: {az}"
-    );
+    assert!((0.0..360.0).contains(&az), "azimuth out of 0..360: {az}");
     // At solar transit in Northern Hemisphere, sun is roughly due South (180°).
     assert!(
         (az - 180.0).abs() < 2.0,
@@ -208,15 +214,26 @@ fn ac2_rayleigh_only_sea_level_zenith_transmittance() {
         &input.to_string(),
     ]);
     let res = ws.ok(&["sky", "sample", "--project", p, "--direction", "0,0,1"]);
-    let t = res["result"]["atmosphere_transmittance"].as_array().unwrap();
+    let t = res["result"]["atmosphere_transmittance"]
+        .as_array()
+        .unwrap();
     let (r, g, b) = (
         t[0].as_f64().unwrap(),
         t[1].as_f64().unwrap(),
         t[2].as_f64().unwrap(),
     );
-    assert!((r - 0.955).abs() <= 0.003, "R expected 0.955 ± 0.003, got {r}");
-    assert!((g - 0.897).abs() <= 0.003, "G expected 0.897 ± 0.003, got {g}");
-    assert!((b - 0.767).abs() <= 0.003, "B expected 0.767 ± 0.003, got {b}");
+    assert!(
+        (r - 0.955).abs() <= 0.003,
+        "R expected 0.955 ± 0.003, got {r}"
+    );
+    assert!(
+        (g - 0.897).abs() <= 0.003,
+        "G expected 0.897 ± 0.003, got {g}"
+    );
+    assert!(
+        (b - 0.767).abs() <= 0.003,
+        "B expected 0.767 ± 0.003, got {b}"
+    );
 }
 
 #[test]
@@ -321,9 +338,9 @@ fn ac5_weather_clear_to_rain_midpoint_interpolation() {
     let p = project.to_str().unwrap();
 
     ws.ok(&["sky", "weather", "--project", p, "--preset", "clear"]);
-    let clear = ws.ok(&["sky", "sample", "--project", p, "--direction", "0,0,1"])["result"]
-        ["weather"]
-        .clone();
+    let clear =
+        ws.ok(&["sky", "sample", "--project", p, "--direction", "0,0,1"])["result"]["weather"]
+            .clone();
 
     ws.ok(&[
         "sky",
@@ -464,9 +481,14 @@ fn epic_07_step8_taipei_summer_solstice_and_clear_weather() {
     ]);
     ws.ok(&["sky", "weather", "--project", p, "--preset", "clear"]);
     let res = ws.ok(&["sky", "sample", "--project", p, "--direction", "0,0,1"]);
-    let elev = res["result"]["solar"]["elevation_degrees"].as_f64().unwrap();
+    let elev = res["result"]["solar"]["elevation_degrees"]
+        .as_f64()
+        .unwrap();
     // Taipei near local solar noon (UTC+8 = 12:00) on summer solstice -> nearly overhead (> 80°).
-    assert!(elev > 80.0 && elev <= 90.0, "unexpected Taipei noon elev: {elev}");
+    assert!(
+        elev > 80.0 && elev <= 90.0,
+        "unexpected Taipei noon elev: {elev}"
+    );
 }
 
 #[test]
@@ -530,7 +552,7 @@ fn ac7_gpu_sky_bake_noon_blue_and_low_sun_reddening() {
     assert_eq!(noon_bake["result"]["engine"], "gpu");
     let (nw, nh, noon_px) = read_exr_float_rgb(&noon_exr);
     assert_eq!((nw, nh), (256, 128));
-    let zenith_noon = noon_px[0 * nw + nw / 2];
+    let zenith_noon = noon_px[nw / 2];
     assert!(
         zenith_noon[2] > zenith_noon[0],
         "expected noon zenith B > R, got RGB={zenith_noon:?}"
@@ -588,4 +610,39 @@ fn ac7_gpu_sky_bake_noon_blue_and_low_sun_reddening() {
         low_rb > noon_rb,
         "expected low-sun horizon R/B ({low_rb}, RGB={low_horizon:?}) > noon horizon R/B ({noon_rb}, RGB={noon_horizon:?})"
     );
+}
+
+#[test]
+fn weather_wetness_flows_into_evaluated_scene_and_surface() {
+    use formora::operations::registry;
+    use formora::runtime::surface::{Finish, Surface};
+    use formora::scene::Scene;
+    use formora::sky::{SkyData, WeatherPreset};
+
+    let reg = registry().unwrap();
+    let mut scene = Scene::default();
+    let sky = SkyData {
+        weather: formora::sky::WeatherState {
+            preset: WeatherPreset::Rain,
+            from: WeatherPreset::Rain.values(),
+            to: WeatherPreset::Rain.values(),
+            transition_s: 0.0,
+            active: true,
+        },
+        ..Default::default()
+    };
+    scene.sky = Some(sky);
+
+    let evaluated = reg.evaluate(&scene).unwrap();
+    assert_eq!(evaluated.wetness, 1.0);
+    let dry = Surface {
+        color: [0.6, 0.6, 0.6],
+        roughness: 0.8,
+        metallic: 0.0,
+    };
+    let wet = dry
+        .weathered(Finish::Asphalt, evaluated.wetness as f32)
+        .unwrap();
+    assert!(wet.color[0] < dry.color[0]);
+    assert!(wet.roughness < dry.roughness);
 }

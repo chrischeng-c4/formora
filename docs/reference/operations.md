@@ -166,6 +166,11 @@
 | [`shapekey.query`](#shapekeyquery) | query | List shape keys on a mesh or query blended vertex positions at an optional action/time |
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
+| [`sky.bake`](#skybake) | external | Bake the scene sky to an equirectangular HDR OpenEXR (.exr) environment map |
+| [`sky.sample`](#skysample) | query | Sample solar position, atmosphere/fog/cloud transmittance, radiance, and weather |
+| [`sky.set`](#skyset) | edit | Configure physical atmosphere, cloud layer, and fog parameters |
+| [`sky.time`](#skytime) | edit | Set observer latitude, longitude, and UTC timestamp for solar position |
+| [`sky.weather`](#skyweather) | edit | Apply a weather preset with optional linear transition duration in seconds |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
 | [`terrain.create`](#terraincreate) | edit | Create a tiled heightfield terrain from fBm noise or a grayscale PNG |
 | [`terrain.erode`](#terrainerode) | edit | Run deterministic closed-boundary thermal or hydraulic erosion into a layer |
@@ -4395,6 +4400,142 @@ formora ops run shapekey.create --project room.formora --input '{"key":"smile","
 formora ops run shapekey.set --project room.formora --input '{"key":"smile","mesh":"body","value":0.5}'
 ```
 
+### sky.bake
+
+Bake the scene sky to an equirectangular HDR OpenEXR (.exr) environment map.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_s` | number | `0.0` | Elapsed seconds into weather transition and cloud wind motion (default `0`). |
+| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Baking backend: `auto`, `gpu`, or `cpu` (default `auto`). |
+| `height` | integer | - | Optional equirectangular height in pixels (defaults to `width / 2`, `8..=4096`). |
+| `output` | string | required | Output OpenEXR path (must end in `.exr` and lie outside the project folder). |
+| `overwrite` | boolean | `false` | Overwrite an existing file at `output` (default `false`). |
+| `width` | integer | `1024` | Equirectangular width in pixels (even integer `16..=8192`, default `1024`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `engine` | string |  |
+| `gpu_adapter` | string |  |
+| `height` | integer |  |
+| `output` | string |  |
+| `solar_azimuth_degrees` | number |  |
+| `solar_elevation_degrees` | number |  |
+| `width` | integer |  |
+
+```sh
+formora ops run sky.bake --project room.formora --input '{"engine":"cpu","output":"sky.exr","width":64}'
+```
+
+### sky.sample
+
+Sample solar position, atmosphere/fog/cloud transmittance, radiance, and weather.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_s` | number | `0.0` | Elapsed seconds into weather transition and cloud wind motion (default `0`). |
+| `direction` | list of 3 numbers | `[0.0,0.0,1.0]` | Query direction `[x, y, z]` in right-handed Z-up frame (default `[0, 0, 1]`). |
+| `distance_m` | number | `0.0` | Segment distance in meters for fog transmittance (default `0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `atmosphere_transmittance` | list of 3 numbers | Linear RGB atmosphere transmittance toward `direction`. |
+| `cloud_transmittance` | number | Scalar cloud transmittance toward `direction` at `at_s`. |
+| `fog_transmittance` | number | Scalar fog transmittance along `distance_m` toward `direction`. |
+| `preset` | "clear" or "overcast" or "rain" or "fog" | Active weather preset name. |
+| `radiance` | list of 3 numbers | Combined sky linear RGB radiance toward `direction`. |
+| `solar` | object |  |
+| `weather` | object | Interpolated weather values at `at_s`. |
+
+```sh
+formora ops run sky.sample --project room.formora --input '{"at_s":30.0,"direction":[0.0,0.0,1.0]}'
+```
+
+### sky.set
+
+Configure physical atmosphere, cloud layer, and fog parameters.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cloud_altitude_m` | number | - | Cloud base altitude above sea level in meters (`> 0`). |
+| `cloud_coverage` | number | - | Cloud coverage fraction in `[0, 1]`. |
+| `cloud_density` | number | - | Cloud extinction density multiplier (`>= 0`). |
+| `cloud_seed` | integer | - | Deterministic cloud noise seed. |
+| `cloud_thickness_m` | number | - | Cloud layer thickness in meters (`> 0`). |
+| `cloud_wind_degrees` | number | - | Wind direction azimuth in degrees clockwise from North (`+Y`). |
+| `cloud_wind_speed_mps` | number | - | Wind speed in meters per second (`>= 0`). |
+| `fog_base_altitude_m` | number | - | Reference base altitude for height fog in meters. |
+| `fog_color` | list of 3 numbers | - | Linear RGB fog scattering color (each `>= 0`). |
+| `fog_density` | number | - | Fog extinction density in `/m` (`>= 0`). |
+| `fog_height_falloff` | number | - | Exponential fog height falloff in `/m` (`>= 0`; `0` is uniform fog). |
+| `mie` | number | - | Mie scattering coefficient at sea level in `/m` (`>= 0`). |
+| `mie_absorption` | number | - | Mie absorption coefficient at sea level in `/m` (`>= 0`). |
+| `mie_g` | number | - | Henyey-Greenstein Mie phase anisotropy in `(-1, 1)`. |
+| `mie_scale_height_m` | number | - | Mie exponential scale height in meters (`> 0`). |
+| `ozone` | list of 3 numbers | - | Ozone absorption coefficients in `/m` (linear RGB, each `>= 0`). |
+| `rayleigh` | list of 3 numbers | - | Rayleigh scattering coefficients at sea level in `/m` (linear RGB, each `>= 0`). |
+| `rayleigh_scale_height_m` | number | - | Rayleigh exponential scale height in meters (`> 0`). |
+| `sun_intensity` | number | - | Linear sun irradiance multiplier (`>= 0`). |
+| `turbidity` | number | - | Mie density turbidity multiplier (`>= 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `sky` | object |  |
+| `solar` | object |  |
+
+```sh
+formora ops run sky.set --project room.formora --input '{"cloud_coverage":0.4,"fog_density":0.002}'
+```
+
+### sky.time
+
+Set observer latitude, longitude, and UTC timestamp for solar position.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `latitude_degrees` | number | required | Observer latitude in degrees (`-90..=90`, North positive). |
+| `longitude_degrees` | number | required | Observer longitude in degrees (`-180..=180`, East positive). |
+| `utc` | string | required | ISO-8601 UTC timestamp `YYYY-MM-DDTHH:MM:SSZ` (year `1900..=2100`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `sky` | object |  |
+| `solar` | object |  |
+
+```sh
+formora ops run sky.time --project room.formora --input '{"latitude_degrees":25.03,"longitude_degrees":121.56,"utc":"2026-06-21T04:00:00Z"}'
+```
+
+### sky.weather
+
+Apply a weather preset with optional linear transition duration in seconds.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `preset` | "clear" or "overcast" or "rain" or "fog" | required | Weather preset: `clear`, `overcast`, `rain`, or `fog`. |
+| `transition_s` | number | `0.0` | Linear transition duration in seconds (`>= 0`, default `0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `from` | object |  |
+| `preset` | "clear" or "overcast" or "rain" or "fog" |  |
+| `to` | object |  |
+| `transition_s` | number |  |
+
+```sh
+formora ops run sky.weather --project room.formora --input '{"preset":"rain","transition_s":60.0}'
+```
+
 ### state_machine.set
 
 Create or replace a JSON state machine document and optionally bind it to an entity.
@@ -5026,6 +5167,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `shapekey.value_out_of_range` | A shape key value is outside its permitted range. |
 | `shapekey.vertex_count_mismatch` | The target mesh topology or vertex count does not match the basis mesh. |
 | `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
+| `sky.invalid_parameter` | A sky, time, atmosphere, cloud, fog, weather, or bake parameter is invalid. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
 | `terrain.exists` | A terrain with this ID already exists. |

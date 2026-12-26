@@ -33,10 +33,10 @@ A test keeps this table equal to the data.
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
-| 0.7 Worlds and scene generation | 3 | 4 | 15 | 22 | 4 |
+| 0.7 Worlds and scene generation | 8 | 3 | 11 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 79 | 20 | 136 | 235 | 42 |
+| All | 84 | 19 | 132 | 235 | 42 |
 
 ## What works today
 
@@ -77,7 +77,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   follow and first-person cameras with obstacle clipping (`camera.follow`), character collision, hinged doors,
   triggers, and sight queries (`game.collision-trigger`), and melee arc detection (`game.melee`). From Rust only:
   path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
-- **Worlds.** The crate `formora-world` and the five terrain operations create tiled heightfields from deterministic world-coordinate fBm noise or grayscale PNGs, sample height/normal/slope/weights (`terrain.heightfield`), sculpt additive height layers and paint normalized material weights (`terrain.layers`), and run closed-boundary thermal and hydraulic erosion (`terrain.erosion`). From Rust only: triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness and weathering functions (`sky.weather`).
+- **Worlds.** The crate `formora-world` and the five terrain operations create tiled heightfields from deterministic world-coordinate fBm noise or grayscale PNGs, sample height/normal/slope/weights (`terrain.heightfield`), sculpt additive height layers and paint normalized material weights (`terrain.layers`), and run closed-boundary thermal and hydraulic erosion (`terrain.erosion`). The five sky operations provide NOAA/Meeus solar positioning (`sky.time-of-day`), single-scattering Rayleigh/Mie/ozone atmosphere with WGSL/CPU equirectangular HDR OpenEXR baking (`sky.atmosphere`), single-altitude 3D fBm clouds (`sky.clouds`), uniform/exponential height fog (`sky.fog`), and weather presets with linear transitions and `EvaluatedScene` wetness (`sky.weather`). From Rust only: triangle frustum culling (`stream.culling`) and f64 transforms (`world.large-coordinates`).
 - **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
   of a scene (`io.usd`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
   and GLB files (`view.viewport`).
@@ -125,8 +125,7 @@ game UI (`ui.declarative`) or networking (`net.authority-replication`, `net.pred
 ### 0.7 Worlds and scene generation
 
 No scattering (`pcg.graph`, `pcg.scatter`,
-`pcg.instancing`), streaming (`stream.partition`, `stream.hlod`), sky (`sky.atmosphere`, `sky.time-of-day`,
-`sky.clouds`, `sky.fog`) or water, roads and buildings (`water.body`, `world.road`, `world.building`).
+`pcg.instancing`), streaming (`stream.partition`, `stream.hlod`), or water, roads and buildings (`water.body`, `world.road`, `world.building`).
 
 ### 0.8 Image and video production
 

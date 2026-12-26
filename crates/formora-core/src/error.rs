@@ -233,6 +233,7 @@ codes! {
     ShapekeyValueOutOfRange "shapekey.value_out_of_range" "A shape key value is outside its permitted range.",
     ShapekeyVertexCountMismatch "shapekey.vertex_count_mismatch" "The target mesh topology or vertex count does not match the basis mesh.",
     ShapekeyVertexOutOfRange "shapekey.vertex_out_of_range" "A vertex index is outside the basis mesh.",
+    SkyInvalidParameter "sky.invalid_parameter" "A sky, time, atmosphere, cloud, fog, weather, or bake parameter is invalid.",
     StateMachineInvalidCondition "state_machine.invalid_condition" "A state machine transition condition is invalid.",
     StateMachineUnknownState "state_machine.unknown_state" "A state machine references a state that does not exist.",
     TerrainExists "terrain.exists" "A terrain with this ID already exists.",

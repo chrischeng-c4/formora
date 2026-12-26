@@ -408,6 +408,9 @@ pub struct Scene {
     /// Optional HDRI or solid-color environment lighting settings. Omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<crate::lighting::EnvironmentDef>,
+    /// Optional physical sky, atmosphere, cloud, fog, time, and weather settings. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<crate::sky::SkyData>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -497,6 +500,7 @@ impl Default for Scene {
             material_graphs: BTreeMap::new(),
             lights: BTreeMap::new(),
             environment: None,
+            sky: None,
         }
     }
 }
@@ -824,6 +828,7 @@ impl Scene {
         crate::terrain::validate(self)?;
         crate::material_graph::validate_scene(self)?;
         crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
+        crate::sky::validate(self)?;
         crate::anim::validate(self)
     }
 
