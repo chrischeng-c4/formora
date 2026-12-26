@@ -767,3 +767,132 @@ fn character_simulate(
         events,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Body, BodyKind, Collider, Shape, WorldDesc};
+
+    fn floor_world(extra: Vec<Body>) -> World {
+        let mut bodies = vec![{
+            let mut b = Body::new("floor", BodyKind::Static);
+            b.position = [0.0, 0.0, -0.5];
+            b.colliders = vec![Collider::new(Shape::Box {
+                half_extents: [10.0, 10.0, 0.5],
+            })];
+            b
+        }];
+        bodies.extend(extra);
+        World::new(&WorldDesc {
+            bodies,
+            ..Default::default()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn unit_character_input_validation_and_ledge_drop() {
+        let world = floor_world(Vec::new());
+        let cfg = CharacterConfig::default();
+
+        // Non-finite move direction and start_position.
+        let bad_move = vec![CharacterInputEvent {
+            frame: 0,
+            move_dir: Some([1e12, 0.0]),
+            speed: Some(1.0),
+            jump_speed: 0.0,
+        }];
+        assert_eq!(
+            simulate_character(&world, &cfg, [0.0, 0.0, 0.0], 1, 60.0, &bad_move, "hero")
+                .unwrap_err()
+                .code,
+            Code::CharacterInvalidInput
+        );
+        assert_eq!(
+            simulate_character(&world, &cfg, [1e12, 0.0, 0.0], 1, 60.0, &[], "hero")
+                .unwrap_err()
+                .code,
+            Code::CharacterInvalidInput
+        );
+        assert_eq!(
+            simulate_character(&world, &cfg, [0.0, 0.0, 0.0], 200_000, 60.0, &[], "hero")
+                .unwrap_err()
+                .code,
+            Code::PhysicsLimitExceeded
+        );
+        assert_eq!(
+            simulate_character(&world, &cfg, [0.0, 0.0, 0.0], 1, 0.5, &[], "hero")
+                .unwrap_err()
+                .code,
+            Code::CharacterInvalidInput
+        );
+
+        // Start off the edge of the floor -> grounded becomes false.
+        let (frames, _) =
+            simulate_character(&world, &cfg, [12.0, 0.0, 1.0], 5, 60.0, &[], "hero").unwrap();
+        assert!(!frames.last().unwrap().grounded);
+    }
+
+    #[test]
+    fn unit_character_steep_slope_landing_and_blocked_auto_step() {
+        let angle = 60.0 * PI / 180.0;
+        let rot = [0.0, libm::sin(-angle * 0.5), 0.0, libm::cos(-angle * 0.5)];
+        let mut ramp = Body::new("steep_ramp", BodyKind::Static);
+        ramp.position = [0.0, 0.0, 0.0];
+        ramp.rotation = rot;
+        ramp.colliders = vec![Collider::new(Shape::Box {
+            half_extents: [3.0, 3.0, 0.25],
+        })];
+        let world = World::new(&WorldDesc {
+            bodies: vec![ramp],
+            ..Default::default()
+        })
+        .unwrap();
+        let cfg = CharacterConfig::default();
+
+        // Drop character onto the 60° ramp from above -> slides downward with grounded == false.
+        let (frames, events) =
+            simulate_character(&world, &cfg, [0.0, 0.0, 2.0], 45, 60.0, &[], "hero").unwrap();
+        assert!(!events.is_empty());
+        assert!(!frames.last().unwrap().grounded);
+
+        // Try auto-step directly with zero forward_delta and with tall obstacle.
+        let shape = capsule_shape(&cfg, 0.0);
+        let filter = Filter::default();
+        let cos_max = libm::cos(cfg.max_slope_degrees * PI / 180.0);
+        assert!(
+            try_auto_step(
+                &world,
+                &shape,
+                &cfg,
+                &filter,
+                DVec3::ZERO,
+                DVec3::ZERO,
+                cos_max
+            )
+            .unwrap()
+            .is_none()
+        );
+
+        // Low ceiling blocks stepping up (top of capsule at z=1.801 touches ceiling bottom at 1.801).
+        let mut ceil = Body::new("low_ceil", BodyKind::Static);
+        ceil.position = [0.0, 0.0, 1.8015 + 0.5];
+        ceil.colliders = vec![Collider::new(Shape::Box {
+            half_extents: [2.0, 2.0, 0.5],
+        })];
+        let ceil_world = floor_world(vec![ceil]);
+        assert!(
+            try_auto_step(
+                &ceil_world,
+                &shape,
+                &cfg,
+                &filter,
+                DVec3::new(0.0, 0.0, SKIN_WIDTH),
+                DVec3::new(0.2, 0.0, 0.0),
+                cos_max
+            )
+            .unwrap()
+            .is_none()
+        );
+    }
+}
