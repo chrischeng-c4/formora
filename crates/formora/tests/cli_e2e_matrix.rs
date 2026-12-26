@@ -1342,7 +1342,7 @@ fn matrix_character_ragdoll_cli_lifecycle() {
     assert_eq!(json_out(&out)["error"]["code"], "character.invalid_capsule");
 
     // Ragdoll lifecycle
-    let out = ws.run_str(&["rig", "create", "--project", p, "--id", "hero_rig"]);
+    let out = ws.run_str(&["rig", "create", "--project", p, "--rig", "hero_rig"]);
     assert_eq!(
         out.status.code(),
         Some(0),
@@ -1356,7 +1356,7 @@ fn matrix_character_ragdoll_cli_lifecycle() {
         "--project",
         p,
         "--input",
-        r#"{"rig":"hero_rig","name":"hips","head":[0,0,1.0],"tail":[0,0,1.2]}"#,
+        r#"{"rig":"hero_rig","bone":"hips","head":[0,0,1.0],"tail":[0,0,1.2]}"#,
     ]);
     assert_eq!(
         out.status.code(),
@@ -1371,7 +1371,7 @@ fn matrix_character_ragdoll_cli_lifecycle() {
         "--project",
         p,
         "--input",
-        r#"{"rig":"hero_rig","name":"chest","parent":"hips","head":[0,0,1.2],"tail":[0,0,1.6]}"#,
+        r#"{"rig":"hero_rig","bone":"chest","parent":"hips","head":[0,0,1.2],"tail":[0,0,1.6]}"#,
     ]);
     assert_eq!(
         out.status.code(),

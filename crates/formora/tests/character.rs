@@ -159,7 +159,7 @@ fn add_hero_entity(ws: &Workspace, p: &str, pos: [f64; 3]) {
 
 /// Builds a 15-bone humanoid skeleton standing with feet at `z = base_z`.
 fn build_humanoid_15(ws: &Workspace, p: &str, rig_id: &str, base_z: f64) {
-    ws.ok("rig.create", p, &json!({"id": rig_id}));
+    ws.ok("rig.create", p, &json!({"rig": rig_id}));
     let bones: &[(&str, Option<&str>, [f64; 3], [f64; 3])] = &[
         ("hips", None, [0.0, 0.0, 0.90], [0.0, 0.0, 1.05]),
         ("spine", Some("hips"), [0.0, 0.0, 1.05], [0.0, 0.0, 1.25]),
@@ -231,7 +231,7 @@ fn build_humanoid_15(ws: &Workspace, p: &str, rig_id: &str, base_z: f64) {
     for (name, parent, head, tail) in bones {
         let mut payload = json!({
             "rig": rig_id,
-            "name": name,
+            "bone": name,
             "head": [head[0], head[1], head[2] + base_z],
             "tail": [tail[0], tail[1], tail[2] + base_z],
         });
@@ -872,16 +872,16 @@ fn ac7_validation_errors_and_short_bone_warning() {
     );
 
     // short bone (< 0.02 m) merges into parent with warning
-    ws.ok("rig.create", &p, &json!({"id": "short_rig"}));
+    ws.ok("rig.create", &p, &json!({"rig": "short_rig"}));
     ws.ok(
         "rig.bone_set",
         &p,
-        &json!({"rig": "short_rig", "name": "hips", "head": [0.0, 0.0, 1.0], "tail": [0.0, 0.0, 1.2]}),
+        &json!({"rig": "short_rig", "bone": "hips", "head": [0.0, 0.0, 1.0], "tail": [0.0, 0.0, 1.2]}),
     );
     ws.ok(
         "rig.bone_set",
         &p,
-        &json!({"rig": "short_rig", "name": "tiny", "parent": "hips", "head": [0.0, 0.0, 1.2], "tail": [0.0, 0.0, 1.21]}),
+        &json!({"rig": "short_rig", "bone": "tiny", "parent": "hips", "head": [0.0, 0.0, 1.2], "tail": [0.0, 0.0, 1.21]}),
     );
     let created = ws.ok(
         "ragdoll.create",
@@ -898,5 +898,301 @@ fn ac7_validation_errors_and_short_bone_warning() {
             .iter()
             .any(|w| w["code"] == "ragdoll.short_bone_merged"),
         "expected ragdoll.short_bone_merged warning, got {warnings:?}"
+    );
+}
+
+#[test]
+fn character_and_ragdoll_edge_cases_rename_delete_and_validation() {
+    let ws = Workspace::new();
+    let p = ws.init();
+    add_static_box(
+        &ws,
+        &p,
+        "floor",
+        [0.0, 0.0, -0.5],
+        [0.0, 0.0, 0.0, 1.0],
+        [20.0, 20.0, 0.5],
+    );
+    // Low ceiling above hero to exercise ceiling hit in jump and auto-step.
+    add_static_box(
+        &ws,
+        &p,
+        "ceiling",
+        [0.0, 0.0, 2.5],
+        [0.0, 0.0, 0.0, 1.0],
+        [5.0, 5.0, 0.2],
+    );
+    add_hero_entity(&ws, &p, [0.0, 0.0, 0.0]);
+
+    // Invalid capsule parameter variants (radius, slope, step_height).
+    assert_eq!(
+        ws.err_code(
+            "character.set",
+            &p,
+            &json!({"entity": "hero", "radius": 0.0, "height": 1.8})
+        ),
+        "character.invalid_capsule"
+    );
+    assert_eq!(
+        ws.err_code(
+            "character.set",
+            &p,
+            &json!({"entity": "hero", "radius": 0.35, "height": 1.8, "max_slope_degrees": 95.0})
+        ),
+        "character.invalid_capsule"
+    );
+    assert_eq!(
+        ws.err_code(
+            "character.set",
+            &p,
+            &json!({"entity": "hero", "radius": 0.35, "height": 1.8, "step_height": -0.1})
+        ),
+        "character.invalid_capsule"
+    );
+    assert_eq!(
+        ws.err_code(
+            "character.set",
+            &p,
+            &json!({"entity": "hero", "radius": 0.35, "height": 1.8, "gravity": [0.0, 0.0, 1e12]})
+        ),
+        "character.invalid_capsule"
+    );
+
+    // Character simulate edge cases: missing controller, negative speed, jump hits ceiling, diagonal move normalized, custom start_position.
+    assert_eq!(
+        ws.err_code(
+            "character.simulate",
+            &p,
+            &json!({"entity": "floor", "frames": 5})
+        ),
+        "physics.entity_not_found"
+    );
+    assert_eq!(
+        ws.err_code(
+            "character.simulate",
+            &p,
+            &json!({
+                "entity": "hero",
+                "frames": 5,
+                "inputs": [{"frame": 0, "move": [1.0, 0.0], "speed": -1.0}]
+            })
+        ),
+        "character.invalid_input"
+    );
+    assert_eq!(
+        ws.err_code(
+            "character.simulate",
+            &p,
+            &json!({
+                "entity": "hero",
+                "frames": 5,
+                "inputs": [{"frame": 0, "move": [1.0, 0.0], "speed": 1.0, "jump_speed": -2.0}]
+            })
+        ),
+        "character.invalid_input"
+    );
+    assert_eq!(
+        ws.err_code(
+            "character.simulate",
+            &p,
+            &json!({"entity": "hero", "frames": 200_000})
+        ),
+        "physics.limit_exceeded"
+    );
+    assert_eq!(
+        ws.err_code(
+            "character.simulate",
+            &p,
+            &json!({"entity": "hero", "frames": 5, "fps": 0.5})
+        ),
+        "character.invalid_input"
+    );
+    assert_eq!(
+        ws.err_code(
+            "character.simulate",
+            &p,
+            &json!({"entity": "hero", "frames": 5, "start_position": [0.0, 0.0, -0.5]})
+        ),
+        "character.start_blocked"
+    );
+    let ceil_jump = ws.ok(
+        "character.simulate",
+        &p,
+        &json!({
+            "entity": "hero",
+            "frames": 45,
+            "inputs": [{"frame": 0, "move": [1.0, 1.0], "speed": 2.0, "jump_speed": 8.0}]
+        }),
+    );
+    let max_z = ceil_jump["result"]["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| parse_vec3(&f["position"])[2])
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!(
+        max_z + 1.8 <= 2.31,
+        "ceiling should clamp jump height, max_z={max_z}"
+    );
+
+    // Rename moves character config; delete removes it cleanly; remove flag removes config.
+    ws.ok(
+        "scene.rename",
+        &p,
+        &json!({"of": "entities", "id": "hero", "new_id": "player"}),
+    );
+    let doc: Value =
+        serde_json::from_slice(&fs::read(PathBuf::from(&p).join("project.json")).unwrap()).unwrap();
+    assert!(doc["characters"].get("player").is_some());
+    assert!(doc["characters"].get("hero").is_none());
+    ws.ok(
+        "character.set",
+        &p,
+        &json!({"entity": "player", "remove": true}),
+    );
+    let doc: Value =
+        serde_json::from_slice(&fs::read(PathBuf::from(&p).join("project.json")).unwrap()).unwrap();
+    assert!(doc.get("characters").is_none());
+    ws.ok(
+        "character.set",
+        &p,
+        &json!({"entity": "player", "radius": 0.35, "height": 1.8}),
+    );
+    ws.ok("scene.delete", &p, &json!({"id": "player"}));
+    let doc: Value =
+        serde_json::from_slice(&fs::read(PathBuf::from(&p).join("project.json")).unwrap()).unwrap();
+    assert!(doc.get("characters").is_none());
+
+    // Ragdoll validation errors: invalid mass, empty rig, missing bone, bad overrides, missing ragdoll, bad impulse/frames/fps/substeps/gravity.
+    ws.ok("rig.create", &p, &json!({"rig": "empty_rig"}));
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.create",
+            &p,
+            &json!({"rig": "empty_rig", "total_mass": 0.0})
+        ),
+        "ragdoll.invalid_value"
+    );
+    assert_eq!(
+        ws.err_code("ragdoll.create", &p, &json!({"rig": "empty_rig"})),
+        "ragdoll.invalid_value"
+    );
+    // Single short root bone is kept with warning.
+    ws.ok("rig.create", &p, &json!({"rig": "tiny_root"}));
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "tiny_root", "bone": "nub", "head": [0.0, 0.0, 1.0], "tail": [0.0, 0.0, 1.01]}),
+    );
+    let tiny = ws.ok(
+        "ragdoll.create",
+        &p,
+        &json!({"rig": "tiny_root", "total_mass": 5.0}),
+    );
+    assert_eq!(tiny["result"]["bones"].as_object().unwrap().len(), 1);
+    assert!(
+        tiny["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["code"] == "ragdoll.short_bone_merged")
+    );
+    // Configure overrides and errors.
+    ws.ok(
+        "ragdoll.configure",
+        &p,
+        &json!({
+            "ragdoll": "tiny_root",
+            "bone": "nub",
+            "radius": 0.05,
+            "length": 0.25,
+            "mass": 6.0,
+            "swing_degrees": 90.0,
+            "twist_degrees": 60.0
+        }),
+    );
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.configure",
+            &p,
+            &json!({"ragdoll": "missing", "bone": "nub"})
+        ),
+        "ragdoll.not_found"
+    );
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.configure",
+            &p,
+            &json!({"ragdoll": "tiny_root", "bone": "missing"})
+        ),
+        "rig.bone_not_found"
+    );
+    for bad in [
+        json!({"ragdoll": "tiny_root", "bone": "nub", "radius": -1.0}),
+        json!({"ragdoll": "tiny_root", "bone": "nub", "length": 0.0}),
+        json!({"ragdoll": "tiny_root", "bone": "nub", "mass": 0.0}),
+        json!({"ragdoll": "tiny_root", "bone": "nub", "swing_degrees": 181.0}),
+        json!({"ragdoll": "tiny_root", "bone": "nub", "twist_degrees": -5.0}),
+    ] {
+        assert_eq!(
+            ws.err_code("ragdoll.configure", &p, &bad),
+            "ragdoll.invalid_value"
+        );
+    }
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.simulate",
+            &p,
+            &json!({"ragdoll": "missing", "frames": 1})
+        ),
+        "ragdoll.not_found"
+    );
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.simulate",
+            &p,
+            &json!({"ragdoll": "tiny_root", "frames": 200_000})
+        ),
+        "physics.limit_exceeded"
+    );
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.simulate",
+            &p,
+            &json!({"ragdoll": "tiny_root", "frames": 5, "fps": 0.0})
+        ),
+        "ragdoll.invalid_value"
+    );
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.simulate",
+            &p,
+            &json!({"ragdoll": "tiny_root", "frames": 5, "substeps": 0})
+        ),
+        "ragdoll.invalid_value"
+    );
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.simulate",
+            &p,
+            &json!({"ragdoll": "tiny_root", "frames": 5, "gravity": [0.0, 0.0, 1e12]})
+        ),
+        "ragdoll.invalid_value"
+    );
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.simulate",
+            &p,
+            &json!({"ragdoll": "tiny_root", "frames": 5, "impulses": [{"bone": "nope", "impulse": [1.0, 0.0, 0.0]}]})
+        ),
+        "rig.bone_not_found"
+    );
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.simulate",
+            &p,
+            &json!({"ragdoll": "tiny_root", "frames": 5, "impulses": [{"bone": "nub", "impulse": [1e12, 0.0, 0.0]}]})
+        ),
+        "ragdoll.invalid_value"
     );
 }

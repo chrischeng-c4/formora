@@ -372,6 +372,16 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.skin_bindings =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "characters" => {
+                            mark!(26, "characters");
+                            scene.characters =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "ragdolls" => {
+                            mark!(27, "ragdolls");
+                            scene.ragdolls =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -562,6 +572,7 @@ fn is_omittable_map(field: &str) -> bool {
     matches!(
         field,
         "actions"
+            | "characters"
             | "collections"
             | "drivers"
             | "game"
@@ -572,6 +583,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "physics_colliders"
             | "physics_fields"
             | "physics_joints"
+            | "ragdolls"
             | "rigs"
             | "shape_keys"
             | "skin_bindings"
@@ -1173,7 +1185,9 @@ mod tests {
             "object_context": {"y": 2},
             "render_settings": {"quality": "high", "exposure": 0.5, "ssao": true, "shadows": false},
             "actions": {},
-            "drivers": {}
+            "characters": {},
+            "drivers": {},
+            "ragdolls": {}
         });
         let bytes = to_bytes(&full).unwrap();
         let scene = from_bytes(&bytes, &folder_arc()).unwrap();

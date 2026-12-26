@@ -2623,34 +2623,50 @@
    "version": "0.5",
    "title": "Character controller: walk, slopes, steps, jump",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Mover",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/mover-in-unreal-engine?application_version=5.8"
    },
-   "today": "slide and path in crates/formora/src/runtime/planar.rs.",
-   "gap": "Only a disc that slides on a plane. No gravity, steps or jump.",
+   "today": "character.set and character.simulate in formora-physics provide a deterministic kinematic capsule sweep-and-slide controller supporting walkable slopes, steep slope blocking/sliding, auto-stepping, and exact jump parabola kinematics.",
+   "gap": null,
    "issue": 167,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "character.set",
+    "character.simulate"
+   ],
+   "tests": [
+    "crates/formora/tests/character.rs::ac1_flat_ground_walk_displacement",
+    "crates/formora/tests/character.rs::ac2_slopes_climb_30_and_block_60",
+    "crates/formora/tests/character.rs::ac3_auto_step_and_step_block",
+    "crates/formora/tests/character.rs::ac4_jump_analytical_apex",
+    "crates/formora/tests/character.rs::ac7_validation_errors_and_short_bone_warning"
+   ]
   },
   {
    "id": "character.ragdoll",
    "version": "0.5",
    "title": "Physics asset and ragdoll from a skeleton",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Physics Asset Editor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/physics-asset-editor-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime/motion.rs has Rig skin matrices and no physics.",
-   "gap": "No bone rigid bodies, angle limits or pose write-back.",
+   "today": "ragdoll.create, ragdoll.configure, and ragdoll.simulate in formora-game generate capsule bodies and swing/twist angle-limited joints from Scene::rigs and simulate deterministically via formora-physics.",
+   "gap": null,
    "issue": 167,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ragdoll.create",
+    "ragdoll.configure",
+    "ragdoll.simulate"
+   ],
+   "tests": [
+    "crates/formora/tests/character.rs::ac5_and_ac6_ragdoll_15_bone_humanoid_stability_and_settling",
+    "crates/formora/tests/character.rs::ac7_validation_errors_and_short_bone_warning"
+   ]
   },
   {
    "id": "cloth.simulation",
