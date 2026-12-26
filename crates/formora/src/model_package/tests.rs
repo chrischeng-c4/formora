@@ -724,3 +724,58 @@ fn d25_rejects_closure_mismatch_invalid_corner_data_and_scene_state() {
         ErrorCode::UnsupportedSceneState,
     );
 }
+
+#[test]
+fn d25_triangle_sides_in_edges_are_not_classified_as_loose_edges() {
+    let source = json!({
+        "schema_version": 1,
+        "revision": 1,
+        "time_seconds": 0.0,
+        "entities": {
+            "root": {
+                "name": "tri root",
+                "parent": null,
+                "transform": {
+                    "translation": [0.0, 0.0, 0.0],
+                    "rotation": [0.0, 0.0, 0.0, 1.0],
+                    "scale": [1.0, 1.0, 1.0]
+                },
+                "content": {"kind": "mesh", "geometry": {"kind": "asset", "id": "mesh"}, "material": null}
+            }
+        },
+        "mesh_assets": {
+            "mesh": {
+                "vertices": {
+                    "a": [0.0, 0.0, 0.0],
+                    "b": [1.0, 0.0, 0.0],
+                    "c": [0.0, 1.0, 0.0]
+                },
+                "triangles": {
+                    "t0": {
+                        "vertices": ["a", "b", "c"],
+                        "uv_layers": {},
+                        "corner_normals": null,
+                        "corner_colors": [[1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]],
+                        "material_slot": null
+                    }
+                },
+                "edges": {
+                    "e0": ["a", "b"],
+                    "e1": ["b", "c"],
+                    "e2": ["c", "a"]
+                },
+                "material_slots": []
+            }
+        },
+        "materials": {},
+        "doors": {},
+        "active_camera": null,
+        "annotations": []
+    });
+    let package = validate_d25(&source, |m| {
+        m["capabilities"] = json!(["triangle_meshes", "corner_colors"]);
+    })
+    .unwrap();
+    assert_eq!(package.counts.triangles, 1);
+    assert_eq!(package.counts.edges, 3);
+}

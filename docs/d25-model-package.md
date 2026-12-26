@@ -66,7 +66,7 @@ from the scene:
 | --- | --- |
 | `triangle_meshes` | Any mesh asset has at least one triangle |
 | `polygon_meshes` | Any mesh asset has at least one polygon |
-| `loose_edges` | Any mesh asset has at least one edge not used as a side of a polygon |
+| `loose_edges` | Any mesh asset has at least one edge not used as a side of a triangle or polygon |
 | `hierarchy` | Any entity has a non-null `parent` |
 | `corner_uvs` | Any triangle or polygon has nonempty `uv_layers` |
 | `corner_normals` | Any triangle or polygon has non-null `corner_normals` |
