@@ -1104,7 +1104,7 @@
    "version": "0.2",
    "title": "Stroke sculpting and dynamic topology",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Dyntopo",
     "url": "https://docs.blender.org/manual/en/5.2/sculpt_paint/sculpting/tool_settings/dyntopo.html"
@@ -1113,28 +1113,50 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No strokes described as data.",
+   "today": "Data-driven sculpt strokes (`draw`, `clay`, `inflate`, `grab`, `smooth`, `flatten`, `pinch`, `crease`) with fixed `(1-(d/r)^2)^2` falloff, symmetry, masking, manifold dyntopo refinement, and watertight Dual Surface Nets voxel remeshing are implemented in `formora-mesh::sculpt`.",
+   "gap": "",
    "issue": 143,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sculpt.stroke",
+    "sculpt.remesh",
+    "sculpt.mask"
+   ],
+   "tests": [
+    "crates/formora/tests/sculpt.rs::draw_falloff_exact_and_outside_radius_bit_identical",
+    "crates/formora/tests/sculpt.rs::x_symmetry_produces_exact_mirror_displacement",
+    "crates/formora/tests/sculpt.rs::smooth_ten_iterations_reduces_noisy_sphere_radius_stddev",
+    "crates/formora/tests/sculpt.rs::dyntopo_detail_bounds_manifold_and_euler",
+    "crates/formora/tests/sculpt.rs::identical_stroke_file_produces_identical_sha256",
+    "crates/formora/tests/sculpt.rs::mask_blocks_movement_and_all_brushes_and_no_effect_warning",
+    "crates/formora/tests/sculpt.rs::voxel_remesh_produces_watertight_manifold_mesh",
+    "crates/formora/tests/sculpt.rs::accept_style_ico_sphere_sculpt_keeps_euler_two",
+    "crates/formora/tests/sculpt.rs::mask_stroke_spacing_dyntopo_quad_and_multires_undo_redo"
+   ]
   },
   {
    "id": "sculpt.multires",
    "version": "0.2",
    "title": "Multiresolution",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Multiresolution Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/multiresolution.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "No layered displacement.",
+   "today": "Catmull-Clark multiresolution subdivision (levels 0..=6) with sparse tangent-space displacement assets (`FORMULT\\0`) persisted on `Scene::multires` is implemented in `formora-core::sculpt` and `formora-mesh::sculpt::multires`.",
+   "gap": "",
    "issue": 143,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sculpt.multires_subdivide",
+    "sculpt.multires_set_level"
+   ],
+   "tests": [
+    "crates/formora/tests/sculpt.rs::multires_preserves_level2_detail_magnitude_after_level0_deformation",
+    "crates/formora/tests/sculpt.rs::limits_and_error_codes_fail_clearly",
+    "crates/formora/tests/sculpt.rs::multires_survives_rename_and_delete_cleans_up",
+    "crates/formora/tests/sculpt.rs::mask_stroke_spacing_dyntopo_quad_and_multires_undo_redo"
+   ]
   },
   {
    "id": "uv.unwrap",

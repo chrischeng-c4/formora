@@ -11,6 +11,7 @@ use crate::operation;
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
+use crate::sculpt::MultiresHierarchy;
 use crate::shapekey::MeshShapeKeys;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};
@@ -382,6 +383,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub constraints: BTreeMap<String, Constraint>,
+    /// Multiresolution subdivision hierarchies keyed by mesh asset ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub multires: BTreeMap<String, MultiresHierarchy>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -467,6 +475,7 @@ impl Default for Scene {
             characters: BTreeMap::new(),
             ragdolls: BTreeMap::new(),
             constraints: BTreeMap::new(),
+            multires: BTreeMap::new(),
         }
     }
 }
@@ -788,6 +797,7 @@ impl Scene {
         crate::game::validate(self)?;
         instances::check(self)?;
         crate::shapekey::validate(self)?;
+        crate::sculpt::validate(self)?;
         crate::image::validate(self)?;
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
@@ -929,6 +939,12 @@ impl Command {
                     }
                 }
                 scene.mesh_assets.insert(id.clone(), handle);
+                if scene.multires.contains_key(id) {
+                    if let Some(u) = undo.as_deref_mut() {
+                        u.record_multires(scene, id);
+                    }
+                    scene.multires.remove(id);
+                }
             }
             Self::SetMeshVertices { id, positions } => {
                 if positions.is_empty() {
@@ -986,11 +1002,15 @@ impl Command {
                     if scene.skin_bindings.contains_key(id) {
                         u.record_skin_binding(scene, id);
                     }
+                    if scene.multires.contains_key(id) {
+                        u.record_multires(scene, id);
+                    }
                 }
                 scene.mesh_assets.remove(id);
                 scene.mesh_selections.remove(id);
                 scene.shape_keys.remove(id);
                 scene.skin_bindings.remove(id);
+                scene.multires.remove(id);
             }
             Self::CreateEntity { id, entity } => {
                 if scene.entities.contains_key(id) {

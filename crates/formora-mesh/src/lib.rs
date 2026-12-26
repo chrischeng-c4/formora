@@ -10,6 +10,7 @@ pub mod operations;
 pub mod paint;
 pub mod primitives;
 pub mod queries;
+pub mod sculpt;
 pub mod selection;
 pub mod surfaces;
 mod tessellation;

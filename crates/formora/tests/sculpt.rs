@@ -317,7 +317,9 @@ fn smooth_ten_iterations_reduces_noisy_sphere_radius_stddev() {
     for (i, (id, p)) in id_order.iter().enumerate() {
         idx_map.insert((*id).clone(), i as u32);
         // deterministic hash-like sign
-        let hash = (i as u64).wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let hash = (i as u64)
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let noise = ((hash >> 50) as f64 / 16384.0) * 0.2 - 0.1; // [-0.1, 0.1]
         let r = len(**p);
         let scale = (r + noise) / r;
@@ -405,7 +407,10 @@ fn dyntopo_detail_bounds_manifold_and_euler() {
     );
     let (vcode, vres) = ws.run("mesh.validate", &project, &json!({"mesh": "organic"}));
     assert_eq!(vcode, 0, "mesh.validate failed: {vres}");
-    assert_eq!(vres["result"]["passed"], true, "validation findings: {vres}");
+    assert_eq!(
+        vres["result"]["passed"], true,
+        "validation findings: {vres}"
+    );
     assert_eq!(vres["result"]["stats"]["euler_characteristic"], 2);
     let non_manifold = vres["result"]["findings"]
         .as_array()
@@ -430,7 +435,10 @@ fn dyntopo_detail_bounds_manifold_and_euler() {
             interior_edges += 1;
         }
     }
-    assert!(interior_edges >= 10, "expected refined edges inside brush, got {interior_edges}");
+    assert!(
+        interior_edges >= 10,
+        "expected refined edges inside brush, got {interior_edges}"
+    );
 }
 
 #[test]
@@ -443,10 +451,18 @@ fn multires_preserves_level2_detail_magnitude_after_level0_deformation() {
         &json!({"mesh": "box", "size": [2.0, 2.0, 2.0]}),
     );
     // Subdivide to level 1, then level 2
-    let r1 = ws.ok("sculpt.multires_subdivide", &project, &json!({"mesh": "box"}));
+    let r1 = ws.ok(
+        "sculpt.multires_subdivide",
+        &project,
+        &json!({"mesh": "box"}),
+    );
     assert_eq!(r1["result"]["active_level"], 1);
     assert_eq!(r1["result"]["max_level"], 1);
-    let r2 = ws.ok("sculpt.multires_subdivide", &project, &json!({"mesh": "box"}));
+    let r2 = ws.ok(
+        "sculpt.multires_subdivide",
+        &project,
+        &json!({"mesh": "box"}),
+    );
     assert_eq!(r2["result"]["active_level"], 2);
     assert_eq!(r2["result"]["max_level"], 2);
 
@@ -476,7 +492,10 @@ fn multires_preserves_level2_detail_magnitude_after_level0_deformation() {
             max_disp_id = id.clone();
         }
     }
-    assert!(max_disp_before > 0.05, "expected clear bump displacement: {max_disp_before}");
+    assert!(
+        max_disp_before > 0.05,
+        "expected clear bump displacement: {max_disp_before}"
+    );
 
     // Switch to level 0
     let s0 = ws.ok(
@@ -538,8 +557,16 @@ fn multires_preserves_level2_detail_magnitude_after_level0_deformation() {
         &project,
         &json!({"mesh": "ref_box", "positions": ref_pos, "faces": ref_faces}),
     );
-    ws.ok("sculpt.multires_subdivide", &project, &json!({"mesh": "ref_box"}));
-    ws.ok("sculpt.multires_subdivide", &project, &json!({"mesh": "ref_box"}));
+    ws.ok(
+        "sculpt.multires_subdivide",
+        &project,
+        &json!({"mesh": "ref_box"}),
+    );
+    ws.ok(
+        "sculpt.multires_subdivide",
+        &project,
+        &json!({"mesh": "ref_box"}),
+    );
     let smooth_after = query_vertices(&ws, &project, "ref_box");
 
     // Switch original box back to level 2
@@ -603,7 +630,11 @@ fn identical_stroke_file_produces_identical_sha256() {
             }
         ]
     });
-    fs::write(&stroke_path, serde_json::to_string_pretty(&strokes).unwrap()).unwrap();
+    fs::write(
+        &stroke_path,
+        serde_json::to_string_pretty(&strokes).unwrap(),
+    )
+    .unwrap();
 
     for p in [&p1, &p2] {
         ws.ok(
@@ -679,19 +710,31 @@ fn mask_blocks_movement_and_all_brushes_and_no_effect_warning() {
     for (id, p_before) in &before {
         let p_after = after[id];
         if masks[id] >= 1.0 {
-            assert_eq!(p_after[2].to_bits(), p_before[2].to_bits(), "masked vertex moved");
+            assert_eq!(
+                p_after[2].to_bits(),
+                p_before[2].to_bits(),
+                "masked vertex moved"
+            );
         } else {
             assert!(p_after[2] > 0.0, "unmasked vertex should move");
         }
     }
 
     // Invert and clear masks
-    ws.ok("sculpt.mask", &project, &json!({"mesh": "grid", "mode": "invert"}));
+    ws.ok(
+        "sculpt.mask",
+        &project,
+        &json!({"mesh": "grid", "mode": "invert"}),
+    );
     let inverted = query_vertex_masks(&ws, &project, "grid");
     for (id, m) in &masks {
         assert!((inverted[id] - (1.0 - m)).abs() < 1e-12);
     }
-    ws.ok("sculpt.mask", &project, &json!({"mesh": "grid", "mode": "clear"}));
+    ws.ok(
+        "sculpt.mask",
+        &project,
+        &json!({"mesh": "grid", "mode": "clear"}),
+    );
     let cleared = query_vertex_masks(&ws, &project, "grid");
     assert!(cleared.values().all(|&m| m.abs() < 1e-12));
 
@@ -809,7 +852,11 @@ fn limits_and_error_codes_fail_clearly() {
 
     // Multires max 6 levels
     for level in 1..=6 {
-        let r = ws.ok("sculpt.multires_subdivide", &project, &json!({"mesh": "box"}));
+        let r = ws.ok(
+            "sculpt.multires_subdivide",
+            &project,
+            &json!({"mesh": "box"}),
+        );
         assert_eq!(r["result"]["max_level"], level);
     }
     ws.err(
@@ -854,7 +901,10 @@ fn accept_style_ico_sphere_sculpt_keeps_euler_two() {
         .iter()
         .filter(|(id, p)| dist(**p, after[*id]) > 0.005)
         .count();
-    assert!(moved >= 100, "expected >=100 vertices moved > 0.005m, got {moved}");
+    assert!(
+        moved >= 100,
+        "expected >=100 vertices moved > 0.005m, got {moved}"
+    );
     let (vcode, vres) = ws.run("mesh.validate", &project, &json!({"mesh": "organic"}));
     assert_eq!(vcode, 0, "{vres}");
     assert_eq!(vres["result"]["stats"]["euler_characteristic"], 2);
@@ -869,7 +919,11 @@ fn multires_survives_rename_and_delete_cleans_up() {
         &project,
         &json!({"mesh": "orig", "size": [1.0, 1.0, 1.0]}),
     );
-    ws.ok("sculpt.multires_subdivide", &project, &json!({"mesh": "orig"}));
+    ws.ok(
+        "sculpt.multires_subdivide",
+        &project,
+        &json!({"mesh": "orig"}),
+    );
     ws.ok(
         "scene.rename",
         &project,
@@ -881,7 +935,9 @@ fn multires_survives_rename_and_delete_cleans_up() {
         &json!({"mesh": "renamed", "level": 0}),
     );
     assert_eq!(res["result"]["active_level"], 0);
-    let moved_ids: BTreeSet<String> = query_vertices(&ws, &project, "renamed").into_keys().collect();
+    let moved_ids: BTreeSet<String> = query_vertices(&ws, &project, "renamed")
+        .into_keys()
+        .collect();
     assert_eq!(moved_ids.len(), 8);
     // Switching back to 1 still works after rename
     let back = ws.ok(
@@ -906,4 +962,109 @@ fn multires_survives_rename_and_delete_cleans_up() {
         &project,
         &json!({"mesh": "renamed", "voxel_size": 0.25}),
     );
+}
+
+#[test]
+fn mask_stroke_spacing_dyntopo_quad_and_multires_undo_redo() {
+    let ws = Workspace::new();
+    let project = ws.init_project("extra.formora");
+    ws.ok(
+        "mesh.primitive_plane",
+        &project,
+        &json!({"mesh": "grid", "size": [2.0, 2.0], "cuts": [4, 4]}),
+    );
+    // Paint mask by stroke with X symmetry
+    let mr = ws.ok(
+        "sculpt.mask",
+        &project,
+        &json!({
+            "mesh": "grid",
+            "mode": "set",
+            "value": 1.0,
+            "stroke": {
+                "radius": 0.55,
+                "strength": 1.0,
+                "symmetry": ["x"],
+                "points": [{"position": [0.5, 0.0, 0.0], "pressure": 1.0}]
+            }
+        }),
+    );
+    assert!(mr["result"]["vertices_affected"].as_u64().unwrap() >= 2);
+    let masks = query_vertex_masks(&ws, &project, "grid");
+    let masked_count = masks.values().filter(|&&m| m > 0.5).count();
+    assert!(
+        masked_count >= 2,
+        "expected symmetric masked vertices, got {masked_count}"
+    );
+
+    // Resampled draw stroke using spacing
+    ws.ok(
+        "sculpt.stroke",
+        &project,
+        &json!({
+            "mesh": "grid",
+            "strokes": [{
+                "brush": "draw",
+                "radius": 0.5,
+                "strength": 0.05,
+                "spacing": 0.5,
+                "points": [
+                    {"position": [-0.5, -0.5, 0.0], "pressure": 1.0},
+                    {"position": [0.5, -0.5, 0.0], "pressure": 0.5}
+                ]
+            }]
+        }),
+    );
+
+    // Dyntopo on a quad cube remains valid manifold with Euler = 2
+    ws.ok(
+        "mesh.primitive_cube",
+        &project,
+        &json!({"mesh": "qbox", "size": [0.6, 0.6, 0.6]}),
+    );
+    ws.ok(
+        "sculpt.stroke",
+        &project,
+        &json!({
+            "mesh": "qbox",
+            "strokes": [{
+                "brush": "inflate",
+                "radius": 0.4,
+                "strength": 0.02,
+                "dyntopo": {"detail_size": 0.15},
+                "points": [{"position": [0.0, 0.0, 0.3]}]
+            }]
+        }),
+    );
+    let (vcode, vres) = ws.run("mesh.validate", &project, &json!({"mesh": "qbox"}));
+    assert_eq!(vcode, 0, "{vres}");
+    assert_eq!(vres["result"]["passed"], true, "{vres}");
+    assert_eq!(vres["result"]["stats"]["euler_characteristic"], 2);
+
+    // Multires rejects remesh, survives undo/redo
+    ws.ok(
+        "sculpt.multires_subdivide",
+        &project,
+        &json!({"mesh": "qbox"}),
+    );
+    ws.err(
+        "sculpt.remesh",
+        &project,
+        &json!({"mesh": "qbox", "voxel_size": 0.1}),
+        "sculpt.multires_conflict",
+    );
+    let l1_verts = query_vertices(&ws, &project, "qbox").len();
+    ws.ok(
+        "sculpt.multires_set_level",
+        &project,
+        &json!({"mesh": "qbox", "level": 0}),
+    );
+    let l0_verts = query_vertices(&ws, &project, "qbox").len();
+    assert!(l0_verts < l1_verts);
+    // Undo restores active level 1
+    ws.ok("history.undo", &project, &json!({}));
+    assert_eq!(query_vertices(&ws, &project, "qbox").len(), l1_verts);
+    // Redo returns to active level 0
+    ws.ok("history.redo", &project, &json!({}));
+    assert_eq!(query_vertices(&ws, &project, "qbox").len(), l0_verts);
 }
