@@ -12,6 +12,7 @@ pub mod error;
 pub mod evaluated;
 pub mod files;
 pub mod game;
+pub mod gi_settings;
 pub mod image;
 mod instances;
 pub mod json;

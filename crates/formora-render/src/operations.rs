@@ -951,6 +951,54 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
     }
 
     check_output_folder(cx, &input.output, input.overwrite)?;
+    if is_exr_path(&input.output) {
+        if pass != RenderPass::Color {
+            return Err(Error::new(
+                Code::RenderPassUnsupported,
+                "/passes",
+                "EXR output for real-time engines supports only the color pass",
+            )
+            .hint("pass --passes color or write to a .png file"));
+        }
+        let evaluated = cx.registry().evaluate(cx.scene()?)?;
+        let view_spec = match input.view.as_deref() {
+            Some(text) => ViewSpec::parse(text, "/view")?,
+            None => match &evaluated.active_camera {
+                Some(id) => ViewSpec::Camera(id.clone()),
+                None => ViewSpec::Front,
+            },
+        };
+        let render_scene = prepare_scene(&evaluated)?;
+        let camera = build_camera(
+            &evaluated,
+            render_scene.bounds,
+            &view_spec,
+            input.width,
+            input.height,
+            "/view",
+        )?;
+        let hdr =
+            crate::gi::render_linear_hdr_image(&render_scene, &camera, input.width, input.height)?;
+        write_exr_f32_with_aovs(&input.output, &hdr, &ExrAovs::default())?;
+        return Ok(Image {
+            output: input.output,
+            width: input.width,
+            height: input.height,
+            view: view_spec.canonical_name(),
+            pass,
+            engine: "cpu".into(),
+            gpu: None,
+            near: None,
+            far: None,
+            object_ids: None,
+            spp: None,
+            max_bounces: None,
+            seed: None,
+            denoised: None,
+            discarded_samples: None,
+        });
+    }
+
     let (buffer, meta) = render_image_buffer(
         cx.registry(),
         cx.scene()?,
@@ -1319,6 +1367,15 @@ struct RenderSettingsInput {
     /// Enable directional shadows when supported.
     #[serde(default)]
     shadows: Option<bool>,
+    /// Real-time irradiance probe grid GI settings (partial update).
+    #[serde(default)]
+    gi: Option<formora_core::gi_settings::GiSettingsPatch>,
+    /// Real-time screen-space reflection settings (partial update).
+    #[serde(default)]
+    reflections: Option<formora_core::gi_settings::ReflectionSettingsPatch>,
+    /// Real-time exponential height and froxel volumetric fog settings (partial update).
+    #[serde(default)]
+    fog: Option<formora_core::gi_settings::FogSettingsPatch>,
 }
 
 fn render_settings(cx: &mut EditContext, input: RenderSettingsInput) -> Result<RenderSettings> {
@@ -1344,6 +1401,24 @@ fn render_settings(cx: &mut EditContext, input: RenderSettingsInput) -> Result<R
     }
     if let Some(sh) = input.shadows {
         settings.shadows = sh;
+    }
+    if let Some(patch) = &input.gi {
+        let mut gi = settings.gi.clone().unwrap_or_default();
+        gi.apply_patch(patch);
+        gi.validate_error()?;
+        settings.gi = Some(gi);
+    }
+    if let Some(patch) = &input.reflections {
+        let mut refl = settings.reflections.clone().unwrap_or_default();
+        refl.apply_patch(patch);
+        refl.validate_error()?;
+        settings.reflections = Some(refl);
+    }
+    if let Some(patch) = &input.fog {
+        let mut fog = settings.fog.clone().unwrap_or_default();
+        fog.apply_patch(patch);
+        fog.validate_error()?;
+        settings.fog = Some(fog);
     }
     scene.render_settings = Some(settings.clone());
     Ok(settings)

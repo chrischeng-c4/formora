@@ -190,6 +190,7 @@ codes! {
     RenderNonFiniteSample "render.non_finite_sample" "Path tracer discarded one or more NaN or Inf path samples.",
     RenderOutputExists "render.output_exists" "The output exists and overwrite is not true.",
     RenderPassUnsupported "render.pass_unsupported" "This version writes only one render pass per call.",
+    RenderProbeLimit "render.probe_limit" "The GI probe grid exceeded the limit of 32,768 probes.",
     RenderSizeLimit "render.size_limit" "The image size is outside the permitted range.",
     RenderTimeLimit "render.time_limit" "The render exceeded the configured time limit and wrote no output.",
     RenderUnavailable "render.unavailable" "This build has no renderer.",

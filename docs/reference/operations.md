@@ -3074,14 +3074,20 @@ Effect: edit. Needs `--project`.
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `exposure` | number | - | Exposure offset in EV stops (-20.0 to 20.0). |
+| `fog` | object | - | Real-time exponential height and froxel volumetric fog settings (partial update). |
+| `gi` | object | - | Real-time irradiance probe grid GI settings (partial update). |
 | `quality` | "low" or "medium" or "high" or "ultra" | - | Quality preset: low, medium, high, or ultra. |
+| `reflections` | object | - | Real-time screen-space reflection settings (partial update). |
 | `shadows` | boolean | - | Enable directional shadows when supported. |
 | `ssao` | boolean | - | Enable screen-space ambient occlusion when supported. |
 
 | Result | Type | Meaning |
 |---|---|---|
 | `exposure` | number | Exposure offset in EV stops (`-20.0..=20.0`). |
+| `fog` | object | Real-time exponential height and froxel volumetric fog settings (omitted when unset). |
+| `gi` | object | Real-time irradiance probe grid global illumination settings (omitted when unset). |
 | `quality` | "low" or "medium" or "high" or "ultra" |  |
+| `reflections` | object | Real-time screen-space reflection settings (omitted when unset). |
 | `shadows` | boolean |  |
 | `ssao` | boolean |  |
 
@@ -4287,6 +4293,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `render.non_finite_sample` | Path tracer discarded one or more NaN or Inf path samples. |
 | `render.output_exists` | The output exists and overwrite is not true. |
 | `render.pass_unsupported` | This version writes only one render pass per call. |
+| `render.probe_limit` | The GI probe grid exceeded the limit of 32,768 probes. |
 | `render.size_limit` | The image size is outside the permitted range. |
 | `render.time_limit` | The render exceeded the configured time limit and wrote no output. |
 | `render.unavailable` | This build has no renderer. |

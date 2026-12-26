@@ -228,9 +228,7 @@ fn compare_mean_rel(a: &Path, b: &Path) -> f64 {
     .to_string();
     let (code, res) = run_cli(&["ops", "run", "image.compare", "--input", &input], b"");
     assert_eq!(code, 0, "image.compare failed: {res}");
-    res["result"]["mean_rel"]
-        .as_f64()
-        .expect("mean_rel float")
+    res["result"]["mean_rel"].as_f64().expect("mean_rel float")
 }
 
 fn build_cornell_box_ops() -> Value {
@@ -459,7 +457,10 @@ fn acceptance_2_uniform_zero_scatter_fog_matches_beer_lambert() {
     let center = ((h / 2) * w + (w / 2)) as usize;
     let lum_no = no_fog[center][0];
     let lum_fog = with_fog[center][0];
-    assert!(lum_no > 0.5, "expected emissive center brightness, got {lum_no}");
+    assert!(
+        lum_no > 0.5,
+        "expected emissive center brightness, got {lum_no}"
+    );
     let ratio = lum_fog / lum_no;
     let expected = (-1.0_f64).exp() as f32;
     assert!(
@@ -496,7 +497,10 @@ fn acceptance_3_planar_mirror_ssr_centroid_within_2px() {
         50.0,
     );
     let clip = (proj_mat * view) * reflected_center.extend(1.0);
-    assert!(clip.w > 0.0, "reflected cube center should be in front of camera");
+    assert!(
+        clip.w > 0.0,
+        "reflected cube center should be in front of camera"
+    );
     let ndc = clip.truncate() / clip.w;
     let expected_x = (ndc.x * 0.5 + 0.5) * (width as f64);
     let expected_y = (0.5 - ndc.y * 0.5) * (height as f64);
@@ -581,10 +585,8 @@ fn acceptance_3_planar_mirror_ssr_centroid_within_2px() {
         }),
     );
     assert_eq!(code, 0, "object_id render failed: {id_res}");
-    let id_map: BTreeMap<String, String> = serde_json::from_value(
-        id_res["result"]["object_ids"].clone(),
-    )
-    .expect("object_ids map");
+    let id_map: BTreeMap<String, String> =
+        serde_json::from_value(id_res["result"]["object_ids"].clone()).expect("object_ids map");
     let mirror_hex = id_map
         .iter()
         .find(|(_, name)| name.as_str() == "mirror_floor")
@@ -760,7 +762,10 @@ fn gi_validation_and_probe_limit_errors() {
     ] {
         let (code, res) = render_settings(&proj, bad.clone());
         assert_eq!(code, 1, "expected exit 1 for {bad}: {res}");
-        assert_eq!(res["error"]["code"], "render.invalid_setting", "for {bad}: {res}");
+        assert_eq!(
+            res["error"]["code"], "render.invalid_setting",
+            "for {bad}: {res}"
+        );
     }
 
     // Exact probe limit (32 * 32 * 32 = 32768) succeeds.

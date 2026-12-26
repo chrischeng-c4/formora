@@ -1482,6 +1482,13 @@ fn render_failures(table: &mut Table) {
     table.run("camera.not_found", &room, "render.image", &missing_cam);
     let bad_spp = json!({"output": "a.exr", "engine": "path", "spp": 0});
     table.run("render.invalid_setting", &room, "render.image", &bad_spp);
+    let too_many_probes = json!({"gi": {"enabled": true, "grid_dims": [33, 32, 32]}});
+    table.run(
+        "render.probe_limit",
+        &room,
+        "render.settings",
+        &too_many_probes,
+    );
     let timeout = json!({"output": "a.exr", "engine": "path", "width": 64, "height": 64, "spp": 65536, "time_limit": 0.000001});
     table.run("render.time_limit", &room, "render.image", &timeout);
     let empty = Workspace::new();

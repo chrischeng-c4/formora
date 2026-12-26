@@ -7,6 +7,7 @@ pub mod core;
 pub mod cpu_raster;
 pub mod exr_io;
 pub mod geometry;
+pub mod gi;
 #[cfg(feature = "preview")]
 pub mod glb;
 pub mod headless;
