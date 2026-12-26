@@ -656,3 +656,272 @@ fn ac6_determinism_and_missing_uv_error() {
     assert_eq!(c_lm, 1, "expected exit 1 for missing lightmap UV: {r_lm}");
     assert_eq!(r_lm["error"]["code"], "bake.missing_uv");
 }
+
+#[test]
+fn overlapping_uv_reports_offending_face_ids() {
+    let dir = TempDir::new("overlap");
+    let project = init_project(&dir);
+    let (code, res) = run_op(
+        &project,
+        "mesh.create",
+        json!({
+            "mesh": "ov",
+            "positions": [
+                [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
+                [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]
+            ],
+            "faces": [[0, 1, 2, 3], [4, 5, 6, 7]]
+        }),
+    );
+    assert_eq!(code, 0, "mesh.create failed: {res}");
+    let (code, res) = run_op(
+        &project,
+        "uv.project",
+        json!({"mesh": "ov", "method": "planar", "axis": "z", "layer": "uv"}),
+    );
+    assert_eq!(code, 0, "uv.project failed: {res}");
+    let (code, res) = run_op(
+        &project,
+        "scene.create",
+        json!({"id": "ov", "kind": "mesh", "mesh": "ov"}),
+    );
+    assert_eq!(code, 0, "scene.create failed: {res}");
+
+    let (code, res) = run_op(
+        &project,
+        "bake.run",
+        json!({
+            "target": "ov",
+            "type": "normal",
+            "size": 32,
+            "output_texture": "ov_n",
+        }),
+    );
+    assert_eq!(code, 1, "expected exit 1: {res}");
+    assert_eq!(res["error"]["code"], "bake.overlapping_uv");
+    let msg = res["error"]["message"].as_str().unwrap_or("");
+    assert!(
+        msg.contains("f0") && msg.contains("f1"),
+        "expected offending face IDs f0 and f1 in error message, got: {msg}"
+    );
+}
+
+#[test]
+fn missed_source_rays_reported_in_warnings() {
+    let dir = TempDir::new("missed");
+    let project = init_project(&dir);
+    build_plane_mesh(&project, "low_m", "low", 1.0, Some("uv"));
+    // Place tiny source far away so rays miss every texel.
+    add_mesh_entity(
+        &project,
+        "high",
+        "high_m",
+        vec![
+            [10.0, 10.0, 0.0],
+            [11.0, 10.0, 0.0],
+            [11.0, 11.0, 0.0],
+            [10.0, 11.0, 0.0],
+        ],
+        vec![vec![0, 1, 2, 3]],
+        None,
+        "uv",
+        [0.0, 0.0, 0.0],
+    );
+
+    let (code, res) = run_op(
+        &project,
+        "bake.run",
+        json!({
+            "target": "low",
+            "source": "high",
+            "type": "normal",
+            "size": 16,
+            "cage": 0.1,
+            "max_distance": 0.2,
+            "output_texture": "miss_n",
+        }),
+    );
+    assert_eq!(code, 0, "bake.run failed: {res}");
+    let missed = res["result"]["missed_texels"].as_u64().unwrap_or(0);
+    assert!(missed > 0, "expected missed_texels > 0, got {res}");
+    let warnings = res["warnings"].as_array().expect("warnings array");
+    assert!(!warnings.is_empty(), "expected non-empty warnings: {res}");
+}
+
+#[test]
+fn position_bake_writes_linear_exr_world_coords() {
+    let dir = TempDir::new("position");
+    let project = init_project(&dir);
+    build_plane_mesh(&project, "plane_m", "plane", 1.0, Some("uv"));
+    let (code, res) = run_op(
+        &project,
+        "scene.set_transform",
+        json!({"id": "plane", "translation": [2.0, -3.0, 4.0]}),
+    );
+    assert_eq!(code, 0, "scene.set_transform failed: {res}");
+
+    let (code, res) = run_op(
+        &project,
+        "bake.run",
+        json!({
+            "target": "plane",
+            "type": "position",
+            "size": 16,
+            "output_texture": "plane_pos",
+        }),
+    );
+    assert_eq!(code, 0, "bake.run position failed: {res}");
+    assert_eq!(res["result"]["format"], "exr");
+    let sha = res["result"]["sha256"].as_str().expect("sha256");
+    let img = decode_exr(
+        &read_asset_bytes(&project, sha),
+        Path::new("plane_pos.exr"),
+        "output",
+        16 * 16 * 4,
+    )
+    .expect("decode position exr");
+    let mut sum = [0.0_f64; 3];
+    let mut count = 0usize;
+    for px in img.data.chunks_exact(4) {
+        sum[0] += px[0] as f64;
+        sum[1] += px[1] as f64;
+        sum[2] += px[2] as f64;
+        count += 1;
+    }
+    let mean = [
+        sum[0] / count as f64,
+        sum[1] / count as f64,
+        sum[2] / count as f64,
+    ];
+    assert!(
+        (mean[0] - 2.0).abs() < 0.05
+            && (mean[1] - (-3.0)).abs() < 0.05
+            && (mean[2] - 4.0).abs() < 0.05,
+        "expected mean world position ~(2, -3, 4), got {mean:?}"
+    );
+}
+
+#[test]
+fn render_image_uses_baked_lightmap_and_rename_delete_keep_scene_valid() {
+    let dir = TempDir::new("lm-render");
+    let project = init_project(&dir);
+    build_plane_mesh(&project, "floor_m", "floor", 2.0, Some("uv:lightmap"));
+    let (code, res) = run_op(
+        &project,
+        "scene.create",
+        json!({
+            "id": "cam",
+            "kind": "camera",
+            "translation": [0.0, 0.0, 3.0],
+            "rotation_euler_degrees": [0.0, 0.0, 0.0],
+            "vertical_fov_degrees": 60.0
+        }),
+    );
+    assert_eq!(code, 0, "camera create failed: {res}");
+
+    // Render without lightmap or lights -> dark floor
+    let out_dark = dir.path().join("dark.png");
+    let (code, res) = run_op(
+        &project,
+        "render.image",
+        json!({
+            "view": "camera:cam",
+            "engine": "cpu",
+            "size": [32, 32],
+            "output": out_dark.to_str().unwrap(),
+            "overwrite": true,
+        }),
+    );
+    assert_eq!(code, 0, "dark render failed: {res}");
+    let (_, _, dark_px) = decode_png_rgba8(&fs::read(&out_dark).expect("read dark"));
+    let dark_center = dark_px[((16 * 32 + 16) * 4) as usize] as f64;
+
+    // Add bright perpendicular sun and bake lightmap
+    let (code, res) = run_op(
+        &project,
+        "light.add",
+        json!({
+            "id": "sun",
+            "type": "directional",
+            "color": [1.0, 1.0, 1.0],
+            "irradiance": PI,
+            "direction": [0.0, 0.0, -1.0],
+        }),
+    );
+    assert_eq!(code, 0, "light.add failed: {res}");
+    let (code, res) = run_op(
+        &project,
+        "bake.lightmap",
+        json!({
+            "ids": ["floor"],
+            "size": 32,
+            "spp": 16,
+            "seed": 1,
+            "uv_layer": "uv:lightmap",
+        }),
+    );
+    assert_eq!(code, 0, "bake.lightmap failed: {res}");
+
+    // Remove the dynamic sun so ONLY the baked lightmap can illuminate the floor!
+    let mut doc: Value =
+        serde_json::from_str(&fs::read_to_string(project.join("project.json")).expect("read proj"))
+            .expect("parse proj");
+    doc.as_object_mut().unwrap().remove("lights");
+    fs::write(
+        project.join("project.json"),
+        serde_json::to_string_pretty(&doc).unwrap(),
+    )
+    .expect("write proj");
+
+    let out_lm = dir.path().join("lit.png");
+    let (code, res) = run_op(
+        &project,
+        "render.image",
+        json!({
+            "view": "camera:cam",
+            "engine": "cpu",
+            "size": [32, 32],
+            "output": out_lm.to_str().unwrap(),
+            "overwrite": true,
+        }),
+    );
+    assert_eq!(code, 0, "lightmap render failed: {res}");
+    let (_, _, lm_px) = decode_png_rgba8(&fs::read(&out_lm).expect("read lit"));
+    let lm_center = lm_px[((16 * 32 + 16) * 4) as usize] as f64;
+    assert!(
+        lm_center > dark_center + 40.0,
+        "expected baked lightmap to brighten center pixel (dark={dark_center}, lit={lm_center})"
+    );
+
+    // Rename entity -> lightmap binding follows rename
+    let (code, res) = run_op(
+        &project,
+        "scene.rename",
+        json!({"target": "entity", "id": "floor", "new_id": "ground"}),
+    );
+    assert_eq!(code, 0, "scene.rename failed: {res}");
+    let doc_after_rename: Value =
+        serde_json::from_str(&fs::read_to_string(project.join("project.json")).expect("read proj"))
+            .expect("parse proj");
+    assert!(
+        doc_after_rename["lightmaps"].get("ground").is_some()
+            && doc_after_rename["lightmaps"].get("floor").is_none(),
+        "expected lightmap binding moved from floor to ground: {}",
+        doc_after_rename["lightmaps"]
+    );
+
+    // Delete entity -> lightmap binding removed cleanly
+    let (code, res) = run_op(&project, "scene.delete", json!({"id": "ground"}));
+    assert_eq!(code, 0, "scene.delete failed: {res}");
+    let doc_after_del: Value =
+        serde_json::from_str(&fs::read_to_string(project.join("project.json")).expect("read proj"))
+            .expect("parse proj");
+    assert!(
+        doc_after_del.get("lightmaps").is_none()
+            || doc_after_del["lightmaps"]
+                .as_object()
+                .is_none_or(|m| m.is_empty()),
+        "expected lightmap binding removed on delete: {:?}",
+        doc_after_del.get("lightmaps")
+    );
+}
