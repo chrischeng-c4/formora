@@ -824,7 +824,7 @@
    "version": "0.2",
    "title": "Extrude and inset faces",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Extrude Region",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/tools/extrude_region.html"
@@ -833,18 +833,26 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No extrude or inset.",
+   "today": "mesh.extrude supports region, individual, and along_normals face modes plus edge and vertex extrusion; mesh.inset performs uniform straight-skeleton miter inset with optional depth and individual mode.",
+   "gap": "",
    "issue": 137,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.extrude",
+    "mesh.inset"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_modeling.rs::extrude_unit_cube_top_face_matches_exact_topology_and_volume",
+    "crates/formora/tests/mesh_modeling.rs::extrude_supports_individual_along_normals_edge_and_vertex_modes",
+    "crates/formora/tests/mesh_modeling.rs::inset_unit_plane_preserves_total_area_and_exact_inner_area",
+    "crates/formora/tests/mesh_modeling.rs::inset_with_depth_and_error_on_excess_thickness"
+   ]
   },
   {
    "id": "mesh.bevel",
    "version": "0.2",
    "title": "Bevel",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Bevel",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/edge/bevel.html"
@@ -853,18 +861,24 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No edge or vertex bevel.",
+   "today": "mesh.bevel supports edge and vertex bevels with width, segments (1..=32), profile (0..=1, rational Bezier circular arc at 0.5), overlap detection returning mesh.bevel_overlap, and clamp=true warning.",
+   "gap": "Custom arbitrary profile curves and miter styles are not in this version.",
    "issue": 137,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.bevel"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_modeling.rs::bevel_unit_cube_all_edges_matches_exact_counts_and_volume",
+    "crates/formora/tests/mesh_modeling.rs::bevel_overlap_fails_without_mutating_and_clamp_succeeds_with_warning",
+    "crates/formora/tests/mesh_modeling.rs::bevel_segments_profile_partial_and_vertex_bevel"
+   ]
   },
   {
    "id": "mesh.cut",
    "version": "0.2",
    "title": "Loop cut, subdivide, knife, bridge and fill",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Loop Cut and Slide",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/edge/loopcut_slide.html"
@@ -873,11 +887,26 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No cut or fill operations.",
+   "today": "mesh.loop_cut (cuts 1..=1000, slide, stops at non-quads), mesh.subdivide (planar preserving volume), mesh.knife (plane and 3D polyline with explicit projection direction), mesh.bridge (loop alignment, twist, mesh.loop_mismatch), and mesh.fill (ngon and triangles, mesh.not_a_loop).",
+   "gap": "Grid fill and interactive freehand knife are not in this version.",
    "issue": 137,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.bridge",
+    "mesh.fill",
+    "mesh.knife",
+    "mesh.loop_cut",
+    "mesh.subdivide"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_modeling.rs::loop_cut_cube_ring_matches_counts_and_stops_at_non_quads",
+    "crates/formora/tests/mesh_modeling.rs::subdivide_unit_cube_preserves_volume_and_matches_counts",
+    "crates/formora/tests/mesh_modeling.rs::knife_plane_cuts_cube_at_x_zero_with_exact_precision",
+    "crates/formora/tests/mesh_modeling.rs::knife_polyline_with_explicit_projection_direction",
+    "crates/formora/tests/mesh_modeling.rs::bridge_two_aligned_16_edge_circles_creates_16_quads",
+    "crates/formora/tests/mesh_modeling.rs::fill_closed_loop_ngon_and_triangles_and_reject_open_loop",
+    "crates/formora/tests/mesh_modeling.rs::non_manifold_inputs_rejected_and_attributes_interpolated",
+    "crates/formora/tests/mesh_modeling.rs::modeling_is_deterministic_and_supports_cli_aliases"
+   ]
   },
   {
    "id": "mesh.cleanup",
