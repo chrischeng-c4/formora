@@ -800,3 +800,125 @@ fn singular_target_transform_fails_with_invalid_value() {
         "/mesh",
     );
 }
+
+#[test]
+fn chained_boolean_unions_weld_ulp_apart_coplanar_vertices() {
+    // Reproduces #103: chaining 5 boolean unions with floating-point entity translations
+    // and sizes that produce 1-4 ULP differences (~1.39e-17 m) at coplanar intersections
+    // (such as ±0.221, 0.225, 0.021, 0.029, 0.031) must leave zero sub-1e-12 m edges and
+    // zero f32-degenerate triangles on GLB export/import round-trip.
+    let ws = Workspace::init();
+    ws.add_cube("seat", [0.45, 0.45, 0.05], [0.0, 0.0, 0.0]);
+    let parts = [
+        ("leg_fl", [0.04, 0.04, 0.45], [-0.205, -0.205, -0.225]),
+        ("leg_fr", [0.04, 0.04, 0.45], [0.205, -0.205, -0.225]),
+        ("leg_bl", [0.04, 0.04, 0.45], [-0.205, 0.205, -0.225]),
+        ("leg_br", [0.04, 0.04, 0.45], [0.205, 0.205, -0.225]),
+        // Slightly overlapping rotated backrest meeting seat at y = 0.225, x = ±0.221, z = 0.021..0.031
+        ("back", [0.442, 0.04, 0.45], [0.0, 0.205, 0.225]),
+    ];
+    for (name, size, tr) in parts {
+        ws.add_cube(name, size, tr);
+    }
+    // Nudge backrest slightly with non-dyadic decimal shifts / overlap to force ULP intersections.
+    ws.op_ok(
+        "scene.set_transform",
+        &json!({
+            "id": "seat",
+            "translation": [0.0, 0.0, 0.45]
+        }),
+    );
+    ws.op_ok(
+        "scene.set_transform",
+        &json!({
+            "id": "leg_fl",
+            "translation": [-0.205, -0.205, 0.225]
+        }),
+    );
+    ws.op_ok(
+        "scene.set_transform",
+        &json!({
+            "id": "leg_fr",
+            "translation": [0.205, -0.205, 0.225]
+        }),
+    );
+    ws.op_ok(
+        "scene.set_transform",
+        &json!({
+            "id": "leg_bl",
+            "translation": [-0.205, 0.205, 0.225]
+        }),
+    );
+    ws.op_ok(
+        "scene.set_transform",
+        &json!({
+            "id": "leg_br",
+            "translation": [0.205, 0.205, 0.225]
+        }),
+    );
+    ws.op_ok(
+        "scene.set_transform",
+        &json!({
+            "id": "back",
+            "translation": [0.0, 0.205, 0.675],
+            "rotation_euler_degrees": [5.0, 0.0, 0.0]
+        }),
+    );
+    for (name, _, _) in parts {
+        ws.op_ok(
+            "mesh.boolean",
+            &json!({"mesh": "seat", "tool": name, "mode": "union"}),
+        );
+    }
+
+    // Also test direct f64 ULP-apart coplanar cubes (exact #103 coordinates: 1.39e-17 m gap).
+    let a = make_box_mesh([0.442, 0.45, 0.05], [0.0, 0.0, 0.0]);
+    let ulp_z = f64::from_bits(0.031_f64.to_bits() + 2) - 0.031_f64;
+    let b = make_box_mesh([0.442, 0.04, 0.05], [0.0, 0.225 - 0.02, ulp_z]);
+    let ulp_res =
+        formora_mesh::boolean::boolean(&a, &b, formora_mesh::boolean::Mode::Union).unwrap();
+
+    for (label, mesh) in [("chair_seat", ws.mesh("seat")), ("ulp_cubes", ulp_res.mesh)] {
+        let mut min_edge_len = f64::INFINITY;
+        for e in mesh.edges() {
+            let [v0, v1] = mesh.edge_vertices(e);
+            let p0 = DVec3::from_array(mesh.position(v0));
+            let p1 = DVec3::from_array(mesh.position(v1));
+            let len = p0.distance(p1);
+            if len < min_edge_len {
+                min_edge_len = len;
+            }
+            assert!(
+                len >= 1e-12,
+                "{label}: found ULP-sliver edge {} of length {len:e} between {:?} and {:?}",
+                mesh.id(e),
+                mesh.position(v0),
+                mesh.position(v1)
+            );
+        }
+        // Verify zero faces collapse when positions are quantized to f32 (GLB round-trip).
+        let tri = triangulate(&mesh);
+        for [c0, c1, c2] in tri.triangles {
+            let q = |c| {
+                let p = mesh.position(mesh.corner_vertex(c));
+                [
+                    (p[0] as f32).to_bits(),
+                    (p[1] as f32).to_bits(),
+                    (p[2] as f32).to_bits(),
+                ]
+            };
+            let (q0, q1, q2) = (q(c0), q(c1), q(c2));
+            assert!(
+                q0 != q1 && q1 != q2 && q2 != q0,
+                "{label}: triangle collapsed to duplicate f32 vertices (min_edge_len={min_edge_len:e})"
+            );
+        }
+        let report = formora_mesh::check::validate(&mesh, 16);
+        assert!(
+            report.passed(),
+            "{label}: validation failed ({} total): {:?}",
+            report.total,
+            report.findings
+        );
+    }
+}
