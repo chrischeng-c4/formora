@@ -138,6 +138,11 @@
 | [`scene.set_transform`](#sceneset_transform) | edit | Move, turn or scale an entity |
 | [`script.add`](#scriptadd) | edit | Import a WASM or WAT script as a content-addressed asset and optionally attach it to an entity |
 | [`script.check`](#scriptcheck) | query | Validate a script's syntax, exports, imports, and size without executing it |
+| [`sculpt.mask`](#sculptmask) | edit | Set, clear, or invert the sculpt mask layer by selection or brush stroke |
+| [`sculpt.multires_set_level`](#sculptmultires_set_level) | edit | Switch the active multiresolution subdivision level |
+| [`sculpt.multires_subdivide`](#sculptmultires_subdivide) | edit | Add one Catmull-Clark multiresolution subdivision level (max 6) |
+| [`sculpt.remesh`](#sculptremesh) | edit | Rebuild a mesh as a watertight manifold quad mesh via voxel remeshing |
+| [`sculpt.stroke`](#sculptstroke) | edit | Apply one or more data-driven sculpt strokes to a mesh |
 | [`serve.run`](#serverun) | external | Serve JSON-line requests for a project over stdio or a Unix socket |
 | [`shapekey.create`](#shapekeycreate) | edit | Create a relative shape key from sparse vertex offsets or a same-topology target mesh |
 | [`shapekey.query`](#shapekeyquery) | query | List shape keys on a mesh or query blended vertex positions at an optional action/time |
@@ -3562,6 +3567,133 @@ formora ops run scene.create --project room.formora --input '{"id":"crate","kind
 formora ops run script.check --project room.formora --input '{"file":"game/noop.wat"}'
 ```
 
+### sculpt.mask
+
+Set, clear, or invert the sculpt mask layer by selection or brush stroke.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID. |
+| `mode` | "set" or "clear" or "invert" | `"set"` | Mask operation mode: `set` (default), `clear`, or `invert`. |
+| `select` | string or object | - | Optional selection specifying which elements to update. |
+| `stroke` | object | - | Optional brush stroke to paint mask weights. |
+| `value` | number | - | Mask value in `[0.0, 1.0]` for `set` mode (default `1.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices_affected` | integer | Number of vertices modified. |
+
+```sh
+formora ops run mesh.primitive_plane --project room.formora --input '{"cuts":[4,4],"mesh":"organic","size":[2.0,2.0]}'
+formora ops run sculpt.mask --project room.formora --input '{"mesh":"organic","mode":"set","select":{"domain":"vertex","where":{"sphere":{"center":[0.0,0.0,0.0],"radius":0.6}}},"value":1.0}'
+```
+
+### sculpt.multires_set_level
+
+Switch the active multiresolution subdivision level.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `level` | integer | required | Target subdivision level (`0..=max_level`). |
+| `mesh` | string | required | Mesh asset ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `active_level` | integer | Currently active subdivision level (`0..=max_level`). |
+| `asset` | string | SHA-256 hex digest of the active mesh asset. |
+| `faces` | integer | Face count of the active level. |
+| `max_level` | integer | Highest subdivision level created (`1..=6`). |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Vertex count of the active level. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"organic","size":[1.0,1.0,1.0]}'
+formora ops run sculpt.multires_subdivide --project room.formora --input '{"mesh":"organic"}'
+formora ops run sculpt.multires_set_level --project room.formora --input '{"level":0,"mesh":"organic"}'
+```
+
+### sculpt.multires_subdivide
+
+Add one Catmull-Clark multiresolution subdivision level (max 6).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID to subdivide. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `active_level` | integer | Currently active subdivision level (`0..=max_level`). |
+| `asset` | string | SHA-256 hex digest of the active mesh asset. |
+| `faces` | integer | Face count of the active level. |
+| `max_level` | integer | Highest subdivision level created (`1..=6`). |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Vertex count of the active level. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"organic","size":[1.0,1.0,1.0]}'
+formora ops run sculpt.multires_subdivide --project room.formora --input '{"mesh":"organic"}'
+```
+
+### sculpt.remesh
+
+Rebuild a mesh as a watertight manifold quad mesh via voxel remeshing.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID to remesh. |
+| `voxel_size` | number | required | Voxel grid cell size in metres (finite, `> 0.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the remeshed binary mesh asset. |
+| `edges` | integer | Output edge count. |
+| `euler_characteristic` | integer | Euler characteristic (`V - E + F`). |
+| `faces` | integer | Output face count. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Output vertex count. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"organic","size":[1.0,1.0,1.0]}'
+formora ops run sculpt.remesh --project room.formora --input '{"mesh":"organic","voxel_size":0.25}'
+```
+
+### sculpt.stroke
+
+Apply one or more data-driven sculpt strokes to a mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID to sculpt. |
+| `strokes` | list of objects | required | Ordered list of sculpt strokes to apply. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `euler_characteristic` | integer | Euler characteristic (`V - E + F`) after the call. |
+| `faces` | integer | Face count after the call. |
+| `mesh` | string | Mesh asset ID. |
+| `strokes_applied` | integer | Number of strokes processed. |
+| `topology_changed` | boolean | Whether dynamic topology altered edges or faces. |
+| `vertices` | integer | Vertex count after the call. |
+| `vertices_moved` | integer | Number of vertices whose coordinates changed. |
+
+```sh
+formora ops run mesh.primitive_plane --project room.formora --input '{"cuts":[4,4],"mesh":"organic","size":[2.0,2.0]}'
+formora ops run sculpt.stroke --project room.formora --input '{"mesh":"organic","strokes":[{"brush":"draw","points":[{"position":[0.0,0.0,0.0],"pressure":1.0}],"radius":0.6,"strength":0.1}]}'
+```
+
 ### serve.run
 
 Serve JSON-line requests for a project over stdio or a Unix socket.
@@ -4142,6 +4274,10 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `script.memory_limit` | The WASM module attempted to use or grow linear memory beyond 16 MiB. |
 | `script.too_large` | The script source or module exceeds the 4 MiB limit. |
 | `script.trap` | Script execution trapped or wrote an invalid value. |
+| `sculpt.invalid_value` | A sculpt brush, stroke, radius, strength, spacing, mask, detail size, voxel size, or multires level is invalid or out of range. |
+| `sculpt.limit_exceeded` | A sculpt stroke point count, dab count, multires level, voxel grid, or mesh element limit was exceeded. |
+| `sculpt.multires_conflict` | Dynamic topology, voxel remesh, or mismatched topology conflicts with a mesh's multiresolution hierarchy. |
+| `sculpt.no_effect` | The sculpt stroke did not move any vertices or change any edges. |
 | `serve.address_in_use` | The socket path is already in use. |
 | `serve.busy` | The server has reached its connection or in-flight request limit. |
 | `shapekey.limit_exceeded` | A mesh exceeded the shape key limit. |
