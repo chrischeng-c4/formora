@@ -295,6 +295,16 @@ fn read_corner_color(mesh: &Mesh, layer: &str, corner: Corner) -> [f64; 4] {
     }
 }
 
+fn set_color(mesh: &mut Mesh, layer: &str, corner: Corner, color: [f64; 4]) -> Result<()> {
+    mesh.set_value(layer, corner, Attr::Vec4(color))
+        .map_err(|e| Error::new(e.code.as_code(), "/layer", e.message))
+}
+
+fn set_weight(mesh: &mut Mesh, group: &str, v: Vertex, weight: f64, path: &str) -> Result<()> {
+    set_vertex_group_weight(mesh, group, v, weight)
+        .map_err(|e| Error::new(e.code.as_code(), path, e.message))
+}
+
 fn ensure_color_layer(mesh: &mut Mesh, layer: &str, path: &str) -> Result<()> {
     if let Some(existing) = mesh.layers().into_iter().find(|l| l.name == layer) {
         if existing.domain != Domain::Corner || existing.kind != AttributeType::Vec4 {
@@ -457,8 +467,7 @@ fn vertex_color_op(cx: &mut EditContext, input: VertexColorInput) -> Result<Vert
             for &c in &corners {
                 let dst = read_corner_color(&mesh, &input.layer, c);
                 let next = blend_rgba(dst, color, input.blend, input.strength);
-                mesh.set_value(&input.layer, c, Attr::Vec4(next))
-                    .map_err(|e| Error::new(e.code.as_code(), "/layer", e.message))?;
+                set_color(&mut mesh, &input.layer, c, next)?;
                 modified_set.insert(c);
             }
         }
@@ -476,8 +485,7 @@ fn vertex_color_op(cx: &mut EditContext, input: VertexColorInput) -> Result<Vert
                 if w > 0.0 {
                     let dst = read_corner_color(&mesh, &input.layer, c);
                     let next = blend_rgba(dst, stroke.color, stroke.blend, w);
-                    mesh.set_value(&input.layer, c, Attr::Vec4(next))
-                        .map_err(|e| Error::new(e.code.as_code(), "/layer", e.message))?;
+                    set_color(&mut mesh, &input.layer, c, next)?;
                     modified_set.insert(c);
                 }
             }
@@ -573,8 +581,7 @@ fn weight_op(cx: &mut EditContext, input: WeightInput) -> Result<WeightResult> {
             for &v in &targets {
                 let dst = vertex_group_weight(&mesh, &input.group, v).unwrap_or(0.0);
                 let next = blend_channel(dst, fill_w, input.blend, input.strength);
-                set_vertex_group_weight(&mut mesh, &input.group, v, next)
-                    .map_err(|e| Error::new(e.code.as_code(), "/weight", e.message))?;
+                set_weight(&mut mesh, &input.group, v, next, "/weight")?;
                 modified.insert(v);
             }
         }
@@ -593,8 +600,7 @@ fn weight_op(cx: &mut EditContext, input: WeightInput) -> Result<WeightResult> {
                 );
                 let dst = vertex_group_weight(&mesh, &input.group, v).unwrap_or(0.0);
                 let next = blend_channel(dst, src, input.blend, input.strength);
-                set_vertex_group_weight(&mut mesh, &input.group, v, next)
-                    .map_err(|e| Error::new(e.code.as_code(), "/gradient", e.message))?;
+                set_weight(&mut mesh, &input.group, v, next, "/gradient")?;
                 modified.insert(v);
             }
         }
@@ -608,9 +614,7 @@ fn weight_op(cx: &mut EditContext, input: WeightInput) -> Result<WeightResult> {
             if input.strength > 0.0 {
                 let dst = vertex_group_weight(&mesh, &input.group, v).unwrap_or(0.0);
                 let next = blend_channel(dst, src, input.blend, input.strength);
-                set_vertex_group_weight(&mut mesh, &input.group, v, next).map_err(|e| {
-                    Error::new(e.code.as_code(), format!("/weights/{vid}"), e.message)
-                })?;
+                set_weight(&mut mesh, &input.group, v, next, &format!("/weights/{vid}"))?;
                 modified.insert(v);
             }
         }
@@ -627,8 +631,7 @@ fn weight_op(cx: &mut EditContext, input: WeightInput) -> Result<WeightResult> {
                 if w > 0.0 {
                     let dst = vertex_group_weight(&mesh, &input.group, v).unwrap_or(0.0);
                     let next = blend_channel(dst, stroke.weight, stroke.blend, w);
-                    set_vertex_group_weight(&mut mesh, &input.group, v, next)
-                        .map_err(|e| Error::new(e.code.as_code(), "/strokes", e.message))?;
+                    set_weight(&mut mesh, &input.group, v, next, "/strokes")?;
                     modified.insert(v);
                 }
             }
@@ -721,8 +724,7 @@ fn weight_normalize_op(
 
         if entries.len() > input.max_influences {
             for (pruned_group, _) in entries.drain(input.max_influences..) {
-                set_vertex_group_weight(&mut mesh, &pruned_group, v, 0.0)
-                    .map_err(|e| Error::new(e.code.as_code(), "/groups", e.message))?;
+                set_weight(&mut mesh, &pruned_group, v, 0.0, "/groups")?;
                 weights_pruned += 1;
             }
         }
@@ -731,8 +733,7 @@ fn weight_normalize_op(
         if sum > 0.0 {
             for (g, w) in entries {
                 let normalized = (w / sum).clamp(0.0, 1.0);
-                set_vertex_group_weight(&mut mesh, &g, v, normalized)
-                    .map_err(|e| Error::new(e.code.as_code(), "/groups", e.message))?;
+                set_weight(&mut mesh, &g, v, normalized, "/groups")?;
             }
             vertices_normalized += 1;
         }

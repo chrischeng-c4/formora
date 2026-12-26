@@ -366,3 +366,283 @@ fn paint_operations_support_vertex_and_edge_selectors_and_gradients() {
         .unwrap_err();
     assert_eq!(err.code, Code::MeshAttributeMismatch);
 }
+
+#[test]
+fn paint_operations_validation_error_and_zero_strength_branches() {
+    let mut reg = Registry::new();
+    crate::operations::register(&mut reg).unwrap();
+    let mut scene = Scene::default();
+    let run_ok = |reg: &Registry, scene: &mut Scene, op: &str, input: serde_json::Value| {
+        let out = reg
+            .call(
+                op,
+                input,
+                Some(formora_core::operation::Project::of(scene)),
+                Default::default(),
+            )
+            .unwrap();
+        if let Some(s) = out.scene {
+            *scene = s;
+        }
+        out.result
+    };
+    let run_err = |reg: &Registry, scene: &Scene, op: &str, input: serde_json::Value| {
+        reg.call(
+            op,
+            input,
+            Some(formora_core::operation::Project::of(scene)),
+            Default::default(),
+        )
+        .unwrap_err()
+        .code
+    };
+
+    run_ok(
+        &reg,
+        &mut scene,
+        "mesh.primitive_plane",
+        json!({"mesh": "pl", "size": [1, 1]}),
+    );
+    run_ok(
+        &reg,
+        &mut scene,
+        "paint.image_create",
+        json!({"image": "tex", "width": 8, "height": 8}),
+    );
+
+    // Zero-strength fills, gradients, and weight maps are no-ops.
+    assert_eq!(
+        run_ok(
+            &reg,
+            &mut scene,
+            "paint.vertex_color",
+            json!({"mesh": "pl", "color": [1, 0, 0, 1], "strength": 0.0})
+        )["corners_modified"],
+        0
+    );
+    assert_eq!(
+        run_ok(
+            &reg,
+            &mut scene,
+            "paint.weight",
+            json!({
+                "mesh": "pl",
+                "group": "g0",
+                "weight": 0.5,
+                "gradient": {"from": [0, 0, 0], "to": [1, 0, 0]},
+                "weights": {"v0": 0.8},
+                "strength": 0.0
+            })
+        )["vertices_modified"],
+        0
+    );
+
+    // Missing mesh across vertex_color, weight, weight_normalize, texture.
+    for (op, input) in [
+        (
+            "paint.vertex_color",
+            json!({"mesh": "nope", "color": [1, 0, 0, 1]}),
+        ),
+        (
+            "paint.weight",
+            json!({"mesh": "nope", "group": "g", "weight": 0.5}),
+        ),
+        ("paint.weight_normalize", json!({"mesh": "nope"})),
+        (
+            "paint.texture",
+            json!({"mesh": "nope", "image": "tex", "color": [1, 0, 0, 1]}),
+        ),
+    ] {
+        assert_eq!(run_err(&reg, &scene, op, input), Code::MeshNotFound, "{op}");
+    }
+
+    // Invalid selectors across vertex_color, weight, weight_normalize.
+    let bad_sel = json!({"domain": "face", "where": {"unknown": true}});
+    for (op, input) in [
+        (
+            "paint.vertex_color",
+            json!({"mesh": "pl", "select": bad_sel, "color": [1, 0, 0, 1]}),
+        ),
+        (
+            "paint.weight",
+            json!({"mesh": "pl", "group": "g", "select": bad_sel, "weight": 0.5}),
+        ),
+        (
+            "paint.weight_normalize",
+            json!({"mesh": "pl", "select": bad_sel}),
+        ),
+    ] {
+        assert_eq!(
+            run_err(&reg, &scene, op, input),
+            Code::MeshInvalidSelector,
+            "{op}"
+        );
+    }
+
+    // Invalid values through every paint operation validator.
+    let bad_color_stroke = json!([{"points": [], "radius": 1.0, "color": [1, 0, 0, 1]}]);
+    let bad_color_stroke_r =
+        json!([{"points": [[0, 0, 0]], "radius": -1.0, "color": [1, 0, 0, 1]}]);
+    let bad_color_stroke_c = json!([{"points": [[0, 0, 0]], "radius": 1.0, "color": [2, 0, 0, 1]}]);
+    let bad_color_stroke_s =
+        json!([{"points": [[0, 0, 0]], "radius": 1.0, "color": [1, 0, 0, 1], "strength": 2.0}]);
+    let bad_weight_stroke_p = json!([{"points": [], "radius": 1.0, "weight": 0.5}]);
+    let bad_weight_stroke_r = json!([{"points": [[0, 0, 0]], "radius": 0.0, "weight": 0.5}]);
+    let bad_weight_stroke_w = json!([{"points": [[0, 0, 0]], "radius": 1.0, "weight": 1.5}]);
+    let bad_weight_stroke_s =
+        json!([{"points": [[0, 0, 0]], "radius": 1.0, "weight": 0.5, "strength": -0.5}]);
+    for (op, input) in [
+        (
+            "paint.vertex_color",
+            json!({"mesh": "pl", "color": [2, 0, 0, 1]}),
+        ),
+        (
+            "paint.vertex_color",
+            json!({"mesh": "pl", "color": [1, 0, 0, 1], "strength": 2.0}),
+        ),
+        (
+            "paint.vertex_color",
+            json!({"mesh": "pl", "strokes": bad_color_stroke}),
+        ),
+        (
+            "paint.vertex_color",
+            json!({"mesh": "pl", "strokes": bad_color_stroke_r}),
+        ),
+        (
+            "paint.vertex_color",
+            json!({"mesh": "pl", "strokes": bad_color_stroke_c}),
+        ),
+        (
+            "paint.vertex_color",
+            json!({"mesh": "pl", "strokes": bad_color_stroke_s}),
+        ),
+        (
+            "paint.weight",
+            json!({"mesh": "pl", "group": "g", "weight": 0.5, "strength": 2.0}),
+        ),
+        (
+            "paint.weight",
+            json!({"mesh": "pl", "group": "g", "weights": {"v0": -1.0}}),
+        ),
+        (
+            "paint.weight",
+            json!({"mesh": "pl", "group": "g", "gradient": {"from": [0, 0, 0], "to": [1, 0, 0], "start_weight": -1.0}}),
+        ),
+        (
+            "paint.weight",
+            json!({"mesh": "pl", "group": "g", "gradient": {"from": [0, 0, 0], "to": [1, 0, 0], "end_weight": 2.0}}),
+        ),
+        (
+            "paint.weight",
+            json!({"mesh": "pl", "group": "g", "strokes": bad_weight_stroke_p}),
+        ),
+        (
+            "paint.weight",
+            json!({"mesh": "pl", "group": "g", "strokes": bad_weight_stroke_r}),
+        ),
+        (
+            "paint.weight",
+            json!({"mesh": "pl", "group": "g", "strokes": bad_weight_stroke_w}),
+        ),
+        (
+            "paint.weight",
+            json!({"mesh": "pl", "group": "g", "strokes": bad_weight_stroke_s}),
+        ),
+        (
+            "paint.texture",
+            json!({"mesh": "pl", "image": "tex", "color": [2, 0, 0, 1]}),
+        ),
+        (
+            "paint.texture",
+            json!({"mesh": "pl", "image": "tex", "color": [1, 0, 0, 1], "strength": 2.0}),
+        ),
+        (
+            "paint.texture",
+            json!({"mesh": "pl", "image": "tex", "strokes": bad_color_stroke}),
+        ),
+        (
+            "paint.image_create",
+            json!({"image": "c", "width": 4, "height": 4, "color": [2, 0, 0, 1]}),
+        ),
+    ] {
+        assert_eq!(
+            run_err(&reg, &scene, op, input),
+            Code::PaintInvalidValue,
+            "{op}"
+        );
+    }
+
+    // Invalid IDs for weight group, weight_normalize groups, and image_create.
+    assert_eq!(
+        run_err(
+            &reg,
+            &scene,
+            "paint.weight",
+            json!({"mesh": "pl", "group": "bad id", "weight": 0.5})
+        ),
+        Code::InputInvalid
+    );
+    assert_eq!(
+        run_err(
+            &reg,
+            &scene,
+            "paint.weight_normalize",
+            json!({"mesh": "pl", "groups": ["bad id"]})
+        ),
+        Code::InputInvalid
+    );
+    assert_eq!(
+        run_err(
+            &reg,
+            &scene,
+            "paint.image_create",
+            json!({"image": "bad id", "width": 4, "height": 4})
+        ),
+        Code::InputInvalid
+    );
+
+    // paint.image_create overwrite replaces existing image cleanly.
+    run_ok(
+        &reg,
+        &mut scene,
+        "paint.image_create",
+        json!({"image": "tex", "width": 4, "height": 4, "overwrite": true}),
+    );
+
+    // External image_export missing image returns paint.image_not_found.
+    assert_eq!(
+        run_err(
+            &reg,
+            &scene,
+            "paint.image_export",
+            json!({"image": "missing", "output": "x.png"})
+        ),
+        Code::PaintImageNotFound
+    );
+
+    // Empty color layer name and mismatched weight layer hit add_layer / ensure_vertex_group errors.
+    assert_eq!(
+        run_err(
+            &reg,
+            &scene,
+            "paint.vertex_color",
+            json!({"mesh": "pl", "layer": "", "color": [1, 0, 0, 1]})
+        ),
+        Code::MeshInvalidValue
+    );
+    run_ok(
+        &reg,
+        &mut scene,
+        "mesh.attribute_set",
+        json!({"mesh": "pl", "name": "weight:badtype", "domain": "face", "type": "bool", "values": {}}),
+    );
+    assert_eq!(
+        run_err(
+            &reg,
+            &scene,
+            "paint.weight",
+            json!({"mesh": "pl", "group": "badtype", "weight": 0.5})
+        ),
+        Code::MeshAttributeMismatch
+    );
+}

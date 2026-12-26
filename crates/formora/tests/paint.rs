@@ -664,6 +664,15 @@ fn paint_errors_and_undo_redo_preserve_assets() {
         ),
         "project.io"
     );
+    // Exporting beneath an existing regular file fails create_dir_all with project.io.
+    assert_eq!(
+        ws.err(
+            &p,
+            "paint.image_export",
+            json!({"image": "img", "output": blue_png.join("child.png").to_str().unwrap(), "overwrite": true}),
+        ),
+        "project.io"
+    );
 
     // Undo restores the original white PNG asset intact!
     ws.ok(&p, "history.undo", json!({"steps": 1}));
