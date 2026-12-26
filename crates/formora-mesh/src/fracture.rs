@@ -541,25 +541,15 @@ fn clip_cell_by_plane(
         }
 
         let cap_loop = if !branching && boundary_count >= 3 {
-            let start = *next_map.keys().next().unwrap();
-            let mut cycle = Vec::with_capacity(boundary_count);
-            let mut cur = start;
-            let mut ok = true;
-            for _ in 0..boundary_count {
-                cycle.push(cur);
-                match next_map.get(&cur) {
-                    Some(&nxt) => cur = nxt,
-                    None => {
-                        ok = false;
-                        break;
-                    }
+            next_map.keys().next().copied().and_then(|start| {
+                let mut cycle = Vec::with_capacity(boundary_count);
+                let mut cur = start;
+                for _ in 0..boundary_count {
+                    cycle.push(cur);
+                    cur = *next_map.get(&cur)?;
                 }
-            }
-            if ok && cur == start && cycle.len() == boundary_count {
-                Some(cycle)
-            } else {
-                None
-            }
+                (cur == start && cycle.len() == boundary_count).then_some(cycle)
+            })
         } else {
             None
         };

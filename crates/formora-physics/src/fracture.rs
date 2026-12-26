@@ -23,12 +23,15 @@ use glam::{DMat4, DQuat, DVec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Magic header bytes for a combined rigid-body + fracture checkpoint snapshot.
 pub const FRACTURE_CHECKPOINT_MAGIC: &[u8; 4] = b"FFCK";
 /// Format version for combined fracture checkpoints.
 pub const FRACTURE_CHECKPOINT_VERSION: u32 = 1;
+/// Header size in bytes (magic 4 + version 4 + payload_len 8 + sha256 32).
+pub const FRACTURE_CHECKPOINT_HEADER_BYTES: usize = 48;
 
 /// Registers `fracture.create`, `fracture.damage_set`, `fracture.apply`, and `fracture.inspect`.
 pub fn register(registry: &mut Registry) -> std::result::Result<(), RegistrationError> {
@@ -827,15 +830,18 @@ pub fn encode_checkpoint(cp: &FractureBakeCheckpoint) -> Result<Vec<u8>> {
             format!("cannot serialize fracture checkpoint: {e}"),
         )
     })?;
-    let mut out = Vec::with_capacity(8 + payload.len());
+    let digest = Sha256::digest(&payload);
+    let mut out = Vec::with_capacity(FRACTURE_CHECKPOINT_HEADER_BYTES + payload.len());
     out.extend_from_slice(FRACTURE_CHECKPOINT_MAGIC);
     out.extend_from_slice(&FRACTURE_CHECKPOINT_VERSION.to_le_bytes());
+    out.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+    out.extend_from_slice(&digest);
     out.extend_from_slice(&payload);
     Ok(out)
 }
 
 pub fn decode_checkpoint(bytes: &[u8]) -> Result<FractureBakeCheckpoint> {
-    if bytes.len() < 8 || &bytes[0..4] != FRACTURE_CHECKPOINT_MAGIC {
+    if bytes.len() < FRACTURE_CHECKPOINT_HEADER_BYTES || &bytes[0..4] != FRACTURE_CHECKPOINT_MAGIC {
         return Err(Error::new(
             Code::SimCacheCorrupt,
             "/checkpoint",
@@ -850,7 +856,27 @@ pub fn decode_checkpoint(bytes: &[u8]) -> Result<FractureBakeCheckpoint> {
             format!("unsupported fracture checkpoint version {version}"),
         ));
     }
-    rmp_serde::from_slice(&bytes[8..]).map_err(|e| {
+    let payload_len = u64::from_le_bytes([
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
+    ]);
+    let payload = &bytes[FRACTURE_CHECKPOINT_HEADER_BYTES..];
+    if payload_len != payload.len() as u64 {
+        return Err(Error::new(
+            Code::SimCacheCorrupt,
+            "/checkpoint",
+            "fracture checkpoint payload length mismatch",
+        ));
+    }
+    let expected = &bytes[16..48];
+    let actual = Sha256::digest(payload);
+    if actual.as_slice() != expected {
+        return Err(Error::new(
+            Code::SimCacheCorrupt,
+            "/checkpoint",
+            "fracture checkpoint SHA-256 checksum mismatch",
+        ));
+    }
+    rmp_serde::from_slice(payload).map_err(|e| {
         Error::new(
             Code::SimCacheCorrupt,
             "/checkpoint",
@@ -939,29 +965,77 @@ impl FractureRuntime {
         load_asset: impl Fn(&str) -> Result<Vec<u8>>,
         cp: FractureBakeCheckpoint,
     ) -> Result<Self> {
+        let corrupt = |msg: &str| Error::new(Code::SimCacheCorrupt, "/checkpoint", msg);
+        if cp.entities.len() != scene.fractures.len() {
+            return Err(corrupt(
+                "fracture checkpoint entity count does not match scene",
+            ));
+        }
         let mut geoms = BTreeMap::new();
         let mut body_to_entity = BTreeMap::new();
         for (id, fs) in &scene.fractures {
             let geom = build_geometry(fs, &load_asset)?;
-            if let Some(st) = cp.entities.get(id) {
-                for (bid, (_, _, members)) in &st.clusters {
-                    body_to_entity.insert(bid.clone(), (id.clone(), members.clone()));
+            let st = cp
+                .entities
+                .get(id)
+                .ok_or_else(|| corrupt("fracture checkpoint is missing entity state"))?;
+            let n_pieces = geom.data.pieces.len();
+            let n_links = geom.data.links.len();
+            if st.broken.len() != n_links
+                || st.accum_impulse.len() != n_links
+                || st.piece_positions.len() != n_pieces
+                || st.piece_rotations.len() != n_pieces
+                || st.piece_linvels.len() != n_pieces
+                || st.piece_angvels.len() != n_pieces
+            {
+                return Err(corrupt("fracture checkpoint state array length mismatch"));
+            }
+            if !st.accum_impulse.iter().all(|v| v.is_finite())
+                || !st
+                    .piece_positions
+                    .iter()
+                    .all(|v| v.iter().all(|c| c.is_finite()))
+                || !st
+                    .piece_rotations
+                    .iter()
+                    .all(|v| v.iter().all(|c| c.is_finite()))
+                || !st
+                    .piece_linvels
+                    .iter()
+                    .all(|v| v.iter().all(|c| c.is_finite()))
+                || !st
+                    .piece_angvels
+                    .iter()
+                    .all(|v| v.iter().all(|c| c.is_finite()))
+            {
+                return Err(corrupt("fracture checkpoint contains non-finite values"));
+            }
+            for (bid, (_, com, members)) in &st.clusters {
+                if !com.iter().all(|c| c.is_finite())
+                    || members.is_empty()
+                    || members.iter().any(|&mi| mi >= n_pieces)
+                {
+                    return Err(corrupt(
+                        "fracture checkpoint contains invalid cluster entry",
+                    ));
                 }
+                body_to_entity.insert(bid.clone(), (id.clone(), members.clone()));
             }
             geoms.insert(id.clone(), geom);
         }
-        let timed_events = cp
-            .timed_events
-            .into_iter()
-            .map(|(ch, list)| {
-                (
-                    ch,
-                    list.into_iter()
-                        .map(|(position, time)| ExternalParticleEvent { position, time })
-                        .collect(),
-                )
-            })
-            .collect();
+        let mut timed_events = BTreeMap::new();
+        for (ch, list) in cp.timed_events {
+            let mut out = Vec::with_capacity(list.len());
+            for (position, time) in list {
+                if !position.iter().all(|c| c.is_finite()) || !time.is_finite() {
+                    return Err(corrupt(
+                        "fracture checkpoint contains non-finite timed event",
+                    ));
+                }
+                out.push(ExternalParticleEvent { position, time });
+            }
+            timed_events.insert(ch, out);
+        }
         Ok(Self {
             geoms,
             states: cp.entities,
@@ -1001,7 +1075,9 @@ impl FractureRuntime {
         let entity_ids: Vec<String> = self.geoms.keys().cloned().collect();
 
         for ent_id in entity_ids {
-            let geom = &self.geoms[&ent_id];
+            let Some(geom) = self.geoms.get(&ent_id) else {
+                continue;
+            };
             let impulses: Vec<FractureImpulse> = geom
                 .set
                 .impulses
@@ -1013,7 +1089,9 @@ impl FractureRuntime {
                 continue;
             }
 
-            let state = self.states.get_mut(&ent_id).expect("state exists");
+            let Some(state) = self.states.get_mut(&ent_id) else {
+                continue;
+            };
             let mut newly_broken: Vec<usize> = Vec::new();
             let mut piece_impulses: BTreeMap<usize, DVec3> = BTreeMap::new();
 
@@ -1049,7 +1127,12 @@ impl FractureRuntime {
                     if d < blast_r {
                         let falloff = (1.0 - d / blast_r).max(0.0);
                         let dir = if let Some(dvec) = imp.direction {
-                            DVec3::from_array(dvec).normalize()
+                            let v = DVec3::from_array(dvec).normalize_or_zero();
+                            if v.length_squared() > 0.0 {
+                                v
+                            } else {
+                                DVec3::Y
+                            }
                         } else {
                             let v = pc - p;
                             let radial = if v.length_squared() > 1e-8 {
@@ -1108,8 +1191,12 @@ impl FractureRuntime {
         // 1. Sync piece world transforms from active cluster bodies.
         let entity_ids: Vec<String> = self.geoms.keys().cloned().collect();
         for ent_id in &entity_ids {
-            let geom = &self.geoms[ent_id];
-            let state = self.states.get_mut(ent_id).expect("state exists");
+            let Some(geom) = self.geoms.get(ent_id) else {
+                continue;
+            };
+            let Some(state) = self.states.get_mut(ent_id) else {
+                continue;
+            };
             for (body_id, &(is_static, com_arr, ref members)) in &state.clusters {
                 if is_static {
                     continue;
@@ -1166,12 +1253,19 @@ impl FractureRuntime {
                 if other_is_same {
                     continue;
                 }
-                let geom = &self.geoms[&ent_id];
-                let state = self.states.get_mut(&ent_id).expect("state exists");
+                let Some(geom) = self.geoms.get(&ent_id) else {
+                    continue;
+                };
+                let Some(state) = self.states.get_mut(&ent_id) else {
+                    continue;
+                };
+                let Some(&first_member) = members.first() else {
+                    continue;
+                };
                 let strength = geom.set.damage.strength;
 
                 // Find closest member piece to contact point.
-                let mut best_pi = members[0];
+                let mut best_pi = first_member;
                 let mut best_d2 = f64::INFINITY;
                 for &pi in &members {
                     let d2 = DVec3::from_array(state.piece_positions[pi]).distance_squared(pt);
@@ -1204,8 +1298,12 @@ impl FractureRuntime {
         }
 
         for (ent_id, (mut newly_broken, piece_impulses)) in pending_breaks {
-            let geom = &self.geoms[&ent_id];
-            let state = self.states.get_mut(&ent_id).expect("state exists");
+            let Some(geom) = self.geoms.get(&ent_id) else {
+                continue;
+            };
+            let Some(state) = self.states.get_mut(&ent_id) else {
+                continue;
+            };
             newly_broken.sort_unstable();
             newly_broken.dedup();
             propagate_breaks(geom, state, &mut newly_broken, 4);
@@ -1255,7 +1353,9 @@ impl FractureRuntime {
     pub fn build_variable_meshes(&self) -> BTreeMap<String, VariableMeshSample> {
         let mut out = BTreeMap::new();
         for (ent_id, geom) in &self.geoms {
-            let state = &self.states[ent_id];
+            let Some(state) = self.states.get(ent_id) else {
+                continue;
+            };
             let mut positions = Vec::new();
             let mut triangles = Vec::new();
             for (i, piece) in geom.data.pieces.iter().enumerate() {
@@ -1685,7 +1785,10 @@ mod tests {
     fn regression_ffck_checksum_and_restore_validation() {
         let (scene, asset_bytes) = sample_scene_and_asset();
         let mut clusters = BTreeMap::new();
-        clusters.insert("__frac_wall_s_0".into(), (true, [0.5, 0.25, 0.25], vec![0, 1]));
+        clusters.insert(
+            "__frac_wall_s_0".into(),
+            (true, [0.5, 0.25, 0.25], vec![0, 1]),
+        );
         let mut entities = BTreeMap::new();
         entities.insert(
             "wall".into(),
@@ -1705,16 +1808,25 @@ mod tests {
             timed_events: BTreeMap::new(),
         };
         let encoded = encode_checkpoint(&cp).unwrap();
-        assert!(encoded.len() >= 48, "FFCK header must include length and SHA-256");
+        assert!(
+            encoded.len() >= 48,
+            "FFCK header must include length and SHA-256"
+        );
 
         // Flip a payload byte -> must fail with SimCacheCorrupt.
         let mut flipped = encoded.clone();
         let last = flipped.len() - 1;
         flipped[last] ^= 0xff;
-        assert_eq!(decode_checkpoint(&flipped).unwrap_err().code, Code::SimCacheCorrupt);
+        assert_eq!(
+            decode_checkpoint(&flipped).unwrap_err().code,
+            Code::SimCacheCorrupt
+        );
 
         // Truncated header -> SimCacheCorrupt.
-        assert_eq!(decode_checkpoint(&encoded[..20]).unwrap_err().code, Code::SimCacheCorrupt);
+        assert_eq!(
+            decode_checkpoint(&encoded[..20]).unwrap_err().code,
+            Code::SimCacheCorrupt
+        );
 
         // Valid roundtrip passes restore.
         let decoded = decode_checkpoint(&encoded).unwrap();

@@ -245,7 +245,7 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                                 match decode_checkpoint(&bytes) {
                                     Ok(fcp) => match World::restore(&fcp.world_snapshot) {
                                         Ok(restored) => {
-                                            let rt = FractureRuntime::restore(
+                                            match FractureRuntime::restore(
                                                 cx.scene(),
                                                 |id| {
                                                     let aid = parse_cache_asset_id(
@@ -257,11 +257,22 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                                                     )
                                                 },
                                                 fcp,
-                                            )?;
-                                            resumed_from = Some(cp_frame);
-                                            world_opt = Some(restored);
-                                            fracture_rt_opt = Some(rt);
-                                            prev
+                                            ) {
+                                                Ok(rt) => {
+                                                    resumed_from = Some(cp_frame);
+                                                    world_opt = Some(restored);
+                                                    fracture_rt_opt = Some(rt);
+                                                    prev
+                                                }
+                                                Err(_) => {
+                                                    cx.warn(Warning {
+                                                        code: Code::SimCacheCorrupt,
+                                                        path: "/checkpoint".into(),
+                                                        message: format!("fracture checkpoint state at frame {cp_frame} could not be restored; restarting from frame 1"),
+                                                    });
+                                                    fresh_manifest(&input, &input_hash)
+                                                }
+                                            }
                                         }
                                         Err(_) => {
                                             cx.warn(Warning {

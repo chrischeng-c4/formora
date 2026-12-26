@@ -530,6 +530,14 @@ pub(crate) fn validate_scene(scene: &Scene) -> std::result::Result<(), crate::sc
                     "fracture {id}: invalid scheduled impulse"
                 )));
             }
+            if let Some(dir) = imp.direction {
+                let len2 = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2];
+                if !dir.iter().all(|v| v.is_finite()) || len2 <= 1e-12 {
+                    return Err(crate::scene::SceneError(format!(
+                        "fracture {id}: invalid scheduled impulse direction"
+                    )));
+                }
+            }
         }
     }
     Ok(())
@@ -624,8 +632,7 @@ mod tests {
             validate_scene(&scene).is_err(),
             "zero impulse direction must be rejected by validate_scene"
         );
-        scene.fractures.get_mut("wall").unwrap().impulses[0].direction =
-            Some([f64::NAN, 0.0, 1.0]);
+        scene.fractures.get_mut("wall").unwrap().impulses[0].direction = Some([f64::NAN, 0.0, 1.0]);
         assert!(
             validate_scene(&scene).is_err(),
             "non-finite impulse direction must be rejected by validate_scene"
