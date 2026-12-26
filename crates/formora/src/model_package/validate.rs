@@ -376,13 +376,13 @@ pub fn validate_bytes(
             if !mesh.smooth_triangles.is_empty() {
                 capabilities.insert(Capability::SmoothShading);
             }
-            let mut polygon_sides = BTreeSet::new();
+            let mut face_sides = BTreeSet::new();
             for polygon in mesh.polygons.values() {
                 let len = polygon.vertices.len();
                 for i in 0..len {
                     let a = polygon.vertices[i].as_str();
                     let b = polygon.vertices[(i + 1) % len].as_str();
-                    polygon_sides.insert(if a <= b { (a, b) } else { (b, a) });
+                    face_sides.insert(if a <= b { (a, b) } else { (b, a) });
                 }
                 if !polygon.uv_layers.is_empty() {
                     capabilities.insert(Capability::CornerUvs);
@@ -397,13 +397,20 @@ pub fn validate_bytes(
                     capabilities.insert(Capability::SmoothShading);
                 }
             }
+            for triangle in mesh.triangles.values() {
+                for i in 0..3 {
+                    let a = triangle.vertices[i].as_str();
+                    let b = triangle.vertices[(i + 1) % 3].as_str();
+                    face_sides.insert(if a <= b { (a, b) } else { (b, a) });
+                }
+            }
             if mesh.edges.values().any(|[a, b]| {
                 let key = if a <= b {
                     (a.as_str(), b.as_str())
                 } else {
                     (b.as_str(), a.as_str())
                 };
-                !polygon_sides.contains(&key)
+                !face_sides.contains(&key)
             }) {
                 capabilities.insert(Capability::LooseEdges);
             }
