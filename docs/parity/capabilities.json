@@ -2103,7 +2103,7 @@
    "version": "0.4",
    "title": "IK (two bones and chains)",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Inverse Kinematics",
     "url": "https://docs.blender.org/manual/en/5.2/animation/armatures/posing/bone_constraints/inverse_kinematics/introduction.html"
@@ -2112,18 +2112,30 @@
     "feature": "CCDIK",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/animation-blueprint-ccdik-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Needs a pole, an influence value and a warning when the target is out of reach.",
+   "today": "formora-anim implements exact analytical 2-bone law-of-cosines IK (solve_two_bone_ik) and Aristidou & Lasenby (2011) FABRIK for 3..=32 bone chains (solve_fabrik), with pole targets, pole_angle_degrees, influence blending, anim.ik_unreachable warnings, and rig.match_pose (--to fk / --to ik).",
+   "gap": "",
    "issue": 161,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "constraint.add",
+    "constraint.set",
+    "constraint.remove",
+    "constraint.query",
+    "rig.match_pose"
+   ],
+   "tests": [
+    "crates/formora/tests/constraints.rs::ac1_two_bone_ik_right_angle_exact",
+    "crates/formora/tests/constraints.rs::ac2_unreachable_target_straightens_and_warns",
+    "crates/formora/tests/constraints.rs::ac3_pole_flip_reverses_middle_joint_direction",
+    "crates/formora/tests/constraints.rs::ac4_five_bone_fabrik_accuracy_and_length_preservation",
+    "crates/formora/tests/constraints.rs::ac6_match_pose_to_fk_and_to_ik_roundtrip"
+   ]
   },
   {
    "id": "rig.constraints",
    "version": "0.4",
    "title": "Bone and object constraints",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Constraints",
     "url": "https://docs.blender.org/manual/en/5.2/animation/constraints/introduction.html"
@@ -2132,11 +2144,21 @@
     "feature": "Constraints",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/animation-constraint-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Needs copy, limit, aim and child_of, and a fixed evaluation order.",
+   "today": "formora-anim registers Stage::Constraint and supports ik, copy_location, copy_rotation, copy_transforms, limit_location, limit_rotation, aim, and child_of on rig bones and scene entities with deterministic topological evaluation ordering, cycle detection (constraint.cycle), /constraints/<id>/influence action/driver targets, and reference tracking.",
+   "gap": "",
    "issue": 161,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "constraint.add",
+    "constraint.set",
+    "constraint.remove",
+    "constraint.query"
+   ],
+   "tests": [
+    "crates/formora/tests/constraints.rs::ac5_zero_influence_equals_fk_pose",
+    "crates/formora/tests/constraints.rs::ac7_mutual_constraint_cycle_rejected_and_revision_unchanged",
+    "crates/formora/tests/constraints.rs::all_eight_constraint_types_and_error_codes",
+    "crates/formora/tests/cli_e2e_matrix.rs::matrix_constraint_cli_lifecycle"
+   ]
   },
   {
    "id": "anim.shape_keys",

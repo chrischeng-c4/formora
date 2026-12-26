@@ -33,6 +33,7 @@ pub(crate) type Run = fn(&Scene, &mut EvaluatedScene) -> Result<()>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
     Modifier,
+    Constraint,
     ShapeKey,
     Skinning,
     SimulationCache,

@@ -989,7 +989,8 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 9] = [
+const WARNINGS: [&str; 10] = [
+    "anim.ik_unreachable",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
     "mesh.not_closed",
@@ -2629,6 +2630,80 @@ fn character_ragdoll_failures(table: &mut Table) {
     );
 }
 
+fn constraint_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let setup_rig = vec![
+        step("rig.create", json!({"rig": "hero"})),
+        step(
+            "rig.bone_set",
+            json!({"rig": "hero", "bone": "upper", "head": [0.0, 0.0, 0.0], "tail": [0.0, 0.0, 1.0]}),
+        ),
+        step(
+            "rig.bone_set",
+            json!({"rig": "hero", "bone": "lower", "parent": "upper", "head": [0.0, 0.0, 1.0], "tail": [0.0, 0.0, 2.0]}),
+        ),
+        step("scene.create", json!({"id": "a", "kind": "empty"})),
+        step("scene.create", json!({"id": "b", "kind": "empty"})),
+    ];
+    for (code, extra_steps) in [
+        (
+            "constraint.not_found",
+            vec![step("constraint.remove", json!({"constraint": "missing"}))],
+        ),
+        (
+            "constraint.exists",
+            vec![
+                step(
+                    "constraint.add",
+                    json!({"id": "dup", "entity": "a", "type": "copy_location", "target": "b"}),
+                ),
+                step(
+                    "constraint.add",
+                    json!({"id": "dup", "entity": "a", "type": "copy_location", "target": "b"}),
+                ),
+            ],
+        ),
+        (
+            "constraint.target_not_found",
+            vec![step(
+                "constraint.add",
+                json!({"id": "c", "entity": "a", "type": "copy_location", "target": "ghost"}),
+            )],
+        ),
+        (
+            "constraint.chain_invalid",
+            vec![step(
+                "constraint.add",
+                json!({"id": "c", "rig": "hero", "bone": "lower", "type": "ik", "chain_length": 5, "target": "a"}),
+            )],
+        ),
+        (
+            "constraint.cycle",
+            vec![
+                step(
+                    "constraint.add",
+                    json!({"id": "c1", "entity": "a", "type": "copy_location", "target": "b"}),
+                ),
+                step(
+                    "constraint.add",
+                    json!({"id": "c2", "entity": "b", "type": "copy_location", "target": "a"}),
+                ),
+            ],
+        ),
+        (
+            "constraint.invalid_value",
+            vec![step(
+                "constraint.add",
+                json!({"id": "c", "entity": "a", "type": "copy_location", "target": "b", "influence": 1.5}),
+            )],
+        ),
+    ] {
+        let mut ops = setup_rig.clone();
+        ops.extend(extra_steps);
+        table.run(code, &ws, "batch.run", &json!({"operations": ops}));
+    }
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -2637,6 +2712,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     shapekey_failures(&mut table);
     rig_failures(&mut table);
     character_ragdoll_failures(&mut table);
+    constraint_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);
