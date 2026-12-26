@@ -1941,7 +1941,7 @@
    "version": "0.3",
    "title": "Cluster LOD (virtualized geometry)",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Decimate Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
@@ -1950,11 +1950,18 @@
     "feature": "Nanite Virtualized Geometry",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-virtualized-geometry-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Cluster hierarchy, error-driven selection and no cracks. No software rasterizer or disk streaming.",
+   "today": "Content-addressed FORLOD cluster DAG built with Morton partitioning, adjacency grouping, boundary/seam-locked Garland-Heckbert QEM simplification, monotonic errors, enclosing bounding spheres, deterministic multi-thread output, CPU view-dependent cut selection, welded manifold checks, and in-memory CPU raster comparison.",
+   "gap": "No GPU cluster culling/drawing (0.3-12), software rasterizer, or disk streaming.",
    "issue": 155,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "lod.build",
+    "lod.cut",
+    "lod.info"
+   ],
+   "tests": [
+    "crates/formora/tests/lod.rs::lod_level7_icosphere_build_cuts_monotonic_quality_distance_and_determinism",
+    "crates/formora/tests/lod.rs::lod_stale_and_error_cases"
+   ]
   },
   {
    "id": "quality.image-regression",
@@ -2005,7 +2012,7 @@
    "version": "0.3",
    "title": "GPU culling and drawing of clusters",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Decimate Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
@@ -2014,11 +2021,20 @@
     "feature": "Nanite Virtualized Geometry",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-virtualized-geometry-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Compute culling, occlusion culling and indirect draw.",
+   "today": "WGSL compute culling pipeline (frustum -> two-phase conservative Hi-Z occlusion -> exact lod.cut DAG error predicate -> deterministic slot-indexed indirect draw) with R32Float max-depth mip pyramid, 1,000,000 visible cluster limit (lod.cluster_limit), CPU fallback warning (render.gpu_culling_unsupported), and render.image --cluster-lod / --pixel-error / --occlusion-culling support.",
+   "gap": "",
    "issue": 158,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/lod_gpu.rs::ac1_twenty_cameras_match_lod_cut_with_occlusion_disabled",
+    "crates/formora/tests/lod_gpu.rs::ac2_occlusion_culling_on_vs_off_matches_within_point_one_percent",
+    "crates/formora/tests/lod_gpu.rs::ac3_occluded_and_behind_camera_clusters_are_not_drawn",
+    "crates/formora/tests/lod_gpu.rs::ac4_silhouette_mismatch_within_one_perimeter",
+    "crates/formora/tests/lod_gpu.rs::ac5_no_adapter_and_ac6_byte_identical_determinism",
+    "crates/formora/tests/lod_gpu.rs::cluster_lod_errors_and_default_omission"
+   ]
   },
   {
    "id": "anim.keyframes",

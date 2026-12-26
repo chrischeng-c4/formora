@@ -18,6 +18,7 @@ pub mod image;
 mod instances;
 pub mod json;
 pub mod lighting;
+pub mod lod;
 pub mod material_graph;
 pub mod mesh;
 pub mod motion;

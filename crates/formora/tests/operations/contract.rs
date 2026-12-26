@@ -989,7 +989,7 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 12] = [
+const WARNINGS: [&str; 13] = [
     "anim.ik_unreachable",
     "bake.missed_texels",
     "mesh.collapsed_polygon_corners",
@@ -998,6 +998,7 @@ const WARNINGS: [&str; 12] = [
     "mesh.selection_empty",
     "mesh.self_intersecting_polygon",
     "ragdoll.short_bone_merged",
+    "render.gpu_culling_unsupported",
     "render.non_finite_sample",
     "rig.weights_fallback",
     "usd.corner_colors_not_shaded",
@@ -1005,7 +1006,7 @@ const WARNINGS: [&str; 12] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 13] = [
+const NOT_RUN: [&str; 15] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -1029,6 +1030,10 @@ const NOT_RUN: [&str; 13] = [
     "physics.snapshot_invalid",
     "physics.snapshot_unsupported",
     "physics.wrong_kind",
+    // Upfront 20M triangle limit exceeds project topology MAX_FACES (tested in formora_mesh::lod::tests).
+    "lod.triangle_limit",
+    // 1,000,000 visible cluster limit exceeds fixture size (tested in formora_render::lod::gpu::tests).
+    "lod.cluster_limit",
 ];
 
 #[derive(Default)]
@@ -2978,6 +2983,49 @@ fn bake_failures(table: &mut Table) {
     );
 }
 
+fn lod_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let step = |op: &str, input: Value| json!({"operation": op, "input": input});
+    let ico = step(
+        "mesh.primitive_ico_sphere",
+        json!({"mesh": "ico", "radius": 1.0, "level": 3}),
+    );
+    let build = step("lod.build", json!({"mesh": "ico", "cluster_triangles": 64}));
+    let replace = step(
+        "mesh.create",
+        json!({
+            "mesh": "ico",
+            "positions": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            "faces": [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]
+        }),
+    );
+    let empty = step(
+        "mesh.create",
+        json!({"mesh": "empty", "positions": [], "faces": []}),
+    );
+    for (code, steps) in [
+        (
+            "lod.not_found",
+            vec![ico.clone(), step("lod.info", json!({"mesh": "ico"}))],
+        ),
+        (
+            "lod.stale",
+            vec![
+                ico,
+                build,
+                replace,
+                step("lod.info", json!({"mesh": "ico"})),
+            ],
+        ),
+        (
+            "lod.unsupported_mesh",
+            vec![empty, step("lod.build", json!({"mesh": "empty"}))],
+        ),
+    ] {
+        table.run(code, &ws, "batch.run", &json!({"operations": steps}));
+    }
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -2987,6 +3035,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     rig_failures(&mut table);
     character_ragdoll_failures(&mut table);
     constraint_failures(&mut table);
+    lod_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

@@ -14,6 +14,7 @@ pub mod glb;
 pub mod headless;
 pub mod image_diff;
 pub mod lighting;
+pub mod lod;
 pub mod material_graph;
 pub mod material_project;
 #[cfg(feature = "render")]

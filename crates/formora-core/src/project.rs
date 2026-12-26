@@ -61,6 +61,16 @@ impl AssetId {
     pub fn of(bytes: &[u8]) -> Self {
         Self(Sha256::digest(bytes).into())
     }
+
+    /// Raw 32-byte SHA-256 digest.
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    /// Constructs an asset ID from a raw 32-byte SHA-256 digest.
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
 }
 
 impl fmt::Display for AssetId {
@@ -261,6 +271,18 @@ fn all_assets(completed: &Completed, folder: Option<&Path>) -> Result<NewAssets>
                     assets::check_size(&bytes)?;
                     assets.insert(handle.id(), bytes);
                 }
+            }
+        }
+    }
+    for lod in completed
+        .scene
+        .iter()
+        .flat_map(|scene| scene.lod_assets.values())
+    {
+        if !folder.is_some_and(|folder| lod.asset.is_stored_in(folder)) {
+            if let Some(bytes) = lod.asset.cached_bytes() {
+                assets::check_size(&bytes)?;
+                assets.insert(lod.asset.id(), bytes);
             }
         }
     }

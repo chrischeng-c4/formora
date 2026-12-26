@@ -5,6 +5,7 @@ use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::json::pointer;
+use crate::lod::LodEntry;
 use crate::material_graph::MaterialDef;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::motion::{RigData, SkinBinding};
@@ -434,6 +435,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub camera_lens: BTreeMap<String, crate::postfx::CameraLens>,
+    /// Content-addressed cluster LOD DAG entries keyed by mesh asset ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub lod_assets: BTreeMap<String, LodEntry>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -569,6 +577,7 @@ impl Default for Scene {
             lightmaps: BTreeMap::new(),
             color_view: None,
             camera_lens: BTreeMap::new(),
+            lod_assets: BTreeMap::new(),
         }
     }
 }
@@ -925,6 +934,7 @@ impl Scene {
         crate::game::validate(self)?;
         instances::check(self)?;
         crate::shapekey::validate(self)?;
+        crate::lod::validate(self)?;
         crate::image::validate(self)?;
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
@@ -1125,11 +1135,15 @@ impl Command {
                     if scene.skin_bindings.contains_key(id) {
                         u.record_skin_binding(scene, id);
                     }
+                    if scene.lod_assets.contains_key(id) {
+                        u.record_lod_asset(scene, id);
+                    }
                 }
                 scene.mesh_assets.remove(id);
                 scene.mesh_selections.remove(id);
                 scene.shape_keys.remove(id);
                 scene.skin_bindings.remove(id);
+                scene.lod_assets.remove(id);
             }
             Self::CreateEntity { id, entity } => {
                 if scene.entities.contains_key(id) {

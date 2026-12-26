@@ -29,14 +29,14 @@ A test keeps this table equal to the data.
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
 | 0.2 Modeling | 9 | 3 | 18 | 30 | 1 |
-| 0.3 Materials and rendering | 21 | 1 | 6 | 28 | 5 |
+| 0.3 Materials and rendering | 23 | 1 | 4 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 79 | 21 | 135 | 235 | 42 |
+| All | 81 | 21 | 133 | 235 | 42 |
 
 ## What works today
 
@@ -69,6 +69,11 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   Real-time rendering adds individually toggleable irradiance probe grid GI over the SAH BVH with SH multi-bounce propagation, SSR reflections with environment and probe fallback (`realtime.gi-reflections`), and exponential height plus froxel volumetric fog with Henyey-Greenstein phase anisotropy (`realtime.volumetric-fog`).
   Multi-layer 32-bit float OpenEXR output with Rec.709 primaries and preserved layer order (`output.exr`), AOV render passes (color, unlit, depth, normal, albedo, object_id, position, direct, indirect, emission, wireframe) (`output.passes`), and explicit color management (standard IEC 61966-2-1 sRGB, agx, raw, EV exposure, and Kelvin white balance) (`color.management`) are available through render image, color set-view, image convert, and image info.
   Post-processing supports stateless Halton (2, 3) TAA accumulation (`realtime.anti-aliasing`), bright-pass bloom, thin-lens depth of field, motion blur from `EvaluatedScene` previous transforms, and camera lens parameters (`realtime.lens-effects`).
+  Content-addressed `FORLOD` cluster LOD DAGs support deterministic boundary/seam-locked QEM simplification, CPU
+  view-dependent cut selection, welded manifold checks, and in-memory CPU raster comparison (`geometry.cluster-lod`).
+  Cluster LOD GPU culling and rendering (`geometry.gpu-cluster-culling`) extends headless image rendering with WGSL compute
+  frustum culling, two-phase conservative Hi-Z occlusion culling, exact CPU-cut error selection, deterministic
+  indirect draw, a `1,000,000` visible cluster limit, and automatic CPU fallback.
 - **Animation.** Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys with sparse binary delta storage (`Stage::ShapeKey`), and skeletal rigging with LBS/DQS skinning (`Stage::Skinning`), Baran & Popović (2007) heat-diffusion auto-weights, weight smooth/mirror editing, and FK posing (`rig.skeleton`, `rig.skinning`, `rig.auto_weights`, `rig.weight_edit`, `rig.pose_fk`), plus analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`Stage::Constraint`), and IK/FK pose matching (`rig.ik`, `rig.constraints`) are available through the animation, rig, and constraint operations (`anim.keyframes`, `anim.curves`, `anim.drivers`, `anim.shape_keys`). From Rust only: pose blending (`anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
 - **Physics and effects.** The crate `formora-physics` and the eight physics operations author and simulate rigid bodies with gravity and force fields
   in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
@@ -106,7 +111,7 @@ This is the largest distance from Blender. Missing: proportional editing and sna
 
 ### 0.3 Materials and rendering
 
-No virtualized geometry (`geometry.cluster-lod`, `geometry.gpu-cluster-culling`).
+All planned 0.3 capabilities are implemented through operations and the CLI.
 
 ### 0.4 Animation and characters
 
