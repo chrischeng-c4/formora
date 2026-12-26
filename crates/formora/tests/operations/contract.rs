@@ -2227,6 +2227,58 @@ fn anim_failures(table: &mut Table) {
     for (code, steps) in [
         ("anim.action_exists", vec![act.clone(), act.clone()]),
         (
+            "anim.blend_space_degenerate",
+            vec![
+                act.clone(),
+                step(
+                    "anim.graph_set",
+                    json!({
+                        "graph": "degen",
+                        "definition": {
+                            "parameters": {"speed": 0.0},
+                            "initial_state": "s",
+                            "states": [{
+                                "name": "s",
+                                "kind": "blend_space_1d",
+                                "parameter": "speed",
+                                "samples": [
+                                    {"action": "bob", "position": 1.0},
+                                    {"action": "bob", "position": 1.0}
+                                ]
+                            }],
+                            "transitions": []
+                        }
+                    }),
+                ),
+            ],
+        ),
+        (
+            "anim.parameter_unknown",
+            vec![
+                act.clone(),
+                step(
+                    "anim.graph_set",
+                    json!({
+                        "graph": "unknown_param",
+                        "definition": {
+                            "parameters": {"speed": 0.0},
+                            "initial_state": "s",
+                            "states": [{
+                                "name": "s",
+                                "kind": "blend_space_1d",
+                                "parameter": "missing",
+                                "samples": [
+                                    {"action": "bob", "position": 1.0},
+                                    {"action": "bob", "position": 2.0}
+                                ]
+                            }],
+                            "transitions": []
+                        }
+                    }),
+                ),
+            ],
+        ),
+        (
             "anim.rotation_mode_conflict",
             vec![
                 act.clone(),
