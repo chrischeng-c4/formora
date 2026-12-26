@@ -139,10 +139,27 @@ fn build_output_mesh(
         a.plane.cmp(&b.plane).then_with(|| av.cmp(&bv))
     });
 
-    let faces: Vec<[u32; 3]> = emitted
-        .iter()
-        .map(|e| e.verts.map(|v| vid_remap[&v]))
-        .collect();
+    // Weld vertices separated only by f64 ULP noise across chained booleans / matrix multiplies,
+    // dropping collapsed sliver faces and cancelling opposite-winding duplicate triples.
+    let (positions, welded) = weld_ulp_vertices(positions, emitted, &vid_remap);
+    if welded.is_empty() {
+        let mut empty = Mesh::from_faces::<[u32; 3]>(&[], &[])
+            .map_err(|e| Error::new(e.code.as_code(), "/mesh", e.message))?;
+        let layers = collect_merged_layers(target, tool);
+        for layer in layers {
+            let _ = empty.add_layer(&layer.name, layer.domain, layer.kind);
+        }
+        return Ok(BooleanOutput {
+            mesh: empty,
+            volume: 0.0,
+            euler_characteristic: 0,
+            non_manifold_edges: 0,
+            non_manifold_vertices: 0,
+            is_empty: true,
+        });
+    }
+
+    let faces: Vec<[u32; 3]> = welded.iter().map(|(_, fv)| *fv).collect();
 
     let mut out_mesh = Mesh::from_faces(&positions, &faces)
         .map_err(|e| Error::new(e.code.as_code(), "/mesh", e.message))?;
@@ -153,7 +170,7 @@ fn build_output_mesh(
         let _ = out_mesh.add_layer(&layer.name, layer.domain, layer.kind);
     }
     let out_faces: Vec<_> = out_mesh.faces().collect();
-    for (fi, e) in emitted.iter().enumerate() {
+    for (fi, (e, _)) in welded.iter().enumerate() {
         let f = out_faces[fi];
         let cs_vec: Vec<_> = out_mesh.face_corners(f).collect();
         let cs = [cs_vec[0], cs_vec[1], cs_vec[2]];
@@ -191,6 +208,251 @@ fn build_output_mesh(
         non_manifold_vertices,
         is_empty: false,
     })
+}
+
+fn uf_find(parent: &mut [usize], mut x: usize) -> usize {
+    while parent[x] != x {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+    }
+    x
+}
+
+fn canonical_tri_key(v: [u32; 3]) -> ([u32; 3], bool) {
+    let mut sorted = v;
+    sorted.sort_unstable();
+    let inversions = u8::from(v[0] > v[1]) + u8::from(v[1] > v[2]) + u8::from(v[0] > v[2]);
+    (sorted, inversions % 2 == 0)
+}
+
+type WeldedTri = (EmittedTri, [u32; 3]);
+type WeldedMesh = (Vec<[f64; 3]>, Vec<WeldedTri>);
+
+/// Welds vertices within `max_coord.max(1.0) * 1e-12` m using a deterministic X-sorted sweep
+/// and union-find (keeping the smallest canonical vertex index per cluster), drops collapsed
+/// sliver faces, cancels opposite-winding duplicate triples, and compacts unused vertices.
+fn weld_ulp_vertices(
+    positions: Vec<[f64; 3]>,
+    emitted: Vec<EmittedTri>,
+    vid_remap: &BTreeMap<u32, u32>,
+) -> WeldedMesh {
+    let n = positions.len();
+    if n == 0 || emitted.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+
+    let mut max_coord = 1.0f64;
+    for p in &positions {
+        for &c in p {
+            max_coord = max_coord.max(c.abs());
+        }
+    }
+    let tol = max_coord * 1e-12;
+    let tol_sq = tol * tol;
+
+    let mut x_order: Vec<usize> = (0..n).collect();
+    x_order.sort_by(|&a, &b| {
+        positions[a][0]
+            .total_cmp(&positions[b][0])
+            .then_with(|| a.cmp(&b))
+    });
+
+    let mut parent: Vec<usize> = (0..n).collect();
+    for a in 0..n {
+        let ia = x_order[a];
+        let pa = positions[ia];
+        for &ib in &x_order[(a + 1)..] {
+            let pb = positions[ib];
+            let dx = pb[0] - pa[0];
+            if dx > tol {
+                break;
+            }
+            let dy = pb[1] - pa[1];
+            if dy.abs() > tol {
+                continue;
+            }
+            let dz = pb[2] - pa[2];
+            if dz.abs() > tol {
+                continue;
+            }
+            if dx * dx + dy * dy + dz * dz <= tol_sq {
+                let ra = uf_find(&mut parent, ia);
+                let rb = uf_find(&mut parent, ib);
+                if ra != rb {
+                    parent[ra.max(rb)] = ra.min(rb);
+                }
+            }
+        }
+    }
+    let roots: Vec<u32> = (0..n).map(|i| uf_find(&mut parent, i) as u32).collect();
+
+    // Remap triangles, drop collapsed slivers, and group by sorted vertex triple.
+    let mut groups: BTreeMap<[u32; 3], (Vec<WeldedTri>, Vec<WeldedTri>)> = BTreeMap::new();
+    for e in emitted {
+        let fv = e.verts.map(|v| roots[vid_remap[&v] as usize]);
+        if fv[0] == fv[1] || fv[1] == fv[2] || fv[2] == fv[0] {
+            continue;
+        }
+        let (key, even) = canonical_tri_key(fv);
+        let entry = groups.entry(key).or_default();
+        if even {
+            entry.0.push((e, fv));
+        } else {
+            entry.1.push((e, fv));
+        }
+    }
+
+    let mut surviving: Vec<(EmittedTri, [u32; 3])> = Vec::new();
+    for (_, (pos, neg)) in groups {
+        match pos.len().cmp(&neg.len()) {
+            std::cmp::Ordering::Greater => {
+                if let Some(item) = pos.into_iter().next() {
+                    surviving.push(item);
+                }
+            }
+            std::cmp::Ordering::Less => {
+                if let Some(item) = neg.into_iter().next() {
+                    surviving.push(item);
+                }
+            }
+            std::cmp::Ordering::Equal => {}
+        }
+    }
+
+    if surviving.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+
+    // Remove collinear zero-area faces created when ULP welding moves a vertex onto an edge:
+    // split the adjacent face sharing the longest edge at the middle vertex, keeping manifoldness.
+    collapse_collinear_zero_area_faces(&positions, &mut surviving, tol);
+
+    if surviving.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+
+    // Compact referenced vertices in canonical order and re-sort surviving faces.
+    let mut used: Vec<u32> = surviving
+        .iter()
+        .flat_map(|(_, fv)| fv.iter().copied())
+        .collect();
+    used.sort_unstable();
+    used.dedup();
+
+    let mut compact_map: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut out_positions = Vec::with_capacity(used.len());
+    for (new_idx, old_idx) in used.into_iter().enumerate() {
+        compact_map.insert(old_idx, new_idx as u32);
+        out_positions.push(positions[old_idx as usize]);
+    }
+
+    let mut out_faces: Vec<(EmittedTri, [u32; 3])> = surviving
+        .into_iter()
+        .map(|(e, fv)| (e, fv.map(|v| compact_map[&v])))
+        .collect();
+    out_faces.sort_by(|a, b| a.0.plane.cmp(&b.0.plane).then_with(|| a.1.cmp(&b.1)));
+
+    (out_positions, out_faces)
+}
+
+fn dist_sq_f64(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let dx = b[0] - a[0];
+    let dy = b[1] - a[1];
+    let dz = b[2] - a[2];
+    dx * dx + dy * dy + dz * dz
+}
+
+fn is_collinear_zero_area(a: [f64; 3], b: [f64; 3], c: [f64; 3], tol: f64) -> bool {
+    let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let cross = [
+        ab[1] * ac[2] - ab[2] * ac[1],
+        ab[2] * ac[0] - ab[0] * ac[2],
+        ab[0] * ac[1] - ab[1] * ac[0],
+    ];
+    let area2_sq = cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2];
+    let max_edge_sq = dist_sq_f64(a, b)
+        .max(dist_sq_f64(b, c))
+        .max(dist_sq_f64(c, a));
+    if max_edge_sq == 0.0 {
+        return true;
+    }
+    // Check perpendicular height <= tol (area2^2 / max_edge^2 <= tol^2).
+    // This catches triangles reported as ZeroAreaFace by triangulation (cross == 0).
+    let perp_sq = area2_sq / max_edge_sq;
+    perp_sq <= tol * tol
+}
+
+/// For any zero-area collinear triangle `(u, mid, w)` whose longest edge is `(w, u)`,
+/// finds the opposite face sharing directed edge `(u, w)` (if unique), splits it into
+/// `(u, mid, d)` and `(mid, w, d)`, and drops the zero-area triangle.
+fn collapse_collinear_zero_area_faces(
+    positions: &[[f64; 3]],
+    surviving: &mut Vec<WeldedTri>,
+    tol: f64,
+) {
+    let max_iters = surviving.len().saturating_mul(2).max(16);
+    for _ in 0..max_iters {
+        let mut found: Option<(usize, u32, u32, u32)> = None;
+        for (idx, &(_, fv)) in surviving.iter().enumerate() {
+            let [a, b, c] = fv;
+            if is_collinear_zero_area(
+                positions[a as usize],
+                positions[b as usize],
+                positions[c as usize],
+                tol,
+            ) {
+                // Find longest edge so the third vertex lies between its endpoints.
+                let dab = dist_sq_f64(positions[a as usize], positions[b as usize]);
+                let dbc = dist_sq_f64(positions[b as usize], positions[c as usize]);
+                let dca = dist_sq_f64(positions[c as usize], positions[a as usize]);
+                // Keep directed winding of the longest edge as (w, u) with opposite vertex mid:
+                // face is cyclic (w, u, mid).
+                let (w, u, mid) = if dab >= dbc && dab >= dca {
+                    (a, b, c)
+                } else if dbc >= dca {
+                    (b, c, a)
+                } else {
+                    (c, a, b)
+                };
+                found = Some((idx, w, u, mid));
+                break;
+            }
+        }
+        let Some((sliver_idx, w, u, mid)) = found else {
+            break;
+        };
+
+        // Find unique neighbor sharing opposite directed edge (u, w).
+        let mut opp: Option<(usize, u32)> = None;
+        let mut opp_count = 0usize;
+        for (j, &(_, fv)) in surviving.iter().enumerate() {
+            if j == sliver_idx {
+                continue;
+            }
+            for k in 0..3 {
+                if fv[k] == u && fv[(k + 1) % 3] == w {
+                    opp = Some((j, fv[(k + 2) % 3]));
+                    opp_count += 1;
+                }
+            }
+        }
+
+        if opp_count == 1 {
+            let (opp_idx, d) = opp.expect("opp_count == 1");
+            if d == mid || d == u || d == w {
+                break;
+            }
+            let opp_meta = surviving[opp_idx].0.clone();
+            // Replace opp = (u, w, d) with (u, mid, d) and (mid, w, d), and drop sliver.
+            surviving[opp_idx] = (opp_meta.clone(), [u, mid, d]);
+            surviving.push((opp_meta, [mid, w, d]));
+            surviving.swap_remove(sliver_idx);
+        } else {
+            // Cannot split uniquely without breaking manifoldness; stop cleanly.
+            break;
+        }
+    }
 }
 
 fn signed_volume(mesh: &Mesh) -> f64 {
