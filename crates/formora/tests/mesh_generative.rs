@@ -28,7 +28,7 @@ impl TempDir {
         Self(dir)
     }
 
-    fn path(&self) -> &Path {
+    fn _unused_path(&self) -> &Path {
         &self.0
     }
 
@@ -51,10 +51,12 @@ impl TempDir {
 
     fn run_ok(&self, args: &[&str]) -> Value {
         let (code, stdout, stderr) = run_cli(args);
-        assert_eq!(code, 0, "command failed ({args:?}):\nstdout: {stdout}\nstderr: {stderr}");
-        let v: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| {
-            panic!("invalid json stdout ({args:?}): {e}\nstdout: {stdout}")
-        });
+        assert_eq!(
+            code, 0,
+            "command failed ({args:?}):\nstdout: {stdout}\nstderr: {stderr}"
+        );
+        let v: Value = serde_json::from_str(&stdout)
+            .unwrap_or_else(|e| panic!("invalid json stdout ({args:?}): {e}\nstdout: {stdout}"));
         assert_eq!(v["ok"], true, "expected ok=true: {v}");
         v
     }
@@ -124,7 +126,8 @@ fn non_manifold_edges(mesh: &Mesh) -> usize {
 }
 
 fn euler_characteristic(mesh: &Mesh) -> i64 {
-    mesh.count(Domain::Vertex) as i64 - mesh.count(Domain::Edge) as i64 + mesh.count(Domain::Face) as i64
+    mesh.count(Domain::Vertex) as i64 - mesh.count(Domain::Edge) as i64
+        + mesh.count(Domain::Face) as i64
 }
 
 // ---- Minimal valid TrueType (.ttf) generator for tests ----
@@ -510,7 +513,11 @@ fn bezier_circle_sampling_radius_error() {
         path.to_str().unwrap(),
     ]);
     let samples = resp["result"]["samples"].as_array().unwrap();
-    assert!(samples.len() >= 16, "expected adaptive samples, got {}", samples.len());
+    assert!(
+        samples.len() >= 16,
+        "expected adaptive samples, got {}",
+        samples.len()
+    );
     for s in samples {
         let p = s["position"].as_array().unwrap();
         let x = p[0].as_f64().unwrap();
@@ -605,9 +612,16 @@ fn ttf_letter_o_extruded_manifold_euler_zero() {
     ]);
     let sha = resp["result"]["asset"].as_str().unwrap();
     let mesh = dir.load_mesh(sha);
-    assert_eq!(non_manifold_edges(&mesh), 0, "expected 0 non-manifold edges");
+    assert_eq!(
+        non_manifold_edges(&mesh),
+        0,
+        "expected 0 non-manifold edges"
+    );
     assert_eq!(euler_characteristic(&mesh), 0, "expected Euler 0 for 'O'");
-    assert!(signed_volume(&mesh) > 0.0, "expected positive outward volume");
+    assert!(
+        signed_volume(&mesh) > 0.0,
+        "expected positive outward volume"
+    );
 }
 
 #[test]

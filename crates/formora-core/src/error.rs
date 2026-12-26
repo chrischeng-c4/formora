@@ -56,6 +56,9 @@ codes! {
     ConstraintInvalidValue "constraint.invalid_value" "A constraint parameter or influence value is invalid.",
     ConstraintNotFound "constraint.not_found" "No constraint has this ID.",
     ConstraintTargetNotFound "constraint.target_not_found" "A constraint target or pole reference does not exist.",
+    CurveExists "curve.exists" "A curve already has this ID.",
+    CurveInvalid "curve.invalid" "A curve definition or parameter is invalid or out of range.",
+    CurveNotFound "curve.not_found" "No curve has this ID.",
     DoorExists "door.exists" "A door already has this ID.",
     DoorNotFound "door.not_found" "No door has this ID.",
     EntityExists "entity.exists" "An entity already has this ID.",
@@ -217,6 +220,8 @@ codes! {
     ShapekeyVertexOutOfRange "shapekey.vertex_out_of_range" "A vertex index is outside the basis mesh.",
     StateMachineInvalidCondition "state_machine.invalid_condition" "A state machine transition condition is invalid.",
     StateMachineUnknownState "state_machine.unknown_state" "A state machine references a state that does not exist.",
+    TextInvalidFont "text.invalid_font" "The TrueType font file is missing, unreadable, or malformed.",
+    TextMissingGlyph "text.missing_glyph" "The font does not contain a glyph for a requested character.",
     TriggerInvalidShape "trigger.invalid_shape" "A trigger volume has an unknown shape or invalid dimensions.",
     UsdCornerColorsNotShaded "usd.corner_colors_not_shaded" "The corner colors are in the file, but its material does not use them.",
     UsdIgnored "usd.ignored" "The file does not hold this part of the scene.",
@@ -230,6 +235,8 @@ codes! {
     UvLayerNotFound "uv.layer_not_found" "The mesh has no corner Vec2 UV layer with this name.",
     UvNeedsSeam "uv.needs_seam" "A closed surface component has no seam or boundary loop to cut it open.",
     UvNonManifold "uv.non_manifold" "An edge has more than two incident face sides or inconsistent winding.",
+    VolumeInvalid "volume.invalid" "An implicit volume definition or parameter is invalid or out of range.",
+    VolumeLimitExceeded "volume.limit_exceeded" "The implicit volume grid exceeds the 512^3 voxel limit.",
 }
 
 impl Code {

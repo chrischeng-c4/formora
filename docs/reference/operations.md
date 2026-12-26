@@ -28,6 +28,8 @@
 | [`constraint.query`](#constraintquery) | query | Query constraint stack, evaluated world transforms, IK residual errors, and warnings |
 | [`constraint.remove`](#constraintremove) | edit | Remove a constraint (fails with scene.in_use if animated or driven) |
 | [`constraint.set`](#constraintset) | edit | Update constraint parameters, influence, enabled flag, or stack index |
+| [`curve.create`](#curvecreate) | edit | Create a persistent poly or Bezier curve in the project |
+| [`curve.to_mesh`](#curveto_mesh) | edit | Sweep, profile-extrude, or spin a stored curve into a mesh and entity |
 | [`diff.images`](#diffimages) | query | Compare two PNG images pixel by pixel with a channel tolerance |
 | [`diff.revisions`](#diffrevisions) | query | Compare two revisions of the project from its history |
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
@@ -138,6 +140,7 @@
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
+| [`text.to_mesh`](#textto_mesh) | edit | Extrude a UTF-8 string into a closed manifold mesh using a TrueType .ttf font |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
 | [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
@@ -146,6 +149,7 @@
 | [`uv.transform`](#uvtransform) | edit | Offset, rotate, and scale a UV island or selected faces |
 | [`uv.unwrap`](#uvunwrap) | edit | Unwrap seam-cut islands into a UV layer using LSCM or SLIM |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
+| [`volume.to_mesh`](#volumeto_mesh) | edit | Extract a watertight mesh from an SDF, CSG, or metaball implicit volume |
 
 ## Aliases
 
@@ -635,6 +639,67 @@ formora ops run rig.template --project room.formora --input '{"height":1.8,"kind
 formora ops run scene.create --project room.formora --input '{"id":"foot_target","kind":"empty","translation":[0.1,0.0,0.2]}'
 formora ops run constraint.add --project room.formora --input '{"bone":"shin.L","chain_length":2,"id":"ik_leg_l","influence":1.0,"rig":"hero","target":"foot_target","type":"ik"}'
 formora ops run constraint.set --project room.formora --input '{"constraint":"ik_leg_l","influence":0.5}'
+```
+
+### curve.create
+
+Create a persistent poly or Bezier curve in the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `closed` | boolean | `false` | Whether the curve loops back to its first point. |
+| `curve` | string | required | New curve ID (`1..=128` of `A-Z a-z 0-9 _ -`). |
+| `kind` | "poly" or "bezier" | `"bezier"` | Interpolation kind (`poly` or `bezier`). Defaults to `bezier`. |
+| `points` | list of objects | required | Ordered control points (`2..=100_000`). |
+| `tolerance` | number | `0.001` | Adaptive chord-error tolerance in metres. Defaults to `0.001`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `closed` | boolean | Whether the curve is closed. |
+| `curve` | string | Stored curve ID. |
+| `kind` | "poly" or "bezier" | Interpolation kind. |
+| `points` | integer | Number of control points. |
+| `sampled_points` | integer | Number of adaptive sampled points. |
+| `samples` | list of objects | Adaptively sampled points along the curve. |
+| `tolerance` | number | Chord-error tolerance used for sampling. |
+
+```sh
+formora ops run curve.create --project room.formora --input '{"curve":"rail","kind":"poly","points":[{"position":[0.0,0.0,0.0]},{"position":[0.0,0.0,1.0]}]}'
+```
+
+### curve.to_mesh
+
+Sweep, profile-extrude, or spin a stored curve into a mesh and entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bevel_radius` | number | `0.02` | Circular tube radius in metres (used when `profile` and `spin` are omitted). Defaults to `0.02`. |
+| `cap` | boolean | `true` | Cap open ends of closed cross-section sweeps. Defaults to `true`. |
+| `curve` | string | required | Existing curve ID. |
+| `mesh` | string | required | New mesh asset and entity ID. |
+| `profile` | list of list of 2 numbers | - | Optional 2D cross-section profile points (`[[x, y], ...]`). |
+| `segments` | integer | `16` | Radial segments for tube mode (`3..=4096`). Defaults to `16`. |
+| `spin` | object | - | Optional rotational spin options. |
+| `tolerance` | number | - | Optional chord-error tolerance override in metres. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `entity` | string | The created scene entity ID (equal to `mesh`). |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run curve.create --project room.formora --input '{"curve":"rail","kind":"poly","points":[{"position":[0.0,0.0,0.0]},{"position":[0.0,0.0,1.0]}]}'
+formora ops run curve.to_mesh --project room.formora --input '{"bevel_radius":0.02,"curve":"rail","mesh":"rail_mesh","segments":16}'
 ```
 
 ### diff.images
@@ -3542,6 +3607,37 @@ formora ops run scene.create --project room.formora --input '{"id":"crate","kind
 formora ops run state_machine.set --project room.formora --input '{"entity":"crate","id":"door_sm","initial":"closed","states":[{"name":"closed"},{"name":"open"}],"transitions":[{"event":"door.open","from":"closed","to":"open"}]}'
 ```
 
+### text.to_mesh
+
+Extrude a UTF-8 string into a closed manifold mesh using a TrueType .ttf font.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `extrude` | number | `0.01` | Extrusion depth along `+Z` in metres (`>= 0.0`). Defaults to `0.01`. |
+| `font` | string | required | Path to a TrueType `.ttf` font file. |
+| `mesh` | string | required | New mesh asset and entity ID. |
+| `size` | number | `0.1` | Em/cap size in metres (`> 0.0`). Defaults to `0.1`. |
+| `text` | string | required | Non-empty UTF-8 string to extrude along `+X`. |
+| `tolerance` | number | `0.001` | Curve flattening chord-error tolerance in metres. Defaults to `0.001`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `entity` | string | The created scene entity ID (equal to `mesh`). |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `glyphs` | integer | Number of glyphs that emitted geometry. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run text.to_mesh --project room.formora --input '{"extrude":0.01,"font":"font.ttf","mesh":"label","size":0.1,"text":"O"}'
+```
+
 ### usd.export
 
 Write the scene or some entities as a USD ASCII file (.usda).
@@ -3783,6 +3879,36 @@ formora ops run scene.create --project room.formora --input '{"id":"floor","kind
 formora ops run validate.run --project room.formora --input '{"max_triangles":100000}'
 ```
 
+### volume.to_mesh
+
+Extract a watertight mesh from an SDF, CSG, or metaball implicit volume.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bounds` | object | - | Optional explicit world-space evaluation bounds. |
+| `mesh` | string | required | New mesh asset and entity ID. |
+| `padding` | number | - | Extra padding around inferred bounds in metres. Defaults to `2 * voxel_size`. |
+| `shape` | object | required | Implicit volume SDF / CSG / metaball expression tree. |
+| `voxel_size` | number | `0.02` | Grid voxel size in metres (`> 0.0`). Defaults to `0.02`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners. |
+| `edges` | integer | Number of edges. |
+| `entity` | string | The created scene entity ID (equal to `mesh`). |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces. |
+| `grid` | list of 3 integers | Voxel grid dimensions `[nx, ny, nz]`. |
+| `mesh` | string | The mesh asset ID. |
+| `vertices` | integer | Number of vertices. |
+
+```sh
+formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic","shape":{"center":[0.0,0.0,0.0],"radius":0.5,"type":"sphere"},"voxel_size":0.1}'
+```
+
 ## Error and warning codes
 
 | Code | Meaning |
@@ -3810,6 +3936,9 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `constraint.invalid_value` | A constraint parameter or influence value is invalid. |
 | `constraint.not_found` | No constraint has this ID. |
 | `constraint.target_not_found` | A constraint target or pole reference does not exist. |
+| `curve.exists` | A curve already has this ID. |
+| `curve.invalid` | A curve definition or parameter is invalid or out of range. |
+| `curve.not_found` | No curve has this ID. |
 | `door.exists` | A door already has this ID. |
 | `door.not_found` | No door has this ID. |
 | `entity.exists` | An entity already has this ID. |
@@ -3971,6 +4100,8 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
+| `text.invalid_font` | The TrueType font file is missing, unreadable, or malformed. |
+| `text.missing_glyph` | The font does not contain a glyph for a requested character. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |
@@ -3984,3 +4115,5 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `uv.layer_not_found` | The mesh has no corner Vec2 UV layer with this name. |
 | `uv.needs_seam` | A closed surface component has no seam or boundary loop to cut it open. |
 | `uv.non_manifold` | An edge has more than two incident face sides or inconsistent winding. |
+| `volume.invalid` | An implicit volume definition or parameter is invalid or out of range. |
+| `volume.limit_exceeded` | The implicit volume grid exceeds the 512^3 voxel limit. |
