@@ -55,6 +55,7 @@ Both operations return:
 - Coplanar, collinear, co-edge, and tangent configurations are handled using exact adaptive floating-point expansion predicates (`orient2d`, `orient3d`) combined with exact arbitrary-precision rational arithmetic for intersection vertices, plane-grouped planar straight-line graph (PSLG) subdivision, hole bridging, ear-clipping triangulation, and symbolically perturbed (SoS) `+X` ray winding classification.
 - No unsafe code is used (`unsafe_code = "forbid"`).
 - All maps and sets use deterministic ordering (`BTreeMap`, `BTreeSet`), vertices and faces are canonically sorted before emission, and no randomness or thread-dependent ordering is used. Running the same input repeatedly produces a bit-identical SHA-256 asset hash.
+- After exact arrangement classification, output vertices separated by at most `max_coord.max(1.0) * 1e-12` m (absorbing `f64` ULP roundoff from chained booleans and world-transform matrix multiplies) are deterministically welded, collapsing sliver triangles and cancelling opposite-winding duplicate triples before compacting unused vertices.
 
 ## Attribute Interpolation
 

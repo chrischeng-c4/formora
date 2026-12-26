@@ -913,9 +913,12 @@ fn chained_boolean_unions_weld_ulp_apart_coplanar_vertices() {
                 "{label}: triangle collapsed to duplicate f32 vertices (min_edge_len={min_edge_len:e})"
             );
         }
+        let report = formora_mesh::check::validate(&mesh, 16);
         assert!(
-            formora_mesh::check::validate(&mesh, 16).passed(),
-            "{label}: validation failed"
+            report.passed(),
+            "{label}: validation failed ({} total): {:?}",
+            report.total,
+            report.findings
         );
     }
 }
