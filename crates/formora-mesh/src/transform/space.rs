@@ -132,7 +132,8 @@ pub fn resolve_entity_for_mesh(
     }
 }
 
-/// Resolves the orthonormal 3x3 basis matrix for `space` in mesh local coordinates.
+/// Resolves the orthonormal 3x3 basis matrix whose columns express `space` axes in
+/// **mesh-local** coordinates.
 pub fn resolve_space_basis(
     scene: &Scene,
     mesh_id: &str,
@@ -143,28 +144,55 @@ pub fn resolve_space_basis(
     selected_vertices: &[Vertex],
 ) -> std::result::Result<DMat3, Error> {
     match space {
-        TransformSpace::Named(NamedSpace::World) => Ok(DMat3::IDENTITY),
+        TransformSpace::Named(NamedSpace::Normal) => {
+            if let Some(n) = average_selection_normal(mesh, selected_faces, selected_vertices) {
+                Ok(basis_from_normal(n))
+            } else {
+                Ok(DMat3::IDENTITY)
+            }
+        }
         TransformSpace::Named(NamedSpace::Local) => {
+            if let Some(entity_id) = resolve_entity_for_mesh(scene, mesh_id, entity_hint)? {
+                let entity = &scene.entities[&entity_id];
+                let local_m = local_matrix(&entity.transform)
+                    .map_err(|e| Error::new(Code::SceneInvalid, "/entity", e.0))?;
+                if invert_affine(local_m).is_none() {
+                    return Err(Error::new(
+                        Code::TransformSingular,
+                        "/space",
+                        format!(
+                            "entity {} has a singular local transform (for example a scale component is 0)",
+                            quoted(&entity_id)
+                        ),
+                    )
+                    .hint(
+                        "set non-zero scale values before querying or transforming in local space",
+                    ));
+                }
+                let world_m = world_matrix(scene, &entity_id)
+                    .map_err(|e| Error::new(Code::SceneInvalid, "/entity", e.0))?;
+                if orthonormal_basis_from_mat4(world_m).is_none() {
+                    return Err(Error::new(
+                        Code::TransformSingular,
+                        "/space",
+                        format!(
+                            "entity {} has a singular world transform",
+                            quoted(&entity_id)
+                        ),
+                    )
+                    .hint("ensure the entity and its parents have non-zero scale"));
+                }
+            }
+            // Vertices already live in mesh-local space, so the local basis is identity.
+            Ok(DMat3::IDENTITY)
+        }
+        TransformSpace::Named(NamedSpace::World) => {
             let Some(entity_id) = resolve_entity_for_mesh(scene, mesh_id, entity_hint)? else {
                 return Ok(DMat3::IDENTITY);
             };
-            let entity = &scene.entities[&entity_id];
-            let local_m = local_matrix(&entity.transform)
-                .map_err(|e| Error::new(Code::SceneInvalid, "/entity", e.0))?;
-            if invert_affine(local_m).is_none() {
-                return Err(Error::new(
-                    Code::TransformSingular,
-                    "/space",
-                    format!(
-                        "entity {} has a singular local transform (for example a scale component is 0)",
-                        quoted(&entity_id)
-                    ),
-                )
-                .hint("set non-zero scale values before querying or transforming in local space"));
-            }
             let world_m = world_matrix(scene, &entity_id)
                 .map_err(|e| Error::new(Code::SceneInvalid, "/entity", e.0))?;
-            orthonormal_basis_from_mat4(world_m).ok_or_else(|| {
+            let r_ent = orthonormal_basis_from_mat4(world_m).ok_or_else(|| {
                 Error::new(
                     Code::TransformSingular,
                     "/space",
@@ -174,38 +202,66 @@ pub fn resolve_space_basis(
                     ),
                 )
                 .hint("ensure the entity and its parents have non-zero scale")
-            })
+            })?;
+            Ok(r_ent.transpose())
         }
         TransformSpace::Named(NamedSpace::Parent) => {
             let Some(entity_id) = resolve_entity_for_mesh(scene, mesh_id, entity_hint)? else {
                 return Ok(DMat3::IDENTITY);
             };
-            let Some(parent_id) = scene.entities[&entity_id].parent.as_deref() else {
-                return Ok(DMat3::IDENTITY);
-            };
-            let parent_world = world_matrix(scene, parent_id)
+            let world_m = world_matrix(scene, &entity_id)
                 .map_err(|e| Error::new(Code::SceneInvalid, "/entity", e.0))?;
-            orthonormal_basis_from_mat4(parent_world).ok_or_else(|| {
+            let r_ent = orthonormal_basis_from_mat4(world_m).ok_or_else(|| {
                 Error::new(
                     Code::TransformSingular,
                     "/space",
                     format!(
-                        "parent entity {} has a singular world transform",
-                        quoted(parent_id)
+                        "entity {} has a singular world transform",
+                        quoted(&entity_id)
                     ),
                 )
-                .hint("ensure parent entities have non-zero scale")
-            })
-        }
-        TransformSpace::Named(NamedSpace::Normal) => {
-            if let Some(n) = average_selection_normal(mesh, selected_faces, selected_vertices) {
-                Ok(basis_from_normal(n))
-            } else {
-                Ok(DMat3::IDENTITY)
-            }
+                .hint("ensure the entity and its parents have non-zero scale")
+            })?;
+            let r_parent = match scene.entities[&entity_id].parent.as_deref() {
+                Some(parent_id) => {
+                    let parent_world = world_matrix(scene, parent_id)
+                        .map_err(|e| Error::new(Code::SceneInvalid, "/entity", e.0))?;
+                    orthonormal_basis_from_mat4(parent_world).ok_or_else(|| {
+                        Error::new(
+                            Code::TransformSingular,
+                            "/space",
+                            format!(
+                                "parent entity {} has a singular world transform",
+                                quoted(parent_id)
+                            ),
+                        )
+                        .hint("ensure parent entities have non-zero scale")
+                    })?
+                }
+                None => DMat3::IDENTITY,
+            };
+            Ok(r_ent.transpose() * r_parent)
         }
         TransformSpace::Custom(custom) => {
-            custom_basis_mat3(&custom).map_err(|msg| Error::new(Code::InputInvalid, "/space", msg))
+            let custom_mat = custom_basis_mat3(&custom)
+                .map_err(|msg| Error::new(Code::InputInvalid, "/space", msg))?;
+            let Some(entity_id) = resolve_entity_for_mesh(scene, mesh_id, entity_hint)? else {
+                return Ok(custom_mat);
+            };
+            let world_m = world_matrix(scene, &entity_id)
+                .map_err(|e| Error::new(Code::SceneInvalid, "/entity", e.0))?;
+            let r_ent = orthonormal_basis_from_mat4(world_m).ok_or_else(|| {
+                Error::new(
+                    Code::TransformSingular,
+                    "/space",
+                    format!(
+                        "entity {} has a singular world transform",
+                        quoted(&entity_id)
+                    ),
+                )
+                .hint("ensure the entity and its parents have non-zero scale")
+            })?;
+            Ok(r_ent.transpose() * custom_mat)
         }
     }
 }

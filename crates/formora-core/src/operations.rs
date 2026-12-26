@@ -900,6 +900,11 @@ fn set_transform(cx: &mut EditContext, input: SetTransform) -> Result<Target> {
     };
     let transform = if input.space.is_some() || input.pivot.is_some() {
         set_transform_in_space(cx.scene(), &id, &entity, input)?
+    } else if input.pivot_point.is_some() {
+        return Err(invalid(
+            "/pivot_point",
+            "pivot_point is only used when pivot is point",
+        ));
     } else {
         let mut transform = entity.transform;
         Placement {
