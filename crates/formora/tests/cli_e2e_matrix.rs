@@ -891,3 +891,161 @@ fn matrix_uv_cli_lifecycle() {
     assert_eq!(ov["result"]["passed"], false);
     assert_eq!(ov["result"]["overlap_pairs"], 1);
 }
+
+#[test]
+fn matrix_paint_cli_lifecycle() {
+    let ws = Workspace::new();
+    let project = ws.init_project("paint-e2e.formora");
+    let p = project.to_str().unwrap();
+
+    // Create unit plane and UV map.
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "mesh.primitive_plane",
+        "--project",
+        p,
+        "--input",
+        r#"{"mesh":"seat","size":[1.0,1.0]}"#,
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    let out = ws.run_str(&[
+        "uv",
+        "project",
+        "--project",
+        p,
+        "--mesh",
+        "seat",
+        "--method",
+        "planar",
+        "--axis",
+        "z",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+
+    // 1. paint vertex-color
+    let out = ws.run_str(&[
+        "paint",
+        "vertex-color",
+        "--project",
+        p,
+        "--mesh",
+        "seat",
+        "--layer",
+        "color",
+        "--color",
+        "0.4,0.2,0.1,1",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(json_out(&out)["result"]["corners_modified"], 4);
+
+    // 2. paint weight (using --input JSON file + CLI flag overrides)
+    let weights_file = ws.path("weights.json");
+    fs::write(&weights_file, r#"{"weights":{"v0":0.8,"v1":0.4}}"#).unwrap();
+    let out = ws.run_str(&[
+        "paint",
+        "weight",
+        "--project",
+        p,
+        "--mesh",
+        "seat",
+        "--group",
+        "bend",
+        "--input",
+        weights_file.to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(json_out(&out)["result"]["layer"], "weight:bend");
+
+    // 3. paint weight-normalize
+    let out = ws.run_str(&[
+        "paint",
+        "weight-normalize",
+        "--project",
+        p,
+        "--mesh",
+        "seat",
+        "--max-influences",
+        "4",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(json_out(&out)["result"]["vertices_normalized"], 2);
+
+    // 4. paint image-create
+    let out = ws.run_str(&[
+        "paint",
+        "image-create",
+        "--project",
+        p,
+        "--image",
+        "wood",
+        "--width",
+        "64",
+        "--height",
+        "64",
+        "--color",
+        "1,1,1,1",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(json_out(&out)["result"]["width"], 64);
+
+    // Limit check without allocating.
+    let out = ws.run_str(&[
+        "paint",
+        "image-create",
+        "--project",
+        p,
+        "--image",
+        "too_big",
+        "--width",
+        "100000",
+        "--height",
+        "16",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(json_out(&out)["error"]["code"], "paint.limit_exceeded");
+
+    // 5. paint texture (using --input strokes JSON file + CLI flag overrides)
+    let strokes_file = ws.path("strokes.json");
+    fs::write(&strokes_file, r#"{"color":[1.0,0.0,0.0,1.0]}"#).unwrap();
+    let out = ws.run_str(&[
+        "paint",
+        "texture",
+        "--project",
+        p,
+        "--mesh",
+        "seat",
+        "--image",
+        "wood",
+        "--layer",
+        "uv",
+        "--input",
+        strokes_file.to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(json_out(&out)["result"]["pixels_modified"], 4096);
+
+    // 6. paint image-export
+    let exported = ws.path("wood.png");
+    let out = ws.run_str(&[
+        "paint",
+        "image-export",
+        "--project",
+        p,
+        "--image",
+        "wood",
+        "--output",
+        exported.to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(exported.exists());
+
+    // Undo and redo texture paint.
+    let out = ws.run_str(&["undo", "--project", p]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(json_out(&out)["result"]["operations"][0], "paint.texture");
+
+    let out = ws.run_str(&["redo", "--project", p]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(json_out(&out)["result"]["operations"][0], "paint.texture");
+}
