@@ -85,12 +85,16 @@
 | [`mesh.self_union`](#meshself_union) | edit | Resolve self-intersections inside a single closed orientable mesh |
 | [`mesh.set_asset`](#meshset_asset) | edit | Create or replace a mesh asset with its vertices, faces and attributes |
 | [`mesh.set_vertices`](#meshset_vertices) | edit | Move vertices of a mesh asset by their IDs |
+| [`mesh.snap`](#meshsnap) | edit | Snap selected mesh vertices to a grid or to the nearest vertex, edge, or face of a target mesh |
 | [`mesh.split`](#meshsplit) | edit | Rip edges or separate selected faces into a new mesh |
 | [`mesh.subdivide`](#meshsubdivide) | edit | Subdivide selected faces planarly without altering shape or volume |
 | [`mesh.symmetrize`](#meshsymmetrize) | edit | Replace one half of a mesh across x=0, y=0, or z=0 with the mirror of the other |
+| [`mesh.transform`](#meshtransform) | edit | Translate, rotate, and scale selected mesh elements in a coordinate space and pivot with optional proportional editing |
 | [`mesh.validate`](#meshvalidate) | query | Report non-manifold edges, winding, zero-area, duplicate and loose elements |
 | [`model.import`](#modelimport) | external | Check a static model package and copy it to a new folder |
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
+| [`object.apply_transform`](#objectapply_transform) | edit | Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant |
+| [`object.set_origin`](#objectset_origin) | edit | Move an object's origin without changing world-space vertex positions |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
 | [`ops.list`](#opslist) | query | List or search the operations |
 | [`paint.image_create`](#paintimage_create) | edit | Create a deterministic 8-bit sRGB RGBA PNG image asset (max 8192x8192) |
@@ -2190,6 +2194,34 @@ formora ops run mesh.set_asset --project room.formora --input '{"asset":{"materi
 formora ops run mesh.set_vertices --project room.formora --input '{"mesh":"tri","positions":{"c":[0,2,0]}}'
 ```
 
+### mesh.snap
+
+Snap selected mesh vertices to a grid or to the nearest vertex, edge, or face of a target mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `grid_size` | number | - | Grid spacing in metres for `to: "grid"` (default `0.1` m). |
+| `max_distance` | number | - | Maximum allowed snap distance in metres. Vertices farther away remain unchanged with a warning. |
+| `mesh` | string | required | Source mesh asset ID. |
+| `select` | string or object | `"all"` | Selection of vertices, edges, or faces (`"all"`, saved name, or inline `{ domain, where }`). |
+| `target` | string | - | Target mesh asset ID or mesh entity ID (required for `vertex`, `edge`, `face`). |
+| `to` | "grid" or "vertex" or "edge" or "face" | required | Target snap mode: `grid`, `vertex`, `edge`, or `face`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `max_applied_distance` | number |  |
+| `mesh` | string |  |
+| `skipped_vertices` | integer |  |
+| `snapped_vertices` | integer |  |
+| `to` | "grid" or "vertex" or "edge" or "face" |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.snap --project room.formora --input '{"grid_size":0.1,"mesh":"seat","select":"all","to":"grid"}'
+```
+
 ### mesh.split
 
 Rip edges or separate selected faces into a new mesh.
@@ -2282,6 +2314,38 @@ formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"sea
 formora ops run mesh.symmetrize --project room.formora --input '{"axis":"x","keep":"positive","mesh":"seat"}'
 ```
 
+### mesh.transform
+
+Translate, rotate, and scale selected mesh elements in a coordinate space and pivot with optional proportional editing.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | - | Optional entity ID referencing this mesh, used for `local` and `parent` spaces. |
+| `mesh` | string | required | Mesh asset ID to edit. |
+| `pivot` | "origin" or "median" or "bounds_center" or "individual" or "active" or "point" | - | Pivot mode: `origin`, `median`, `bounds_center`, `individual`, `active`, or `point`. |
+| `pivot_point` | list of 3 numbers | - | Explicit pivot coordinates (mesh local space, metres) when `pivot` is `point`. |
+| `proportional` | object | - | Optional proportional editing falloff configuration. |
+| `rotation` | list of 4 numbers | - | Unit quaternion `[x, y, z, w]` rotation in the chosen coordinate space. |
+| `rotation_euler_degrees` | list of 3 numbers | - | Euler rotation in degrees (XYZ order) in the chosen coordinate space. |
+| `scale` | list of 3 numbers | - | Scale factors `[x, y, z]` in the chosen coordinate space. |
+| `select` | string or object | `"all"` | Selection of vertices, edges, or faces (`"all"`, saved name, or inline `{ domain, where }`). |
+| `space` | "world" or "local" or "parent" or "normal" or object | `"world"` | Coordinate space: `world`, `local`, `parent`, `normal`, or custom basis `{ x, y, z }`. |
+| `translation` | list of 3 numbers | - | Translation in metres in the chosen coordinate space. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `affected_vertices` | integer |  |
+| `mesh` | string |  |
+| `pivot_position` | list of 3 numbers |  |
+| `transformed_vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.transform --project room.formora --input '{"mesh":"seat","pivot":"median","select":"all","space":"world","translation":[0,0,0.5]}'
+```
+
 ### mesh.validate
 
 Report non-manifold edges, winding, zero-area, duplicate and loose elements.
@@ -2352,6 +2416,55 @@ Result: One JSON Schema for each document of a model package.
 
 ```sh
 formora ops run model.schema --input '{}'
+```
+
+### object.apply_transform
+
+Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `channels` | list of "translation" or "rotation" or "scale" | `["translation","rotation","scale"]` | Transform channels to bake into the mesh asset (default: all three). |
+| `entity` | string | required | Entity ID referencing a mesh asset. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channels` | list of "translation" or "rotation" or "scale" |  |
+| `entity` | string |  |
+| `flipped_winding` | boolean |  |
+| `mesh` | string |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run scene.create --project room.formora --input '{"id":"chair","kind":"mesh","mesh":"seat","scale":[2,1,1]}'
+formora ops run object.apply_transform --project room.formora --input '{"channels":["rotation","scale"],"entity":"chair"}'
+```
+
+### object.set_origin
+
+Move an object's origin without changing world-space vertex positions.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Entity ID referencing a mesh asset. |
+| `point` | list of 3 numbers | - | World-space target origin in metres when `to` is `point`. |
+| `to` | "bounds_center" or "median" or "world_origin" or "point" | required | Target origin location: `bounds_center`, `median`, `world_origin`, or `point`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `mesh` | string |  |
+| `offset_local` | list of 3 numbers |  |
+| `origin_world` | list of 3 numbers |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run scene.create --project room.formora --input '{"id":"chair","kind":"mesh","mesh":"seat","scale":[2,1,1]}'
+formora ops run object.set_origin --project room.formora --input '{"entity":"chair","to":"bounds_center"}'
 ```
 
 ### ops.describe
@@ -3841,12 +3954,15 @@ Effect: edit. Needs `--project`.
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `id` | string | required | The entity to place. Fields that are left out keep their value. |
+| `pivot` | "origin" or "bounds_center" or "point" | - | Optional pivot point for space-based rotation/scale: `origin`, `bounds_center`, or `point`. |
+| `pivot_point` | list of 3 numbers | - | Explicit world-space pivot coordinates in metres when `pivot` is `point`. |
 | `relative` | boolean | `false` | Add the translation, turn about the axes of the parent after the present rotation, and multiply the scale, in place of setting them. |
 | `rotation` | list of 4 numbers | - | Unit quaternion x, y, z, w. It replaces every stored rotation channel. |
-| `rotation_euler_degrees` | list of 3 numbers | - | Degrees about the fixed X, then Y, then Z axis of the parent. Not together with rotation. |
+| `rotation_euler_degrees` | list of 3 numbers | - | Degrees about the fixed X, then Y, then Z axis. Not together with rotation. |
 | `scale` | list of 3 numbers | - | Factors along x, y, z. |
+| `space` | "world" or "local" or "parent" or "normal" or object | - | Optional coordinate space: `world`, `local`, `parent`, or a custom orthonormal basis `{ x, y, z }`. |
 | `transform` | object | - | The complete stored placement in metres and radians, in place of the other placement fields. |
-| `translation` | list of 3 numbers | - | Position in metres, relative to the parent. |
+| `translation` | list of 3 numbers | - | Position in metres, relative to the parent (or in `space` when set). |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -4507,6 +4623,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
+| `transform.singular` | The transform matrix is singular and cannot be inverted. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |
