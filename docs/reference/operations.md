@@ -52,7 +52,12 @@
 | [`mesh.attribute_remove`](#meshattribute_remove) | edit | Remove a named attribute layer from a mesh |
 | [`mesh.attribute_set`](#meshattribute_set) | edit | Create a named attribute layer or update values on a mesh |
 | [`mesh.create`](#meshcreate) | edit | Create or replace a mesh from vertex positions and face index lists |
+| [`mesh.delete`](#meshdelete) | edit | Delete selected vertices, edges, faces, or only faces |
 | [`mesh.delete_asset`](#meshdelete_asset) | edit | Delete a mesh asset that no entity uses |
+| [`mesh.dissolve`](#meshdissolve) | edit | Dissolve vertices, edges, faces, or flat edges by angle while preserving surface |
+| [`mesh.join`](#meshjoin) | edit | Join multiple meshes into one while preserving all vertices, faces, and layers |
+| [`mesh.merge`](#meshmerge) | edit | Merge mesh vertices by distance or to a single target position |
+| [`mesh.normals`](#meshnormals) | edit | Recalculate outward/inward winding, flip faces, or compute angle-weighted normals |
 | [`mesh.primitive_circle`](#meshprimitive_circle) | edit | Create a centered XY circle mesh (ngon, triangle fan, or wire) and matching scene entity |
 | [`mesh.primitive_cone`](#meshprimitive_cone) | edit | Create a centered Z-up cone or frustum mesh and matching scene entity |
 | [`mesh.primitive_cube`](#meshprimitive_cube) | edit | Create a centered axis-aligned box mesh and matching scene entity |
@@ -67,6 +72,8 @@
 | [`mesh.selection_grow`](#meshselection_grow) | edit | Expand, shrink, or collect connected elements from a selection |
 | [`mesh.set_asset`](#meshset_asset) | edit | Create or replace a mesh asset with its vertices, faces and attributes |
 | [`mesh.set_vertices`](#meshset_vertices) | edit | Move vertices of a mesh asset by their IDs |
+| [`mesh.split`](#meshsplit) | edit | Rip edges or separate selected faces into a new mesh |
+| [`mesh.symmetrize`](#meshsymmetrize) | edit | Replace one half of a mesh across x=0, y=0, or z=0 with the mirror of the other |
 | [`mesh.validate`](#meshvalidate) | query | Report non-manifold edges, winding, zero-area, duplicate and loose elements |
 | [`model.import`](#modelimport) | external | Check a static model package and copy it to a new folder |
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
@@ -1217,6 +1224,36 @@ Effect: edit. Needs `--project`.
 formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
 ```
 
+### mesh.delete
+
+Delete selected vertices, edges, faces, or only faces.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID. |
+| `mode` | "verts" or "edges" or "faces" or "only_faces" | required | Delete mode: `verts`, `edges`, `faces`, or `only_faces`. |
+| `select` | string or object | required | Selector identifying elements to delete. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `mesh` | string |  |
+| `removed_edges` | integer |  |
+| `removed_faces` | integer |  |
+| `removed_vertices` | integer |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.delete --project room.formora --input '{"mesh":"seat","mode":"faces","select":{"domain":"face","where":{"normal":{"angle_degrees":1,"direction":[0,0,1]}}}}'
+```
+
 ### mesh.delete_asset
 
 Delete a mesh asset that no entity uses.
@@ -1234,6 +1271,127 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
 formora ops run mesh.delete_asset --project room.formora --input '{"mesh":"tri"}'
+```
+
+### mesh.dissolve
+
+Dissolve vertices, edges, faces, or flat edges by angle while preserving surface.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `angle_degrees` | number | - | Dihedral / turning angle threshold in degrees (`0..=180`) for limited dissolve. |
+| `mesh` | string | required | Mesh asset ID. |
+| `select` | string or object | - | Optional selector (`vertex`, `edge`, or `face`). When omitted with `angle_degrees`, all edges are considered for limited dissolve. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `dissolved_edges` | integer |  |
+| `dissolved_faces` | integer |  |
+| `dissolved_vertices` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `mesh` | string |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.dissolve --project room.formora --input '{"angle_degrees":1.0,"mesh":"seat"}'
+```
+
+### mesh.join
+
+Join multiple meshes into one while preserving all vertices, faces, and layers.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `into` | string | required | Destination mesh asset ID. |
+| `meshes` | list of strings | required | Non-empty list of source mesh asset IDs to join. |
+| `remove_sources` | boolean | - | When true, removes source mesh assets other than `into` (default false). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `mesh` | string |  |
+| `sources` | list of strings |  |
+| `uv_count` | integer |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"leg","size":[0.2,0.2,0.5]}'
+formora ops run mesh.join --project room.formora --input '{"into":"chair","meshes":["seat","leg"]}'
+```
+
+### mesh.merge
+
+Merge mesh vertices by distance or to a single target position.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `by_distance` | number | - | Merge distance threshold in metres (default 0.0001). Used when `target` is omitted. |
+| `mesh` | string | required | Mesh asset ID. |
+| `point` | list of 3 numbers | - | Explicit `[x, y, z]` coordinates in metres when `target` is `point`. |
+| `select` | string or object | - | Optional vertex selector. When omitted, all vertices are selected. |
+| `target` | "center" or "first" or "last" or "point" | - | Merge all selected vertices into a single target (`center`, `first`, `last`, or `point`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `merged_vertices` | integer |  |
+| `mesh` | string |  |
+| `removed_vertices` | integer |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.merge --project room.formora --input '{"by_distance":0.0001,"mesh":"seat"}'
+```
+
+### mesh.normals
+
+Recalculate outward/inward winding, flip faces, or compute angle-weighted normals.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID. |
+| `mode` | "recalculate_outside" or "recalculate_inside" or "flip" or "smooth" or "sharp" | required | Mode: `recalculate_outside`, `recalculate_inside`, `flip`, `smooth`, or `sharp`. |
+| `sharp_angle_degrees` | number | - | Sharp edge dihedral angle threshold in degrees (`0..=180`, default 30.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `flipped_faces` | integer |  |
+| `mesh` | string |  |
+| `sharp_edges` | integer |  |
+| `signed_volume` | number |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.normals --project room.formora --input '{"mesh":"seat","mode":"recalculate_outside"}'
 ```
 
 ### mesh.primitive_circle
@@ -1613,6 +1771,70 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
 formora ops run mesh.set_vertices --project room.formora --input '{"mesh":"tri","positions":{"c":[0,2,0]}}'
+```
+
+### mesh.split
+
+Rip edges or separate selected faces into a new mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Source mesh asset ID. |
+| `select` | string or object | required | Selector identifying edges to rip or faces to detach/separate. |
+| `to_mesh` | string | - | Optional new mesh asset ID to move selected faces into (requires face selection). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `mesh` | string |  |
+| `moved_faces` | integer |  |
+| `to_asset` | string |  |
+| `to_corners` | integer |  |
+| `to_edges` | integer |  |
+| `to_faces` | integer |  |
+| `to_mesh` | string |  |
+| `to_vertices` | integer |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.split --project room.formora --input '{"mesh":"seat","select":{"domain":"face","where":{"normal":{"angle_degrees":1,"direction":[0,0,1]}}},"to_mesh":"cushion"}'
+```
+
+### mesh.symmetrize
+
+Replace one half of a mesh across x=0, y=0, or z=0 with the mirror of the other.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `axis` | "x" or "y" or "z" | required | Object-space plane axis (`x`, `y`, or `z`, plane coordinate = 0). |
+| `keep` | "positive" or "negative" | required | Which side to keep and mirror across the plane (`positive` or `negative`). |
+| `mesh` | string | required | Mesh asset ID. |
+| `tolerance` | number | - | Seam weld tolerance in metres (default 0.0001). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `clipped_faces` | integer |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `mesh` | string |  |
+| `vertices` | integer |  |
+| `welded_seam_vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.symmetrize --project room.formora --input '{"axis":"x","keep":"positive","mesh":"seat"}'
 ```
 
 ### mesh.validate
@@ -3686,6 +3908,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.attribute_not_found` | No layer has this name. |
 | `mesh.collapsed_polygon_corners` | Some corners of a polygon are in no triangle. |
 | `mesh.degenerate_polygon` | A polygon has no area. |
+| `mesh.dissolve_invalid` | Dissolving these elements would create an invalid face or a face with a hole. |
 | `mesh.element_in_use` | An edge or face still uses the element. |
 | `mesh.exists` | A mesh asset already has this ID. |
 | `mesh.invalid_asset` | The older mesh asset breaks its own rules. |
@@ -3699,6 +3922,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.limit_exceeded` | A limit of a mesh was exceeded. |
 | `mesh.not_closed` | The mesh is not closed, so its volume is not defined. |
 | `mesh.not_found` | No mesh asset has this ID. |
+| `mesh.not_orientable` | The surface is not orientable, so face normals cannot be made consistent. |
 | `mesh.not_representable` | The older mesh asset format cannot hold the mesh. |
 | `mesh.selection_empty` | No elements matched the selection. |
 | `mesh.selection_not_found` | No saved selection on this mesh has this name. |

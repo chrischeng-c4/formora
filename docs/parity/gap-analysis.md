@@ -55,8 +55,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   and auxiliary passes (`color`, `depth`, `normal`, `object_id`, `wireframe`) on GPU or CPU (`render.views`, `render.aux-passes`).
   The code is in eight crates (`formora-core`, `formora-mesh`, `formora-io`, `formora-anim`, `formora-render`, `formora-physics`, `formora-game`, and `formora`) with checked dependencies (`core.modular`); the remaining domain crates described in [docs/architecture.md](../architecture.md) arrive in versions 0.2–0.9.
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
-  (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
-  that the caller supplies (`mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
+  (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), cleanup, symmetry, and angle-weighted normal recalculation (`mesh.cleanup`, `mesh.symmetrize`, `mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
   checks (`uv.unwrap`, `uv.pack-check`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
   (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), quaternion, Euler, axis-angle and delta transforms
   and vertex moves (`mesh.transform`), conditional selection with combinators and named selections (`mesh.selection`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and import of one static model package profile (`io.d25-package`).
@@ -97,7 +96,7 @@ The base for every later version. All core operations, feedback tools, headless 
 ### 0.2 Modeling
 
 This is the largest distance from Blender. Missing: proportional editing and snapping (`mesh.proportional`, `mesh.snap`); extrude, bevel, cuts and booleans (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`,
-`mesh.boolean`); cleanup and symmetry (`mesh.cleanup`, `mesh.symmetrize`); modifiers and procedural graphs
+`mesh.boolean`); modifiers and procedural graphs
 (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`, `procedural.graph`); curves, text and volumes
 (`curve.mesh`, `text.mesh`, `volume.mesh`); sculpting (`sculpt.stroke`, `sculpt.multires`).
 

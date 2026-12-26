@@ -218,9 +218,9 @@ fn subdivided_cube_positions_and_faces() -> (Vec<[f64; 3]>, Vec<Vec<u32>>) {
             base_pos[f[3] as usize],
         ];
         let mut grid = [[0u32; 3]; 3];
-        for j in 0..3 {
-            for i in 0..3 {
-                grid[j][i] = find_or_add(bilerp(q, i as f64 * 0.5, j as f64 * 0.5));
+        for (j, row) in grid.iter_mut().enumerate() {
+            for (i, cell) in row.iter_mut().enumerate() {
+                *cell = find_or_add(bilerp(q, i as f64 * 0.5, j as f64 * 0.5));
             }
         }
         for j in 0..2 {
@@ -362,10 +362,7 @@ fn dissolve_invalid_when_would_create_face_with_hole() {
         [-1.0, 1.0, 0.0],  // 7
     ];
     // Split into 2 U-shaped faces meeting along edges (0,4) and (2,6)
-    let faces = vec![
-        vec![0, 1, 2, 6, 5, 4],
-        vec![2, 3, 0, 4, 7, 6],
-    ];
+    let faces = vec![vec![0, 1, 2, 6, 5, 4], vec![2, 3, 0, 4, 7, 6]];
     ws.op_ok(
         "mesh.create",
         &json!({"mesh": "ring", "positions": positions, "faces": faces}),
@@ -398,7 +395,10 @@ fn delete_cube_top_face_leaves_four_boundary_edges() {
     );
     assert_eq!(res["result"]["faces"], 5, "{res}");
     let mesh = ws.load_mesh_from_scene("cube");
-    let boundary_edges = mesh.edges().filter(|e| mesh.edge_faces(*e).len() == 1).count();
+    let boundary_edges = mesh
+        .edges()
+        .filter(|e| mesh.edge_faces(*e).len() == 1)
+        .count();
     assert_eq!(boundary_edges, 4);
 }
 
