@@ -770,3 +770,248 @@ fn gpu_backend_returns_unavailable_without_render_feature() {
     assert_eq!(code, 1, "expected gpu.unavailable in default build: {body}");
     assert_eq!(body["error"]["code"], "gpu.unavailable");
 }
+
+#[test]
+fn review_228_bake_default_ids_empty_ids_and_particle_resume() {
+    let tmp = TempDir::new("r228-bake");
+    let project = init_project(tmp.path());
+
+    let (c, b) = ops_run(
+        &project,
+        "particle.system_set",
+        &json!({
+            "id": "mist",
+            "emitters": [{
+                "spawn": { "burst": 20 },
+                "shape": { "type": "sphere", "radius": 0.5 },
+                "lifetime": 5.0,
+                "modules": [{ "type": "gravity" }]
+            }]
+        }),
+    );
+    assert_eq!(c, 0, "{b}");
+
+    // Empty ids list must fail with input.invalid on /ids.
+    let (c, b) = ops_run(
+        &project,
+        "sim.bake",
+        &json!({ "cache": "empty_ids", "ids": [], "start": 1, "end": 5, "seed": 1 }),
+    );
+    assert_eq!(c, 1, "expected exit 1 for empty ids: {b}");
+    assert_eq!(b["error"]["code"], "input.invalid");
+    assert_eq!(b["error"]["path"], "/ids");
+
+    // Omitting ids on a particle-only scene must still bake points channels.
+    let (c, b) = ops_run(
+        &project,
+        "sim.bake",
+        &json!({ "cache": "auto_pts", "start": 1, "end": 10, "seed": 7 }),
+    );
+    assert_eq!(c, 0, "default-ids bake failed: {b}");
+    let (c, fg) = ops_run(
+        &project,
+        "sim.frame_get",
+        &json!({ "cache": "auto_pts", "frame": 10, "channel": "points" }),
+    );
+    assert_eq!(c, 0, "frame_get points failed: {fg}");
+    assert_eq!(fg["result"]["items"][0]["id"], "mist");
+
+    // Resuming a particle-only cache (1..=10 then 11..=20) preserves frames 1..=10.
+    let (c, b) = ops_run(
+        &project,
+        "sim.bake",
+        &json!({ "cache": "auto_pts", "start": 11, "end": 20, "seed": 7 }),
+    );
+    assert_eq!(c, 0, "resume bake failed: {b}");
+    assert_eq!(b["result"]["resumed_from"], 10, "expected resumed_from=10: {b}");
+    assert_eq!(b["result"]["start_frame"], 1, "frames 1..=10 must be preserved: {b}");
+    assert_eq!(b["result"]["end_frame"], 20);
+    let (c, fg5) = ops_run(
+        &project,
+        "sim.frame_get",
+        &json!({ "cache": "auto_pts", "frame": 5, "channel": "points" }),
+    );
+    assert_eq!(c, 0, "frame 5 must still exist after resume: {fg5}");
+}
+
+#[test]
+fn review_228_gpu_rejects_divergent_emitter_options() {
+    let tmp = TempDir::new("r228-gpu");
+    let project = init_project(tmp.path());
+
+    // 1. InitialVelocity with speed_range.
+    let (c, b) = ops_run(
+        &project,
+        "particle.system_set",
+        &json!({
+            "id": "g_speed",
+            "emitters": [{
+                "spawn": { "burst": 10 },
+                "lifetime": 2.0,
+                "modules": [{ "type": "initial_velocity", "velocity": [0, 0, 1], "speed_range": [1, 3] }]
+            }]
+        }),
+    );
+    assert_eq!(c, 0, "{b}");
+    let (c, b) = ops_run(
+        &project,
+        "sim.bake",
+        &json!({ "cache": "c1", "ids": ["g_speed"], "start": 1, "end": 2, "backend": "gpu" }),
+    );
+    assert_eq!(c, 1, "expected gpu_unsupported for speed_range: {b}");
+    assert_eq!(b["error"]["code"], "particle.gpu_unsupported");
+
+    // 2. Multiple collision modules on one emitter.
+    let (c, b) = ops_run(
+        &project,
+        "particle.system_set",
+        &json!({
+            "id": "g_multi_col",
+            "emitters": [{
+                "spawn": { "burst": 10 },
+                "lifetime": 2.0,
+                "modules": [
+                    { "type": "collision", "plane_z": 0.0 },
+                    { "type": "collision", "plane_z": 1.0 }
+                ]
+            }]
+        }),
+    );
+    assert_eq!(c, 0, "{b}");
+    let (c, b) = ops_run(
+        &project,
+        "sim.bake",
+        &json!({ "cache": "c2", "ids": ["g_multi_col"], "start": 1, "end": 2, "backend": "gpu" }),
+    );
+    assert_eq!(c, 1, "expected gpu_unsupported for multiple collisions: {b}");
+    assert_eq!(b["error"]["code"], "particle.gpu_unsupported");
+
+    // 3. Combining burst > 0 and rate > 0.0 on one emitter.
+    let (c, b) = ops_run(
+        &project,
+        "particle.system_set",
+        &json!({
+            "id": "g_both",
+            "emitters": [{
+                "spawn": { "burst": 10, "rate": 20.0 },
+                "lifetime": 2.0,
+                "modules": []
+            }]
+        }),
+    );
+    assert_eq!(c, 0, "{b}");
+    let (c, b) = ops_run(
+        &project,
+        "sim.bake",
+        &json!({ "cache": "c3", "ids": ["g_both"], "start": 1, "end": 2, "backend": "gpu" }),
+    );
+    assert_eq!(c, 1, "expected gpu_unsupported for burst+rate: {b}");
+    assert_eq!(b["error"]["code"], "particle.gpu_unsupported");
+}
+
+#[test]
+fn review_228_validation_missing_source_emitter_and_graph_value_fields() {
+    let tmp = TempDir::new("r228-val");
+    let project = init_project(tmp.path());
+
+    // Missing source_emitter in Collision/Death event source must fail validation.
+    let (c, b) = ops_run(
+        &project,
+        "particle.validate",
+        &json!({
+            "graph": {
+                "emitters": [{
+                    "id": "child",
+                    "events": [{ "type": "death", "source_emitter": "ghost", "count": 1 }],
+                    "lifetime": 1.0,
+                    "modules": []
+                }]
+            }
+        }),
+    );
+    assert_eq!(c, 2, "expected exit 2 for missing source_emitter: {b}");
+    assert_eq!(b["result"]["passed"], false);
+    assert!(
+        b["result"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["path"] == "/emitters/0/events/0/source_emitter"),
+        "expected issue at /emitters/0/events/0/source_emitter: {b}"
+    );
+
+    // Unknown top-level key and invalid render object must fail validate.
+    let (c, b) = ops_run(
+        &project,
+        "particle.validate",
+        &json!({
+            "graph": {
+                "bogus_key": 123,
+                "render": { "mode": "invalid_mode" },
+                "emitters": [{ "spawn": { "burst": 5 }, "lifetime": 1.0, "modules": [] }]
+            }
+        }),
+    );
+    assert_eq!(c, 2, "expected exit 2 for unknown key + bad render: {b}");
+    assert_eq!(b["result"]["passed"], false);
+    let issues = b["result"]["issues"].as_array().unwrap();
+    assert!(
+        issues.iter().any(|i| i["code"] == "input.unknown_field" && i["path"] == "/bogus_key"),
+        "expected input.unknown_field at /bogus_key: {b}"
+    );
+    assert!(
+        issues.iter().any(|i| i["code"] == "input.invalid" && i["path"] == "/render"),
+        "expected input.invalid at /render: {b}"
+    );
+}
+
+#[test]
+fn review_228_mesh_surface_transform_marks_cache_stale() {
+    let tmp = TempDir::new("r228-stale");
+    let project = init_project(tmp.path());
+
+    let (c, b) = ops_run(
+        &project,
+        "scene.create",
+        &json!({ "id": "emitter_mesh", "kind": "cube", "translation": [0.0, 0.0, 0.0] }),
+    );
+    assert_eq!(c, 0, "{b}");
+    let (c, b) = ops_run(
+        &project,
+        "particle.system_set",
+        &json!({
+            "id": "surf",
+            "emitters": [{
+                "spawn": { "burst": 20 },
+                "shape": { "type": "mesh_surface", "entity": "emitter_mesh" },
+                "lifetime": 2.0,
+                "modules": []
+            }]
+        }),
+    );
+    assert_eq!(c, 0, "{b}");
+    let (c, b) = ops_run(
+        &project,
+        "sim.bake",
+        &json!({ "cache": "surf_cache", "start": 1, "end": 5, "seed": 1 }),
+    );
+    assert_eq!(c, 0, "{b}");
+
+    // Move the emitter mesh entity — cache MUST become stale.
+    let (c, b) = ops_run(
+        &project,
+        "scene.set_transform",
+        &json!({ "id": "emitter_mesh", "translation": [5.0, 0.0, 0.0] }),
+    );
+    assert_eq!(c, 0, "{b}");
+    let (c, b) = ops_run(
+        &project,
+        "sim.status",
+        &json!({ "cache": "surf_cache" }),
+    );
+    assert_eq!(c, 0, "{b}");
+    assert_eq!(
+        b["result"]["caches"][0]["stale"], true,
+        "moving mesh_surface emitter entity must mark cache stale: {b}"
+    );
+}
