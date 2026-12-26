@@ -823,8 +823,14 @@ fn review_228_bake_default_ids_empty_ids_and_particle_resume() {
         &json!({ "cache": "auto_pts", "start": 11, "end": 20, "seed": 7 }),
     );
     assert_eq!(c, 0, "resume bake failed: {b}");
-    assert_eq!(b["result"]["resumed_from"], 10, "expected resumed_from=10: {b}");
-    assert_eq!(b["result"]["start_frame"], 1, "frames 1..=10 must be preserved: {b}");
+    assert_eq!(
+        b["result"]["resumed_from"], 10,
+        "expected resumed_from=10: {b}"
+    );
+    assert_eq!(
+        b["result"]["start_frame"], 1,
+        "frames 1..=10 must be preserved: {b}"
+    );
     assert_eq!(b["result"]["end_frame"], 20);
     let (c, fg5) = ops_run(
         &project,
@@ -883,7 +889,10 @@ fn review_228_gpu_rejects_divergent_emitter_options() {
         "sim.bake",
         &json!({ "cache": "c2", "ids": ["g_multi_col"], "start": 1, "end": 2, "backend": "gpu" }),
     );
-    assert_eq!(c, 1, "expected gpu_unsupported for multiple collisions: {b}");
+    assert_eq!(
+        c, 1,
+        "expected gpu_unsupported for multiple collisions: {b}"
+    );
     assert_eq!(b["error"]["code"], "particle.gpu_unsupported");
 
     // 3. Combining burst > 0 and rate > 0.0 on one emitter.
@@ -956,11 +965,15 @@ fn review_228_validation_missing_source_emitter_and_graph_value_fields() {
     assert_eq!(b["result"]["passed"], false);
     let issues = b["result"]["issues"].as_array().unwrap();
     assert!(
-        issues.iter().any(|i| i["code"] == "input.unknown_field" && i["path"] == "/bogus_key"),
+        issues
+            .iter()
+            .any(|i| i["code"] == "input.unknown_field" && i["path"] == "/bogus_key"),
         "expected input.unknown_field at /bogus_key: {b}"
     );
     assert!(
-        issues.iter().any(|i| i["code"] == "input.invalid" && i["path"] == "/render"),
+        issues
+            .iter()
+            .any(|i| i["code"] == "input.invalid" && i["path"] == "/render"),
         "expected input.invalid at /render: {b}"
     );
 }
@@ -1004,11 +1017,7 @@ fn review_228_mesh_surface_transform_marks_cache_stale() {
         &json!({ "id": "emitter_mesh", "translation": [5.0, 0.0, 0.0] }),
     );
     assert_eq!(c, 0, "{b}");
-    let (c, b) = ops_run(
-        &project,
-        "sim.status",
-        &json!({ "cache": "surf_cache" }),
-    );
+    let (c, b) = ops_run(&project, "sim.status", &json!({ "cache": "surf_cache" }));
     assert_eq!(c, 0, "{b}");
     assert_eq!(
         b["result"]["caches"][0]["stale"], true,
