@@ -764,7 +764,7 @@
    "version": "0.2",
    "title": "Element and object transforms, coordinate spaces and pivots",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Transform Pivot Point",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/pivot_point/index.html"
@@ -773,18 +773,29 @@
     "feature": "Transforming Actors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/transforming-actors-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora-core/src/transforms.rs places entities with quaternion, Euler and axis-angle rotations and delta channels. set_mesh_vertices moves vertices by ID.",
-   "gap": "No choice of coordinate space or pivot. No transform of a set of elements.",
+   "today": "mesh.transform transforms selected elements in world, local, parent, normal or custom orthonormal bases around origin, median, bounds_center, individual, active or point pivots. scene.set_transform supports space and pivot. object.apply_transform bakes channels and flips winding on negative determinant. object.set_origin moves the origin without moving world vertices.",
+   "gap": "",
    "issue": 136,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.transform",
+    "scene.set_transform",
+    "object.apply_transform",
+    "object.set_origin"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_transform.rs::ac1_rotate_point_about_origin_z_90_degrees",
+    "crates/formora/tests/mesh_transform.rs::ac3_individual_pivot_scales_disjoint_faces_in_place",
+    "crates/formora/tests/mesh_transform.rs::ac4_set_origin_preserves_world_positions",
+    "crates/formora/tests/mesh_transform.rs::ac5_apply_transform_negative_determinant_flips_winding",
+    "crates/formora/tests/mesh_transform.rs::ac7_singular_scale_local_space_returns_error_and_preserves_revision"
+   ]
   },
   {
    "id": "mesh.proportional",
    "version": "0.2",
    "title": "Proportional editing",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Proportional Editing",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/proportional_editing.html"
@@ -793,18 +804,24 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No falloff radius or falloff curve.",
+   "today": "mesh.transform supports proportional editing with constant, linear, smooth, sphere, root and sharp falloff curves over Euclidean or connected geodesic edge distance.",
+   "gap": "",
    "issue": 136,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.transform"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_transform.rs::ac2_proportional_linear_falloff",
+    "crates/formora/tests/mesh_transform.rs::proportional_smooth_falloff_formula",
+    "crates/formora-mesh/src/transform/proportional.rs::falloff_curves_match_spec"
+   ]
   },
   {
    "id": "mesh.snap",
    "version": "0.2",
    "title": "Snapping and alignment",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Snapping",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/snapping.html"
@@ -813,11 +830,17 @@
     "feature": "Actor Snapping",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/actor-snapping-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No snapping to grid, vertex, edge or face.",
+   "today": "mesh.snap snaps selected vertices to a grid (default 0.1 m) or the nearest vertex, edge or face of a target mesh, with smallest-ID tie-breaking and max_distance skipping with warnings.",
+   "gap": "",
    "issue": 136,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.snap"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_transform.rs::ac6_mesh_snap_vertex_grid_edge_face_and_max_distance",
+    "crates/formora-mesh/src/transform/snap.rs::grid_snap_rounds_deterministically",
+    "crates/formora-mesh/src/transform/snap.rs::closest_triangle_handles_interior_and_edge"
+   ]
   },
   {
    "id": "mesh.extrude-inset",
