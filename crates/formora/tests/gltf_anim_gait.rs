@@ -903,4 +903,129 @@ fn export_bakes_drivers_with_io_baked_warning() {
         warnings.iter().any(|w| w["code"] == "io.baked"),
         "expected io.baked warning: {val}"
     );
+
+    // Regression (#202): verify the driven /entities/mover/translation/2 = x * 0.5
+    // actually baked to Formora z = 0.5 (glTF y = 0.5) at t = 1.0 inside drv.glb.
+    let fresh = init_project(dir.path(), "drv_imp.formora");
+    let (icode, ival) = ops_run(
+        &fresh,
+        "io.import",
+        &json!({"file": out.to_str().unwrap()}),
+    );
+    assert_eq!(icode, 0, "drv.glb re-import failed: {ival}");
+    let eid = ival["result"]["entities"][0].as_str().unwrap();
+    let act = ival["result"]["actions"][0].as_str().unwrap();
+    let (scode, sval) = ops_run(&fresh, "anim.sample", &json!({"action": act, "time": 1.0}));
+    assert_eq!(scode, 0, "anim.sample failed: {sval}");
+    let vals = sval["result"]["values"].as_object().unwrap();
+    let x_ptr = format!("/entities/{eid}/translation/0");
+    let z_ptr = format!("/entities/{eid}/translation/2");
+    assert!(
+        (vals[&x_ptr].as_f64().unwrap() - 1.0).abs() < 1e-4,
+        "expected x=1.0 at t=1.0, got {vals:?}"
+    );
+    assert!(
+        (vals[&z_ptr].as_f64().unwrap() - 0.5).abs() < 1e-4,
+        "expected driven z=0.5 at t=1.0, got {vals:?}"
+    );
+}
+
+#[test]
+fn regression_mismatched_morph_weights_animation_rejected() {
+    let dir = TempDir::new();
+    let project = init_project(dir.path(), "badmorph.formora");
+
+    // 1 triangle, 2 morph targets, but weights animation only has 1 scalar per keyframe (3 total).
+    let mut bin = Vec::new();
+    let push_bytes = |b: &mut Vec<u8>, data: &[u8]| -> (usize, usize) {
+        pad4(b, 0);
+        let off = b.len();
+        b.extend_from_slice(data);
+        (off, data.len())
+    };
+    let pos: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let (pos_off, pos_len) = push_bytes(
+        &mut bin,
+        &pos.iter()
+            .flatten()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>(),
+    );
+    let d0: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.5, 0.0]];
+    let (d0_off, d0_len) = push_bytes(
+        &mut bin,
+        &d0.iter()
+            .flatten()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>(),
+    );
+    let d1: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [0.25, 0.0, 0.0], [0.0, 0.0, 0.25]];
+    let (d1_off, d1_len) = push_bytes(
+        &mut bin,
+        &d1.iter()
+            .flatten()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>(),
+    );
+    let times: [f32; 3] = [0.0, 0.5, 1.0];
+    let (t_off, t_len) = push_bytes(
+        &mut bin,
+        &times
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>(),
+    );
+    // Deliberately wrong: only 3 scalars instead of 3 * 2 = 6.
+    let weights: [f32; 3] = [0.0, 0.5, 1.0];
+    let (w_off, w_len) = push_bytes(
+        &mut bin,
+        &weights
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>(),
+    );
+    let doc = json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "morph_tri", "mesh": 0}],
+        "meshes": [{
+            "name": "tri",
+            "weights": [0.0, 0.0],
+            "extras": {"targetNames": ["tall", "wide"]},
+            "primitives": [{
+                "attributes": {"POSITION": 0},
+                "targets": [{"POSITION": 1}, {"POSITION": 2}]
+            }]
+        }],
+        "animations": [{
+            "name": "bad_morph_anim",
+            "samplers": [{"input": 3, "interpolation": "LINEAR", "output": 4}],
+            "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}]
+        }],
+        "buffers": [{"byteLength": bin.len()}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": pos_off, "byteLength": pos_len, "target": 34962},
+            {"buffer": 0, "byteOffset": d0_off, "byteLength": d0_len},
+            {"buffer": 0, "byteOffset": d1_off, "byteLength": d1_len},
+            {"buffer": 0, "byteOffset": t_off, "byteLength": t_len},
+            {"buffer": 0, "byteOffset": w_off, "byteLength": w_len}
+        ],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 3, "componentType": 5126, "count": 3, "type": "SCALAR", "min": [0.0], "max": [1.0]},
+            {"bufferView": 4, "componentType": 5126, "count": 3, "type": "SCALAR"}
+        ]
+    });
+    let glb_path = dir.path().join("bad_morph_weights.glb");
+    std::fs::write(&glb_path, pack_glb(&doc, &bin)).unwrap();
+    let (code, val) = ops_run(
+        &project,
+        "io.import",
+        &json!({"file": glb_path.to_str().unwrap()}),
+    );
+    assert_eq!(code, 1, "expected exit code 1 for mismatched morph weights: {val}");
+    assert_eq!(val["error"]["code"], "io.invalid_file");
 }
