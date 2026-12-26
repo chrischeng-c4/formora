@@ -294,3 +294,142 @@ fn wrap_modes_and_trilinear_sampling() {
     );
     assert!((s[0] - 0.5).abs() < 1e-5);
 }
+
+#[test]
+fn review136_procedural_extreme_and_non_finite_uvs_do_not_panic() {
+    let extreme = [1e12, -1e12];
+    let n = procedural::noise2(extreme, 4.0, 42);
+    let v = procedural::voronoi2(extreme, 4.0, 42);
+    let c = procedural::checker2([1e20, -1e20], 4.0);
+    let g = procedural::gradient2(extreme, 1.0);
+    assert!(n.is_finite() && (0.0..=1.0).contains(&n));
+    assert!(v.is_finite() && (0.0..=1.0).contains(&v));
+    assert!(c == 0.0 || c == 1.0);
+    assert!(g.is_finite() && (0.0..=1.0).contains(&g));
+
+    // Non-finite inputs must return 0.0 instead of NaN or panicking.
+    assert_eq!(procedural::noise2([f64::NAN, 0.5], 4.0, 0), 0.0);
+    assert_eq!(procedural::noise2([0.5, 0.5], f64::INFINITY, 0), 0.0);
+    assert_eq!(procedural::voronoi2([f64::NEG_INFINITY, 0.5], 4.0, 0), 0.0);
+    assert_eq!(procedural::checker2([f64::NAN, 0.5], 4.0), 0.0);
+    assert_eq!(procedural::gradient2([f64::NAN, 0.5], 1.0), 0.0);
+}
+
+#[test]
+fn review136_corrupt_exr_rejects_huge_offset_and_tiny_8k_without_alloc() {
+    let make_exr = |w: u32, h: u32, flags: u32, offset: u64, scan_y: Option<i32>| -> Vec<u8> {
+        let mut exr = Vec::new();
+        exr.extend_from_slice(&[0x76, 0x2f, 0x31, 0x01]);
+        exr.extend_from_slice(&flags.to_le_bytes());
+        let push_attr = |buf: &mut Vec<u8>, name: &str, ty: &str, payload: &[u8]| {
+            buf.extend_from_slice(name.as_bytes());
+            buf.push(0);
+            buf.extend_from_slice(ty.as_bytes());
+            buf.push(0);
+            buf.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            buf.extend_from_slice(payload);
+        };
+        let mut ch = Vec::new();
+        ch.extend_from_slice(b"R\0");
+        ch.extend_from_slice(&2u32.to_le_bytes());
+        ch.extend_from_slice(&[0u8; 4]);
+        ch.extend_from_slice(&1i32.to_le_bytes());
+        ch.extend_from_slice(&1i32.to_le_bytes());
+        ch.push(0);
+        push_attr(&mut exr, "channels", "chlist", &ch);
+        push_attr(&mut exr, "compression", "compression", &[0u8]);
+        let mut dw = Vec::new();
+        dw.extend_from_slice(&0i32.to_le_bytes());
+        dw.extend_from_slice(&0i32.to_le_bytes());
+        dw.extend_from_slice(&((w - 1) as i32).to_le_bytes());
+        dw.extend_from_slice(&((h - 1) as i32).to_le_bytes());
+        push_attr(&mut exr, "dataWindow", "box2i", &dw);
+        exr.push(0);
+        exr.extend_from_slice(&offset.to_le_bytes());
+        if let Some(y) = scan_y {
+            exr.extend_from_slice(&y.to_le_bytes());
+            exr.extend_from_slice(&(w * 4).to_le_bytes());
+            exr.extend_from_slice(&vec![0u8; (w * 4) as usize]);
+        }
+        exr
+    };
+
+    // Huge offset near u64::MAX must return TextureDecodeFailed, never panic/wrap.
+    let huge_off = make_exr(1, 1, 2, u64::MAX - 2, None);
+    let err = codecs::decode_image(&huge_off, TextureColorSpace::Linear, "/file").unwrap_err();
+    assert_eq!(err.code, Code::TextureDecodeFailed);
+
+    // Tiny corrupt EXR claiming 8192x8192 must reject before allocating 1 GiB.
+    let tiny_8k = make_exr(8192, 8192, 2, 0, None);
+    let err = codecs::decode_image(&tiny_8k, TextureColorSpace::Linear, "/file").unwrap_err();
+    assert_eq!(err.code, Code::TextureDecodeFailed);
+
+    // Out-of-range scanline y must return TextureDecodeFailed.
+    let mut bad_y = make_exr(1, 1, 2, 0, Some(999));
+    let off = (bad_y.len() - 12) as u64;
+    let tbl = bad_y.len() - 20;
+    bad_y[tbl..tbl + 8].copy_from_slice(&off.to_le_bytes());
+    let err = codecs::decode_image(&bad_y, TextureColorSpace::Linear, "/file").unwrap_err();
+    assert_eq!(err.code, Code::TextureDecodeFailed);
+
+    // Tiled EXR flag (0x200) must be rejected.
+    let tiled = make_exr(1, 1, 2 | 0x200, 0, None);
+    let err = codecs::decode_image(&tiled, TextureColorSpace::Linear, "/file").unwrap_err();
+    assert_eq!(err.code, Code::TextureDecodeFailed);
+}
+
+#[test]
+fn review136_corrupt_jpeg_missing_dht_rejected_before_alloc() {
+    // Minimal SOI + SOF0 (8192x8192) + SOS (no DHT), must fail cleanly with TextureDecodeFailed.
+    let mut jpg = Vec::new();
+    jpg.extend_from_slice(&[0xff, 0xd8]); // SOI
+    jpg.extend_from_slice(&[0xff, 0xc0, 0x00, 0x0b, 0x08]); // SOF0, len=11, 8-bit
+    jpg.extend_from_slice(&(8192u16).to_be_bytes());
+    jpg.extend_from_slice(&(8192u16).to_be_bytes());
+    jpg.extend_from_slice(&[0x01, 0x01, 0x11, 0x00]); // 1 comp, 1x1, qtable 0
+    jpg.extend_from_slice(&[0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00]); // SOS
+    let err = codecs::decode_image(&jpg, TextureColorSpace::Srgb, "/file").unwrap_err();
+    assert_eq!(err.code, Code::TextureDecodeFailed);
+}
+
+#[test]
+fn review136_corrupt_hdr_tiny_8k_rejected_before_alloc() {
+    let hdr = b"#?RADIANCE\n\n-Y 8192 +X 8192\n\x00\x00";
+    let err = codecs::decode_image(hdr, TextureColorSpace::Linear, "/file").unwrap_err();
+    assert_eq!(err.code, Code::TextureDecodeFailed);
+}
+
+#[test]
+fn review136_procedural_16384x16384_rejected_by_16bpp_budget() {
+    let spec = formora_core::texture::ProceduralSpec {
+        kind: formora_core::texture::ProceduralKind::Checker,
+        size: [16384, 16384],
+        scale: 4.0,
+        octaves: 4,
+        lacunarity: 2.0,
+        gain: 0.5,
+        seed: 0,
+        color_a: [0.0, 0.0, 0.0, 1.0],
+        color_b: [1.0, 1.0, 1.0, 1.0],
+    };
+    let err = procedural::generate_rgba8_png(&spec).unwrap_err();
+    assert_eq!(err.code, Code::TextureSizeLimit);
+}
+
+#[test]
+fn review136_procedural_non_finite_colors_rejected() {
+    let spec = formora_core::texture::ProceduralSpec {
+        kind: formora_core::texture::ProceduralKind::Checker,
+        size: [4, 4],
+        scale: 2.0,
+        octaves: 4,
+        lacunarity: 2.0,
+        gain: 0.5,
+        seed: 0,
+        color_a: [f64::NAN, 0.0, 0.0, 1.0],
+        color_b: [1.0, 1.0, 1.0, 1.0],
+    };
+    let err = procedural::generate_rgba8_png(&spec).unwrap_err();
+    assert_eq!(err.code, Code::TextureInvalidValue);
+    assert_eq!(err.path, "/color_a");
+}

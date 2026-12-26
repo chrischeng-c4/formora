@@ -474,3 +474,165 @@ fn texture_info_and_not_found() {
     assert_eq!(code, 1);
     assert_eq!(missing["error"]["code"], "texture.not_found");
 }
+
+#[test]
+fn review136_sample_rejects_out_of_range_mip_and_negative_lod() {
+    let dir = TempDir::new("sample_bounds");
+    let project = init_project(&dir);
+    let png_path = dir.path().join("a.png");
+    write_rgba_png(&png_path, 4, 4, &[200u8; 4 * 4 * 4]);
+
+    let (code, _) = run_json(&[
+        "texture",
+        "import",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "t",
+        "--file",
+        png_path.to_str().unwrap(),
+        "--color-space",
+        "linear",
+    ]);
+    assert_eq!(code, 0);
+
+    let (code, bad_mip) = run_json(&[
+        "texture",
+        "sample",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "t",
+        "--uv",
+        "0.5,0.5",
+        "--mip",
+        "99",
+    ]);
+    assert_eq!(code, 1, "expected mip out of range error: {bad_mip}");
+    assert_eq!(bad_mip["error"]["code"], "texture.invalid_value");
+    assert_eq!(bad_mip["error"]["path"], "/mip");
+
+    let (code, bad_lod) = run_json(&[
+        "ops",
+        "run",
+        "texture.sample",
+        "--project",
+        project.to_str().unwrap(),
+        "--input",
+        &json!({"id": "t", "uv": [0.5, 0.5], "lod": -1.0}).to_string(),
+    ]);
+    assert_eq!(code, 1, "expected negative lod error: {bad_lod}");
+    assert_eq!(bad_lod["error"]["code"], "texture.invalid_value");
+    assert_eq!(bad_lod["error"]["path"], "/lod");
+}
+
+#[test]
+fn review136_material_evaluate_samples_texture_node_and_rejects_missing() {
+    let dir = TempDir::new("mat_tex_node");
+    let project = init_project(&dir);
+    let png_path = dir.path().join("red.png");
+    write_rgba_png(&png_path, 2, 2, &[255, 0, 0, 255].repeat(4));
+
+    let (c, _) = run_json(&[
+        "texture",
+        "import",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "red_tex",
+        "--file",
+        png_path.to_str().unwrap(),
+        "--color-space",
+        "linear",
+    ]);
+    assert_eq!(c, 0);
+
+    let (c, _) = run_json(&[
+        "material",
+        "create",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "m_tex",
+        "--input",
+        r#"{"model":"layered"}"#,
+    ]);
+    assert_eq!(c, 0);
+
+    let graph = json!({
+        "id": "m_tex",
+        "nodes": {
+            "t": {"type": "texture", "params": {"texture": "red_tex"}},
+            "r": {"type": "separate", "inputs": {"value": "t"}, "params": {"channel": "x"}},
+            "g": {"type": "separate", "inputs": {"value": "t"}, "params": {"channel": "y"}},
+            "b": {"type": "separate", "inputs": {"value": "t"}, "params": {"channel": "z"}},
+            "rgb": {"type": "combine", "inputs": {"x": "r", "y": "g", "z": "b"}}
+        },
+        "outputs": {"base_color": "rgb"}
+    })
+    .to_string();
+    let (c, res) = run_json(&[
+        "ops",
+        "run",
+        "material.set_graph",
+        "--project",
+        project.to_str().unwrap(),
+        "--input",
+        &graph,
+    ]);
+    assert_eq!(c, 0, "set_graph failed: {res}");
+
+    let (c, ev) = run_json(&[
+        "material",
+        "evaluate",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "m_tex",
+        "--uv",
+        "0.5,0.5",
+    ]);
+    assert_eq!(c, 0, "material.evaluate failed: {ev}");
+    let bc = ev["result"]["base_color"].as_array().unwrap();
+    assert!(
+        (bc[0].as_f64().unwrap() - 1.0).abs() < 1e-4,
+        "expected red=1.0, got {bc:?}"
+    );
+    assert!(
+        bc[1].as_f64().unwrap().abs() < 1e-4,
+        "expected green=0.0, got {bc:?}"
+    );
+
+    // Missing texture reference must fail with texture.not_found.
+    let bad_graph = json!({
+        "id": "m_tex",
+        "nodes": {
+            "t": {"type": "texture", "params": {"texture": "missing_tex"}},
+            "r": {"type": "separate", "inputs": {"value": "t"}, "params": {"channel": "x"}}
+        },
+        "outputs": {"roughness": "r"}
+    })
+    .to_string();
+    let (c, _) = run_json(&[
+        "ops",
+        "run",
+        "material.set_graph",
+        "--project",
+        project.to_str().unwrap(),
+        "--input",
+        &bad_graph,
+    ]);
+    assert_eq!(c, 0);
+    let (c, err) = run_json(&[
+        "material",
+        "evaluate",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "m_tex",
+        "--uv",
+        "0.5,0.5",
+    ]);
+    assert_eq!(c, 1, "expected missing texture error: {err}");
+    assert_eq!(err["error"]["code"], "texture.not_found");
+}
