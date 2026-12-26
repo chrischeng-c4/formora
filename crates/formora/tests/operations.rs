@@ -243,6 +243,10 @@ fn the_registry_has_no_mistakes() {
 fn run_example(operation: &Operation, index: usize) -> bool {
     let name = operation.name();
     let example = &operation.examples()[index];
+    if name == "play.window" {
+        assert_eq!(check(&operation.input_schema(), &example.input), Ok(()));
+        return false;
+    }
     let workspace = Workspace::empty();
     for step in &example.after {
         workspace.run(&step.operation, NEW, &step.input);
@@ -312,7 +316,10 @@ fn every_example_runs_in_a_new_project() {
                 {
                     for index in 0..operation.examples().len() {
                         let ran = run_example(operation, index);
-                        assert!(ran || operation.domain() == "render");
+                        assert!(
+                            ran || operation.domain() == "render"
+                                || operation.name() == "play.window"
+                        );
                     }
                 }
             });

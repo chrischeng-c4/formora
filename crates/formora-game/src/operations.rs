@@ -706,7 +706,7 @@ fn validate_end_condition(cx: &EditContext, cond: &EndCondition) -> Result<()> {
     }
 }
 
-fn load_script_assets(
+pub fn load_script_assets(
     scene: &Scene,
     load: impl Fn(&AssetId) -> Result<std::sync::Arc<[u8]>>,
 ) -> Result<BTreeMap<String, Vec<u8>>> {

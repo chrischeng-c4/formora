@@ -8,6 +8,7 @@ pub mod operations;
 pub mod parity;
 #[cfg(feature = "preview")]
 pub mod pbr_renderer;
+pub mod play_window;
 #[cfg(feature = "preview")]
 pub mod preview;
 pub mod runtime;

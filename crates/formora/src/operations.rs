@@ -29,6 +29,7 @@ pub fn registry() -> std::result::Result<Registry, RegistrationError> {
 
 /// The operations of this crate.
 fn register(registry: &mut Registry) -> std::result::Result<(), RegistrationError> {
+    registry.alias("play", "play.window")?;
     let cube = || ("scene.create", json!({"id": "box", "kind": "cube"}));
     for operation in [
         Operation::query(
@@ -63,6 +64,12 @@ fn register(registry: &mut Registry) -> std::result::Result<(), RegistrationErro
                 "ba111f68d1d1e064c575d973d36bd0eb6be70575cce7cef87d0cc1fc7b4b0a31",
             "output": "imported"
         })),
+        Operation::external(
+            "play.window",
+            "Open a read-only play window reading keyboard, mouse, and gamepad input",
+            play_window_op,
+        )
+        .example_after([cube()], json!({"window": true})),
     ] {
         registry.add(operation)?;
     }
@@ -271,6 +278,59 @@ fn model_code(code: model_package::ErrorCode) -> Code {
     let name = json!(code);
     let name = format!("model.{}", name.as_str().unwrap_or_default());
     Code::from_name(&name).expect("a test finds every code of a receipt")
+}
+
+// ---- play.window ----
+
+fn default_tick_rate() -> u32 {
+    formora_core::game::DEFAULT_TICK_RATE
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PlayWindowInput {
+    /// Open the interactive play window (must be true; pass `--window`).
+    window: formora_core::json::Flag<true>,
+    /// Optional output path for the recorded input log JSON file (must be outside the project folder).
+    #[schemars(length(min = 1))]
+    record: Option<PathBuf>,
+    /// Allow overwriting an existing recorded input log file. Defaults to false.
+    #[serde(default)]
+    overwrite: bool,
+    /// Fixed simulation tick rate in Hz (1..=240). Defaults to 60.
+    #[serde(default = "default_tick_rate")]
+    tick_rate: u32,
+    /// Explicit PRNG seed. Defaults to 0.
+    #[serde(default)]
+    seed: u64,
+}
+
+fn play_window_op(
+    cx: &mut ExternalContext,
+    input: PlayWindowInput,
+) -> Result<formora_game::PlayWindowSummary> {
+    let _ = input.window;
+    if let Some(record_path) = &input.record {
+        crate::play_window::validate_record_path(
+            record_path,
+            cx.is_in_project(record_path),
+            input.overwrite,
+        )?;
+    }
+    let scene = cx.scene()?;
+    let script_assets = formora_game::operations::load_script_assets(scene, |id| cx.asset(id))?;
+    let config = formora_game::PlayWindowConfig {
+        tick_rate: input.tick_rate,
+        seed: input.seed,
+        ..formora_game::PlayWindowConfig::default()
+    };
+    crate::play_window::run_window(
+        scene,
+        &script_assets,
+        config,
+        input.record.as_deref(),
+        input.overwrite,
+    )
 }
 
 // ---- the reference ----

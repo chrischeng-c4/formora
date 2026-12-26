@@ -214,6 +214,7 @@ The reference lists those that work.
 | `query` | `scene.query` | now |
 | `validate` | `validate.run` | #129 |
 | `serve` | `serve.run` | now ([serve](serve.md)) |
+| `play` | `play.window` | now ([game](game.md)) |
 
 `formora batch --project ...` is the same as `formora batch run --project ...`, with the same options and help.
 A word is read as an alias only if an option or nothing follows it, so that a domain can have the same name.
