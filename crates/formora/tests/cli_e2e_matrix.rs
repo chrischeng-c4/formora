@@ -690,3 +690,90 @@ fn matrix_mcp_pipe_matches_cli_project_and_cpu_render() {
         fs::read(&cli_png).unwrap().len()
     );
 }
+
+#[test]
+fn matrix_shapekey_cli_lifecycle() {
+    let ws = Workspace::new();
+    let project = ws.init_project("shapekey.formora");
+    let mesh = json!({
+        "mesh": "body",
+        "asset": {
+            "vertices": {
+                "v0": [0.0, 0.0, 0.0],
+                "v1": [1.0, 0.0, 0.0],
+                "v2": [0.0, 1.0, 0.0]
+            },
+            "triangles": {
+                "t0": {
+                    "vertices": ["v0", "v1", "v2"],
+                    "uv_layers": {},
+                    "corner_normals": null,
+                    "material_slot": null
+                }
+            },
+            "material_slots": []
+        }
+    });
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "mesh.set_asset",
+        "--project",
+        project.to_str().unwrap(),
+        "--input",
+        &mesh.to_string(),
+    ]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "shapekey.create",
+        "--project",
+        project.to_str().unwrap(),
+        "--input",
+        r#"{"mesh":"body","key":"smile","offsets":[{"vertex":2,"delta":[0,0,0.01]}]}"#,
+    ]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+
+    let out = ws.run_str(&[
+        "shapekey",
+        "set",
+        "--project",
+        project.to_str().unwrap(),
+        "--mesh",
+        "body",
+        "--key",
+        "smile",
+        "--value",
+        "0.5",
+    ]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+
+    let out = ws.run_str(&[
+        "shapekey",
+        "query",
+        "--project",
+        project.to_str().unwrap(),
+        "--mesh",
+        "body",
+        "--vertex",
+        "2",
+    ]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    let q = json_out(&out);
+    let z = q["result"]["vertices"][0]["position"][2].as_f64().unwrap();
+    assert!((z - 0.005).abs() <= 1e-9, "expected z=0.005, got {z}");
+
+    let out = ws.run_str(&[
+        "shapekey",
+        "remove",
+        "--project",
+        project.to_str().unwrap(),
+        "--mesh",
+        "body",
+        "--key",
+        "smile",
+    ]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+}
