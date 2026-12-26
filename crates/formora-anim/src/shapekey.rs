@@ -122,6 +122,13 @@ fn mesh_not_found(path: &str, mesh_id: &str) -> Error {
     )
 }
 
+fn load_mesh<'a>(scene: &'a Scene, path: &str, mesh_id: &str) -> Result<&'a MeshAsset> {
+    if !scene.mesh_assets.contains_key(mesh_id) {
+        return Err(mesh_not_found(path, mesh_id));
+    }
+    scene.mesh(mesh_id)
+}
+
 fn key_not_found(mesh_id: &str, key_name: &str) -> Error {
     Error::new(
         Code::ShapekeyNotFound,
@@ -318,9 +325,7 @@ fn create(cx: &mut EditContext, input: CreateInput) -> Result<CreateResult> {
 
     let (basis_count, basis_hash, deltas) = {
         let scene = cx.scene();
-        let basis_asset = scene
-            .mesh(&input.mesh)
-            .map_err(|_| mesh_not_found("/mesh", &input.mesh))?;
+        let basis_asset = load_mesh(scene, "/mesh", &input.mesh)?;
         let basis_count = basis_asset.vertices.len();
         let basis_count_u32 = u32::try_from(basis_count).map_err(|_| {
             Error::new(
@@ -356,6 +361,7 @@ fn create(cx: &mut EditContext, input: CreateInput) -> Result<CreateResult> {
         }
 
         let deltas = if let Some(offsets) = input.offsets {
+            let mut seen_vertices: BTreeSet<u32> = BTreeSet::new();
             let mut by_vertex: BTreeMap<u32, [f64; 3]> = BTreeMap::new();
             for (i, off) in offsets.iter().enumerate() {
                 if off.vertex >= basis_count as u64 {
@@ -377,7 +383,7 @@ fn create(cx: &mut EditContext, input: CreateInput) -> Result<CreateResult> {
                     ));
                 }
                 let idx = off.vertex as u32;
-                if by_vertex.contains_key(&idx) {
+                if !seen_vertices.insert(idx) {
                     return Err(Error::new(
                         Code::InputInvalid,
                         format!("/offsets/{i}/vertex"),
@@ -395,9 +401,7 @@ fn create(cx: &mut EditContext, input: CreateInput) -> Result<CreateResult> {
                 .collect::<Vec<_>>()
         } else {
             let target_id = input.target_mesh.as_deref().expect("checked above");
-            let target_asset = scene
-                .mesh(target_id)
-                .map_err(|_| mesh_not_found("/target_mesh", target_id))?;
+            let target_asset = load_mesh(scene, "/target_mesh", target_id)?;
             let target_hash = topology_sha256(target_asset);
             if target_asset.vertices.len() != basis_count || target_hash != basis_hash {
                 return Err(Error::new(
@@ -515,9 +519,7 @@ struct SetResult {
 fn set(cx: &mut EditContext, input: SetInput) -> Result<SetResult> {
     let (new_value, new_min, new_max, new_muted) = {
         let scene = cx.scene();
-        let basis = scene
-            .mesh(&input.mesh)
-            .map_err(|_| mesh_not_found("/mesh", &input.mesh))?;
+        let basis = load_mesh(scene, "/mesh", &input.mesh)?;
         let mesh_keys = scene
             .shape_keys
             .get(&input.mesh)
@@ -710,9 +712,7 @@ fn query(cx: &mut QueryContext, input: QueryInput) -> Result<QueryResult> {
         ));
     }
     let scene = cx.scene()?;
-    let basis = scene
-        .mesh(&input.mesh)
-        .map_err(|_| mesh_not_found("/mesh", &input.mesh))?;
+    let basis = load_mesh(scene, "/mesh", &input.mesh)?;
     let basis_count = basis.vertices.len();
     let topo_hash = topology_sha256(basis);
 
