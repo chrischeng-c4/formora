@@ -142,6 +142,31 @@ fn default_one() -> f64 {
     1.0
 }
 
+/// Returns true if global grid index `g` lies on an interior seam shared by two adjacent tiles.
+#[inline]
+fn is_interior_seam(g: usize, tile_quads: usize, total_samples: usize) -> bool {
+    g > 0 && g + 1 < total_samples && g % tile_quads == 0
+}
+
+/// Computes the inclusive tile range `[t_lo, t_hi]` covering global sample range `[g_lo, g_hi]`,
+/// including the preceding neighbor tile when `g_lo` falls on an interior seam.
+#[inline]
+fn tile_range_for_samples(
+    g_lo: usize,
+    g_hi: usize,
+    tile_quads: usize,
+    tiles_per_side: u32,
+    total_samples: usize,
+) -> (u32, u32) {
+    let max_t = (tiles_per_side - 1) as usize;
+    let mut t_lo = (g_lo / tile_quads).min(max_t);
+    if is_interior_seam(g_lo, tile_quads, total_samples) {
+        t_lo = t_lo.saturating_sub(1);
+    }
+    let t_hi = (g_hi / tile_quads).min(max_t);
+    (t_lo as u32, t_hi as u32)
+}
+
 fn terrain_not_found(id: &str) -> Error {
     Error::new(
         Code::TerrainNotFound,
@@ -548,10 +573,8 @@ fn sculpt_op(cx: &mut EditContext, input: SculptInput) -> Result<SculptOutput> {
     let load_gy_lo = (gy_lo as isize - pad).clamp(0, max_g) as usize;
     let load_gy_hi = (gy_hi as isize + pad).clamp(0, max_g) as usize;
 
-    let tx_lo = (load_gx_lo / tq).min((tps - 1) as usize) as u32;
-    let tx_hi = (load_gx_hi / tq).min((tps - 1) as usize) as u32;
-    let ty_lo = (load_gy_lo / tq).min((tps - 1) as usize) as u32;
-    let ty_hi = (load_gy_hi / tq).min((tps - 1) as usize) as u32;
+    let (tx_lo, tx_hi) = tile_range_for_samples(load_gx_lo, load_gx_hi, tq, tps, total);
+    let (ty_lo, ty_hi) = tile_range_for_samples(load_gy_lo, load_gy_hi, tq, tps, total);
 
     // For flatten without explicit target height, sample composite height at clamped center.
     let flatten_target = if input.mode == SculptMode::Flatten {
@@ -663,17 +686,19 @@ fn sculpt_op(cx: &mut EditContext, input: SculptInput) -> Result<SculptOutput> {
             new_layer_win[idx] = updated;
             affected += 1;
 
-            // Mark every tile containing (gx, gy) (handles shared edges & corners!).
+            // Mark every tile containing (gx, gy) (handles shared interior edges & corners only).
+            let on_x_seam = is_interior_seam(gx, tq, total);
+            let on_y_seam = is_interior_seam(gy, tq, total);
             let tx_a = (gx / tq).min((tps - 1) as usize) as u32;
             let ty_a = (gy / tq).min((tps - 1) as usize) as u32;
             touched_tiles.insert((tx_a, ty_a));
-            if gx > 0 && gx % tq == 0 {
+            if on_x_seam {
                 touched_tiles.insert((tx_a - 1, ty_a));
             }
-            if gy > 0 && gy % tq == 0 {
+            if on_y_seam {
                 touched_tiles.insert((tx_a, ty_a - 1));
             }
-            if gx > 0 && gy > 0 && gx % tq == 0 && gy % tq == 0 {
+            if on_x_seam && on_y_seam {
                 touched_tiles.insert((tx_a - 1, ty_a - 1));
             }
         }
@@ -918,12 +943,14 @@ fn paint_op(cx: &mut EditContext, input: PaintInput) -> Result<PaintOutput> {
                 tiles_changed: 0,
             });
         }
-        (
-            ((gx0.clamp(0, max_g) as usize) / tq) as u32,
-            ((gx1.clamp(0, max_g) as usize) / tq).min((tps - 1) as usize) as u32,
-            ((gy0.clamp(0, max_g) as usize) / tq) as u32,
-            ((gy1.clamp(0, max_g) as usize) / tq).min((tps - 1) as usize) as u32,
-        )
+        let g_x0 = gx0.clamp(0, max_g) as usize;
+        let g_x1 = gx1.clamp(0, max_g) as usize;
+        let g_y0 = gy0.clamp(0, max_g) as usize;
+        let g_y1 = gy1.clamp(0, max_g) as usize;
+        let total = terrain.total_samples as usize;
+        let (tx_lo, tx_hi) = tile_range_for_samples(g_x0, g_x1, tq, tps, total);
+        let (ty_lo, ty_hi) = tile_range_for_samples(g_y0, g_y1, tq, tps, total);
+        (tx_lo, tx_hi, ty_lo, ty_hi)
     } else {
         (0, tps - 1, 0, tps - 1)
     };
@@ -1471,4 +1498,28 @@ fn sample_op(cx: &mut QueryContext, input: SampleInput) -> Result<SampleOutput> 
         terrain: input.terrain,
         samples,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_interior_seam, tile_range_for_samples};
+
+    #[test]
+    fn seam_and_tile_range_handle_edges_and_right_side_seams() {
+        // 1x1 terrain: tq = 64, total = 65, tps = 1. Outer edges are NOT interior seams.
+        assert!(!is_interior_seam(0, 64, 65));
+        assert!(!is_interior_seam(64, 64, 65));
+        assert_eq!(tile_range_for_samples(64, 64, 64, 1, 65), (0, 0));
+
+        // 2x2 terrain: tq = 64, total = 129, tps = 2. Only g = 64 is an interior seam.
+        assert!(!is_interior_seam(0, 64, 129));
+        assert!(is_interior_seam(64, 64, 129));
+        assert!(!is_interior_seam(128, 64, 129));
+        // Touching interior seam from the right expands t_lo to include tile 0.
+        assert_eq!(tile_range_for_samples(64, 70, 64, 2, 129), (0, 1));
+        // Touching outer right edge stays clamped to last valid tile (never tps = 2).
+        assert_eq!(tile_range_for_samples(128, 128, 64, 2, 129), (1, 1));
+        // Strictly inside tile 1 does not pull in tile 0.
+        assert_eq!(tile_range_for_samples(65, 80, 64, 2, 129), (1, 1));
+    }
 }

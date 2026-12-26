@@ -58,7 +58,7 @@ Implementation lives in:
 ## Erosion conservation and boundaries
 
 - Boundaries are **closed**: no mass leaves the grid.
-- **Thermal erosion**: synchronous Jacobi redistribution across all 8 neighbors (distance `spacing_m` for axial, `spacing_m * sqrt(2)` for diagonal) whenever `(h_i - h_j) / dist > tan(talus_degrees)`. Transfers are symmetric (`-delta` from higher cell, `+delta` to lower cell) in `f64`, conserving total height sum (`relative_mass_error <= 1e-6`).
+- **Thermal erosion**: alternating forward/reverse Gauss-Seidel sweeps across all 8 neighbors (distance `spacing_m` for axial, `spacing_m * sqrt(2)` for diagonal) whenever `(h_i - h_j) / dist > tan(talus_degrees)`. Transfers are symmetric (`-delta` from higher cell, `+delta` to lower cell) in `f64`, conserving total height sum (`relative_mass_error <= 1e-6`).
 - **Hydraulic erosion**: deterministic droplet simulation with inertia, gravity, evaporation, and sediment capacity. Out-of-bounds steps clamp inside the grid and deposit remaining sediment. After each droplet terminates, all remaining carried sediment is deposited bilinearly inside the grid (`unsettled_sediment` reported in result). All internal accumulation uses `f64` and guards against non-finite values so `(height_sum_after + unsettled_sediment - height_sum_before) / |height_sum_before| <= 1e-6` with zero `NaN` or `Inf`.
 
 ## Operations
