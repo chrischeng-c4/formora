@@ -581,3 +581,254 @@ fn legacy_material_migrates_to_constant_graph_for_compile_and_evaluate() {
     ]);
     validate_wgsl(compiled["result"]["wgsl"].as_str().unwrap());
 }
+
+#[test]
+fn review_function_arg_hyphen_underscore_collision_compiles_with_naga() {
+    let ws = Workspace::new("arg-collision");
+    ws.ok(&["project", "init", "--project", "scene.formora"]);
+    ws.ok(&[
+        "material",
+        "create",
+        "--project",
+        "scene.formora",
+        "--id",
+        "fn_mat",
+        "--input",
+        r#"{"model":"layered"}"#,
+    ]);
+    ws.ok(&[
+        "ops",
+        "run",
+        "material.set_graph",
+        "--project",
+        "scene.formora",
+        "--input",
+        &json!({
+            "id": "fn_mat",
+            "functions": {
+                "blend_two": {
+                    "inputs": { "a-b": "float", "a_b": "float" },
+                    "nodes": {
+                        "sum": { "type": "add", "inputs": { "a": "arg:a-b", "b": "arg:a_b" } }
+                    },
+                    "output": "sum"
+                }
+            },
+            "nodes": {
+                "c1": { "type": "constant", "params": { "value": 0.2 } },
+                "c2": { "type": "constant", "params": { "value": 0.3 } },
+                "res": { "type": "call", "params": { "function": "blend_two" }, "inputs": { "a-b": "c1", "a_b": "c2" } }
+            },
+            "outputs": { "roughness": "res" }
+        })
+        .to_string(),
+    ]);
+    let compiled = ws.ok(&[
+        "material",
+        "compile",
+        "--project",
+        "scene.formora",
+        "--id",
+        "fn_mat",
+    ]);
+    validate_wgsl(compiled["result"]["wgsl"].as_str().unwrap());
+}
+
+#[test]
+fn review_small_and_negative_zero_floats_and_overflow_eval_stay_valid_and_finite() {
+    let ws = Workspace::new("float-edge");
+    ws.ok(&["project", "init", "--project", "scene.formora"]);
+    ws.ok(&[
+        "material",
+        "create",
+        "--project",
+        "scene.formora",
+        "--id",
+        "edge",
+        "--input",
+        r#"{"model":"layered"}"#,
+    ]);
+    ws.ok(&[
+        "ops",
+        "run",
+        "material.set_graph",
+        "--project",
+        "scene.formora",
+        "--input",
+        &json!({
+            "id": "edge",
+            "nodes": {
+                "tiny": { "type": "constant", "params": { "value": 1e-8 } },
+                "neg_tiny": { "type": "constant", "params": { "value": -1e-9 } },
+                "ten": { "type": "constant", "params": { "value": 10.0 } },
+                "big_exp": { "type": "constant", "params": { "value": 400.0 } },
+                "overflow": { "type": "pow", "inputs": { "base": "ten", "exp": "big_exp" } },
+                "rgb": { "type": "combine", "inputs": { "x": "overflow", "y": "tiny", "z": "neg_tiny" } },
+                "nrm": { "type": "normalize", "inputs": { "value": "rgb" } }
+            },
+            "outputs": {
+                "base_color": "rgb",
+                "emission": "rgb",
+                "normal": "nrm"
+            }
+        })
+        .to_string(),
+    ]);
+    let compiled = ws.ok(&[
+        "material",
+        "compile",
+        "--project",
+        "scene.formora",
+        "--id",
+        "edge",
+    ]);
+    let wgsl = compiled["result"]["wgsl"].as_str().unwrap();
+    assert!(
+        !wgsl.contains("-0.0"),
+        "WGSL must not emit -0.0:\n{wgsl}"
+    );
+    assert!(
+        wgsl.contains("1e-8") || wgsl.contains("0.00000001"),
+        "WGSL must preserve small float precision:\n{wgsl}"
+    );
+    validate_wgsl(wgsl);
+
+    let eval = ws.ok(&[
+        "material",
+        "evaluate",
+        "--project",
+        "scene.formora",
+        "--id",
+        "edge",
+        "--uv",
+        "0.5,0.5",
+    ]);
+    for field in ["base_color", "emission", "normal"] {
+        for item in eval["result"][field].as_array().unwrap() {
+            assert!(
+                item.as_f64().is_some_and(f64::is_finite),
+                "channel {field} contained non-finite value: {eval}"
+            );
+        }
+    }
+}
+
+#[test]
+fn review_set_graph_rejects_breaking_dependent_instance_with_unknown_parameter() {
+    let ws = Workspace::new("dep-instance");
+    ws.ok(&["project", "init", "--project", "scene.formora"]);
+    ws.ok(&[
+        "material",
+        "create",
+        "--project",
+        "scene.formora",
+        "--id",
+        "parent_mat",
+        "--input",
+        r#"{"model":"layered"}"#,
+    ]);
+    ws.ok(&[
+        "ops",
+        "run",
+        "material.set_graph",
+        "--project",
+        "scene.formora",
+        "--input",
+        &json!({
+            "id": "parent_mat",
+            "nodes": {
+                "tint": { "type": "param", "params": { "name": "tint", "default": [0.1, 0.2, 0.3] } }
+            },
+            "outputs": { "base_color": "tint" }
+        })
+        .to_string(),
+    ]);
+    let inst = ws.ok(&[
+        "material",
+        "instance",
+        "--project",
+        "scene.formora",
+        "--parent",
+        "parent_mat",
+        "--id",
+        "child_mat",
+        "--input",
+        r#"{"params":{"tint":[0.9,0.1,0.1]}}"#,
+    ]);
+    let rev_before = inst["revision"].as_u64().unwrap();
+
+    // Dropping `tint` from parent must fail with material.unknown_parameter (not scene.invalid).
+    let err = ws.fail(&[
+        "ops",
+        "run",
+        "material.set_graph",
+        "--project",
+        "scene.formora",
+        "--input",
+        &json!({
+            "id": "parent_mat",
+            "nodes": {
+                "flat": { "type": "constant", "params": { "value": [0.4, 0.4, 0.4] } }
+            },
+            "outputs": { "base_color": "flat" }
+        })
+        .to_string(),
+    ]);
+    assert_eq!(
+        err["error"]["code"].as_str(),
+        Some("material.unknown_parameter"),
+        "expected material.unknown_parameter, got {err}"
+    );
+    assert_eq!(
+        ws.scene("scene.formora")["revision"].as_u64().unwrap(),
+        rev_before
+    );
+}
+
+#[test]
+fn review_material_set_overwrites_stale_material_graph() {
+    let ws = Workspace::new("set-overwrite");
+    ws.ok(&["project", "init", "--project", "scene.formora"]);
+    ws.ok(&[
+        "material",
+        "create",
+        "--project",
+        "scene.formora",
+        "--id",
+        "m",
+        "--input",
+        r#"{"model":"layered"}"#,
+    ]);
+    ws.ok(&[
+        "material",
+        "set",
+        "--project",
+        "scene.formora",
+        "--id",
+        "m",
+        "--base-color",
+        "0.9,0.2,0.1,0.75",
+        "--roughness",
+        "0.2",
+        "--metallic",
+        "0.8",
+    ]);
+    let eval = ws.ok(&[
+        "material",
+        "evaluate",
+        "--project",
+        "scene.formora",
+        "--id",
+        "m",
+        "--uv",
+        "0.5,0.5",
+    ]);
+    let rgb = eval["result"]["base_color"].as_array().unwrap();
+    assert!(
+        (rgb[0].as_f64().unwrap() - 0.9).abs() < 1e-6,
+        "material.evaluate returned stale graph color: {eval}"
+    );
+    assert!((eval["result"]["roughness"].as_f64().unwrap() - 0.2).abs() < 1e-6);
+    assert!((eval["result"]["metallic"].as_f64().unwrap() - 0.8).abs() < 1e-6);
+    assert!((eval["result"]["opacity"].as_f64().unwrap() - 0.75).abs() < 1e-6);
+}
