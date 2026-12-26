@@ -320,10 +320,10 @@ impl SceneUndo {
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
-                if *idx < scene.annotations.len() {
-                    scene.annotations[*idx] = ann.clone();
-                } else if *idx == scene.annotations.len() {
-                    scene.annotations.push(ann.clone());
+                match (*idx).cmp(&scene.annotations.len()) {
+                    std::cmp::Ordering::Less => scene.annotations[*idx] = ann.clone(),
+                    std::cmp::Ordering::Equal => scene.annotations.push(ann.clone()),
+                    std::cmp::Ordering::Greater => {}
                 }
             }
         }
@@ -1112,7 +1112,12 @@ mod tests {
             Door {
                 entity: "e1".into(),
                 closed_rotation: [0.0, 0.0, 0.0, 1.0],
-                open_rotation: [0.0, 0.0, 0.7071067811865475, 0.7071067811865476],
+                open_rotation: [
+                    0.0,
+                    0.0,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                ],
                 duration_seconds: 1.0,
                 progress: 0.0,
                 target_open: false,
@@ -1511,10 +1516,14 @@ mod tests {
         assert!(validate(&s, &d).is_err());
 
         // Invalid active camera & invalid door & invalid annotation.
-        let mut s = Scene::default();
-        s.active_camera = Some("missing".into());
-        let mut d = SceneDelta::default();
-        d.active_camera = true;
+        let s = Scene {
+            active_camera: Some("missing".into()),
+            ..Scene::default()
+        };
+        let d = SceneDelta {
+            active_camera: true,
+            ..SceneDelta::default()
+        };
         assert!(validate(&s, &d).is_err());
 
         let mut s = Scene::default();
@@ -1576,8 +1585,10 @@ mod tests {
 
         // Full fallback path.
         let mut s = Scene::default();
-        let mut d = SceneDelta::default();
-        d.full = true;
+        let d = SceneDelta {
+            full: true,
+            ..SceneDelta::default()
+        };
         assert!(validate(&s, &d).is_ok());
         s.time_seconds = -1.0;
         assert!(validate(&s, &d).is_err());
@@ -1617,8 +1628,10 @@ mod tests {
             .rules
             .variables
             .insert("bad id".into(), GameValue::Int(1));
-        let mut d = SceneDelta::default();
-        d.game = true;
+        let d = SceneDelta {
+            game: true,
+            ..SceneDelta::default()
+        };
         assert!(validate(&s, &d).is_err());
 
         // Trigger door-disagreeing check on entity transform edit, removed entity referencing door, and material removal with loaded mesh.
@@ -1637,7 +1650,12 @@ mod tests {
             Door {
                 entity: "e1".into(),
                 closed_rotation: [0.0, 0.0, 0.0, 1.0],
-                open_rotation: [0.0, 0.0, 0.7071067811865475, 0.7071067811865476],
+                open_rotation: [
+                    0.0,
+                    0.0,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                ],
                 duration_seconds: 1.0,
                 progress: 0.5,
                 target_open: true,
@@ -1676,7 +1694,12 @@ mod tests {
             Door {
                 entity: "ok".into(),
                 closed_rotation: [0.0, 0.0, 0.0, 1.0],
-                open_rotation: [0.0, 0.0, 0.7071067811865475, 0.7071067811865476],
+                open_rotation: [
+                    0.0,
+                    0.0,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                ],
                 duration_seconds: 1.0,
                 progress: 0.5,
                 target_open: true,

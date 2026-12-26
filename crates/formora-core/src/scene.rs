@@ -1043,7 +1043,7 @@ impl Command {
                 }
             }
             Self::Annotate { annotation } => {
-                if let Some(u) = undo.as_deref_mut() {
+                if let Some(u) = undo {
                     u.record_annotation_push(scene);
                 }
                 scene.annotations.push(annotation.clone());
@@ -1505,7 +1505,12 @@ mod selection_tests {
             id: "d".into(),
             entity: "e".into(),
             closed_rotation: [0.0, 0.0, 0.0, 1.0],
-            open_rotation: [0.0, 0.0, 0.7071067811865475, 0.7071067811865476],
+            open_rotation: [
+                0.0,
+                0.0,
+                std::f64::consts::FRAC_1_SQRT_2,
+                std::f64::consts::FRAC_1_SQRT_2,
+            ],
             duration_seconds: 1.0,
         }
         .apply_tracked(&mut scene, &mut undo)
@@ -1531,7 +1536,12 @@ mod selection_tests {
                 id: "d".into(),
                 entity: "e".into(),
                 closed_rotation: [0.0, 0.0, 0.0, 1.0],
-                open_rotation: [0.0, 0.0, 0.7071067811865475, 0.7071067811865476],
+                open_rotation: [
+                    0.0,
+                    0.0,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                ],
                 duration_seconds: 1.0,
             }
             .apply_tracked(&mut scene, &mut undo)
@@ -1542,7 +1552,12 @@ mod selection_tests {
                 id: "d2".into(),
                 entity: "missing".into(),
                 closed_rotation: [0.0, 0.0, 0.0, 1.0],
-                open_rotation: [0.0, 0.0, 0.7071067811865475, 0.7071067811865476],
+                open_rotation: [
+                    0.0,
+                    0.0,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                ],
                 duration_seconds: 1.0,
             }
             .apply_tracked(&mut scene, &mut undo)
