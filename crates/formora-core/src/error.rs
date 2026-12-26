@@ -105,6 +105,8 @@ codes! {
     MeshAttributeMismatch "mesh.attribute_mismatch" "The value or element does not match the domain or type of the layer.",
     MeshAttributeNotFound "mesh.attribute_not_found" "No layer has this name.",
     MeshBevelOverlap "mesh.bevel_overlap" "Bevel width causes adjacent bevels or faces to overlap or self-intersect.",
+    MeshBooleanEmpty "mesh.boolean_empty" "The boolean operation produced an empty mesh with zero faces.",
+    MeshBooleanNotClosed "mesh.boolean_not_closed" "A boolean input mesh is not closed or consistently orientable.",
     MeshCollapsedPolygonCorners "mesh.collapsed_polygon_corners" "Some corners of a polygon are in no triangle.",
     MeshDegeneratePolygon "mesh.degenerate_polygon" "A polygon has no area.",
     MeshElementInUse "mesh.element_in_use" "An edge or face still uses the element.",
