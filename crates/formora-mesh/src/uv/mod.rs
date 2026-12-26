@@ -25,6 +25,8 @@ use std::f64::consts::PI;
 pub const DEFAULT_UV_LAYER: &str = "uv";
 /// Default packing margin in UV units.
 pub const DEFAULT_MARGIN: f64 = 0.005;
+/// Maximum allowed UV coordinate, offset, or scale magnitude to avoid downstream f64 overflow.
+pub const MAX_UV_MAGNITUDE: f64 = 1e9;
 
 fn default_layer() -> String {
     DEFAULT_UV_LAYER.to_owned()
@@ -597,6 +599,32 @@ fn transform_op(cx: &mut EditContext, input: TransformInput) -> Result<Transform
             "specify either island or select, not both",
         ));
     }
+    let check_vec = |v: [f64; 2], path: &str, name: &str| -> Result<()> {
+        if v.iter()
+            .any(|x| !x.is_finite() || x.abs() > MAX_UV_MAGNITUDE)
+        {
+            return Err(Error::new(
+                Code::InputInvalid,
+                path,
+                format!(
+                    "{name} components must be finite and within [-{MAX_UV_MAGNITUDE}, {MAX_UV_MAGNITUDE}]"
+                ),
+            ));
+        }
+        Ok(())
+    };
+    check_vec(input.offset, "/offset", "offset")?;
+    check_vec(input.scale, "/scale", "scale")?;
+    if !input.rotate_degrees.is_finite() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/rotate_degrees",
+            "rotate_degrees must be finite",
+        ));
+    }
+    if let Some(pivot) = input.pivot {
+        check_vec(pivot, "/pivot", "pivot")?;
+    }
 
     let (mut mesh, rest) = find_mesh(cx.scene(), &input.mesh)?.topology()?.clone();
     let mut uvs = islands::read_uv_layer(&mesh, &input.layer, "/layer")?;
@@ -659,10 +687,24 @@ fn transform_op(cx: &mut EditContext, input: TransformInput) -> Result<Transform
             let sy = (old[1] - pivot[1]) * input.scale[1];
             let rx = cos_r * sx - sin_r * sy;
             let ry = sin_r * sx + cos_r * sy;
-            uvs[c.index()] = [
-                rx + pivot[0] + input.offset[0],
-                ry + pivot[1] + input.offset[1],
-            ];
+            let nu = rx + pivot[0] + input.offset[0];
+            let nv = ry + pivot[1] + input.offset[1];
+            if !nu.is_finite()
+                || !nv.is_finite()
+                || nu.abs() > MAX_UV_MAGNITUDE
+                || nv.abs() > MAX_UV_MAGNITUDE
+            {
+                return Err(Error::new(
+                    Code::InputInvalid,
+                    "/offset",
+                    format!(
+                        "transform produced out-of-range UV coordinates for corner {}",
+                        mesh.id(c)
+                    ),
+                )
+                .hint("reduce scale or offset magnitudes"));
+            }
+            uvs[c.index()] = [nu, nv];
         }
     }
 

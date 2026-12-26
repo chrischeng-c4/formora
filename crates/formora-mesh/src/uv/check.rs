@@ -129,21 +129,28 @@ pub fn check_uvs(mesh: &Mesh, mesh_id: &str, layer: &str, uvs: &[[f64; 2]]) -> U
         let a3 = tri_area_3d(p0, p1, p2);
         let auv_signed = tri_signed_area_2d(uv0, uv1, uv2);
         let auv = auv_signed.abs();
-        island_3d[isl_idx] += a3;
-        island_uv[isl_idx] += auv;
-        total_3d += a3;
-        total_uv += auv;
+        let finite = a3.is_finite() && auv.is_finite();
+        if a3.is_finite() {
+            island_3d[isl_idx] += a3;
+            total_3d += a3;
+        }
+        if auv.is_finite() {
+            island_uv[isl_idx] += auv;
+            total_uv += auv;
+        }
 
-        if a3 <= AREA_EPS || auv <= AREA_EPS {
+        if !finite || a3 <= AREA_EPS || auv <= AREA_EPS {
             degenerate_set.insert(mesh.id(face));
         } else {
             if let Some((x1, x2, y2)) = local_tri_frame(p0, p1, p2) {
                 let jac = tri_jacobian(x1, x2, y2, uv0, uv1, uv2);
                 let (s1, s2, det) = svd2_singular_values(jac);
-                if det < -AREA_EPS {
+                if det.is_finite() && det < -AREA_EPS {
                     flipped_set.insert(mesh.id(face));
                 }
-                valid_samples.push((a3, auv, s1, s2));
+                if s1.is_finite() && s2.is_finite() {
+                    valid_samples.push((a3, auv, s1, s2));
+                }
             }
             let min_u = uv0[0].min(uv1[0]).min(uv2[0]);
             let max_u = uv0[0].max(uv1[0]).max(uv2[0]);
@@ -170,10 +177,10 @@ pub fn check_uvs(mesh: &Mesh, mesh_id: &str, layer: &str, uvs: &[[f64; 2]]) -> U
     for i in 0..tri_recs.len() {
         let a = &tri_recs[i];
         for b in &tri_recs[(i + 1)..] {
-            if b.min_u >= a.max_u - 1e-12 {
+            if b.min_u >= a.max_u {
                 break;
             }
-            if b.min_v >= a.max_v - 1e-12 || a.min_v >= b.max_v - 1e-12 {
+            if b.min_v >= a.max_v || a.min_v >= b.max_v {
                 continue;
             }
             let area = tri_overlap_area_2d(a.uv, b.uv);
@@ -206,19 +213,23 @@ pub fn check_uvs(mesh: &Mesh, mesh_id: &str, layer: &str, uvs: &[[f64; 2]]) -> U
         max_angle_distortion_degrees = max_angle_distortion_degrees.max(ang);
     }
 
+    let finite_or_zero = |v: f64| if v.is_finite() { v } else { 0.0 };
+    let total_uv = finite_or_zero(total_uv);
     let area_distortion = if weight_sum > AREA_EPS {
-        area_dist_sum / weight_sum
+        finite_or_zero(area_dist_sum / weight_sum)
     } else {
         0.0
     };
+    let max_area_distortion = finite_or_zero(max_area_distortion);
     let angle_distortion_degrees = if weight_sum > AREA_EPS {
-        angle_dist_sum / weight_sum
+        finite_or_zero(angle_dist_sum / weight_sum)
     } else {
         0.0
     };
+    let max_angle_distortion_degrees = finite_or_zero(max_angle_distortion_degrees);
 
     let density_mean = if total_3d > AREA_EPS && total_uv > 0.0 {
-        libm::sqrt(total_uv / total_3d)
+        finite_or_zero(libm::sqrt(total_uv / total_3d))
     } else {
         0.0
     };
@@ -226,22 +237,24 @@ pub fn check_uvs(mesh: &Mesh, mesh_id: &str, layer: &str, uvs: &[[f64; 2]]) -> U
     let mut density_max = 0.0_f64;
     let mut island_stats = Vec::with_capacity(islands.len());
     for (idx, isl) in islands.iter().enumerate() {
-        let d = if island_3d[idx] > AREA_EPS && island_uv[idx] > 0.0 {
-            libm::sqrt(island_uv[idx] / island_3d[idx])
+        let i_uv = finite_or_zero(island_uv[idx]);
+        let i_3d = finite_or_zero(island_3d[idx]);
+        let d = if i_3d > AREA_EPS && i_uv > 0.0 {
+            finite_or_zero(libm::sqrt(i_uv / i_3d))
         } else {
             0.0
         };
-        if island_3d[idx] > AREA_EPS {
+        if i_3d > AREA_EPS {
             density_min = density_min.min(d);
             density_max = density_max.max(d);
         }
         island_stats.push(IslandStat {
             index: idx,
             faces: isl.faces.len(),
-            uv_area: island_uv[idx],
-            area_3d: island_3d[idx],
+            uv_area: i_uv,
+            area_3d: i_3d,
             density: d,
-            bounds: isl.bounds,
+            bounds: isl.bounds.map(finite_or_zero),
         });
     }
     if !density_min.is_finite() {

@@ -409,7 +409,7 @@ fn inconsistent_winding_returns_uv_non_manifold() {
         &[[0, 1, 2], [0, 1, 3]],
     )
     .unwrap();
-    let err = build_seam_islands(&mesh).unwrap_err();
+    let err = build_seam_islands(&mesh).err().unwrap();
     assert_eq!(err.code, Code::UvNonManifold);
 }
 
@@ -698,7 +698,6 @@ fn coverage_edge_cases_unwrap_pack_transform_and_islands() {
         }
     }
     let r_isls = build_uv_islands(&rects, &r_uvs);
-    assert!(!format!("{:?}", r_isls[0].clone()).is_empty());
     let summary = pack_islands(&rects, &r_isls, &mut r_uvs, 0.05, true).unwrap();
     assert_eq!(summary.islands, shapes.len());
 
@@ -716,7 +715,6 @@ fn coverage_edge_cases_unwrap_pack_transform_and_islands() {
     .unwrap();
     let _ = &mut anchored;
     let a_isls = build_seam_islands(&anchored).unwrap();
-    assert!(!format!("{:?}", a_isls[0].clone()).is_empty());
     let a_uvs = unwrap_island(&a_isls[0], UnwrapMethod::Slim);
     assert!(a_uvs.is_ok() || a_uvs.unwrap_err().code == Code::UvNeedsSeam);
 
@@ -780,4 +778,33 @@ fn review_370_check_non_finite_and_thin_sliver_overlap() {
     let rep = check_uvs(&two, "sliver", "uv", &sliver_uvs);
     assert_eq!(rep.overlap_pairs, 1, "thin sliver overlap must be detected");
     assert!(rep.overlap_area > 1e-12);
+
+    // Transform rejects out-of-range pivot and post-transform magnitude overflow.
+    let reg = registry();
+    let mut pl = mesh;
+    pl.add_layer("uv", Domain::Corner, AttributeType::Vec2)
+        .unwrap();
+    let cs: Vec<_> = pl.face_corners(pl.face("f0").unwrap()).collect();
+    pl.set_value("uv", cs[0], Attr::Vec2([1e9, 0.0])).unwrap();
+    let sc = scene_with_mesh("pl", pl);
+    assert_eq!(
+        reg.run(
+            "uv.transform",
+            json!({"mesh": "pl", "pivot": [1e12, 0.0]}),
+            Some(formora_core::operation::Project::of(&sc)),
+        )
+        .unwrap_err()
+        .code,
+        Code::InputInvalid
+    );
+    assert_eq!(
+        reg.run(
+            "uv.transform",
+            json!({"mesh": "pl", "offset": [1.0, 0.0]}),
+            Some(formora_core::operation::Project::of(&sc)),
+        )
+        .unwrap_err()
+        .code,
+        Code::InputInvalid
+    );
 }

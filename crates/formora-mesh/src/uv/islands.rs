@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 pub const UV_WELD_EPS: f64 = 1e-9;
 
 /// A connected component of faces separated by seam edges and open boundaries.
-#[derive(Debug, Clone)]
 pub struct SeamIsland {
     pub faces: Vec<Face>,
     /// UV vertices (each represents a merged group of corners sharing a mesh vertex).
@@ -25,7 +24,6 @@ pub struct SeamIsland {
 }
 
 /// A connected component of faces in UV space, ordered by minimum `face.index()`.
-#[derive(Debug, Clone)]
 pub struct UvIsland {
     pub faces: Vec<Face>,
     pub corners: Vec<Corner>,

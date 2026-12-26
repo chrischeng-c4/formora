@@ -50,16 +50,25 @@ pub fn project_faces(
             "angle_degrees must be finite and in [0, 180]",
         ));
     }
+    if !margin.is_finite() || !(0.0..1.0).contains(&margin) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/margin",
+            "margin must be finite and in [0, 1)",
+        ));
+    }
     if target_faces.is_empty() {
         return Ok((0, 0));
     }
-    match method {
-        ProjectMethod::Planar => Ok(project_planar(mesh, target_faces, axis, uvs)),
-        ProjectMethod::Box => Ok(project_box(mesh, target_faces, uvs)),
-        ProjectMethod::Cylinder => Ok(project_cylinder(mesh, target_faces, axis, uvs)),
-        ProjectMethod::Sphere => Ok(project_sphere(mesh, target_faces, axis, uvs)),
-        ProjectMethod::Smart => project_smart(mesh, target_faces, angle_degrees, margin, uvs),
-    }
+    let (modified, _) = match method {
+        ProjectMethod::Planar => project_planar(mesh, target_faces, axis, uvs),
+        ProjectMethod::Box => project_box(mesh, target_faces, uvs),
+        ProjectMethod::Cylinder => project_cylinder(mesh, target_faces, axis, uvs),
+        ProjectMethod::Sphere => project_sphere(mesh, target_faces, axis, uvs),
+        ProjectMethod::Smart => project_smart(mesh, target_faces, angle_degrees, margin, uvs)?,
+    };
+    let island_count = super::islands::build_uv_islands(mesh, uvs).len();
+    Ok((modified, island_count))
 }
 
 fn project_axis_coords(p: [f64; 3], axis: ProjectAxis) -> [f64; 2] {

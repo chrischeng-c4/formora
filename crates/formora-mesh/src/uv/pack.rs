@@ -51,12 +51,12 @@ fn shelf_place(
         for &(ow, oh, rot) in orientations {
             let ws = ow * scale;
             let hs = oh * scale;
-            if ws > 1.0 + 1e-12 || hs > 1.0 + 1e-12 {
+            if ws > 1.0 || hs > 1.0 {
                 continue;
             }
             for (si, &(_, used_w, sh, count)) in shelves.iter().enumerate() {
                 let x = if count == 0 { 0.0 } else { used_w + margin };
-                if x + ws <= 1.0 + 1e-12 {
+                if x + ws <= 1.0 {
                     let delta = (hs - sh).max(0.0);
                     if best.is_none_or(|(_, _, bdelta, _, _)| delta < bdelta) {
                         best = Some((si, x, delta, rot, hs));
@@ -68,7 +68,7 @@ fn shelf_place(
         if let Some((si, x, delta, rot, hs)) = best {
             let (sy, ref mut used_w, ref mut sh, ref mut count) = shelves[si];
             let ws = if rot { item.h * scale } else { item.w * scale };
-            if total_h + delta > 1.0 + 1e-12 {
+            if total_h + delta > 1.0 {
                 return None;
             }
             *used_w = x + ws;
@@ -88,8 +88,7 @@ fn shelf_place(
             for &(ow, oh, rot) in orientations {
                 let ws = ow * scale;
                 let hs = oh * scale;
-                if ws <= 1.0 + 1e-12 && hs <= 1.0 + 1e-12 && chosen.is_none_or(|(_, ch, _)| hs < ch)
-                {
+                if ws <= 1.0 && hs <= 1.0 && chosen.is_none_or(|(_, ch, _)| hs < ch) {
                     chosen = Some((ws, hs, rot));
                 }
             }
@@ -99,7 +98,7 @@ fn shelf_place(
             } else {
                 total_h + margin
             };
-            if sy + hs > 1.0 + 1e-12 {
+            if sy + hs > 1.0 {
                 return None;
             }
             let shelf_idx = shelves.len();
@@ -125,7 +124,7 @@ fn shelf_place(
         shelf_y[si] = y_cursor;
         y_cursor += sh;
     }
-    if y_cursor > 1.0 + 1e-12 {
+    if y_cursor > 1.0 {
         return None;
     }
     for p in &mut placements {
@@ -276,6 +275,17 @@ pub fn pack_islands(
     }
 
     let placements = best_placements;
+    if max_dim > 1e-15 && best_scale <= 1e-12 {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/margin",
+            format!(
+                "margin {margin} leaves insufficient space to pack {} islands into [0, 1]^2",
+                islands.len()
+            ),
+        )
+        .hint("reduce --margin"));
+    }
 
     let mut final_bounds = vec![[0.0; 4]; islands.len()];
     for p in placements {
@@ -313,6 +323,17 @@ pub fn pack_islands(
 
     let coverage = total_uv_area(mesh, uvs);
     let min_distance = min_pairwise_aabb_distance(&final_bounds);
+    if min_distance.is_some_and(|d| d < margin - 1e-9) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/margin",
+            format!(
+                "margin {margin} cannot be satisfied for {} islands in [0, 1]^2",
+                islands.len()
+            ),
+        )
+        .hint("reduce --margin"));
+    }
     Ok(PackSummary {
         islands: islands.len(),
         scale: best_scale,

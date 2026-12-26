@@ -155,6 +155,7 @@ For each non-degenerate triangle $t$ with 3D area $A_t > 0$ and unsigned UV area
 - Inherits mesh limits from [Mesh](mesh.md#limits).
 - `angle_degrees`: finite, `[0.0, 180.0]`.
 - `margin`: finite, `[0.0, 1.0)`.
+- `uv.transform` coordinate / offset / scale / pivot magnitude: finite, `<= 1e9`.
 - UV weld tolerance: `1e-9`.
 - Overlap area threshold: `1e-12`.
 - Bounds tolerance: `1e-9`.
