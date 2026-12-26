@@ -19,6 +19,7 @@
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
 | [`camera.set`](#cameraset) | edit | Set physical lens and shutter parameters on a camera entity |
+| [`camera.set_rig`](#cameraset_rig) | edit | Set path follow, look-at target, and deterministic shake for a camera in a sequence |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
 | [`character.simulate`](#charactersimulate) | query | Simulate kinematic capsule movement over N frames without modifying the project |
 | [`collection.create`](#collectioncreate) | edit | Make an empty collection |
@@ -143,6 +144,11 @@
 | [`scene.set_transform`](#sceneset_transform) | edit | Move, turn or scale an entity |
 | [`script.add`](#scriptadd) | edit | Import a WASM or WAT script as a content-addressed asset and optionally attach it to an entity |
 | [`script.check`](#scriptcheck) | query | Validate a script's syntax, exports, imports, and size without executing it |
+| [`sequence.add_shot`](#sequenceadd_shot) | edit | Place a sub-sequence shot clip onto a parent sequence (1 level max) |
+| [`sequence.bind_action`](#sequencebind_action) | edit | Bind an animation action onto a sequence starting at a frame |
+| [`sequence.create`](#sequencecreate) | edit | Create a timeline sequence with rational frame rate and frame count |
+| [`sequence.evaluate`](#sequenceevaluate) | query | Evaluate active camera, transform matrix, lens FOV, and bound actions at a frame |
+| [`sequence.set_cuts`](#sequenceset_cuts) | edit | Replace all camera cuts on a sequence (sorted by frame) |
 | [`serve.run`](#serverun) | external | Serve JSON-line requests for a project over stdio or a Unix socket |
 | [`shapekey.create`](#shapekeycreate) | edit | Create a relative shape key from sparse vertex offsets or a same-topology target mesh |
 | [`shapekey.query`](#shapekeyquery) | query | List shape keys on a mesh or query blended vertex positions at an optional action/time |
@@ -407,6 +413,34 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"main","kind":"camera"}'
 formora ops run camera.set --project room.formora --input '{"f_stop":2.0,"focal_mm":50.0,"focus_m":2.0,"id":"main","shutter_degrees":180.0}'
+```
+
+### camera.set_rig
+
+Set path follow, look-at target, and deterministic shake for a camera in a sequence.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `camera` | string | required | Camera entity ID to rig. |
+| `follow_path` | string | - | Optional path identifier paired with `path_points`. |
+| `look_at` | string | - | Optional entity ID for the camera to look at (aligns local `-Z` toward target). |
+| `path_points` | list of list of 3 numbers | - | Optional inline polyline path control points `[x, y, z]` in metres (0 or >= 2 points). |
+| `sequence` | string | required | Existing sequence ID. |
+| `shake` | object | - | Optional deterministic procedural shake. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `camera` | string | Camera entity ID. |
+| `rig` | object | Stored rig configuration. |
+| `sequence` | string | Sequence ID. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cube","kind":"cube"}'
+formora ops run scene.create --project room.formora --input '{"id":"cam_b","kind":"camera"}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run camera.set_rig --project room.formora --input '{"camera":"cam_b","look_at":"cube","sequence":"main","shake":{"amplitude_m":0.02,"frequency_hz":2.0,"seed":7}}'
 ```
 
 ### character.set
@@ -3716,6 +3750,140 @@ formora ops run scene.create --project room.formora --input '{"id":"crate","kind
 formora ops run script.check --project room.formora --input '{"file":"game/noop.wat"}'
 ```
 
+### sequence.add_shot
+
+Place a sub-sequence shot clip onto a parent sequence (1 level max).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at` | integer | required | Zero-based start frame on the parent sequence. |
+| `frames` | integer | required | Number of frames in the shot clip (>= 1). |
+| `sequence` | string | required | Parent sequence ID. |
+| `source` | string | required | Child source sequence ID (must contain no shots of its own). |
+| `source_start` | integer | required | Zero-based start frame inside the source sequence. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `sequence` | string | Parent sequence ID. |
+| `shot` | object | Added shot clip. |
+
+```sh
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"intro"}'
+formora ops run sequence.add_shot --project room.formora --input '{"at":0,"frames":48,"sequence":"main","source":"intro","source_start":0}'
+```
+
+### sequence.bind_action
+
+Bind an animation action onto a sequence starting at a frame.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Existing animation action ID. |
+| `at` | integer | required | Zero-based start frame on the sequence timeline. |
+| `sequence` | string | required | Existing sequence ID. |
+| `target` | string | - | Optional entity ID to remap entity-targeted channels onto. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string | Bound action ID. |
+| `at` | integer | Start frame. |
+| `sequence` | string | The sequence ID. |
+| `target` | string | Optional remapped target entity ID. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cam_a","kind":"camera"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"cam_move","end":1,"fps":24,"loop":false,"start":0}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run sequence.bind_action --project room.formora --input '{"action":"cam_move","at":0,"sequence":"main"}'
+```
+
+### sequence.create
+
+Create a timeline sequence with rational frame rate and frame count.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `fps_den` | integer | required | Rational frame rate denominator (>= 1, e.g. 1 or 1001). |
+| `fps_num` | integer | required | Rational frame rate numerator (>= 1, e.g. 24 or 30000). |
+| `frames` | integer | required | Total number of frames in the sequence (1..=1000000). |
+| `id` | string | required | New sequence ID: 1 to 128 of A-Z a-z 0-9 _ -. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The sequence ID. |
+
+```sh
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+```
+
+### sequence.evaluate
+
+Evaluate active camera, transform matrix, lens FOV, and bound actions at a frame.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `aspect` | number | - | Optional explicit aspect ratio (`width / height`, finite, `> 0.0`). Defaults to `16 / 9`. |
+| `frame` | integer | required | Zero-based integer frame index. |
+| `height` | integer | - | Optional frame height in pixels (must be passed together with `width`). |
+| `sequence` | string | required | Existing sequence ID. |
+| `width` | integer | - | Optional frame width in pixels (must be passed together with `height`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action_values` | object | Evaluated property values from bound actions, keyed by canonical JSON Pointer. |
+| `camera` | string | Active camera entity ID at this frame. |
+| `focal_mm` | number | Physical focal length in millimetres when set via `camera.set` or a bound action. |
+| `focus_distance_m` | number | Physical focus distance in metres when set via `camera.set` or a bound action. |
+| `forward` | list of 3 numbers | Normalized camera forward direction vector (camera local `-Z`) in world space. |
+| `frame` | integer | Zero-based integer frame index. |
+| `position` | list of 3 numbers | Camera world position `[x, y, z]` in metres. |
+| `seconds` | number | Exact rational time in seconds (`frame * fps_den / fps_num`, GCD-reduced). |
+| `sequence` | string | Evaluated sequence ID. |
+| `shot` | string | Active child shot source sequence ID, when the frame falls inside a shot clip. |
+| `vertical_fov_degrees` | number | Vertical field of view in degrees. |
+| `vertical_fov_radians` | number | Vertical field of view in radians. |
+| `world_matrix` | list of 4 list of 4 numbers | Camera world transform as a 4x4 row-major affine matrix. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cam_a","kind":"camera"}'
+formora ops run scene.create --project room.formora --input '{"id":"cam_b","kind":"camera"}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run sequence.set_cuts --project room.formora --input '{"cuts":[{"camera":"cam_a","frame":0},{"camera":"cam_b","frame":48}],"sequence":"main"}'
+formora ops run sequence.evaluate --project room.formora --input '{"frame":0,"sequence":"main"}'
+```
+
+### sequence.set_cuts
+
+Replace all camera cuts on a sequence (sorted by frame).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cuts` | list of objects | required | Complete list of camera cuts; sorted ascending by frame. |
+| `sequence` | string | required | Existing sequence ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cuts` | list of objects | Cuts stored on the sequence in ascending frame order. |
+| `sequence` | string | The sequence ID. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cam_a","kind":"camera"}'
+formora ops run scene.create --project room.formora --input '{"id":"cam_b","kind":"camera"}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run sequence.set_cuts --project room.formora --input '{"cuts":[{"camera":"cam_a","frame":0},{"camera":"cam_b","frame":48}],"sequence":"main"}'
+```
+
 ### serve.run
 
 Serve JSON-line requests for a project over stdio or a Unix socket.
@@ -4302,6 +4470,11 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `script.memory_limit` | The WASM module attempted to use or grow linear memory beyond 16 MiB. |
 | `script.too_large` | The script source or module exceeds the 4 MiB limit. |
 | `script.trap` | Script execution trapped or wrote an invalid value. |
+| `sequence.already_exists` | A sequence already has this ID. |
+| `sequence.duplicate_cut` | Two camera cuts fall on the same frame. |
+| `sequence.invalid_range` | A sequence frame rate, frame count, or frame index is out of range. |
+| `sequence.nesting_too_deep` | Sub-sequence shots may only be nested one level deep without cycles. |
+| `sequence.not_found` | No sequence has this ID. |
 | `serve.address_in_use` | The socket path is already in use. |
 | `serve.busy` | The server has reached its connection or in-flight request limit. |
 | `shapekey.limit_exceeded` | A mesh exceeded the shape key limit. |

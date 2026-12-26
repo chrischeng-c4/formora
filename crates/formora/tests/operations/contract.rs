@@ -2840,11 +2840,64 @@ fn light_failures(table: &mut Table) {
     );
 }
 
+fn sequence_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "sequence.create",
+        &json!({"id": "main", "fps_num": 24, "fps_den": 1, "frames": 96}),
+        &[],
+        0,
+    );
+    ws.call(
+        "sequence.create",
+        &json!({"id": "child", "fps_num": 24, "fps_den": 1, "frames": 48}),
+        &[],
+        0,
+    );
+    ws.call(
+        "scene.create",
+        &json!({"id": "cam_a", "kind": "camera"}),
+        &[],
+        0,
+    );
+    table.run(
+        "sequence.already_exists",
+        &ws,
+        "sequence.create",
+        &json!({"id": "main", "fps_num": 24, "fps_den": 1, "frames": 96}),
+    );
+    table.run(
+        "sequence.not_found",
+        &ws,
+        "sequence.evaluate",
+        &json!({"sequence": "missing", "frame": 0}),
+    );
+    table.run(
+        "sequence.invalid_range",
+        &ws,
+        "sequence.create",
+        &json!({"id": "too_fast", "fps_num": 2000, "fps_den": 1, "frames": 10}),
+    );
+    table.run(
+        "sequence.duplicate_cut",
+        &ws,
+        "sequence.set_cuts",
+        &json!({"sequence": "main", "cuts": [{"frame": 0, "camera": "cam_a"}, {"frame": 0, "camera": "cam_a"}]}),
+    );
+    table.run(
+        "sequence.nesting_too_deep",
+        &ws,
+        "sequence.add_shot",
+        &json!({"sequence": "child", "source": "child", "at": 0, "source_start": 0, "frames": 10}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
     scene_failures(&mut table);
     anim_failures(&mut table);
+    sequence_failures(&mut table);
     shapekey_failures(&mut table);
     rig_failures(&mut table);
     character_ragdoll_failures(&mut table);

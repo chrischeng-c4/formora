@@ -407,6 +407,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub camera_lens: BTreeMap<String, crate::postfx::CameraLens>,
+    /// Timeline sequences keyed by sequence ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub sequences: BTreeMap<String, crate::sequence::SequenceDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -518,6 +525,7 @@ impl Default for Scene {
             lights: BTreeMap::new(),
             environment: None,
             camera_lens: BTreeMap::new(),
+            sequences: BTreeMap::new(),
         }
     }
 }
@@ -858,6 +866,7 @@ impl Scene {
         crate::constraints::validate(self)?;
         crate::material_graph::validate_scene(self)?;
         crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
+        crate::sequence::validate(self)?;
         crate::anim::validate(self)
     }
 

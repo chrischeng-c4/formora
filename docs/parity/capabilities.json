@@ -4070,7 +4070,7 @@
    "version": "0.8",
    "title": "Timeline, frame rate and frame range",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Timeline",
     "url": "https://docs.blender.org/manual/en/5.2/editors/timeline.html"
@@ -4079,18 +4079,25 @@
     "feature": "Sequencer Overview",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-sequencer-movie-tool-overview?application_version=5.8"
    },
-   "today": "crates/formora-core/src/scene.rs has only one time_seconds field.",
-   "gap": "No sequence, frame rate or reproducible evaluation over time.",
+   "today": "crates/formora-media implements sequence.create, sequence.bind_action and sequence.evaluate with rational frame rates (fps_num/fps_den, GCD-reduced u128 seconds), frame range 1..=1000000, and action bindings reusing formora-anim.",
+   "gap": "Event, material and take-record tracks are deferred to later work.",
    "issue": 189,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sequence.create",
+    "sequence.bind_action",
+    "sequence.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/sequence.rs::ac3_bound_action_evaluates_with_exact_frame_to_seconds_offset",
+    "crates/formora/tests/sequence.rs::ac6_ntsc_rational_time_is_exact"
+   ]
   },
   {
    "id": "sequence.shots",
    "version": "0.8",
    "title": "Shot clips and subsequences",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Scene Strip",
     "url": "https://docs.blender.org/manual/en/5.2/video_editing/edit/montage/strips/scene.html"
@@ -4099,18 +4106,22 @@
     "feature": "Sequences, Shots, and Takes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sequences-shots-and-takes-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No shot clips, lengths or source times. Subsequences go one level deep only.",
+   "today": "sequence.add_shot places child sequences onto parent timelines with at, source_start and frames, enforcing 1-level nesting without cycles.",
+   "gap": "Subsequences intentionally go one level deep only.",
    "issue": 189,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sequence.add_shot"
+   ],
+   "tests": [
+    "crates/formora/tests/sequence.rs::shot_nesting_enforces_single_level_and_invalid_ranges"
+   ]
   },
   {
    "id": "sequence.camera-cut",
    "version": "0.8",
    "title": "Camera cuts and markers",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Markers",
     "url": "https://docs.blender.org/manual/en/5.2/animation/markers.html"
@@ -4119,18 +4130,23 @@
     "feature": "Camera Cut Track",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-camera-cut-track-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora-core/src/scene.rs has active_camera and SetActiveCamera.",
-   "gap": "Only one active camera can be set. It cannot change over time.",
+   "today": "sequence.set_cuts stores frame-sorted camera cuts, rejects duplicate cut frames atomically with sequence.duplicate_cut, and verifies camera targets.",
+   "gap": "Drop-frame timecode display and dissolves are deferred to 0.8-04.",
    "issue": 189,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sequence.set_cuts"
+   ],
+   "tests": [
+    "crates/formora/tests/sequence.rs::ac1_camera_cuts_switch_at_exact_frame",
+    "crates/formora/tests/sequence.rs::ac7_duplicate_cut_fails_atomically_without_changing_revision"
+   ]
   },
   {
    "id": "camera.lens",
    "version": "0.8",
    "title": "Focal length, sensor and focus distance",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Cameras",
     "url": "https://docs.blender.org/manual/en/5.2/render/cameras.html"
@@ -4139,18 +4155,24 @@
     "feature": "Cine Camera Actor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-cameras-in-unreal-engine?application_version=5.8"
    },
-   "today": "Camera in crates/formora-core/src/scene.rs has only vertical_fov_degrees, near and far. render-glb takes a focal length with --lens for its own camera.",
-   "gap": "No focal length, sensor size, aperture or focus distance. The depth of field image belongs to the rendering version.",
+   "today": "camera.set stores focal_mm, f_stop, focus_m, shutter_degrees and sensor_width_mm (default 36 mm); sequence.evaluate computes exact vertical FOV from focal_mm and supports animating focal_mm and focus_distance_m.",
+   "gap": "Lens distortion rendering is outside 0.8-01.",
    "issue": 189,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "camera.set",
+    "sequence.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/sequence.rs::ac2_focal_length_computes_exact_vertical_fov",
+    "crates/formora/tests/sequence.rs::path_points_and_animated_focal_mm_and_focus_distance_work"
+   ]
   },
   {
    "id": "camera.motion",
    "version": "0.8",
    "title": "Camera paths, look-at targets and shake",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Tracking Constraints",
     "url": "https://docs.blender.org/manual/en/5.2/animation/constraints/tracking/index.html"
@@ -4159,11 +4181,17 @@
     "feature": "Camera Rigs",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/camera-jibs-and-dollies-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No motion along a path, look-at target or seeded shake.",
+   "today": "camera.set_rig supports polyline path_points, look_at target tracking (camera local -Z), and pure deterministic seeded shake evaluated with libm.",
+   "gap": "None for 0.8-01.",
    "issue": 189,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "camera.set_rig"
+   ],
+   "tests": [
+    "crates/formora/tests/sequence.rs::ac4_camera_look_at_aligns_forward_vector",
+    "crates/formora/tests/sequence.rs::ac5_deterministic_shake_is_order_independent_and_bounded",
+    "crates/formora/tests/sequence.rs::path_points_and_animated_focal_mm_and_focus_distance_work"
+   ]
   },
   {
    "id": "render.queue",

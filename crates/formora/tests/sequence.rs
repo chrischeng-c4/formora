@@ -430,11 +430,7 @@ fn ac4_camera_look_at_aligns_forward_vector() {
         eval["result"]["forward"][2].as_f64().unwrap(),
     ];
     let target = [0.0_f64, 0.0, 0.5];
-    let d = [
-        target[0] - pos[0],
-        target[1] - pos[1],
-        target[2] - pos[2],
-    ];
+    let d = [target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]];
     let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     let expected = [d[0] / len, d[1] / len, d[2] / len];
     let dot = (fwd[0] * expected[0] + fwd[1] * expected[1] + fwd[2] * expected[2]).clamp(-1.0, 1.0);
@@ -837,4 +833,199 @@ fn shot_nesting_enforces_single_level_and_invalid_ranges() {
         ],
         "sequence.nesting_too_deep",
     );
+}
+
+#[test]
+fn sequence_references_block_delete_and_follow_rename() {
+    let dir = TempDir::new("refs");
+    let proj = setup_film_project(&dir);
+    let p = proj.to_str().unwrap();
+
+    run_ok(&[
+        "sequence",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "main",
+        "--fps-num",
+        "24",
+        "--fps-den",
+        "1",
+        "--frames",
+        "48",
+    ]);
+    run_ok(&[
+        "ops",
+        "run",
+        "sequence.set_cuts",
+        "--project",
+        p,
+        "--input",
+        r#"{"sequence":"main","cuts":[{"frame":0,"camera":"cam_a"}]}"#,
+    ]);
+    run_ok(&[
+        "ops",
+        "run",
+        "camera.set_rig",
+        "--project",
+        p,
+        "--input",
+        r#"{"sequence":"main","camera":"cam_a","look_at":"cube"}"#,
+    ]);
+
+    // Deleting cam_a or cube fails with scene.in_use.
+    let del_cam = run_err(
+        &["scene", "delete", "--project", p, "--id", "cam_a"],
+        "scene.in_use",
+    );
+    assert!(
+        del_cam["error"]["details"]["referenced_by"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "sequence/main"),
+        "{del_cam}"
+    );
+    run_err(
+        &["scene", "delete", "--project", p, "--id", "cube"],
+        "scene.in_use",
+    );
+
+    // Renaming cam_a updates cuts and camera_rigs.
+    run_ok(&[
+        "scene",
+        "rename",
+        "--project",
+        p,
+        "--id",
+        "cam_a",
+        "--new-id",
+        "hero_cam",
+    ]);
+    let eval = run_ok(&[
+        "sequence",
+        "evaluate",
+        "--project",
+        p,
+        "--sequence",
+        "main",
+        "--frame",
+        "0",
+    ]);
+    assert_eq!(eval["result"]["camera"], "hero_cam", "{eval}");
+}
+
+#[test]
+fn path_points_and_animated_focal_mm_and_focus_distance_work() {
+    let dir = TempDir::new("path_lens");
+    let proj = setup_film_project(&dir);
+    let p = proj.to_str().unwrap();
+
+    run_ok(&[
+        "sequence",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "main",
+        "--fps-num",
+        "24",
+        "--fps-den",
+        "1",
+        "--frames",
+        "11",
+    ]);
+    run_ok(&[
+        "ops",
+        "run",
+        "sequence.set_cuts",
+        "--project",
+        p,
+        "--input",
+        r#"{"sequence":"main","cuts":[{"frame":0,"camera":"cam_a"}]}"#,
+    ]);
+    run_ok(&[
+        "ops",
+        "run",
+        "camera.set_rig",
+        "--project",
+        p,
+        "--input",
+        r#"{"sequence":"main","camera":"cam_a","follow_path":"dolly","path_points":[[0,0,0],[10,0,0]]}"#,
+    ]);
+    run_ok(&[
+        "ops",
+        "run",
+        "anim.action_create",
+        "--project",
+        p,
+        "--input",
+        r#"{"action":"lens_pull","fps":24,"start":0,"end":1,"loop":false}"#,
+    ]);
+    run_ok(&[
+        "ops",
+        "run",
+        "anim.key_set",
+        "--project",
+        p,
+        "--input",
+        r#"{
+            "action":"lens_pull",
+            "target":"/entities/cam_a/focal_mm",
+            "keys":[
+                {"time":0.0,"value":24.0,"interpolation":"linear"},
+                {"time":1.0,"value":48.0,"interpolation":"linear"}
+            ]
+        }"#,
+    ]);
+    run_ok(&[
+        "ops",
+        "run",
+        "anim.key_set",
+        "--project",
+        p,
+        "--input",
+        r#"{
+            "action":"lens_pull",
+            "target":"/entities/cam_a/focus_distance_m",
+            "keys":[
+                {"time":0.0,"value":2.0,"interpolation":"linear"},
+                {"time":1.0,"value":6.0,"interpolation":"linear"}
+            ]
+        }"#,
+    ]);
+    run_ok(&[
+        "sequence",
+        "bind-action",
+        "--project",
+        p,
+        "--sequence",
+        "main",
+        "--action",
+        "lens_pull",
+        "--at",
+        "0",
+    ]);
+
+    let mid = run_ok(&[
+        "sequence",
+        "evaluate",
+        "--project",
+        p,
+        "--sequence",
+        "main",
+        "--frame",
+        "5",
+    ]);
+    assert!(
+        (mid["result"]["position"][0].as_f64().unwrap() - 5.0).abs() < 1e-12,
+        "{mid}"
+    );
+    let focal = mid["result"]["focal_mm"].as_f64().unwrap();
+    let expected_focal = 24.0 + (48.0 - 24.0) * (5.0 / 24.0);
+    assert!((focal - expected_focal).abs() < 1e-12, "{mid}");
+    let focus = mid["result"]["focus_distance_m"].as_f64().unwrap();
+    let expected_focus = 2.0 + (6.0 - 2.0) * (5.0 / 24.0);
+    assert!((focus - expected_focus).abs() < 1e-12, "{mid}");
 }

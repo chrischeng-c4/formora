@@ -34,9 +34,9 @@ A test keeps this table equal to the data.
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
-| 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
+| 0.8 Image and video production | 5 | 0 | 23 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 68 | 22 | 145 | 235 | 42 |
+| All | 73 | 20 | 142 | 235 | 42 |
 
 ## What works today
 
@@ -82,7 +82,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
-- **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
+- **Production.** Timeline sequences with rational frame rates, camera cuts, single-level shots, camera lens FOV calculation, and camera rigs (`sequence.timeline`, `sequence.shots`, `sequence.camera-cut`, `camera.lens`, `camera.motion`), static USDA export
   of a scene (`io.usd`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
   and GLB files (`view.viewport`).
 
@@ -135,7 +135,7 @@ No terrain (`terrain.heightfield`, `terrain.layers`, `terrain.erosion`), scatter
 
 ### 0.8 Image and video production
 
-No timeline or shots (`sequence.timeline`, `sequence.shots`, `camera.motion`), render queue or video output
+Render queue or video output
 (`render.queue`, `render.motion-blur`, `render.image-output`, `video.encode`), compositing (`composite.graph`,
 `composite.color`, `composite.keying`), editing or mixing (`edit.strips`, `edit.transitions`, `audio.mix`),
 2D animation (`stroke.drawing`, `stroke.animation`), tracking or masks (`tracking.points`, `tracking.solve`,
