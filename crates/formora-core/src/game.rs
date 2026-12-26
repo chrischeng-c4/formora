@@ -13,6 +13,7 @@ pub const MAX_TICKS: u64 = 1_000_000;
 pub const MAX_ENTITIES: usize = 10_000;
 pub const CHECKPOINT_INTERVAL: u64 = 60;
 pub const REPLAY_SCHEMA_VERSION: u32 = 1;
+pub const SAVE_SCHEMA_VERSION: u32 = 1;
 pub const INPUT_LOG_SCHEMA_VERSION: u32 = 1;
 pub const MAX_VALUE: f64 = 1e9;
 pub const MAX_GAME_VARIABLES: usize = 1_024;
@@ -20,6 +21,7 @@ pub const MAX_END_CONDITIONS: usize = 256;
 pub const MAX_INPUT_EVENTS: usize = 1_000_000;
 pub const MAX_INPUT_LOG_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_REPLAY_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_SAVE_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_EVENT_PAYLOAD_BYTES: usize = 4 * 1024;
 pub const MAX_EVENT_CASCADE: usize = 64;
 pub const MAX_SCRIPT_BYTES: usize = 4 * 1024 * 1024;
@@ -52,6 +54,22 @@ pub const DEFAULT_EYE_HEIGHT: f64 = 1.6;
 pub const DEFAULT_PITCH_MIN: f64 = -89.0;
 pub const DEFAULT_PITCH_MAX: f64 = 89.0;
 pub const DEFAULT_LOOK_SPEED: f64 = 90.0;
+pub const DEFAULT_NAV_AGENT_RADIUS: f64 = 0.3;
+pub const DEFAULT_NAV_AGENT_HEIGHT: f64 = 1.8;
+pub const DEFAULT_NAV_MAX_SLOPE_DEGREES: f64 = 45.0;
+pub const DEFAULT_NAV_MAX_STEP: f64 = 0.3;
+pub const DEFAULT_NAV_CELL_SIZE: f64 = 0.1;
+pub const MAX_NAV_GRID_CELLS: u64 = 4_000_000;
+pub const MAX_BT_DEPTH: usize = 32;
+pub const MAX_BT_NODES: usize = 1_000;
+pub const MAX_BEHAVIOR_TREES: usize = 256;
+pub const DEFAULT_PERCEPTION_MEMORY_TICKS: u64 = 300;
+pub const MAX_PERCEPTION_RANGE: f64 = 10_000.0;
+pub const MAX_PERCEPTION_MEMORY_TICKS: u64 = 1_000_000;
+
+fn default_memory_ticks() -> u64 {
+    DEFAULT_PERCEPTION_MEMORY_TICKS
+}
 
 /// Valid comparison operators for state machine variable conditions.
 pub const FSM_COMPARE_OPS: [&str; 6] = ["==", "!=", "<", "<=", ">", ">="];
@@ -611,6 +629,58 @@ pub struct CameraRigComponent {
     pub yaw_speed_degrees: f64,
 }
 
+/// Content-addressed navigation mesh metadata stored in `project.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NavMeshMeta {
+    /// Content-addressed asset ID (64 lowercase hex SHA-256) holding the serialized navmesh JSON.
+    pub asset: String,
+    /// SHA-256 of canonical static scene geometry at build time (used to detect `nav.stale`).
+    pub geometry_sha256: String,
+    /// Agent radius in metres used for boundary erosion.
+    pub agent_radius: f64,
+    /// Agent overhead clearance in metres.
+    pub agent_height: f64,
+    /// Maximum walkable surface slope in degrees.
+    pub max_slope_degrees: f64,
+    /// Maximum walkable step height between adjacent cells in metres.
+    pub max_step: f64,
+    /// Horizontal heightfield grid cell size in metres.
+    pub cell_size: f64,
+    /// Number of merged convex polygons in the navmesh.
+    pub polygon_count: usize,
+    /// Number of unique vertices in the navmesh.
+    pub vertex_count: usize,
+    /// Total heightfield grid cells (`nx * ny`) used during build.
+    pub cell_count: u64,
+}
+
+/// Declarative JSON behavior tree document stored in `project.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorTreeDoc {
+    /// Optional bound entity ID participating in scene reference tracking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity: Option<String>,
+    /// Root behavior tree node JSON (`sequence`, `selector`, `inverter`, `repeat`, `wait`, `move_to`, `emit_event`, `condition`).
+    pub root: Value,
+}
+
+/// Sight and hearing perception configuration attached to an entity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PerceptionComponent {
+    /// Maximum sight range in metres (>= 0, <= 10,000).
+    pub sight_range: f64,
+    /// Full sight cone angle in degrees (0..=360).
+    pub sight_angle_degrees: f64,
+    /// Maximum hearing range in metres (>= 0, <= 10,000) for `noise` events.
+    pub hearing_range: f64,
+    /// Memory retention duration in ticks after losing sight or hearing (default 300).
+    #[serde(default = "default_memory_ticks")]
+    pub memory_ticks: u64,
+}
+
 /// Authored game components attached to one entity.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -631,6 +701,10 @@ pub struct EntityGameComponents {
     pub state_machine: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behavior_tree: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perception: Option<PerceptionComponent>,
     #[serde(
         default,
         deserialize_with = "crate::scene::unique_map",
@@ -649,6 +723,8 @@ impl EntityGameComponents {
             && self.camera_rig.is_none()
             && self.state_machine.is_none()
             && self.script.is_none()
+            && self.behavior_tree.is_none()
+            && self.perception.is_none()
             && self.variables.is_empty()
     }
 }
@@ -703,6 +779,14 @@ pub struct GameData {
     pub scripts: BTreeMap<String, ScriptAsset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_map: Option<InputMap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub navmesh: Option<NavMeshMeta>,
+    #[serde(
+        default,
+        deserialize_with = "crate::scene::unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub behavior_trees: BTreeMap<String, BehaviorTreeDoc>,
 }
 
 impl GameData {
@@ -712,6 +796,8 @@ impl GameData {
             && self.state_machines.is_empty()
             && self.scripts.is_empty()
             && self.input_map.is_none()
+            && self.navmesh.is_none()
+            && self.behavior_trees.is_empty()
     }
 }
 
@@ -908,6 +994,25 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
                 ));
             }
         }
+        if let Some(bt_id) = &comps.behavior_tree {
+            if !game.behavior_trees.contains_key(bt_id) {
+                return fail(format!(
+                    "entity {entity_id} references missing behavior tree: {bt_id}"
+                ));
+            }
+        }
+        if let Some(p) = &comps.perception {
+            if !p.sight_range.is_finite()
+                || !(0.0..=MAX_PERCEPTION_RANGE).contains(&p.sight_range)
+                || !p.sight_angle_degrees.is_finite()
+                || !(0.0..=360.0).contains(&p.sight_angle_degrees)
+                || !p.hearing_range.is_finite()
+                || !(0.0..=MAX_PERCEPTION_RANGE).contains(&p.hearing_range)
+                || p.memory_ticks > MAX_PERCEPTION_MEMORY_TICKS
+            {
+                return fail(format!("invalid perception component on {entity_id}"));
+            }
+        }
     }
     if game.state_machines.len() > MAX_STATE_MACHINES {
         return fail(format!(
@@ -1088,6 +1193,45 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
                     return fail(format!("invalid input codes for binding: {name}"));
                 }
             }
+        }
+    }
+    if let Some(nav) = &game.navmesh {
+        if nav.asset.parse::<crate::project::AssetId>().is_err()
+            || nav.geometry_sha256.len() != 64
+            || !nav.agent_radius.is_finite()
+            || nav.agent_radius <= 0.0
+            || !nav.agent_height.is_finite()
+            || nav.agent_height <= 0.0
+            || !nav.max_slope_degrees.is_finite()
+            || !(0.0..=89.9).contains(&nav.max_slope_degrees)
+            || !nav.max_step.is_finite()
+            || nav.max_step < 0.0
+            || !nav.cell_size.is_finite()
+            || nav.cell_size <= 0.0
+            || nav.cell_count > MAX_NAV_GRID_CELLS
+        {
+            return fail("invalid game navmesh metadata");
+        }
+    }
+    if game.behavior_trees.len() > MAX_BEHAVIOR_TREES {
+        return fail(format!(
+            "too many behavior trees: {}, limit is {MAX_BEHAVIOR_TREES}",
+            game.behavior_trees.len()
+        ));
+    }
+    for (id, bt) in &game.behavior_trees {
+        if !valid_id(id) {
+            return fail(format!("invalid behavior tree ID: {id}"));
+        }
+        if let Some(entity) = &bt.entity {
+            if !scene.entities.contains_key(entity) {
+                return fail(format!(
+                    "behavior tree {id} references missing entity: {entity}"
+                ));
+            }
+        }
+        if !bt.root.is_object() {
+            return fail(format!("behavior tree {id} root must be a JSON object"));
         }
     }
     Ok(())

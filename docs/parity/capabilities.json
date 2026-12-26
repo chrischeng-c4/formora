@@ -3406,68 +3406,94 @@
    "version": "0.6",
    "title": "Navigation mesh building and pathfinding",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Navigation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/navigation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "path in crates/formora/src/runtime/planar.rs finds routes between planar obstacles.",
-   "gap": "No navigation mesh from triangles, slopes or step height.",
+   "today": "nav.build builds a deterministic heightfield-eroded convex polygon navmesh asset from static triangles, slopes, and step heights with staleness hashing, and nav.path computes deterministic A* + funnel paths.",
+   "gap": "",
    "issue": 178,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "nav.build",
+    "nav.path"
+   ],
+   "tests": [
+    "crates/formora/tests/nav_ai.rs::ac1_empty_plane_straight_path_length_8m",
+    "crates/formora/tests/nav_ai.rs::ac2_four_meter_wall_detour_accuracy_and_clearance",
+    "crates/formora/tests/nav_ai.rs::ac3_enclosed_target_returns_no_path",
+    "crates/formora/tests/nav_ai.rs::ac4_step_height_and_slope_thresholds",
+    "crates/formora/tests/nav_ai.rs::ac7_nav_build_is_deterministic_and_reports_errors"
+   ]
   },
   {
    "id": "nav.avoidance",
    "version": "0.6",
    "title": "Avoidance between characters",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Using Avoidance With the Navigation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/using-avoidance-with-the-navigation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No local avoidance.",
+   "today": "move_to behavior tree nodes apply deterministic disc separation between overlapping characters.",
+   "gap": "",
    "issue": 178,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ai.set_tree"
+   ],
+   "tests": [
+    "crates/formora-game/src/ai.rs::disc_separation_pushes_overlapping_characters_apart"
+   ]
   },
   {
    "id": "ai.behavior-tree",
    "version": "0.6",
    "title": "Behavior trees and blackboard",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Behavior Trees",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/behavior-trees-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No AI decisions.",
+   "today": "ai.set_tree validates and binds JSON behavior trees (sequence, selector, inverter, repeat, wait, move_to, emit_event, condition) with blackboard state inspected via play.ai_state.",
+   "gap": "",
    "issue": 178,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ai.set_tree",
+    "play.ai_state"
+   ],
+   "tests": [
+    "crates/formora/tests/nav_ai.rs::ac6_guard_behavior_tree_chases_spotted_robot_within_600_ticks",
+    "crates/formora/tests/nav_ai.rs::epic7_steps_1_to_4_robot_course_autonomous_win_and_replay",
+    "crates/formora-game/src/ai.rs::bt_selector_inverter_repeat_and_conditions"
+   ]
   },
   {
    "id": "ai.perception",
    "version": "0.6",
    "title": "Sight and hearing perception",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "AI Perception",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/ai-perception-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime/occluders.rs tells whether a line of sight is blocked.",
-   "gap": "No view cone, hearing or memory.",
+   "today": "ai.set_perception configures sight range, sight cone angle, Occluders line-of-sight, noise event hearing range, and configurable memory ticks inspected via play.ai_state.",
+   "gap": "",
    "issue": 178,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ai.set_perception",
+    "play.ai_state"
+   ],
+   "tests": [
+    "crates/formora/tests/nav_ai.rs::ac5_perception_sight_range_angle_and_occlusion",
+    "crates/formora-game/src/ai.rs::hearing_detects_noise_within_range_and_decays_memory"
+   ]
   },
   {
    "id": "audio.spatial",
@@ -3565,14 +3591,26 @@
    "version": "0.6",
    "title": "Game save and load",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": null,
-   "today": "",
-   "gap": "crates/formora-core/src/scene.rs stores only the scene document. It does not save running state.",
+   "today": "save.write snapshots running Runtime, EventFsmScriptSystem (FSMs, WASM linear memory and mutable globals, events, logs), and AiSystem (behavior trees, cached navmesh paths, perception memory) into a 52-byte framed, SHA-256 checksummed .fsave file via atomic write/sync/rename. save.inspect verifies framing and checksums without a project. play.run --from-save resumes deterministically from the saved tick with project/revision checks, 64 MiB limit, and schema migration hook.",
+   "gap": "",
    "issue": 181,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "save.write",
+    "save.inspect",
+    "play.run"
+   ],
+   "tests": [
+    "crates/formora/tests/game_saves.rs::ac1_save_at_300_then_resume_300_matches_straight_600",
+    "crates/formora/tests/game_saves.rs::ac2_fsm_wasm_memory_and_rng_resume_matches_straight_600",
+    "crates/formora/tests/game_saves.rs::ac3_single_byte_corruption_at_200_seeded_positions",
+    "crates/formora/tests/game_saves.rs::ac4_future_schema_version_with_valid_checksum_returns_version_unsupported",
+    "crates/formora/tests/game_saves.rs::ac5_wrong_project_or_revision_returns_project_mismatch",
+    "crates/formora/tests/game_saves.rs::ac6_load_v1_minimal_fixture_matches_expected_tick_and_variables",
+    "crates/formora/tests/game_saves.rs::epic7_step5_robot_course_save_at_300_resumes_to_identical_win_hash"
+   ]
   },
   {
    "id": "net.authority-replication",

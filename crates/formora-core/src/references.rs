@@ -16,6 +16,7 @@ pub(crate) enum Referrer<'a> {
     PhysicsJoint(&'a str),
     GameEndCondition(&'a str),
     StateMachine(&'a str),
+    BehaviorTree(&'a str),
     CameraRig(&'a str),
     /// The position in `annotations`.
     Annotation(usize),
@@ -37,6 +38,7 @@ impl fmt::Display for Referrer<'_> {
             Self::PhysicsJoint(id) => write!(f, "physics_joint/{id}"),
             Self::GameEndCondition(id) => write!(f, "game_end_condition/{id}"),
             Self::StateMachine(id) => write!(f, "state_machine/{id}"),
+            Self::BehaviorTree(id) => write!(f, "behavior_tree/{id}"),
             Self::CameraRig(id) => write!(f, "camera_rig/{id}"),
             Self::Annotation(index) => write!(f, "annotation/{index}"),
             Self::Action(id) => write!(f, "action/{id}"),
@@ -112,6 +114,11 @@ macro_rules! references {
         for (id, sm) in $scene.game.state_machines.$iter() {
             if let Some(entity) = & $($mutable)? sm.entity {
                 $visit(Referrer::StateMachine(id), Named::Entity, entity);
+            }
+        }
+        for (id, bt) in $scene.game.behavior_trees.$iter() {
+            if let Some(entity) = & $($mutable)? bt.entity {
+                $visit(Referrer::BehaviorTree(id), Named::Entity, entity);
             }
         }
         for (id, comps) in $scene.game.components.$iter() {

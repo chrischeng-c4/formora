@@ -2123,6 +2123,157 @@ fn game_failures(table: &mut Table) {
         "play.run",
         &json!({"ticks": 1}),
     );
+
+    // #178 error codes: nav.not_built, nav.grid_too_large, nav.point_off_mesh, nav.no_path,
+    // nav.stale, ai.unknown_node, ai.tree_too_deep.
+    let nav_ws = Workspace::room();
+    table.run(
+        "nav.not_built",
+        &nav_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [1.0, 0.0, 0.0]}),
+    );
+    let huge_ws = Workspace::room();
+    huge_ws.call(
+        "scene.create",
+        &json!({"id": "huge", "kind": "cube", "size": [300.0, 300.0, 0.2], "translation": [0.0, 0.0, -0.1]}),
+        &[],
+        0,
+    );
+    table.run(
+        "nav.grid_too_large",
+        &huge_ws,
+        "nav.build",
+        &json!({"cell_size": 0.1}),
+    );
+    let nav2_ws = Workspace::room();
+    nav2_ws.call(
+        "scene.create",
+        &json!({"id": "isle", "kind": "cube", "size": [4.0, 4.0, 0.2], "translation": [20.0, 0.0, -0.1]}),
+        &[],
+        0,
+    );
+    nav2_ws.call("nav.build", &json!({}), &[], 0);
+    table.run(
+        "nav.point_off_mesh",
+        &nav2_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [99.0, 99.0, 0.0]}),
+    );
+    table.run(
+        "nav.no_path",
+        &nav2_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [20.0, 0.0, 0.0]}),
+    );
+    nav2_ws.call(
+        "scene.create",
+        &json!({"id": "new_wall", "kind": "cube", "size": [1.0, 1.0, 2.0], "translation": [1.0, 1.0, 1.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "nav.stale",
+        &nav2_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [0.5, 0.0, 0.0]}),
+    );
+
+    // #181 error codes: save.exists, save.truncated, save.checksum_mismatch,
+    // save.version_unsupported, save.project_mismatch, save.too_large.
+    let save_ws = Workspace::room();
+    let save_path = save_ws.path("slot.fsave");
+    save_ws.call(
+        "save.write",
+        &json!({"at_tick": 5, "seed": 7, "output": save_path}),
+        &[],
+        0,
+    );
+    table.run(
+        "save.exists",
+        &save_ws,
+        "save.write",
+        &json!({"at_tick": 5, "seed": 7, "output": save_path}),
+    );
+    let orig_save = std::fs::read(&save_path).unwrap();
+    save_ws.write("trunc.fsave", &orig_save[..10]);
+    table.run(
+        "save.truncated",
+        &save_ws,
+        "save.inspect",
+        &json!({"file": save_ws.path("trunc.fsave")}),
+    );
+    let mut bad_save = orig_save.clone();
+    let last = bad_save.len() - 1;
+    bad_save[last] ^= 0xff;
+    save_ws.write("bad.fsave", bad_save);
+    table.run(
+        "save.checksum_mismatch",
+        &save_ws,
+        "save.inspect",
+        &json!({"file": save_ws.path("bad.fsave")}),
+    );
+    let mut future_save = orig_save;
+    let mut body: Value = serde_json::from_slice(&future_save[52..]).unwrap();
+    body["save_schema_version"] = json!(2);
+    let body_bytes = serde_json::to_vec(&body).unwrap();
+    future_save.truncate(52);
+    future_save[12..20].copy_from_slice(&(body_bytes.len() as u64).to_le_bytes());
+    future_save.extend_from_slice(&body_bytes);
+    {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(&future_save[..20]);
+        h.update(&future_save[52..]);
+        let d = h.finalize();
+        future_save[20..52].copy_from_slice(&d);
+    }
+    save_ws.write("future.fsave", future_save);
+    table.run(
+        "save.version_unsupported",
+        &save_ws,
+        "save.inspect",
+        &json!({"file": save_ws.path("future.fsave")}),
+    );
+    let other_ws = Workspace::room();
+    other_ws.call(
+        "scene.create",
+        &json!({"id": "other_box", "kind": "cube"}),
+        &[],
+        0,
+    );
+    table.run(
+        "save.project_mismatch",
+        &other_ws,
+        "play.run",
+        &json!({"from_save": save_path, "ticks": 1}),
+    );
+    let huge_save = save_ws.path("huge.fsave");
+    let f = std::fs::File::create(&huge_save).unwrap();
+    f.set_len(64 * 1024 * 1024 + 1).unwrap();
+    drop(f);
+    table.run(
+        "save.too_large",
+        &save_ws,
+        "save.inspect",
+        &json!({"file": huge_save}),
+    );
+    table.run(
+        "ai.unknown_node",
+        &nav2_ws,
+        "ai.set_tree",
+        &json!({"id": "bad", "root": {"type": "unknown_kind"}}),
+    );
+    let mut deep = json!({"type": "wait", "ticks": 1});
+    for _ in 0..32 {
+        deep = json!({"type": "inverter", "child": deep});
+    }
+    table.run(
+        "ai.tree_too_deep",
+        &nav2_ws,
+        "ai.set_tree",
+        &json!({"id": "deep", "root": deep}),
+    );
 }
 
 /// The codes of the contract of a call.

@@ -101,10 +101,29 @@ fn build_robot_course() -> GeneratedTemplate {
         },
     );
 
-    // Robot (player character) with melee sector.
+    // Robot (player character) with melee sector and default autonomous behavior tree.
     scene.entities.insert(
         "robot".into(),
         cube_entity("Robot", [0.5, 0.5, 1.6], [1.0, 0.0, 0.0]),
+    );
+    scene.game.behavior_trees.insert(
+        "robot_bt".into(),
+        formora_core::game::BehaviorTreeDoc {
+            entity: Some("robot".into()),
+            root: json!({
+                "type": "sequence",
+                "children": [
+                    { "type": "emit_event", "event": "door.open", "entity": "door" },
+                    { "type": "wait", "ticks": 35 },
+                    {
+                        "type": "move_to",
+                        "target": [7.5, 0.0, 0.0],
+                        "stop_distance": 0.4,
+                        "respect_player_input": true
+                    }
+                ]
+            }),
+        },
     );
     scene.game.components.insert(
         "robot".into(),
@@ -119,6 +138,7 @@ fn build_robot_course() -> GeneratedTemplate {
                 half_angle_degrees: 45.0,
                 height: 1.0,
             }),
+            behavior_tree: Some("robot_bt".into()),
             ..EntityGameComponents::default()
         },
     );

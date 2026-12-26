@@ -33,6 +33,8 @@ macro_rules! codes {
 }
 
 codes! {
+    AiTreeTooDeep "ai.tree_too_deep" "A behavior tree exceeds the maximum depth of 32.",
+    AiUnknownNode "ai.unknown_node" "A behavior tree contains an unknown node type.",
     AnimActionExists "anim.action_exists" "An animation action already has this ID.",
     AnimActionNotFound "anim.action_not_found" "No animation action has this ID.",
     AnimDriverCycle "anim.driver_cycle" "Drivers form a circular dependency.",
@@ -152,6 +154,11 @@ codes! {
     ModelUnsupportedSceneState "model.unsupported_scene_state" "The scene has content that the profile excludes.",
     ModelUnsupportedSchema "model.unsupported_schema" "The schema version is not supported.",
     ModelUnsupportedUnits "model.unsupported_units" "The units or axes are not supported.",
+    NavGridTooLarge "nav.grid_too_large" "The navigation heightfield grid exceeds the limit of 4,000,000 cells.",
+    NavNoPath "nav.no_path" "No walkable navigation path exists between the requested points.",
+    NavNotBuilt "nav.not_built" "No navigation mesh has been built for this project.",
+    NavPointOffMesh "nav.point_off_mesh" "A requested start or goal point is not on the navigation mesh.",
+    NavStale "nav.stale" "The scene geometry changed after the navigation mesh was built.",
     OpNotFound "op.not_found" "No operation has this name.",
     PaintImageExists "paint.image_exists" "An image with this ID already exists.",
     PaintImageNotFound "paint.image_not_found" "No image with this ID exists in the project.",
@@ -204,6 +211,12 @@ codes! {
     RigParentCycle "rig.parent_cycle" "The bone parent relationship forms a cycle.",
     RigScaleUnsupported "rig.scale_unsupported" "Dual quaternion skinning does not support non-uniform bone scale.",
     RigWeightsFallback "rig.weights_fallback" "A mesh component had no visible bones and fell back to smooth distance weights.",
+    SaveChecksumMismatch "save.checksum_mismatch" "The save file checksum does not match its contents.",
+    SaveExists "save.exists" "The save output file already exists and overwrite was not set.",
+    SaveProjectMismatch "save.project_mismatch" "The save file belongs to a different project or revision.",
+    SaveTooLarge "save.too_large" "The save file exceeds the 64 MiB size limit.",
+    SaveTruncated "save.truncated" "The save file is truncated or has an invalid framing length.",
+    SaveVersionUnsupported "save.version_unsupported" "The save file schema version is newer than this program supports.",
     SceneHasChildren "scene.has_children" "The entity has children, and the call does not delete them.",
     SceneInUse "scene.in_use" "Something refers to the entity or collection, or a door sets its rotation.",
     SceneInstanceCycle "scene.instance_cycle" "The collection would contain an instance of itself.",

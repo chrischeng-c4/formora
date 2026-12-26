@@ -83,6 +83,15 @@ impl EntityRuntimeState {
         self.base_tick = current_tick;
         self.linear_velocity = linear.map(normalize_f64);
     }
+
+    pub fn save_anchor(&self) -> ([f64; 3], u64) {
+        (self.base_position, self.base_tick)
+    }
+
+    pub fn restore_anchor(&mut self, base_position: [f64; 3], base_tick: u64) {
+        self.base_position = base_position.map(normalize_f64);
+        self.base_tick = base_tick;
+    }
 }
 
 /// Context passed to every registered [`RuntimeSystem`] once per tick.
@@ -299,6 +308,9 @@ pub struct Runtime {
     extensions: Vec<Box<dyn RuntimeSystem>>,
     extra_snapshots: BTreeMap<String, Value>,
     spatial: SpatialRuntime,
+    ai: Option<crate::ai::AiSystem>,
+    ai_scene: Option<Scene>,
+    pending_noise: Vec<(Option<String>, Value)>,
 }
 
 impl Runtime {
@@ -348,7 +360,7 @@ impl Runtime {
             .collect();
         let end_conditions = scene.game.rules.end_conditions.clone();
         let spatial = SpatialRuntime::from_scene(scene, &entities)?;
-        Ok(Self {
+        let mut rt = Self {
             tick_rate,
             seed,
             completed_ticks: 0,
@@ -362,7 +374,44 @@ impl Runtime {
             extensions: Vec::new(),
             extra_snapshots: BTreeMap::new(),
             spatial,
-        })
+            ai: None,
+            ai_scene: None,
+            pending_noise: Vec::new(),
+        };
+        rt.attach_ai(scene, None);
+        Ok(rt)
+    }
+
+    /// Enables AI perception and behavior trees for `scene` when any AI component is present.
+    pub fn attach_ai(&mut self, scene: &Scene, navmesh: Option<crate::navmesh::NavMeshData>) {
+        let ai = crate::ai::AiSystem::from_scene(scene, navmesh);
+        if ai.is_active() {
+            self.ai = Some(ai);
+            self.ai_scene = Some(scene.clone());
+        } else {
+            self.ai = None;
+            self.ai_scene = None;
+        }
+        self.pending_noise.clear();
+    }
+
+    pub fn has_ai(&self) -> bool {
+        self.ai.as_ref().is_some_and(crate::ai::AiSystem::is_active)
+    }
+
+    pub fn ai(&self) -> Option<&crate::ai::AiSystem> {
+        self.ai.as_ref()
+    }
+
+    pub fn ai_mut(&mut self) -> Option<&mut crate::ai::AiSystem> {
+        self.ai.as_mut()
+    }
+
+    /// Evaluates tick-0 perception once for `play.ai_state --at-tick 0`.
+    pub fn evaluate_initial_ai_perception(&mut self) {
+        if let (Some(ai), Some(scene)) = (&mut self.ai, &self.ai_scene) {
+            ai.evaluate_initial_perception(scene, &self.spatial, &self.entities);
+        }
     }
 
     pub fn input_map(&self) -> Option<&formora_core::game::InputMap> {
@@ -550,6 +599,23 @@ impl Runtime {
             );
             self.spatial.step_cameras(tick_rate, &mut self.entities);
         }
+        if let (Some(ai), Some(ai_scene)) = (&mut self.ai, &self.ai_scene) {
+            let noise = std::mem::take(&mut self.pending_noise);
+            let ai_events = ai.step_tick(
+                crate::ai::AiTickInput {
+                    tick,
+                    tick_rate,
+                    scene: ai_scene,
+                    spatial: &self.spatial,
+                    variables: &self.variables,
+                    noise_events: &noise,
+                },
+                &mut self.entities,
+            );
+            if !ai_events.is_empty() {
+                system.queue_external_events(ai_events);
+            }
+        }
 
         self.ended = evaluate_end_conditions(
             &self.end_conditions,
@@ -576,6 +642,12 @@ impl Runtime {
                 for (name, entity) in system.take_last_tick_events() {
                     self.spatial.handle_event(&name, entity.as_deref());
                 }
+            } else {
+                let _ = system.take_last_tick_events();
+            }
+            let noise = system.take_last_tick_noise();
+            if self.ai.is_some() && !noise.is_empty() {
+                self.pending_noise = noise;
             }
             for ext in &mut self.extensions {
                 ext.tick(&mut ctx);
@@ -644,6 +716,12 @@ impl Runtime {
             for (name, mut snap) in spatial_map {
                 normalize_json(&mut snap);
                 map.insert(name, snap);
+            }
+        }
+        if let Some(ai) = &self.ai {
+            if let Some(mut snap) = ai.snapshot() {
+                normalize_json(&mut snap);
+                map.insert("ai".to_owned(), snap);
             }
         }
         for system in &self.extensions {
@@ -786,6 +864,147 @@ impl Runtime {
             ended: self.ended.clone(),
         }
     }
+
+    pub fn tick_rate(&self) -> u32 {
+        self.tick_rate
+    }
+
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+
+    pub fn variables(&self) -> &BTreeMap<String, GameValue> {
+        &self.variables
+    }
+
+    /// Captures full deterministic runtime state (including motion anchors, spatial, and pending noise).
+    pub fn save_state(&self) -> RuntimeSaveState {
+        let mut entities = BTreeMap::new();
+        for (id, st) in &self.entities {
+            let (base_position, base_tick) = st.save_anchor();
+            entities.insert(
+                id.clone(),
+                EntitySaveState {
+                    position: st.position.map(normalize_f64),
+                    rotation: st.rotation.map(normalize_f64),
+                    linear_velocity: st.linear_velocity.map(normalize_f64),
+                    angular_velocity: st.angular_velocity.map(normalize_f64),
+                    random_value: st.random_value.map(normalize_f64),
+                    variables: st.variables.clone(),
+                    base_position: base_position.map(normalize_f64),
+                    base_tick,
+                },
+            );
+        }
+        RuntimeSaveState {
+            entities,
+            variables: self.variables.clone(),
+            ended: self.ended.clone(),
+            input_count: self.input_count,
+            input_digest: hex_bytes(&self.input_digest),
+            spatial: self.spatial.save_state(),
+            pending_noise: self.pending_noise.clone(),
+            extra_snapshots: self.extra_snapshots.clone(),
+        }
+    }
+
+    /// Restores full deterministic runtime state from a `.fsave` snapshot.
+    pub fn restore_state(&mut self, tick: u64, state: &RuntimeSaveState) -> Result<()> {
+        self.completed_ticks = tick;
+        for (id, saved) in &state.entities {
+            if saved.base_tick > tick {
+                return Err(Error::new(
+                    Code::SaveChecksumMismatch,
+                    "",
+                    format!(
+                        "saved entity {id:?} has base_tick {} after save tick {tick}",
+                        saved.base_tick
+                    ),
+                ));
+            }
+            if let Some(ent) = self.entities.get_mut(id) {
+                ent.position = saved.position.map(normalize_f64);
+                ent.rotation = saved.rotation.map(normalize_f64);
+                ent.linear_velocity = saved.linear_velocity.map(normalize_f64);
+                ent.angular_velocity = saved.angular_velocity.map(normalize_f64);
+                ent.random_value = saved.random_value.map(normalize_f64);
+                ent.variables = saved.variables.clone();
+                ent.restore_anchor(saved.base_position, saved.base_tick);
+            }
+        }
+        self.variables = state.variables.clone();
+        self.ended = state.ended.clone();
+        self.input_count = state.input_count;
+        self.input_digest = parse_hex_32(&state.input_digest).ok_or_else(|| {
+            Error::new(
+                Code::SaveChecksumMismatch,
+                "",
+                "saved input_digest is not a valid 32-byte hex digest",
+            )
+        })?;
+        self.spatial.restore_state(&state.spatial);
+        self.pending_noise = state.pending_noise.clone();
+        self.extra_snapshots = state.extra_snapshots.clone();
+        Ok(())
+    }
+}
+
+fn parse_hex_32(hex: &str) -> Option<[u8; 32]> {
+    if hex.len() != 64 {
+        return None;
+    }
+    let bytes = hex.as_bytes();
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        let hi = match bytes[i * 2] {
+            b'0'..=b'9' => bytes[i * 2] - b'0',
+            b'a'..=b'f' => bytes[i * 2] - b'a' + 10,
+            b'A'..=b'F' => bytes[i * 2] - b'A' + 10,
+            _ => return None,
+        };
+        let lo = match bytes[i * 2 + 1] {
+            b'0'..=b'9' => bytes[i * 2 + 1] - b'0',
+            b'a'..=b'f' => bytes[i * 2 + 1] - b'a' + 10,
+            b'A'..=b'F' => bytes[i * 2 + 1] - b'A' + 10,
+            _ => return None,
+        };
+        out[i] = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+/// Serializable state of one entity including motion integration anchor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EntitySaveState {
+    pub position: [f64; 3],
+    pub rotation: [f64; 4],
+    pub linear_velocity: [f64; 3],
+    pub angular_velocity: [f64; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_value: Option<f64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variables: BTreeMap<String, GameValue>,
+    pub base_position: [f64; 3],
+    pub base_tick: u64,
+}
+
+/// Serializable state of [`Runtime`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuntimeSaveState {
+    #[serde(default)]
+    pub entities: BTreeMap<String, EntitySaveState>,
+    #[serde(default)]
+    pub variables: BTreeMap<String, GameValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<GameOutcome>,
+    pub input_count: u64,
+    pub input_digest: String,
+    #[serde(default)]
+    pub spatial: crate::spatial::SpatialSaveState,
+    #[serde(default)]
+    pub pending_noise: Vec<(Option<String>, Value)>,
+    #[serde(default)]
+    pub extra_snapshots: BTreeMap<String, Value>,
 }
 
 /// Computes the lowercase hex SHA-256 of a canonical JSON state value.
@@ -807,6 +1026,16 @@ pub fn verify_replay_with_assets(
     replay: &Replay,
     script_assets: &BTreeMap<String, Vec<u8>>,
 ) -> Result<ReplayResult> {
+    verify_replay_with_assets_and_nav(scene, replay, script_assets, None)
+}
+
+/// Replays `replay` against `scene` with loaded WASM script bytes and optional navmesh data.
+pub fn verify_replay_with_assets_and_nav(
+    scene: &Scene,
+    replay: &Replay,
+    script_assets: &BTreeMap<String, Vec<u8>>,
+    navmesh: Option<crate::navmesh::NavMeshData>,
+) -> Result<ReplayResult> {
     if replay.project_revision != scene.revision {
         return Err(Error::new(
             Code::PlayRevisionMismatch,
@@ -820,10 +1049,12 @@ pub fn verify_replay_with_assets(
     }
     validate_input_order(&replay.inputs, "/replay")?;
     let mut runtime = Runtime::from_scene(scene, replay.tick_rate, replay.seed, replay.ticks)?;
+    runtime.attach_ai(scene, navmesh);
     validate_input_events(runtime.input_map(), &replay.inputs, "/replay")?;
     let mut sys = crate::events::EventFsmScriptSystem::from_scene(scene, script_assets)?;
     let use_sys = sys.has_active_components()
         || runtime.has_spatial()
+        || runtime.has_ai()
         || replay.inputs.iter().any(|ev| ev.action == "emit_event");
     if use_sys {
         runtime.set_extra_snapshots(sys.system_snapshots());
@@ -946,7 +1177,7 @@ fn integrate_all_entities(
         if spatial.has_character(id) {
             continue;
         }
-        let elapsed_steps = (completed - state.base_tick) as f64;
+        let elapsed_steps = completed.saturating_sub(state.base_tick) as f64;
         for axis in 0..3 {
             if state.linear_velocity[axis] != 0.0 {
                 let disp = (state.linear_velocity[axis] * elapsed_steps) / f64::from(tick_rate);

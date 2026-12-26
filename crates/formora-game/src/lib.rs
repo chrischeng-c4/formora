@@ -1,5 +1,8 @@
 //! Fixed-tick deterministic runtime, headless play, input logs, and replay verification.
+pub mod ai;
 pub mod events;
+pub mod nav_ai_ops;
+pub mod navmesh;
 pub mod occluders;
 pub mod operations;
 pub mod planar;
@@ -8,6 +11,7 @@ pub mod ragdoll;
 pub mod replay;
 pub mod rng;
 pub mod runtime;
+pub mod save;
 pub mod script;
 pub mod spatial;
 pub mod strike;
