@@ -1,6 +1,7 @@
 //! Pure safe Rust glTF 2.0 (`.gltf` and `.glb`) reader and writer.
 use crate::{
-    Format, IoMaterial, IoMesh, IoNode, IoScene, MAX_FILE_BYTES, MAX_JSON_BYTES, MAX_NODE_DEPTH,
+    Format, IoAnimChannel, IoAnimEvent, IoAnimInterp, IoAnimPath, IoAnimation, IoMaterial, IoMesh,
+    IoMorphTarget, IoNode, IoScene, IoSkin, MAX_FILE_BYTES, MAX_JSON_BYTES, MAX_NODE_DEPTH,
     contain_path, norm_f32, norm_f64, normalize_vec3, pos_key_f64, read_file_bounded,
     triangulate_io_mesh,
 };
@@ -225,19 +226,7 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
     }
 
     // Record unsupported glTF features in loss_report.
-    for (key, kind, msg) in [
-        (
-            "skins",
-            "skin_omitted",
-            "skinning data is not supported and was omitted",
-        ),
-        (
-            "animations",
-            "animation_omitted",
-            "animations are not supported and were omitted",
-        ),
-        ("cameras", "camera_omitted", "glTF cameras were omitted"),
-    ] {
+    for (key, kind, msg) in [("cameras", "camera_omitted", "glTF cameras were omitted")] {
         if let Some(arr) = root.get(key).and_then(Value::as_array) {
             if !arr.is_empty() {
                 scene.loss(kind, key, format!("{msg} ({})", arr.len()));
@@ -387,14 +376,32 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
         let mut any_color = false;
         let mut any_mat = false;
 
+        let mut skin_weights: Vec<Vec<(u16, f64)>> = Vec::new();
+        let mut any_skin = false;
+        let target_names: Vec<String> = mesh_obj
+            .get("extras")
+            .and_then(|e| e.get("targetNames"))
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        v.as_str()
+                            .filter(|s| !s.is_empty())
+                            .map(ToOwned::to_owned)
+                            .unwrap_or_else(|| format!("morph_{i}"))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let default_weights: Vec<f64> = mesh_obj
+            .get("weights")
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect())
+            .unwrap_or_default();
+        let mut morph_deltas_per_target: Vec<Vec<[f64; 3]>> = Vec::new();
+
         for (pi, prim) in prims.iter().enumerate() {
-            if prim.get("targets").is_some() {
-                scene.loss(
-                    "morph_targets_omitted",
-                    format!("{name}#{pi}"),
-                    "morph targets are not supported and were omitted",
-                );
-            }
             let mode = prim.get("mode").and_then(Value::as_u64).unwrap_or(4);
             if mode != 4 {
                 scene.loss(
@@ -452,6 +459,97 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                 }
                 None => None,
             };
+            let prim_j0 = match attr_index(attrs, "JOINTS_0")? {
+                Some(idx) => {
+                    let acc = accessor(accessors, buffer_views, &buffers, idx)?;
+                    if acc.count != count {
+                        return Err(invalid("JOINTS_0 count does not match POSITION count"));
+                    }
+                    Some(acc.joints_vec4("JOINTS_0")?)
+                }
+                None => None,
+            };
+            let prim_w0 = match attr_index(attrs, "WEIGHTS_0")? {
+                Some(idx) => {
+                    let acc = accessor(accessors, buffer_views, &buffers, idx)?;
+                    if acc.count != count {
+                        return Err(invalid("WEIGHTS_0 count does not match POSITION count"));
+                    }
+                    Some(acc.vec_f64::<4>("WEIGHTS_0")?)
+                }
+                None => None,
+            };
+            let prim_j1 = match attr_index(attrs, "JOINTS_1")? {
+                Some(idx) => {
+                    let acc = accessor(accessors, buffer_views, &buffers, idx)?;
+                    if acc.count != count {
+                        return Err(invalid("JOINTS_1 count does not match POSITION count"));
+                    }
+                    Some(acc.joints_vec4("JOINTS_1")?)
+                }
+                None => None,
+            };
+            let prim_w1 = match attr_index(attrs, "WEIGHTS_1")? {
+                Some(idx) => {
+                    let acc = accessor(accessors, buffer_views, &buffers, idx)?;
+                    if acc.count != count {
+                        return Err(invalid("WEIGHTS_1 count does not match POSITION count"));
+                    }
+                    Some(acc.vec_f64::<4>("WEIGHTS_1")?)
+                }
+                None => None,
+            };
+            let prim_skin: Option<Vec<Vec<(u16, f64)>>> = match (&prim_j0, &prim_w0) {
+                (Some(j0), Some(w0)) => {
+                    any_skin = true;
+                    if skin_weights.len() < positions.len() {
+                        skin_weights.resize(positions.len(), Vec::new());
+                    }
+                    let mut rows = Vec::with_capacity(count);
+                    for vi in 0..count {
+                        let mut inf = Vec::with_capacity(8);
+                        for k in 0..4 {
+                            if w0[vi][k] > 0.0 {
+                                inf.push((j0[vi][k], w0[vi][k]));
+                            }
+                        }
+                        if let (Some(j1), Some(w1)) = (&prim_j1, &prim_w1) {
+                            for k in 0..4 {
+                                if w1[vi][k] > 0.0 {
+                                    inf.push((j1[vi][k], w1[vi][k]));
+                                }
+                            }
+                        }
+                        rows.push(inf);
+                    }
+                    Some(rows)
+                }
+                _ => None,
+            };
+            let mut prim_targets: Vec<Vec<[f64; 3]>> = Vec::new();
+            if let Some(targets_arr) = prim.get("targets").and_then(Value::as_array) {
+                for (ti, tobj) in targets_arr.iter().enumerate() {
+                    if let Some(pos_t_idx) = tobj
+                        .as_object()
+                        .and_then(|m| attr_index(m, "POSITION").transpose())
+                        .transpose()?
+                    {
+                        let acc = accessor(accessors, buffer_views, &buffers, pos_t_idx)?;
+                        if acc.count != count {
+                            return Err(invalid(format!(
+                                "morph target {ti} POSITION count does not match mesh POSITION count"
+                            )));
+                        }
+                        prim_targets.push(acc.vec_f64::<3>("target.POSITION")?);
+                    } else {
+                        prim_targets.push(vec![[0.0, 0.0, 0.0]; count]);
+                    }
+                }
+                if morph_deltas_per_target.len() < prim_targets.len() {
+                    morph_deltas_per_target
+                        .resize(prim_targets.len(), vec![[0.0; 3]; positions.len()]);
+                }
+            }
 
             let indices = match optional_uint(prim, "indices")? {
                 Some(idx) => accessor(accessors, buffer_views, &buffers, idx)?.indices()?,
@@ -471,22 +569,57 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                 None => None,
             };
 
-            // Weld identical positions so closed triangle soups stay watertight.
+            // Weld identical positions for static meshes; preserve exact vertex indexing for
+            // skinned or morph-target meshes so attributes and accessor deltas match 1:1.
             let mut local_to_welded = Vec::with_capacity(count);
-            for p in &prim_pos {
-                let key = pos_key_f64(*p);
-                let wi = match weld_map.get(&key) {
-                    Some(&existing) => existing,
-                    None => {
-                        if positions.len() >= MAX_VERTICES {
-                            return Err(invalid(format!(
-                                "mesh {name} exceeds vertex limit {MAX_VERTICES}"
-                            )));
+            let keep_unwelded = prim_skin.is_some() || !prim_targets.is_empty();
+            for (vi, p) in prim_pos.iter().enumerate() {
+                let wi = if keep_unwelded {
+                    if positions.len() >= MAX_VERTICES {
+                        return Err(invalid(format!(
+                            "mesh {name} exceeds vertex limit {MAX_VERTICES}"
+                        )));
+                    }
+                    let id = positions.len() as u32;
+                    positions.push([norm_f64(p[0]), norm_f64(p[1]), norm_f64(p[2])]);
+                    if any_skin {
+                        skin_weights.push(
+                            prim_skin
+                                .as_ref()
+                                .and_then(|s| s.get(vi).cloned())
+                                .unwrap_or_default(),
+                        );
+                    }
+                    for (ti, td) in morph_deltas_per_target.iter_mut().enumerate() {
+                        td.push(
+                            prim_targets
+                                .get(ti)
+                                .and_then(|rows| rows.get(vi).copied())
+                                .unwrap_or([0.0, 0.0, 0.0]),
+                        );
+                    }
+                    id
+                } else {
+                    let key = pos_key_f64(*p);
+                    match weld_map.get(&key) {
+                        Some(&existing) => existing,
+                        None => {
+                            if positions.len() >= MAX_VERTICES {
+                                return Err(invalid(format!(
+                                    "mesh {name} exceeds vertex limit {MAX_VERTICES}"
+                                )));
+                            }
+                            let id = positions.len() as u32;
+                            positions.push([norm_f64(p[0]), norm_f64(p[1]), norm_f64(p[2])]);
+                            weld_map.insert(key, id);
+                            if any_skin {
+                                skin_weights.push(Vec::new());
+                            }
+                            for td in &mut morph_deltas_per_target {
+                                td.push([0.0, 0.0, 0.0]);
+                            }
+                            id
                         }
-                        let id = positions.len() as u32;
-                        positions.push([norm_f64(p[0]), norm_f64(p[1]), norm_f64(p[2])]);
-                        weld_map.insert(key, id);
-                        id
                     }
                 };
                 local_to_welded.push(wi);
@@ -527,6 +660,19 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
             }
         }
 
+        let morph_targets: Vec<IoMorphTarget> = morph_deltas_per_target
+            .into_iter()
+            .enumerate()
+            .map(|(ti, deltas)| IoMorphTarget {
+                name: target_names
+                    .get(ti)
+                    .cloned()
+                    .unwrap_or_else(|| format!("morph_{ti}")),
+                deltas,
+                weight: default_weights.get(ti).copied().unwrap_or(0.0),
+            })
+            .collect();
+
         scene.meshes.push(IoMesh {
             name,
             positions,
@@ -535,6 +681,8 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
             corner_normals: any_normal.then_some(corner_normals),
             corner_colors: any_color.then_some(corner_colors),
             face_materials: any_mat.then_some(face_materials),
+            skin_weights: any_skin.then_some(skin_weights),
+            morph_targets,
         });
     }
 
@@ -585,11 +733,13 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
             Some(mi) => return Err(invalid(format!("node {ni} mesh index {mi} out of bounds"))),
             None => None,
         };
+        let skin = optional_uint(node, "skin")?;
         let (translation, rotation, scale) = parse_node_trs(node, ni)?;
         scene.nodes.push(IoNode {
             name,
             parent: parent_of[ni],
             mesh,
+            skin,
             translation,
             rotation,
             scale,
@@ -602,9 +752,277 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                 name: mesh.name.clone(),
                 parent: None,
                 mesh: Some(mi),
+                skin: None,
                 translation: [0.0, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],
                 scale: [1.0, 1.0, 1.0],
+            });
+        }
+    }
+
+    // Parse skins.
+    if let Some(skins_json) = root.get("skins").and_then(Value::as_array) {
+        for (si, skin_obj) in skins_json.iter().enumerate() {
+            let name = skin_obj
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| format!("skin_{si}"));
+            let joints = index_list(skin_obj, "joints")?;
+            if joints.is_empty() {
+                return Err(invalid(format!("skin {si} has empty joints array")));
+            }
+            for &j in &joints {
+                if j >= scene.nodes.len() {
+                    return Err(invalid(format!("skin {si} joint index {j} out of bounds")));
+                }
+            }
+            let inverse_bind = match optional_uint(skin_obj, "inverseBindMatrices")? {
+                Some(idx) => {
+                    let acc = accessor(accessors, buffer_views, &buffers, idx)?;
+                    if acc.count != joints.len() {
+                        return Err(invalid(format!(
+                            "skin {si} inverseBindMatrices count {} does not match joints count {}",
+                            acc.count,
+                            joints.len()
+                        )));
+                    }
+                    acc.mat4_f64("inverseBindMatrices")?
+                }
+                None => vec![DMat4::IDENTITY.to_cols_array_2d(); joints.len()],
+            };
+            scene.skins.push(IoSkin {
+                name,
+                joints,
+                inverse_bind,
+            });
+        }
+    }
+    for (ni, node) in scene.nodes.iter().enumerate() {
+        if let Some(si) = node.skin {
+            if si >= scene.skins.len() {
+                return Err(invalid(format!("node {ni} skin index {si} out of bounds")));
+            }
+        }
+    }
+
+    // Parse animations (`LINEAR`, `STEP`, `CUBICSPLINE`).
+    if let Some(anims_json) = root.get("animations").and_then(Value::as_array) {
+        for (ai, anim_obj) in anims_json.iter().enumerate() {
+            let name = anim_obj
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| format!("anim_{ai}"));
+            let samplers = anim_obj
+                .get("samplers")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let channels_json = anim_obj
+                .get("channels")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let mut channels = Vec::with_capacity(channels_json.len());
+            for (ci, ch_obj) in channels_json.iter().enumerate() {
+                let sampler_idx = optional_uint(ch_obj, "sampler")?.ok_or_else(|| {
+                    invalid(format!("animation {ai} channel {ci} missing sampler"))
+                })?;
+                let sampler = samplers.get(sampler_idx).ok_or_else(|| {
+                    invalid(format!(
+                        "animation {ai} channel {ci} sampler {sampler_idx} out of bounds"
+                    ))
+                })?;
+                let target = ch_obj
+                    .get("target")
+                    .and_then(Value::as_object)
+                    .ok_or_else(|| {
+                        invalid(format!("animation {ai} channel {ci} missing target"))
+                    })?;
+                let target_node = match target.get("node").and_then(Value::as_u64) {
+                    Some(n) => {
+                        let ni = usize::try_from(n).map_err(|_| invalid("node index overflow"))?;
+                        if ni >= scene.nodes.len() {
+                            return Err(invalid(format!(
+                                "animation {ai} channel {ci} target node {ni} out of bounds"
+                            )));
+                        }
+                        ni
+                    }
+                    None => continue,
+                };
+                let path = match target.get("path").and_then(Value::as_str) {
+                    Some("translation") => IoAnimPath::Translation,
+                    Some("rotation") => IoAnimPath::Rotation,
+                    Some("scale") => IoAnimPath::Scale,
+                    Some("weights") => IoAnimPath::Weights,
+                    other => {
+                        return Err(invalid(format!(
+                            "animation {ai} channel {ci} unsupported path {:?}",
+                            other
+                        )));
+                    }
+                };
+                let interpolation = match sampler
+                    .get("interpolation")
+                    .and_then(Value::as_str)
+                    .unwrap_or("LINEAR")
+                {
+                    "LINEAR" => IoAnimInterp::Linear,
+                    "STEP" => IoAnimInterp::Step,
+                    "CUBICSPLINE" => IoAnimInterp::CubicSpline,
+                    other => {
+                        return Err(invalid(format!(
+                            "animation {ai} sampler {sampler_idx} unsupported interpolation {other}"
+                        )));
+                    }
+                };
+                let in_idx = optional_uint(sampler, "input")?.ok_or_else(|| {
+                    invalid(format!(
+                        "animation {ai} sampler {sampler_idx} missing input"
+                    ))
+                })?;
+                let out_idx = optional_uint(sampler, "output")?.ok_or_else(|| {
+                    invalid(format!(
+                        "animation {ai} sampler {sampler_idx} missing output"
+                    ))
+                })?;
+                let in_acc = accessor(accessors, buffer_views, &buffers, in_idx)?;
+                let times = in_acc.scalars_f64("animation.input")?;
+                for w in times.windows(2) {
+                    if w[1] < w[0] {
+                        return Err(invalid(format!(
+                            "animation {ai} sampler {sampler_idx} input times are not sorted"
+                        )));
+                    }
+                }
+                let out_acc = accessor(accessors, buffer_views, &buffers, out_idx)?;
+                let (values, _value_stride) = match path {
+                    IoAnimPath::Translation | IoAnimPath::Scale => {
+                        let expected = if interpolation == IoAnimInterp::CubicSpline {
+                            times.len() * 3
+                        } else {
+                            times.len()
+                        };
+                        if out_acc.count != expected {
+                            return Err(invalid(format!(
+                                "animation {ai} sampler {sampler_idx} output count {} != expected {expected}",
+                                out_acc.count
+                            )));
+                        }
+                        let flat: Vec<f64> = out_acc
+                            .vec_f64::<3>("animation.output")?
+                            .into_iter()
+                            .flatten()
+                            .collect();
+                        (flat, 3)
+                    }
+                    IoAnimPath::Rotation => {
+                        let expected = if interpolation == IoAnimInterp::CubicSpline {
+                            times.len() * 3
+                        } else {
+                            times.len()
+                        };
+                        if out_acc.count != expected {
+                            return Err(invalid(format!(
+                                "animation {ai} sampler {sampler_idx} output count {} != expected {expected}",
+                                out_acc.count
+                            )));
+                        }
+                        let flat: Vec<f64> = out_acc
+                            .vec_f64::<4>("animation.output")?
+                            .into_iter()
+                            .flatten()
+                            .collect();
+                        (flat, 4)
+                    }
+                    IoAnimPath::Weights => {
+                        let vals = out_acc.scalars_f64("animation.weights")?;
+                        let mult = if interpolation == IoAnimInterp::CubicSpline {
+                            3usize
+                        } else {
+                            1usize
+                        };
+                        let mesh_idx = scene.nodes[target_node].mesh.ok_or_else(|| {
+                            invalid(format!(
+                                "animation {ai} channel {ci} weights target node {target_node} has no mesh"
+                            ))
+                        })?;
+                        let target_count = scene.meshes[mesh_idx].morph_targets.len();
+                        let expected = times
+                            .len()
+                            .checked_mul(mult)
+                            .and_then(|n| n.checked_mul(target_count))
+                            .ok_or_else(|| {
+                                invalid(format!(
+                                    "animation {ai} sampler {sampler_idx} weights count overflow"
+                                ))
+                            })?;
+                        if target_count == 0 || vals.len() != expected {
+                            return Err(invalid(format!(
+                                "animation {ai} sampler {sampler_idx} weights count {} != expected {expected} ({} keys x {mult} x {target_count} targets)",
+                                vals.len(),
+                                times.len()
+                            )));
+                        }
+                        (vals, target_count)
+                    }
+                };
+                channels.push(IoAnimChannel {
+                    target_node,
+                    path,
+                    interpolation,
+                    times,
+                    values,
+                });
+            }
+            let mut events = Vec::new();
+            if let Some(ev_arr) = anim_obj
+                .get("extras")
+                .and_then(|e| e.get("formora_events"))
+                .and_then(Value::as_array)
+            {
+                if ev_arr.len() > 100_000 {
+                    return Err(invalid(format!(
+                        "animation {ai} has too many formora_events ({})",
+                        ev_arr.len()
+                    )));
+                }
+                for (ei, ev_obj) in ev_arr.iter().enumerate() {
+                    let ev_name = ev_obj
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            invalid(format!(
+                                "animation {ai} formora_events[{ei}] missing non-empty name"
+                            ))
+                        })?;
+                    let from = ev_obj.get("from").and_then(Value::as_f64).ok_or_else(|| {
+                        invalid(format!("animation {ai} formora_events[{ei}] missing from"))
+                    })?;
+                    let to = ev_obj.get("to").and_then(Value::as_f64).ok_or_else(|| {
+                        invalid(format!("animation {ai} formora_events[{ei}] missing to"))
+                    })?;
+                    if !from.is_finite() || !to.is_finite() || from < 0.0 || to < from {
+                        return Err(invalid(format!(
+                            "animation {ai} formora_events[{ei}] has invalid interval [{from}, {to}]"
+                        )));
+                    }
+                    events.push(IoAnimEvent {
+                        name: ev_name.to_owned(),
+                        from: norm_f64(from),
+                        to: norm_f64(to),
+                    });
+                }
+            }
+            scene.animations.push(IoAnimation {
+                name,
+                channels,
+                events,
             });
         }
     }
@@ -777,6 +1195,7 @@ fn accessor<'a>(
         "VEC2" => 2,
         "VEC3" => 3,
         "VEC4" => 4,
+        "MAT4" => 16,
         other => return Err(invalid(format!("unsupported accessor type {other}"))),
     };
     let element = comp_size * components;
@@ -901,6 +1320,92 @@ impl Accessor<'_> {
         }
         Ok(out)
     }
+
+    fn scalars_f64(&self, name: &str) -> Result<Vec<f64>, Error> {
+        if self.components != 1 {
+            return Err(invalid(format!("{name} accessor must be SCALAR")));
+        }
+        let mut out = Vec::with_capacity(self.count);
+        for i in 0..self.count {
+            let off = i * self.stride;
+            let v = match self.component_type {
+                5126 => f64::from(read_f32_le(self.data, off)?),
+                5121 => {
+                    let b = f64::from(self.data[off]);
+                    if self.normalized { b / 255.0 } else { b }
+                }
+                5120 => {
+                    let b = f64::from(self.data[off] as i8);
+                    if self.normalized {
+                        (b / 127.0).max(-1.0)
+                    } else {
+                        b
+                    }
+                }
+                5123 => {
+                    let s = f64::from(read_u16_le(self.data, off)?);
+                    if self.normalized { s / 65535.0 } else { s }
+                }
+                5122 => {
+                    let s = f64::from(read_u16_le(self.data, off)? as i16);
+                    if self.normalized {
+                        (s / 32767.0).max(-1.0)
+                    } else {
+                        s
+                    }
+                }
+                other => return Err(invalid(format!("unsupported scalar componentType {other}"))),
+            };
+            if !v.is_finite() {
+                return Err(invalid(format!("{name} contains non-finite value")));
+            }
+            out.push(norm_f64(v));
+        }
+        Ok(out)
+    }
+
+    fn joints_vec4(&self, name: &str) -> Result<Vec<[u16; 4]>, Error> {
+        if self.components != 4 {
+            return Err(invalid(format!("{name} accessor must be VEC4")));
+        }
+        let mut out = Vec::with_capacity(self.count);
+        for i in 0..self.count {
+            let mut j = [0u16; 4];
+            for (k, slot) in j.iter_mut().enumerate() {
+                *slot = match self.component_type {
+                    5121 => u16::from(self.data[i * self.stride + k]),
+                    5123 => read_u16_le(self.data, i * self.stride + k * 2)?,
+                    other => {
+                        return Err(invalid(format!("unsupported joint componentType {other}")));
+                    }
+                };
+            }
+            out.push(j);
+        }
+        Ok(out)
+    }
+
+    fn mat4_f64(&self, name: &str) -> Result<Vec<[[f64; 4]; 4]>, Error> {
+        if self.components != 16 || self.component_type != 5126 {
+            return Err(invalid(format!("{name} accessor must be MAT4 FLOAT")));
+        }
+        let mut out = Vec::with_capacity(self.count);
+        for i in 0..self.count {
+            let mut m = [[0.0_f64; 4]; 4];
+            for (col, cslot) in m.iter_mut().enumerate() {
+                for (row, rslot) in cslot.iter_mut().enumerate() {
+                    let off = i * self.stride + (col * 4 + row) * 4;
+                    let v = f64::from(read_f32_le(self.data, off)?);
+                    if !v.is_finite() {
+                        return Err(invalid(format!("{name} contains non-finite value")));
+                    }
+                    *rslot = norm_f64(v);
+                }
+            }
+            out.push(m);
+        }
+        Ok(out)
+    }
 }
 
 // ---- glTF 2.0 / GLB writer ----
@@ -960,6 +1465,14 @@ fn build_gltf_document(
             by_mat.insert(None, Vec::new());
         }
 
+        let has_skin = mesh.skin_weights.is_some();
+        let has_morph = !mesh.morph_targets.is_empty();
+        let any_gt4 = mesh
+            .skin_weights
+            .as_ref()
+            .map(|rows| rows.iter().any(|r| r.len() > 4))
+            .unwrap_or(false);
+
         let mut primitives = Vec::new();
         for (mat_opt, tri_indices) in by_mat {
             if tri_indices.is_empty() {
@@ -970,18 +1483,20 @@ fn build_gltf_document(
                 Option<[u32; 3]>,
                 Option<[u32; 2]>,
                 Option<[u32; 4]>,
+                Option<u32>,
             );
             let mut vert_map: BTreeMap<Key, u32> = BTreeMap::new();
             let mut out_pos: Vec<[f64; 3]> = Vec::new();
             let mut out_norm: Vec<[f64; 3]> = Vec::new();
             let mut out_uv: Vec<[f64; 2]> = Vec::new();
             let mut out_col: Vec<[f64; 4]> = Vec::new();
+            let mut out_src_vi: Vec<u32> = Vec::new();
             let mut out_idx: Vec<u32> = Vec::with_capacity(tri_indices.len() * 3);
 
             for ti in tri_indices {
                 let tri = tris[ti];
-                for c in 0..3 {
-                    let p = positions[tri[c] as usize];
+                for (c, &src_vi) in tri.iter().enumerate() {
+                    let p = positions[src_vi as usize];
                     let n_opt = normals.as_ref().map(|ns| normalize_vec3(ns[ti][c]));
                     let u_opt = uvs.as_ref().map(|us| us[ti][c]);
                     let col_opt = colors.as_ref().map(|cs| cs[ti][c]);
@@ -997,12 +1512,14 @@ fn build_gltf_document(
                                 f32_key(col[3]),
                             ]
                         }),
+                        (has_skin || has_morph).then_some(src_vi),
                     );
                     let idx = match vert_map.get(&key) {
                         Some(&existing) => existing,
                         None => {
                             let id = out_pos.len() as u32;
                             out_pos.push(p);
+                            out_src_vi.push(src_vi);
                             if let Some(n) = n_opt {
                                 out_norm.push(n);
                             }
@@ -1129,6 +1646,111 @@ fn build_gltf_document(
                 attrs.insert("COLOR_0".into(), json!(acc));
             }
 
+            if let Some(ref sw) = mesh.skin_weights {
+                // JOINTS_0 (UNSIGNED_SHORT VEC4) and WEIGHTS_0 (FLOAT VEC4)
+                pad4(&mut bin, 0);
+                let j0_off = bin.len();
+                for &src_vi in &out_src_vi {
+                    let row = sw.get(src_vi as usize).map(Vec::as_slice).unwrap_or(&[]);
+                    for k in 0..4 {
+                        let ji = row.get(k).map_or(0u16, |&(j, _)| j);
+                        bin.extend_from_slice(&ji.to_le_bytes());
+                    }
+                }
+                let j0_bv = buffer_views.len();
+                buffer_views.push(json!({
+                    "buffer": 0,
+                    "byteOffset": j0_off,
+                    "byteLength": out_src_vi.len() * 8,
+                    "target": 34962
+                }));
+                let j0_acc = accessors.len();
+                accessors.push(json!({
+                    "bufferView": j0_bv,
+                    "componentType": 5123,
+                    "count": out_src_vi.len(),
+                    "type": "VEC4"
+                }));
+                attrs.insert("JOINTS_0".into(), json!(j0_acc));
+
+                pad4(&mut bin, 0);
+                let w0_off = bin.len();
+                for &src_vi in &out_src_vi {
+                    let row = sw.get(src_vi as usize).map(Vec::as_slice).unwrap_or(&[]);
+                    for k in 0..4 {
+                        let w = row.get(k).map_or(0.0, |&(_, w)| w);
+                        push_f32(&mut bin, w);
+                    }
+                }
+                let w0_bv = buffer_views.len();
+                buffer_views.push(json!({
+                    "buffer": 0,
+                    "byteOffset": w0_off,
+                    "byteLength": out_src_vi.len() * 16,
+                    "target": 34962
+                }));
+                let w0_acc = accessors.len();
+                accessors.push(json!({
+                    "bufferView": w0_bv,
+                    "componentType": 5126,
+                    "count": out_src_vi.len(),
+                    "type": "VEC4"
+                }));
+                attrs.insert("WEIGHTS_0".into(), json!(w0_acc));
+
+                if any_gt4 {
+                    pad4(&mut bin, 0);
+                    let j1_off = bin.len();
+                    for &src_vi in &out_src_vi {
+                        let row = sw.get(src_vi as usize).map(Vec::as_slice).unwrap_or(&[]);
+                        for k in 4..8 {
+                            let ji = row.get(k).map_or(0u16, |&(j, _)| j);
+                            bin.extend_from_slice(&ji.to_le_bytes());
+                        }
+                    }
+                    let j1_bv = buffer_views.len();
+                    buffer_views.push(json!({
+                        "buffer": 0,
+                        "byteOffset": j1_off,
+                        "byteLength": out_src_vi.len() * 8,
+                        "target": 34962
+                    }));
+                    let j1_acc = accessors.len();
+                    accessors.push(json!({
+                        "bufferView": j1_bv,
+                        "componentType": 5123,
+                        "count": out_src_vi.len(),
+                        "type": "VEC4"
+                    }));
+                    attrs.insert("JOINTS_1".into(), json!(j1_acc));
+
+                    pad4(&mut bin, 0);
+                    let w1_off = bin.len();
+                    for &src_vi in &out_src_vi {
+                        let row = sw.get(src_vi as usize).map(Vec::as_slice).unwrap_or(&[]);
+                        for k in 4..8 {
+                            let w = row.get(k).map_or(0.0, |&(_, w)| w);
+                            push_f32(&mut bin, w);
+                        }
+                    }
+                    let w1_bv = buffer_views.len();
+                    buffer_views.push(json!({
+                        "buffer": 0,
+                        "byteOffset": w1_off,
+                        "byteLength": out_src_vi.len() * 16,
+                        "target": 34962
+                    }));
+                    let w1_acc = accessors.len();
+                    accessors.push(json!({
+                        "bufferView": w1_bv,
+                        "componentType": 5126,
+                        "count": out_src_vi.len(),
+                        "type": "VEC4"
+                    }));
+                    attrs.insert("WEIGHTS_1".into(), json!(w1_acc));
+                }
+            }
+
             // Indices bufferView & accessor (u32 LE).
             pad4(&mut bin, 0);
             let idx_off = bin.len();
@@ -1156,13 +1778,63 @@ fn build_gltf_document(
             if let Some(mi) = mat_opt {
                 prim.insert("material".into(), json!(mi));
             }
+            if !mesh.morph_targets.is_empty() {
+                let mut targets_arr = Vec::with_capacity(mesh.morph_targets.len());
+                for mt in &mesh.morph_targets {
+                    pad4(&mut bin, 0);
+                    let off = bin.len();
+                    let mut dmin = [f32::INFINITY; 3];
+                    let mut dmax = [f32::NEG_INFINITY; 3];
+                    for &src_vi in &out_src_vi {
+                        let d = mt.deltas.get(src_vi as usize).copied().unwrap_or([0.0; 3]);
+                        let df = [
+                            norm_f32(d[0] as f32),
+                            norm_f32(d[1] as f32),
+                            norm_f32(d[2] as f32),
+                        ];
+                        for k in 0..3 {
+                            dmin[k] = dmin[k].min(df[k]);
+                            dmax[k] = dmax[k].max(df[k]);
+                            bin.extend_from_slice(&df[k].to_le_bytes());
+                        }
+                    }
+                    let bv = buffer_views.len();
+                    buffer_views.push(json!({
+                        "buffer": 0,
+                        "byteOffset": off,
+                        "byteLength": out_src_vi.len() * 12,
+                        "target": 34962
+                    }));
+                    let acc = accessors.len();
+                    accessors.push(json!({
+                        "bufferView": bv,
+                        "componentType": 5126,
+                        "count": out_src_vi.len(),
+                        "type": "VEC3",
+                        "min": dmin.map(f64::from),
+                        "max": dmax.map(f64::from),
+                    }));
+                    targets_arr.push(json!({"POSITION": acc}));
+                }
+                prim.insert("targets".into(), Value::Array(targets_arr));
+            }
             primitives.push(Value::Object(prim));
         }
 
-        meshes_json.push(json!({
-            "name": mesh.name,
-            "primitives": primitives,
-        }));
+        let mut mesh_obj = serde_json::Map::new();
+        mesh_obj.insert("name".into(), json!(mesh.name));
+        mesh_obj.insert("primitives".into(), Value::Array(primitives));
+        if !mesh.morph_targets.is_empty() {
+            let weights: Vec<f64> = mesh
+                .morph_targets
+                .iter()
+                .map(|t| norm_f64(t.weight))
+                .collect();
+            let tnames: Vec<&str> = mesh.morph_targets.iter().map(|t| t.name.as_str()).collect();
+            mesh_obj.insert("weights".into(), json!(weights));
+            mesh_obj.insert("extras".into(), json!({"targetNames": tnames}));
+        }
+        meshes_json.push(Value::Object(mesh_obj));
     }
     io.loss_report = loss_items;
 
@@ -1180,6 +1852,9 @@ fn build_gltf_document(
         obj.insert("name".into(), json!(node.name));
         if let Some(mi) = node.mesh {
             obj.insert("mesh".into(), json!(mi));
+        }
+        if let Some(si) = node.skin {
+            obj.insert("skin".into(), json!(si));
         }
         if node.translation != [0.0, 0.0, 0.0] {
             obj.insert("translation".into(), json!(node.translation.map(norm_f64)));
@@ -1203,6 +1878,134 @@ fn build_gltf_document(
         nodes_json.push(Value::Object(obj));
     }
 
+    // Write skins (joints + inverseBindMatrices).
+    let mut skins_json: Vec<Value> = Vec::new();
+    for skin in &io.skins {
+        pad4(&mut bin, 0);
+        let ibm_off = bin.len();
+        for mat in &skin.inverse_bind {
+            for col in mat {
+                for &v in col {
+                    push_f32(&mut bin, v);
+                }
+            }
+        }
+        let ibm_bv = buffer_views.len();
+        buffer_views.push(json!({
+            "buffer": 0,
+            "byteOffset": ibm_off,
+            "byteLength": skin.inverse_bind.len() * 64
+        }));
+        let ibm_acc = accessors.len();
+        accessors.push(json!({
+            "bufferView": ibm_bv,
+            "componentType": 5126,
+            "count": skin.inverse_bind.len(),
+            "type": "MAT4"
+        }));
+        skins_json.push(json!({
+            "name": skin.name,
+            "inverseBindMatrices": ibm_acc,
+            "joints": skin.joints
+        }));
+    }
+
+    // Write animations (`LINEAR`, `STEP`, `CUBICSPLINE`).
+    let mut animations_json: Vec<Value> = Vec::new();
+    for anim in &io.animations {
+        let mut samplers_json = Vec::with_capacity(anim.channels.len());
+        let mut channels_json = Vec::with_capacity(anim.channels.len());
+        for ch in &anim.channels {
+            if ch.times.is_empty() {
+                continue;
+            }
+            pad4(&mut bin, 0);
+            let t_off = bin.len();
+            let mut t_min = f32::INFINITY;
+            let mut t_max = f32::NEG_INFINITY;
+            for &t in &ch.times {
+                let tf = norm_f32(t as f32);
+                t_min = t_min.min(tf);
+                t_max = t_max.max(tf);
+                bin.extend_from_slice(&tf.to_le_bytes());
+            }
+            let t_bv = buffer_views.len();
+            buffer_views.push(json!({
+                "buffer": 0,
+                "byteOffset": t_off,
+                "byteLength": ch.times.len() * 4
+            }));
+            let t_acc = accessors.len();
+            accessors.push(json!({
+                "bufferView": t_bv,
+                "componentType": 5126,
+                "count": ch.times.len(),
+                "type": "SCALAR",
+                "min": [f64::from(t_min)],
+                "max": [f64::from(t_max)]
+            }));
+
+            pad4(&mut bin, 0);
+            let v_off = bin.len();
+            for &v in &ch.values {
+                push_f32(&mut bin, v);
+            }
+            let (out_type, out_count, path_str) = match ch.path {
+                IoAnimPath::Translation => ("VEC3", ch.values.len() / 3, "translation"),
+                IoAnimPath::Rotation => ("VEC4", ch.values.len() / 4, "rotation"),
+                IoAnimPath::Scale => ("VEC3", ch.values.len() / 3, "scale"),
+                IoAnimPath::Weights => ("SCALAR", ch.values.len(), "weights"),
+            };
+            let v_bv = buffer_views.len();
+            buffer_views.push(json!({
+                "buffer": 0,
+                "byteOffset": v_off,
+                "byteLength": ch.values.len() * 4
+            }));
+            let v_acc = accessors.len();
+            accessors.push(json!({
+                "bufferView": v_bv,
+                "componentType": 5126,
+                "count": out_count,
+                "type": out_type
+            }));
+            let interp_str = match ch.interpolation {
+                IoAnimInterp::Linear => "LINEAR",
+                IoAnimInterp::Step => "STEP",
+                IoAnimInterp::CubicSpline => "CUBICSPLINE",
+            };
+            let s_idx = samplers_json.len();
+            samplers_json.push(json!({
+                "input": t_acc,
+                "interpolation": interp_str,
+                "output": v_acc
+            }));
+            channels_json.push(json!({
+                "sampler": s_idx,
+                "target": {"node": ch.target_node, "path": path_str}
+            }));
+        }
+        let mut anim_obj = serde_json::Map::new();
+        anim_obj.insert("name".into(), json!(anim.name));
+        anim_obj.insert("samplers".into(), Value::Array(samplers_json));
+        anim_obj.insert("channels".into(), Value::Array(channels_json));
+        if !anim.events.is_empty() {
+            let ev_json: Vec<Value> = anim
+                .events
+                .iter()
+                .map(|e| {
+                    json!({
+                        "name": e.name,
+                        "from": norm_f64(e.from),
+                        "to": norm_f64(e.to),
+                    })
+                })
+                .collect();
+            anim_obj.insert("extras".into(), json!({"formora_events": ev_json}));
+        }
+        animations_json.push(Value::Object(anim_obj));
+    }
+
     pad4(&mut bin, 0);
     let mut buf_obj = serde_json::Map::new();
     buf_obj.insert("byteLength".into(), json!(bin.len()));
@@ -1220,6 +2023,12 @@ fn build_gltf_document(
     root.insert("nodes".into(), Value::Array(nodes_json));
     if !meshes_json.is_empty() {
         root.insert("meshes".into(), Value::Array(meshes_json));
+    }
+    if !skins_json.is_empty() {
+        root.insert("skins".into(), Value::Array(skins_json));
+    }
+    if !animations_json.is_empty() {
+        root.insert("animations".into(), Value::Array(animations_json));
     }
     if !materials_json.is_empty() {
         root.insert("materials".into(), Value::Array(materials_json));

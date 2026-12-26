@@ -139,6 +139,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     crate::constraints::register(registry)?;
     crate::blending::register(registry)?;
     crate::retarget::register(registry)?;
+    crate::gait_op::register(registry)?;
     Ok(())
 }
 
