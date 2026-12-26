@@ -193,6 +193,9 @@ pub enum PropertyTarget {
         bone: String,
         axis: usize,
     },
+    ConstraintInfluence {
+        id: String,
+    },
 }
 
 fn parse_index(segment: &str, len: usize) -> Option<usize> {
@@ -307,6 +310,11 @@ pub fn parse_target(pointer: &str) -> Option<PropertyTarget> {
                 axis: parse_index(axis, 3)?,
             })
         }
+        ["constraints", id, "influence"] if valid_id(id) => {
+            Some(PropertyTarget::ConstraintInfluence {
+                id: (*id).to_owned(),
+            })
+        }
         _ => None,
     }
 }
@@ -349,6 +357,7 @@ impl PropertyTarget {
             Self::RigBoneRotationEulerDegrees { rig, bone, axis } => {
                 format!("/rigs/{rig}/bones/{bone}/rotation_euler_degrees/{axis}")
             }
+            Self::ConstraintInfluence { id } => format!("/constraints/{id}/influence"),
         }
     }
 
@@ -371,7 +380,8 @@ impl PropertyTarget {
             | Self::RigBoneTranslation { .. }
             | Self::RigBoneScale { .. }
             | Self::RigBoneRotationQuat { .. }
-            | Self::RigBoneRotationEulerDegrees { .. } => None,
+            | Self::RigBoneRotationEulerDegrees { .. }
+            | Self::ConstraintInfluence { .. } => None,
         }
     }
 
@@ -649,6 +659,11 @@ pub fn read_target_value(scene: &Scene, path: &str, target: &PropertyTarget) -> 
                 .map_or([0.0, 0.0, 0.0, 1.0], |p| p.rotation);
             Ok(crate::motion::quat_to_euler_degrees(rot)[*axis])
         }
+        PropertyTarget::ConstraintInfluence { id } => scene
+            .constraints
+            .get(id)
+            .map(|c| c.influence)
+            .ok_or_else(|| target_not_found(path, &ptr, "constraint does not exist")),
     }
 }
 
@@ -1341,6 +1356,12 @@ mod tests {
         }
         assert_eq!(
             resolve_target(&scene, "", "/rigs/missing/bones/shin.L/scale/0")
+                .unwrap_err()
+                .code,
+            Code::AnimTargetNotFound
+        );
+        assert_eq!(
+            resolve_target(&scene, "", "/constraints/missing/influence")
                 .unwrap_err()
                 .code,
             Code::AnimTargetNotFound

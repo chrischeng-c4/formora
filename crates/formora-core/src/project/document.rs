@@ -382,6 +382,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.ragdolls =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "constraints" => {
+                            mark!(28, "constraints");
+                            scene.constraints =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -574,6 +579,7 @@ fn is_omittable_map(field: &str) -> bool {
         "actions"
             | "characters"
             | "collections"
+            | "constraints"
             | "drivers"
             | "game"
             | "images"

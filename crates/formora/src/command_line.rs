@@ -397,8 +397,12 @@ fn read(source: &str, file: &str) -> std::io::Result<Vec<u8>> {
 /// The text of a flag as the type of its field. The registry checks the rest.
 fn value(root: &Value, schema: &Value, path: &str, text: &str) -> Result<Value> {
     let mut forms = Vec::new();
-    collect_forms(root, schema, &mut forms);
+    collect_forms(root, schema, 0, &mut forms);
     let form = |name: &str| forms.iter().find(|form| types(form).contains(&name));
+    if form("object").is_some() && text.trim_start().starts_with('{') {
+        return formora_core::json::value_from_slice(text.as_bytes())
+            .map_err(|error| invalid(path, format!("the value is not JSON: {error}")));
+    }
     if form("string").is_some() {
         return Ok(text.into());
     }
@@ -424,12 +428,18 @@ fn value(root: &Value, schema: &Value, path: &str, text: &str) -> Result<Value> 
         .map_err(|error| invalid(path, format!("the value is not JSON: {error}")))
 }
 
-/// The schema itself, or the variants that it permits.
-fn collect_forms<'a>(root: &'a Value, schema: &'a Value, forms: &mut Vec<&'a Value>) {
+/// The schema itself, or the variants that it permits (bounded recursion for `Option<Union>`).
+fn collect_forms<'a>(root: &'a Value, schema: &'a Value, depth: usize, forms: &mut Vec<&'a Value>) {
+    if depth > 8 {
+        return;
+    }
     let schema = resolve(root, schema);
     match schema["anyOf"].as_array().or(schema["oneOf"].as_array()) {
-        // One level is enough: an optional value, or a value with several forms.
-        Some(variants) => forms.extend(variants.iter().map(|variant| resolve(root, variant))),
+        Some(variants) => {
+            for variant in variants {
+                collect_forms(root, variant, depth + 1, forms);
+            }
+        }
         None => forms.push(schema),
     }
 }

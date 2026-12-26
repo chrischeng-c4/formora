@@ -306,14 +306,20 @@ fn fifth(_: &Scene, evaluated: &mut formora_core::evaluated::EvaluatedScene) -> 
     Ok(())
 }
 
+fn sixth(_: &Scene, evaluated: &mut formora_core::evaluated::EvaluatedScene) -> Result<()> {
+    mark(evaluated, 6);
+    Ok(())
+}
+
 #[test]
 fn the_five_stages_run_in_their_order() {
     type Run = fn(&Scene, &mut formora_core::evaluated::EvaluatedScene) -> Result<()>;
-    let last_first: [(Stage, Run); 5] = [
-        (Stage::Streaming, fifth),
-        (Stage::SimulationCache, fourth),
-        (Stage::Skinning, third),
-        (Stage::ShapeKey, second),
+    let last_first: [(Stage, Run); 6] = [
+        (Stage::Streaming, sixth),
+        (Stage::SimulationCache, fifth),
+        (Stage::Skinning, fourth),
+        (Stage::ShapeKey, third),
+        (Stage::Constraint, second),
         (Stage::Modifier, first),
     ];
     let mut registry = registry();
@@ -326,7 +332,7 @@ fn the_five_stages_run_in_their_order() {
         .iter()
         .map(|p| p[0])
         .collect();
-    assert_eq!(marks, [1.0, 2.0, 3.0, 4.0, 5.0]);
+    assert_eq!(marks, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
 }
 
 #[test]

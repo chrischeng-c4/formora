@@ -24,6 +24,10 @@
 | [`collection.delete`](#collectiondelete) | edit | Delete a collection; its entities stay |
 | [`collection.link`](#collectionlink) | edit | Add entities to a collection or take them out |
 | [`collection.set_visible`](#collectionset_visible) | edit | Show or hide the entities of a collection |
+| [`constraint.add`](#constraintadd) | edit | Add an IK or transform constraint to a rig bone or scene entity |
+| [`constraint.query`](#constraintquery) | query | Query constraint stack, evaluated world transforms, IK residual errors, and warnings |
+| [`constraint.remove`](#constraintremove) | edit | Remove a constraint (fails with scene.in_use if animated or driven) |
+| [`constraint.set`](#constraintset) | edit | Update constraint parameters, influence, enabled flag, or stack index |
 | [`diff.images`](#diffimages) | query | Compare two PNG images pixel by pixel with a channel tolerance |
 | [`diff.revisions`](#diffrevisions) | query | Compare two revisions of the project from its history |
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
@@ -107,6 +111,7 @@
 | [`rig.bone_remove`](#rigbone_remove) | edit | Remove a bone and reparent its direct children to its parent |
 | [`rig.bone_set`](#rigbone_set) | edit | Add or update a bone (head, tail, roll, parent) on a rig |
 | [`rig.create`](#rigcreate) | edit | Create an empty skeletal rig |
+| [`rig.match_pose`](#rigmatch_pose) | edit | Match an IK constraint result into FK local bone rotations (--to fk) or move the target to the FK tail (--to ik) |
 | [`rig.pose_set`](#rigpose_set) | edit | Set local FK pose overrides for bones or reset the rig to rest pose |
 | [`rig.query`](#rigquery) | query | Query bones, world matrices, vertex weights, deformed vertices, and/or bounds |
 | [`rig.template`](#rigtemplate) | edit | Generate a symmetric biped skeleton, humanoid mesh asset, and scene entity |
@@ -495,6 +500,141 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run collection.create --project room.formora --input '{"id":"boxes"}'
 formora ops run collection.set_visible --project room.formora --input '{"id":"boxes","visible":false}'
+```
+
+### constraint.add
+
+Add an IK or transform constraint to a rig bone or scene entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `aim_axis` | "pos_x" or "pos_y" or "pos_z" or "neg_x" or "neg_y" or "neg_z" | - | Local axis pointing at target for aim (default pos_y). |
+| `axes` | list of 3 booleans | - | Axes enabled for copy_location / copy_rotation (default [true, true, true]). |
+| `bone` | string | - | Bone name when attaching to a bone (requires rig). |
+| `chain_length` | integer | - | IK chain length (1..=32; required for type "ik"). |
+| `enabled` | boolean | `true` | Whether this constraint is active (default true). |
+| `entity` | string | - | Scene entity ID when attaching to an entity (mutually exclusive with rig/bone). |
+| `id` | string | - | Optional constraint ID (deterministic default generated if omitted). |
+| `index` | integer | - | Optional zero-based insertion index in the owner's stack (default: append). |
+| `influence` | number | `1.0` | Evaluation weight in 0.0..=1.0 (default 1.0). |
+| `inverse_matrix` | list of 4 list of 4 numbers | - | Explicit column-major 4x4 inverse matrix for child_of. |
+| `max` | list of 3 numbers | - | Maximum location limits [x, y, z] in metres (limit_location). |
+| `max_degrees` | list of 3 numbers | - | Maximum rotation limits [x, y, z] in degrees (limit_rotation). |
+| `max_iterations` | integer | - | FABRIK maximum iterations (default 64, range 1..=1024). |
+| `min` | list of 3 numbers | - | Minimum location limits [x, y, z] in metres (limit_location). |
+| `min_degrees` | list of 3 numbers | - | Minimum rotation limits [x, y, z] in degrees (limit_rotation). |
+| `offset` | boolean | - | Add target offset instead of replacing position (copy_location). |
+| `pole` | string or object | - | Optional IK pole target entity ID, same-rig bone name, or {"rig": ..., "bone": ...}. |
+| `pole_angle_degrees` | number | - | Optional IK pole angle rotation in degrees around root->target (default 0.0). |
+| `rig` | string | - | Rig ID when attaching to a bone (mutually exclusive with entity). |
+| `set_inverse` | boolean | - | For child_of: compute inverse matrix from current target world transform (default true). |
+| `space` | "local" or "world" | - | Coordinate space for limits (local default, or world). |
+| `target` | string or object | - | Target entity ID, same-rig bone name, or {"rig": ..., "bone": ...}. |
+| `tolerance` | number | - | FABRIK convergence tolerance in metres (default 1e-5). |
+| `type` | string | required | Constraint type: ik, copy_location, copy_rotation, copy_transforms, limit_location, limit_rotation, aim, child_of. |
+| `up_axis` | "pos_x" or "pos_y" or "pos_z" or "neg_x" or "neg_y" or "neg_z" | - | Local up axis for aim (default pos_z). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `order` | integer |  |
+| `type` | string |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run scene.create --project room.formora --input '{"id":"foot_target","kind":"empty","translation":[0.1,0.0,0.2]}'
+formora ops run constraint.add --project room.formora --input '{"bone":"shin.L","chain_length":2,"id":"ik_leg_l","influence":1.0,"rig":"hero","target":"foot_target","type":"ik"}'
+```
+
+### constraint.query
+
+Query constraint stack, evaluated world transforms, IK residual errors, and warnings.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bone` | string | - | Filter to constraints owned by this bone name (with rig). |
+| `constraint` | string | - | Filter to a single constraint ID. |
+| `entity` | string | - | Filter to constraints owned by this entity ID. |
+| `limit` | integer | `100` | Maximum constraint rows per page (1..=1000, default 100). |
+| `offset` | integer | `0` | Zero-based pagination offset. |
+| `rig` | string | - | Filter to constraints owned by this rig ID. |
+| `time` | number | - | Optional sample time in seconds (defaults to scene time). |
+
+Result: any JSON.
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run scene.create --project room.formora --input '{"id":"foot_target","kind":"empty","translation":[0.1,0.0,0.2]}'
+formora ops run constraint.add --project room.formora --input '{"bone":"shin.L","chain_length":2,"id":"ik_leg_l","influence":1.0,"rig":"hero","target":"foot_target","type":"ik"}'
+formora ops run constraint.query --project room.formora --input '{"rig":"hero"}'
+```
+
+### constraint.remove
+
+Remove a constraint (fails with scene.in_use if animated or driven).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `constraint` | string | required | Existing constraint ID to remove. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `removed` | string |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run scene.create --project room.formora --input '{"id":"foot_target","kind":"empty","translation":[0.1,0.0,0.2]}'
+formora ops run constraint.add --project room.formora --input '{"bone":"shin.L","chain_length":2,"id":"ik_leg_l","influence":1.0,"rig":"hero","target":"foot_target","type":"ik"}'
+formora ops run constraint.remove --project room.formora --input '{"constraint":"ik_leg_l"}'
+```
+
+### constraint.set
+
+Update constraint parameters, influence, enabled flag, or stack index.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `aim_axis` | "pos_x" or "pos_y" or "pos_z" or "neg_x" or "neg_y" or "neg_z" | - | Updated aim axis (aim). |
+| `axes` | list of 3 booleans | - | Updated axes mask for copy_location / copy_rotation. |
+| `chain_length` | integer | - | Updated IK chain length (1..=32). |
+| `clear_pole` | boolean | `false` | Clear existing IK pole target. |
+| `constraint` | string | required | Existing constraint ID. |
+| `enabled` | boolean | - | Enable or disable the constraint. |
+| `index` | integer | - | New zero-based stack index within the owner's stack. |
+| `influence` | number | - | Updated evaluation weight in 0.0..=1.0. |
+| `max` | list of 3 numbers | - | Updated maximum location bounds (limit_location). |
+| `max_degrees` | list of 3 numbers | - | Updated maximum rotation bounds in degrees (limit_rotation). |
+| `max_iterations` | integer | - | Updated FABRIK max iterations (1..=1024). |
+| `min` | list of 3 numbers | - | Updated minimum location bounds (limit_location). |
+| `min_degrees` | list of 3 numbers | - | Updated minimum rotation bounds in degrees (limit_rotation). |
+| `offset` | boolean | - | Updated offset flag for copy_location. |
+| `pole` | string or object | - | Updated IK pole target (set to null to clear? omit to leave unchanged). |
+| `pole_angle_degrees` | number | - | Updated IK pole angle in degrees. |
+| `space` | "local" or "world" | - | Updated coordinate space (limit_location / limit_rotation). |
+| `target` | string or object | - | Updated target entity ID, same-rig bone name, or {"rig": ..., "bone": ...}. |
+| `tolerance` | number | - | Updated FABRIK tolerance in metres. |
+| `up_axis` | "pos_x" or "pos_y" or "pos_z" or "neg_x" or "neg_y" or "neg_z" | - | Updated up axis (aim). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `enabled` | boolean |  |
+| `id` | string |  |
+| `influence` | number |  |
+| `order` | integer |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run scene.create --project room.formora --input '{"id":"foot_target","kind":"empty","translation":[0.1,0.0,0.2]}'
+formora ops run constraint.add --project room.formora --input '{"bone":"shin.L","chain_length":2,"id":"ik_leg_l","influence":1.0,"rig":"hero","target":"foot_target","type":"ik"}'
+formora ops run constraint.set --project room.formora --input '{"constraint":"ik_leg_l","influence":0.5}'
 ```
 
 ### diff.images
@@ -2726,6 +2866,33 @@ Effect: edit. Needs `--project`.
 formora ops run rig.create --project room.formora --input '{"rig":"hero"}'
 ```
 
+### rig.match_pose
+
+Match an IK constraint result into FK local bone rotations (--to fk) or move the target to the FK tail (--to ik).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `constraint` | string | required | IK constraint ID to match. |
+| `rig` | string | required | Rig ID owning the IK constraint. |
+| `to` | "fk" or "ik" | required | Match direction: "fk" (bake IK result into FK pose) or "ik" (move IK target to FK tail). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `constraint` | string |  |
+| `moved_target` | string |  |
+| `rig` | string |  |
+| `to` | string |  |
+| `updated_bones` | list of strings |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run scene.create --project room.formora --input '{"id":"foot_target","kind":"empty","translation":[0.1,0.0,0.2]}'
+formora ops run constraint.add --project room.formora --input '{"bone":"shin.L","chain_length":2,"id":"ik_leg_l","influence":1.0,"rig":"hero","target":"foot_target","type":"ik"}'
+formora ops run rig.match_pose --project room.formora --input '{"constraint":"ik_leg_l","rig":"hero","to":"fk"}'
+```
+
 ### rig.pose_set
 
 Set local FK pose overrides for bones or reset the rig to rest pose.
@@ -3624,6 +3791,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `anim.action_not_found` | No animation action has this ID. |
 | `anim.driver_cycle` | Drivers form a circular dependency. |
 | `anim.expression_invalid` | A driver expression is not valid. |
+| `anim.ik_unreachable` | An IK target lies beyond the chain reach; the chain straightened toward it. |
 | `anim.limit_exceeded` | An animation channel exceeded the keyframe limit. |
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
@@ -3636,6 +3804,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `cli.usage` | The command line is wrong. |
 | `collection.exists` | A collection already has this ID. |
 | `collection.not_found` | No collection has this ID. |
+| `constraint.chain_invalid` | The IK chain length is out of range or exceeds available ancestors. |
+| `constraint.cycle` | Constraints form a circular dependency. |
+| `constraint.exists` | A constraint already has this ID. |
+| `constraint.invalid_value` | A constraint parameter or influence value is invalid. |
+| `constraint.not_found` | No constraint has this ID. |
+| `constraint.target_not_found` | A constraint target or pole reference does not exist. |
 | `door.exists` | A door already has this ID. |
 | `door.not_found` | No door has this ID. |
 | `entity.exists` | An entity already has this ID. |

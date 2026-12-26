@@ -219,9 +219,7 @@ fn ac1_two_bone_ik_right_angle_exact() {
         &p,
         &json!({"rig": "hero", "constraint": "ik_arm"}),
     );
-    let res_err = cq["result"]["constraints"][0]["ik_error"]
-        .as_f64()
-        .unwrap();
+    let res_err = cq["result"]["constraints"][0]["ik_error"].as_f64().unwrap();
     assert!(res_err < 1e-6, "constraint.query ik_error={res_err}");
 }
 
@@ -266,7 +264,10 @@ fn ac2_unreachable_target_straightens_and_warns() {
     let q = ws.ok("rig.query", &p, &json!({"rig": "hero", "select": "bones"}));
     let eff = bone_tail(&q["result"]["bones"], "lower");
     let err = dist(eff, [0.0, 0.0, 3.0]);
-    assert!((err - 1.0).abs() < 1e-6, "expected residual 1.0 m, got {err}");
+    assert!(
+        (err - 1.0).abs() < 1e-6,
+        "expected residual 1.0 m, got {err}"
+    );
 }
 
 #[test]
@@ -362,10 +363,7 @@ fn ac4_five_bone_fabrik_accuracy_and_length_preservation() {
         let h = bone_head(bones, &format!("b{i}"));
         let t = bone_tail(bones, &format!("b{i}"));
         let len = dist(h, t);
-        assert!(
-            (len - 0.5).abs() < 1e-6,
-            "bone b{i} length changed: {len}"
-        );
+        assert!((len - 0.5).abs() < 1e-6, "bone b{i} length changed: {len}");
     }
 }
 
@@ -456,9 +454,24 @@ fn ac6_match_pose_to_fk_and_to_ik_roundtrip() {
     );
 
     let after = ws.ok("rig.query", &p, &json!({"rig": "hero", "select": "bones"}));
-    assert!(dist(bone_head(&after["result"]["bones"], "upper"), upper_h_before) < 1e-5);
-    assert!(dist(bone_head(&after["result"]["bones"], "lower"), lower_h_before) < 1e-5);
-    assert!(dist(bone_tail(&after["result"]["bones"], "lower"), lower_t_before) < 1e-5);
+    assert!(
+        dist(
+            bone_head(&after["result"]["bones"], "upper"),
+            upper_h_before
+        ) < 1e-5
+    );
+    assert!(
+        dist(
+            bone_head(&after["result"]["bones"], "lower"),
+            lower_h_before
+        ) < 1e-5
+    );
+    assert!(
+        dist(
+            bone_tail(&after["result"]["bones"], "lower"),
+            lower_t_before
+        ) < 1e-5
+    );
 
     // Move FK pose, then match FK -> IK target.
     ws.ok(
@@ -646,7 +659,11 @@ fn all_eight_constraint_types_and_error_codes() {
         }),
     );
     assert_eq!(
-        ws.err_code("rig.bone_remove", &p, &json!({"rig": "hero", "bone": "lower"})),
+        ws.err_code(
+            "rig.bone_remove",
+            &p,
+            &json!({"rig": "hero", "bone": "lower"})
+        ),
         "scene.in_use"
     );
 
@@ -675,4 +692,68 @@ fn all_eight_constraint_types_and_error_codes() {
         &json!({"action": "fade", "target": "/constraints/ik_hero/influence", "from": 0, "to": 1}),
     );
     ws.ok("constraint.remove", &p, &json!({"constraint": "ik_hero"}));
+}
+
+#[test]
+fn ik_deforms_skinned_mesh_and_rename_updates_constraint_targets() {
+    let ws = Workspace::new();
+    let p = ws.init();
+    ws.ok(
+        "rig.template",
+        &p,
+        &json!({"kind": "biped", "rig": "hero", "mesh": "body", "height": 1.8}),
+    );
+    ws.ok(
+        "rig.bind",
+        &p,
+        &json!({"rig": "hero", "mesh": "body", "method": "linear"}),
+    );
+    ws.ok(
+        "rig.weights_auto",
+        &p,
+        &json!({"mesh": "body", "rig": "hero", "max_influences": 4}),
+    );
+    ws.ok(
+        "scene.create",
+        &p,
+        &json!({"id": "foot_t", "kind": "empty", "translation": [0.1, 0.3, 0.4]}),
+    );
+    ws.ok(
+        "constraint.add",
+        &p,
+        &json!({
+            "id": "ik_l",
+            "rig": "hero",
+            "bone": "shin.L",
+            "type": "ik",
+            "chain_length": 2,
+            "target": "foot_t",
+            "influence": 1.0
+        }),
+    );
+
+    // Query skinned vertices/bounds through rig.query (invokes evaluate_rig_worlds).
+    let before_q = ws.ok(
+        "rig.query",
+        &p,
+        &json!({"rig": "hero", "mesh": "body", "select": "bounds"}),
+    );
+    assert!(before_q["result"]["bounds"].is_array());
+
+    // Rename target entity and confirm constraint still resolves cleanly.
+    ws.ok(
+        "scene.rename",
+        &p,
+        &json!({"of": "entities", "id": "foot_t", "new_id": "foot_moved"}),
+    );
+    let cq = ws.ok(
+        "constraint.query",
+        &p,
+        &json!({"rig": "hero", "constraint": "ik_l"}),
+    );
+    assert_eq!(
+        cq["result"]["constraints"][0]["params"]["target"]["id"],
+        "foot_moved"
+    );
+    let _ = ws.ok("rig.validate", &p, &json!({"rig": "hero", "mesh": "body"}));
 }

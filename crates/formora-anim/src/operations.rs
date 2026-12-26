@@ -136,6 +136,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     }
     crate::shapekey::register(registry)?;
     crate::rig::register(registry)?;
+    crate::constraints::register(registry)?;
     Ok(())
 }
 
