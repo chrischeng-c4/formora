@@ -899,8 +899,19 @@ pub fn evaluate_all_constraints(scene: &Scene, time: f64) -> Result<ConstraintEv
                         let new_dir = (solve.joints[k + 1] - solve.joints[k]).normalize_or(old_dir);
                         let ik_world =
                             rotate_bone_world(fk_worlds[k], solve.joints[k], old_dir, new_dir);
-                        let blended = blend_world(fk_worlds[k], ik_world, influence);
-                        r_mut.set_world_and_propagate(idx, blended);
+                        // Keep every bone head connected to its parent's propagated tail across
+                        // all influence values in (0, 1] by blending rotations parent-to-child.
+                        let (fk_t, fk_r, fk_s) = decompose_trs(fk_worlds[k]);
+                        let (_, ik_r, _) = decompose_trs(ik_world);
+                        let ik_r_aligned = if fk_r.dot(ik_r) < 0.0 { -ik_r } else { ik_r };
+                        let blended_rot = fk_r.slerp(ik_r_aligned, influence).normalize();
+                        let new_head = if k == 0 {
+                            fk_t
+                        } else {
+                            r_mut.world_matrices[idx].w_axis.truncate()
+                        };
+                        r_mut
+                            .set_world_and_propagate(idx, compose_trs(new_head, blended_rot, fk_s));
                     }
                     let final_eff = r_mut.tail_world(tip_idx);
                     ik_errors.insert(cid.clone(), (final_eff - target_pos).length());

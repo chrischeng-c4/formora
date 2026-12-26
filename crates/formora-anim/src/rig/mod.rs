@@ -652,7 +652,7 @@ fn find_bone_referrers(scene: &Scene, rig_id: &str, bone_name: &str) -> BTreeSet
         }
     }
     for (constraint_id, constraint) in &scene.constraints {
-        if constraint.references_bone(rig_id, bone_name) {
+        if constraint.references_bone_in_scene(scene, rig_id, bone_name) {
             users.insert(format!("constraint/{constraint_id}"));
         }
     }

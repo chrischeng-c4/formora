@@ -244,6 +244,24 @@ impl Constraint {
         self.params.target().is_some_and(target_matches)
             || self.params.pole().is_some_and(target_matches)
     }
+
+    /// Checks whether this constraint references `(rig_id, bone_name)` as owner, target, pole,
+    /// OR as any ancestor bone inside its IK chain.
+    pub fn references_bone_in_scene(&self, scene: &Scene, rig_id: &str, bone_name: &str) -> bool {
+        if self.references_bone(rig_id, bone_name) {
+            return true;
+        }
+        if let (ConstraintOwner::Bone { rig, bone }, ConstraintParams::Ik { chain_length, .. }) =
+            (&self.owner, &self.params)
+        {
+            if rig == rig_id {
+                if let Ok(chain) = resolve_ik_chain(scene, rig, bone, *chain_length) {
+                    return chain.iter().any(|b| b == bone_name);
+                }
+            }
+        }
+        false
+    }
 }
 
 /// Walks `chain_length` bones ending at `bone_name` up its ancestor chain in `rig_id`.
@@ -306,7 +324,7 @@ pub fn resolve_ik_chain(
     Ok(rev)
 }
 
-/// Validates that no dependency cycle exists across all constraints in `constraints`.
+/// Validates that no dependency cycle exists across all constraints and hierarchies in `scene`.
 /// Returns deterministic topological owner order (Kahn's algorithm with `BTreeSet` min-queue).
 pub fn topological_owner_order(
     scene: &Scene,
@@ -316,6 +334,109 @@ pub fn topological_owner_order(
     let mut outgoing: BTreeMap<ConstraintOwner, BTreeSet<ConstraintOwner>> = BTreeMap::new();
     let mut indegree: BTreeMap<ConstraintOwner, usize> = BTreeMap::new();
 
+    // Collect IK chains up front so bone parent->child links internal to an IK chain are
+    // replaced by `ik_owner -> chain_ancestor` propagation edges (avoiding false cycles).
+    let mut ik_chains: Vec<(String, ConstraintOwner, Vec<String>)> = Vec::new();
+    let mut ik_internal_edges: BTreeSet<(String, String, String)> = BTreeSet::new();
+    for c in constraints.values() {
+        if let (ConstraintOwner::Bone { rig, bone }, ConstraintParams::Ik { chain_length, .. }) =
+            (&c.owner, &c.params)
+        {
+            if let Ok(chain) = resolve_ik_chain(scene, rig, bone, *chain_length) {
+                for pair in chain.windows(2) {
+                    ik_internal_edges.insert((rig.clone(), pair[0].clone(), pair[1].clone()));
+                }
+                ik_chains.push((rig.clone(), c.owner.clone(), chain));
+            }
+        }
+    }
+
+    // 1. Entity hierarchy edges: parent -> child.
+    for (eid, entity) in &scene.entities {
+        let child = ConstraintOwner::Entity {
+            entity: eid.clone(),
+        };
+        nodes.insert(child.clone());
+        indegree.entry(child.clone()).or_insert(0);
+        if let Some(parent_id) = &entity.parent {
+            let parent = ConstraintOwner::Entity {
+                entity: parent_id.clone(),
+            };
+            nodes.insert(parent.clone());
+            indegree.entry(parent.clone()).or_insert(0);
+            if outgoing.entry(parent).or_default().insert(child.clone()) {
+                *indegree.entry(child).or_insert(0) += 1;
+            }
+        }
+    }
+
+    // 2. Bone hierarchy edges: parent -> child for links NOT internal to any IK chain.
+    for (rig_id, rig_data) in &scene.rigs {
+        for (bone_name, bone) in &rig_data.bones {
+            let child = ConstraintOwner::Bone {
+                rig: rig_id.clone(),
+                bone: bone_name.clone(),
+            };
+            nodes.insert(child.clone());
+            indegree.entry(child.clone()).or_insert(0);
+            if let Some(parent_name) = &bone.parent {
+                if ik_internal_edges.contains(&(
+                    rig_id.clone(),
+                    parent_name.clone(),
+                    bone_name.clone(),
+                )) {
+                    continue;
+                }
+                let parent = ConstraintOwner::Bone {
+                    rig: rig_id.clone(),
+                    bone: parent_name.clone(),
+                };
+                nodes.insert(parent.clone());
+                indegree.entry(parent.clone()).or_insert(0);
+                if outgoing.entry(parent).or_default().insert(child.clone()) {
+                    *indegree.entry(child).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+
+    // 3. IK propagation edges: parent(chain_root) -> chain, and ik_owner -> chain ancestors.
+    for (rig_id, ik_owner, chain) in &ik_chains {
+        let root_parent = scene
+            .rigs
+            .get(rig_id)
+            .and_then(|rd| rd.bones.get(&chain[0]))
+            .and_then(|b| b.parent.clone())
+            .map(|p| ConstraintOwner::Bone {
+                rig: rig_id.clone(),
+                bone: p,
+            });
+        for b in chain {
+            let node = ConstraintOwner::Bone {
+                rig: rig_id.clone(),
+                bone: b.clone(),
+            };
+            nodes.insert(node.clone());
+            indegree.entry(node.clone()).or_insert(0);
+            if let Some(rp) = &root_parent {
+                nodes.insert(rp.clone());
+                indegree.entry(rp.clone()).or_insert(0);
+                if rp != &node && outgoing.entry(rp.clone()).or_default().insert(node.clone()) {
+                    *indegree.entry(node.clone()).or_insert(0) += 1;
+                }
+            }
+            if &node != ik_owner
+                && outgoing
+                    .entry(ik_owner.clone())
+                    .or_default()
+                    .insert(node.clone())
+            {
+                *indegree.entry(node).or_insert(0) += 1;
+            }
+        }
+    }
+
+    // 4. Explicit constraint target/pole dependency edges: dep_owner -> affected_owner.
     for (cid, c) in constraints {
         nodes.insert(c.owner.clone());
         indegree.entry(c.owner.clone()).or_insert(0);

@@ -1366,6 +1366,36 @@ mod tests {
                 .code,
             Code::AnimTargetNotFound
         );
+        let ent_euler = parse_target("/entities/e1/rotation_euler_degrees/0").unwrap();
+        assert_eq!(
+            check_rotation_mode_conflict(
+                "walk",
+                ["/entities/e1/rotation/3"],
+                &ent_euler,
+                "/target"
+            )
+            .unwrap_err()
+            .code,
+            Code::AnimRotationModeConflict
+        );
+        let mut ent_mix_bone = scene.clone();
+        ent_mix_bone.actions.insert(
+            "mix_ent".into(),
+            Action {
+                fps: 30.0,
+                start: 0.0,
+                end: 1.0,
+                loop_playback: false,
+                channels: BTreeMap::from([
+                    ("/entities/e1/rotation/3".into(), Channel::default()),
+                    (
+                        "/entities/e1/rotation_euler_degrees/0".into(),
+                        Channel::default(),
+                    ),
+                ]),
+            },
+        );
+        assert!(validate(&ent_mix_bone).is_err());
         let ent = parse_target("/entities/e1/translation/0").unwrap();
         assert_eq!(ent.with_mesh_id("other"), ent);
         assert!(ent.rig_bone_rotation_mode().is_none());
