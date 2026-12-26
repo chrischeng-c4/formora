@@ -2846,6 +2846,95 @@ fn mesh_cleanup_failures(table: &mut Table) {
     );
 }
 
+fn modifier_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let setup = vec![
+        step(
+            "mesh.primitive_cube",
+            json!({"mesh": "a", "size": [1.0, 1.0, 1.0]}),
+        ),
+        step(
+            "mesh.primitive_cube",
+            json!({"mesh": "b", "size": [1.0, 1.0, 1.0]}),
+        ),
+        step("scene.create", json!({"id": "empty", "kind": "empty"})),
+    ];
+    for (code, extra_steps) in [
+        (
+            "modifier.cycle",
+            vec![
+                step(
+                    "modifier.add",
+                    json!({"entity": "a", "type": "shrinkwrap", "params": {"target": "b"}}),
+                ),
+                step(
+                    "modifier.add",
+                    json!({"entity": "b", "type": "shrinkwrap", "params": {"target": "a"}}),
+                ),
+            ],
+        ),
+        (
+            "modifier.exists",
+            vec![
+                step(
+                    "modifier.add",
+                    json!({"entity": "a", "id": "dup", "type": "triangulate"}),
+                ),
+                step(
+                    "modifier.add",
+                    json!({"entity": "a", "id": "dup", "type": "triangulate"}),
+                ),
+            ],
+        ),
+        (
+            "modifier.invalid_parameter",
+            vec![step(
+                "modifier.add",
+                json!({"entity": "a", "type": "subdivision", "params": {"levels": 7}}),
+            )],
+        ),
+        (
+            "modifier.invalid_type",
+            vec![step(
+                "modifier.add",
+                json!({"entity": "empty", "type": "triangulate"}),
+            )],
+        ),
+        (
+            "modifier.limit_exceeded",
+            vec![
+                step(
+                    "mesh.primitive_ico_sphere",
+                    json!({"mesh": "big", "radius": 1.0, "level": 5}),
+                ),
+                step(
+                    "modifier.add",
+                    json!({"entity": "big", "type": "array", "params": {"count": 1000}}),
+                ),
+                step("modifier.evaluate", json!({"entity": "big"})),
+            ],
+        ),
+        (
+            "modifier.not_found",
+            vec![step(
+                "modifier.remove",
+                json!({"entity": "a", "modifier": "missing"}),
+            )],
+        ),
+        (
+            "modifier.target_not_found",
+            vec![step(
+                "modifier.add",
+                json!({"entity": "a", "type": "shrinkwrap", "params": {"target": "ghost"}}),
+            )],
+        ),
+    ] {
+        let mut ops = setup.clone();
+        ops.extend(extra_steps);
+        table.run(code, &ws, "batch.run", &json!({"operations": ops}));
+    }
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -2856,6 +2945,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     rig_failures(&mut table);
     character_ragdoll_failures(&mut table);
     constraint_failures(&mut table);
+    modifier_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);
