@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "single_cube",
+      "operations": [
+        {
+          "operation": "scene.create",
+          "input": { "id": "cube", "kind": "cube" }
+        }
+      ],
+      "engine": "cpu",
+      "width": 64,
+      "height": 64,
+      "view": "iso",
+      "passes": ["color"],
+      "seed": 0,
+      "metric": "max_abs",
+      "max": 0.0,
+      "reference": "render_suite_cube.png"
+    }
+  ]
+}
