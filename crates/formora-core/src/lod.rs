@@ -464,6 +464,13 @@ impl LodData {
         let triangle_count = read_u32(bytes, &mut cursor, path)? as usize;
         debug_assert_eq!(cursor, LOD_HEADER_BYTES);
 
+        if vertex_count == 0 || cluster_count == 0 || level_count == 0 || triangle_count == 0 {
+            return Err(corrupt(
+                path,
+                "LOD asset must have non-zero vertex, cluster, level, and triangle counts",
+            ));
+        }
+
         let expected = LOD_HEADER_BYTES
             .checked_add(
                 vertex_count
@@ -576,6 +583,9 @@ impl LodData {
                 .ok_or_else(|| corrupt(path, "cluster triangle range overflow"))?;
             if tri_end > triangle_count {
                 return Err(corrupt(path, "cluster triangle range out of bounds"));
+            }
+            if tri_count == 0 {
+                return Err(corrupt(path, "LOD cluster has zero triangles"));
             }
             if tri_count as usize > cluster_triangles as usize {
                 return Err(corrupt(path, "cluster exceeds cluster_triangles limit"));

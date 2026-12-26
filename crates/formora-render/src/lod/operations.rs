@@ -1,6 +1,8 @@
 //! Registered CLI/MCP operations for cluster LOD: `lod.build`, `lod.info`, `lod.cut`.
 use crate::cpu_raster::{MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, ViewSpec, build_camera};
-use crate::lod::{LodRasterComparison, check_cut_topology, compare_cut_vs_full, select_cut};
+use crate::lod::{
+    LodRasterComparison, check_cut_topology, compare_cut_vs_full, select_cut, world_aabb,
+};
 use crate::scene::{EntityKind, Geometry, unknown_mesh};
 use formora_core::error::{Code, Error, quoted};
 use formora_core::lod::{
@@ -10,7 +12,7 @@ use formora_core::operation::{
     EditContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
 use formora_mesh::lod::build_lod_from_handle;
-use glam::{DMat4, DVec3};
+use glam::DMat4;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -338,9 +340,7 @@ fn lod_cut(cx: &mut QueryContext, input: LodCutInput) -> Result<LodCutOutput> {
     };
     let view_spec = ViewSpec::parse(&view_text, "/view")?;
 
-    let bmin = world.transform_point3(DVec3::from_array(data.bounds[0]));
-    let bmax = world.transform_point3(DVec3::from_array(data.bounds[1]));
-    let bounds = [bmin.min(bmax), bmin.max(bmax)];
+    let bounds = world_aabb(data.bounds, world);
     let camera = build_camera(
         &evaluated,
         bounds,

@@ -243,6 +243,23 @@ pub fn check_cut_topology(lod: &LodData, cluster_ids: &[u32]) -> CutTopology {
     }
 }
 
+/// Transforms all 8 corners of a local AABB by `world` and returns the enclosing world AABB.
+pub fn world_aabb(bounds: [[f64; 3]; 2], world: DMat4) -> [DVec3; 2] {
+    let mut lo = DVec3::splat(f64::INFINITY);
+    let mut hi = DVec3::splat(f64::NEG_INFINITY);
+    for xi in 0..2 {
+        for yi in 0..2 {
+            for zi in 0..2 {
+                let p =
+                    world.transform_point3(DVec3::new(bounds[xi][0], bounds[yi][1], bounds[zi][2]));
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+        }
+    }
+    [lo, hi]
+}
+
 /// Converts selected LOD clusters into a [`RenderScene`] for `cpu_raster::rasterize_cpu`.
 pub fn build_render_scene(
     lod: &LodData,
@@ -288,15 +305,12 @@ pub fn build_render_scene(
         }
     }
 
-    let bmin = world.transform_point3(DVec3::from_array(lod.bounds[0]));
-    let bmax = world.transform_point3(DVec3::from_array(lod.bounds[1]));
-    let lo = bmin.min(bmax);
-    let hi = bmin.max(bmax);
+    let bounds = world_aabb(lod.bounds, world);
 
     RenderScene {
         triangles,
         lights: Vec::new(),
-        bounds: [lo, hi],
+        bounds,
         object_ids: BTreeMap::new(),
     }
 }
