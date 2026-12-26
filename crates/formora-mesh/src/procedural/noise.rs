@@ -64,12 +64,18 @@ fn grad_dot(ix: i64, iy: i64, iz: i64, dx: f64, dy: f64, dz: f64, seed: u64) -> 
 
 /// Single-octave deterministic 3D gradient noise normalized approximately to `[0.0, 1.0]`.
 pub fn gradient_noise_3d(p: [f64; 3], seed: u64) -> f64 {
+    if !p.iter().all(|c| c.is_finite()) {
+        return 0.5;
+    }
     let fx = libm::floor(p[0]);
     let fy = libm::floor(p[1]);
     let fz = libm::floor(p[2]);
     let ix = fx as i64;
     let iy = fy as i64;
     let iz = fz as i64;
+    let ix1 = ix.wrapping_add(1);
+    let iy1 = iy.wrapping_add(1);
+    let iz1 = iz.wrapping_add(1);
     let x = p[0] - fx;
     let y = p[1] - fy;
     let z = p[2] - fz;
@@ -78,13 +84,13 @@ pub fn gradient_noise_3d(p: [f64; 3], seed: u64) -> f64 {
     let w = fade(z);
 
     let n000 = grad_dot(ix, iy, iz, x, y, z, seed);
-    let n100 = grad_dot(ix + 1, iy, iz, x - 1.0, y, z, seed);
-    let n010 = grad_dot(ix, iy + 1, iz, x, y - 1.0, z, seed);
-    let n110 = grad_dot(ix + 1, iy + 1, iz, x - 1.0, y - 1.0, z, seed);
-    let n001 = grad_dot(ix, iy, iz + 1, x, y, z - 1.0, seed);
-    let n101 = grad_dot(ix + 1, iy, iz + 1, x - 1.0, y, z - 1.0, seed);
-    let n011 = grad_dot(ix, iy + 1, iz + 1, x, y - 1.0, z - 1.0, seed);
-    let n111 = grad_dot(ix + 1, iy + 1, iz + 1, x - 1.0, y - 1.0, z - 1.0, seed);
+    let n100 = grad_dot(ix1, iy, iz, x - 1.0, y, z, seed);
+    let n010 = grad_dot(ix, iy1, iz, x, y - 1.0, z, seed);
+    let n110 = grad_dot(ix1, iy1, iz, x - 1.0, y - 1.0, z, seed);
+    let n001 = grad_dot(ix, iy, iz1, x, y, z - 1.0, seed);
+    let n101 = grad_dot(ix1, iy, iz1, x - 1.0, y, z - 1.0, seed);
+    let n011 = grad_dot(ix, iy1, iz1, x, y - 1.0, z - 1.0, seed);
+    let n111 = grad_dot(ix1, iy1, iz1, x - 1.0, y - 1.0, z - 1.0, seed);
 
     let nx00 = lerp(n000, n100, u);
     let nx10 = lerp(n010, n110, u);
@@ -93,18 +99,32 @@ pub fn gradient_noise_3d(p: [f64; 3], seed: u64) -> f64 {
     let nxy0 = lerp(nx00, nx10, v);
     let nxy1 = lerp(nx01, nx11, v);
     let raw = lerp(nxy0, nxy1, w);
-    (0.5 + 0.5 * raw).clamp(0.0, 1.0)
+    let val = 0.5 + 0.5 * raw;
+    if val.is_finite() {
+        val.clamp(0.0, 1.0)
+    } else {
+        0.5
+    }
 }
 
 /// Multi-octave deterministic fBM 3D gradient noise in `[0.0, 1.0]`.
 pub fn fbm_noise_3d(p: [f64; 3], scale: f64, detail: u32, seed: u64) -> f64 {
+    if !p.iter().all(|c| c.is_finite()) {
+        return 0.5;
+    }
     let octaves = detail.clamp(1, 16);
     let mut freq = if scale.is_finite() { scale } else { 1.0 };
     let mut amp = 1.0;
     let mut sum = 0.0;
     let mut norm = 0.0;
     for oct in 0..octaves {
+        if !freq.is_finite() {
+            break;
+        }
         let sp = [p[0] * freq, p[1] * freq, p[2] * freq];
+        if !sp.iter().all(|c| c.is_finite()) {
+            break;
+        }
         let oct_seed = splitmix64(seed ^ u64::from(oct).wrapping_mul(0x517c_c1b7_2722_0a95));
         sum += amp * gradient_noise_3d(sp, oct_seed);
         norm += amp;
@@ -112,7 +132,12 @@ pub fn fbm_noise_3d(p: [f64; 3], scale: f64, detail: u32, seed: u64) -> f64 {
         amp *= 0.5;
     }
     if norm > 0.0 {
-        (sum / norm).clamp(0.0, 1.0)
+        let out = sum / norm;
+        if out.is_finite() {
+            out.clamp(0.0, 1.0)
+        } else {
+            0.5
+        }
     } else {
         0.5
     }
