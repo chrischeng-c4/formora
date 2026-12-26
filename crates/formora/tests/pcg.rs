@@ -1003,3 +1003,158 @@ fn exclusion_shapes_corridor_and_clear() {
     assert_eq!(after_clear["result"]["total"].as_u64().unwrap(), 0);
     assert!(ws.doc(&proj)["pcg_graphs"].get("forest").is_some());
 }
+
+#[test]
+fn regression_full_generate_after_partial_region_recomputes_all_chunks() {
+    let ws = Workspace::new();
+    let proj_fresh = ws.init_project("fresh.formora");
+    let proj_seq = ws.init_project("seq.formora");
+    let graph_file = ws.write_json(
+        "forest.json",
+        &simple_spawn_graph(json!({"mode": "jitter_grid", "density": 0.01}), "tree"),
+    );
+
+    for p in [&proj_fresh, &proj_seq] {
+        ws.ok(&[
+            "terrain",
+            "create",
+            "--project",
+            p.to_str().unwrap(),
+            "--id",
+            "land",
+            "--size-m",
+            "256",
+            "--spacing-m",
+            "2",
+            "--tile-samples",
+            "65",
+            "--noise",
+            "fbm",
+            "--amplitude-m",
+            "10",
+            "--seed",
+            "7",
+        ]);
+        ws.ok(&[
+            "pcg",
+            "graph-set",
+            "--project",
+            p.to_str().unwrap(),
+            "--graph",
+            "forest",
+            "--input",
+            graph_file.to_str().unwrap(),
+        ]);
+    }
+
+    let fresh = ws.ok(&[
+        "pcg",
+        "generate",
+        "--project",
+        proj_fresh.to_str().unwrap(),
+        "--graph",
+        "forest",
+        "--terrain",
+        "land",
+        "--seed",
+        "7",
+    ]);
+    let fresh_count = fresh["result"]["instance_count"].as_u64().unwrap();
+
+    let partial = ws.ok(&[
+        "pcg",
+        "generate",
+        "--project",
+        proj_seq.to_str().unwrap(),
+        "--graph",
+        "forest",
+        "--terrain",
+        "land",
+        "--seed",
+        "7",
+        "--region",
+        "0,0,64,64",
+    ]);
+    assert!(partial["result"]["instance_count"].as_u64().unwrap() < fresh_count);
+
+    let full_after_partial = ws.ok(&[
+        "pcg",
+        "generate",
+        "--project",
+        proj_seq.to_str().unwrap(),
+        "--graph",
+        "forest",
+        "--terrain",
+        "land",
+        "--seed",
+        "7",
+    ]);
+    assert_eq!(
+        full_after_partial["result"]["instance_count"].as_u64().unwrap(),
+        fresh_count,
+        "full generate after partial --region must recompute all chunks"
+    );
+    assert_eq!(
+        chunk_hashes(&ws.doc(&proj_seq), "forest"),
+        chunk_hashes(&ws.doc(&proj_fresh), "forest")
+    );
+}
+
+#[test]
+fn regression_tiny_chunk_size_rejected_before_allocation() {
+    let ws = Workspace::new();
+    let proj = ws.init_project("chunkcap.formora");
+    ws.ok(&[
+        "terrain",
+        "create",
+        "--project",
+        proj.to_str().unwrap(),
+        "--id",
+        "land",
+        "--size-m",
+        "128",
+        "--spacing-m",
+        "2",
+        "--tile-samples",
+        "65",
+        "--noise",
+        "fbm",
+        "--amplitude-m",
+        "5",
+        "--seed",
+        "1",
+    ]);
+    let graph_file = ws.write_json(
+        "forest.json",
+        &simple_spawn_graph(json!({"mode": "jitter_grid", "density": 0.001}), "tree"),
+    );
+    ws.ok(&[
+        "pcg",
+        "graph-set",
+        "--project",
+        proj.to_str().unwrap(),
+        "--graph",
+        "forest",
+        "--input",
+        graph_file.to_str().unwrap(),
+    ]);
+    // 128 / 0.25 = 512 -> 513x513 = 263,169 chunks > MAX_PCG_CHUNKS (65,536).
+    let err = ws.err(
+        &[
+            "pcg",
+            "generate",
+            "--project",
+            proj.to_str().unwrap(),
+            "--graph",
+            "forest",
+            "--terrain",
+            "land",
+            "--seed",
+            "1",
+            "--chunk-size-m",
+            "0.25",
+        ],
+        "pcg.invalid_parameter",
+    );
+    assert_eq!(err["error"]["path"], "/chunk_size_m");
+}
