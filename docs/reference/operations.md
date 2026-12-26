@@ -95,6 +95,12 @@
 | [`mesh.validate`](#meshvalidate) | query | Report non-manifold edges, winding, zero-area, duplicate and loose elements |
 | [`model.import`](#modelimport) | external | Check a static model package and copy it to a new folder |
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
+| [`modifier.add`](#modifieradd) | edit | Append a non-destructive modifier to a mesh entity's stack |
+| [`modifier.apply`](#modifierapply) | edit | Bake modifier stack results back into the base mesh asset |
+| [`modifier.evaluate`](#modifierevaluate) | query | Evaluate an entity's modifier stack without mutating the base mesh |
+| [`modifier.move`](#modifiermove) | edit | Reorder a modifier within an entity's stack |
+| [`modifier.remove`](#modifierremove) | edit | Remove a modifier from an entity's stack |
+| [`modifier.set`](#modifierset) | edit | Update parameters or enabled state of a modifier on an entity |
 | [`object.apply_transform`](#objectapply_transform) | edit | Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant |
 | [`object.set_origin`](#objectset_origin) | edit | Move an object's origin without changing world-space vertex positions |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
@@ -2483,6 +2489,164 @@ Result: One JSON Schema for each document of a model package.
 formora ops run model.schema --input '{}'
 ```
 
+### modifier.add
+
+Append a non-destructive modifier to a mesh entity's stack.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | boolean | `true` | Whether the modifier starts enabled. Defaults to `true`. |
+| `entity` | string | required | Mesh entity ID to attach the modifier to. |
+| `id` | string | - | Optional explicit modifier ID (1..=128 of A-Z a-z 0-9 _ -). |
+| `params` | any JSON | `{}` | Modifier parameter object. Defaults to `{}`. |
+| `type` | "mirror" or "array" or "solidify" or "subdivision" or "decimate" or "remesh" or "shrinkwrap" or "displace" or "boolean" or "triangulate" or "weld" | required | Modifier type. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `index` | integer |  |
+| `modifier` | string |  |
+| `type` | string |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"cube","size":[2.0,2.0,2.0]}'
+formora ops run modifier.add --project room.formora --input '{"entity":"cube","id":"m1","params":{"levels":1},"type":"subdivision"}'
+```
+
+### modifier.apply
+
+Bake modifier stack results back into the base mesh asset.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Mesh entity ID whose modifier stack is applied. |
+| `through` | string | - | Optional modifier ID to apply through (inclusive). When omitted, applies the whole stack. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `applied` | integer |  |
+| `asset` | string |  |
+| `entity` | string |  |
+| `mesh` | string |  |
+| `remaining` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"cube","size":[2.0,2.0,2.0]}'
+formora ops run modifier.add --project room.formora --input '{"entity":"cube","id":"m1","params":{"levels":1},"type":"subdivision"}'
+formora ops run modifier.apply --project room.formora --input '{"entity":"cube","through":"m1"}'
+```
+
+### modifier.evaluate
+
+Evaluate an entity's modifier stack without mutating the base mesh.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Mesh entity ID to evaluate. |
+| `source` | "evaluated" or "base" | `"evaluated"` | Evaluate full modifier stack (`evaluated`, default) or base mesh (`base`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bounds` | object |  |
+| `cache_hit` | boolean |  |
+| `content_hash` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `entity` | string |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `non_manifold_edges` | integer |  |
+| `source` | "evaluated" or "base" |  |
+| `triangles` | integer |  |
+| `vertices` | integer |  |
+| `volume` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"cube","size":[2.0,2.0,2.0]}'
+formora ops run modifier.add --project room.formora --input '{"entity":"cube","id":"m1","params":{"levels":1},"type":"subdivision"}'
+formora ops run modifier.evaluate --project room.formora --input '{"entity":"cube"}'
+```
+
+### modifier.move
+
+Reorder a modifier within an entity's stack.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Mesh entity ID owning the modifier. |
+| `index` | integer | required | Target 0-based index in the stack. |
+| `modifier` | string | required | Modifier ID to move. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `index` | integer |  |
+| `modifier` | string |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"cube","size":[2.0,2.0,2.0]}'
+formora ops run modifier.add --project room.formora --input '{"entity":"cube","id":"m1","params":{"levels":1},"type":"subdivision"}'
+formora ops run modifier.add --project room.formora --input '{"entity":"cube","id":"m2","type":"triangulate"}'
+formora ops run modifier.move --project room.formora --input '{"entity":"cube","index":0,"modifier":"m2"}'
+```
+
+### modifier.remove
+
+Remove a modifier from an entity's stack.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Mesh entity ID owning the modifier. |
+| `modifier` | string | required | Modifier ID to remove. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `modifier` | string |  |
+| `remaining` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"cube","size":[2.0,2.0,2.0]}'
+formora ops run modifier.add --project room.formora --input '{"entity":"cube","id":"m1","params":{"levels":1},"type":"subdivision"}'
+formora ops run modifier.remove --project room.formora --input '{"entity":"cube","modifier":"m1"}'
+```
+
+### modifier.set
+
+Update parameters or enabled state of a modifier on an entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | boolean | - | New enabled state. |
+| `entity` | string | required | Mesh entity ID owning the modifier. |
+| `modifier` | string | required | Modifier ID to update. |
+| `params` | any JSON | - | Partial or full parameter object merged onto current parameters. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `enabled` | boolean |  |
+| `entity` | string |  |
+| `modifier` | string |  |
+| `params` | any JSON |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"cube","size":[2.0,2.0,2.0]}'
+formora ops run modifier.add --project room.formora --input '{"entity":"cube","id":"m1","params":{"levels":1},"type":"subdivision"}'
+formora ops run modifier.set --project room.formora --input '{"entity":"cube","modifier":"m1","params":{"levels":2}}'
+```
+
 ### object.apply_transform
 
 Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant.
@@ -4675,6 +4839,13 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `model.unsupported_scene_state` | The scene has content that the profile excludes. |
 | `model.unsupported_schema` | The schema version is not supported. |
 | `model.unsupported_units` | The units or axes are not supported. |
+| `modifier.cycle` | Modifiers form a circular dependency between entities. |
+| `modifier.exists` | A modifier with this ID already exists on the entity. |
+| `modifier.invalid_parameter` | A modifier parameter is missing, unknown, not finite, or out of range. |
+| `modifier.invalid_type` | The entity does not hold a mesh that modifiers can evaluate. |
+| `modifier.limit_exceeded` | A modifier stack or its evaluated mesh exceeded a limit. |
+| `modifier.not_found` | No modifier with this ID exists on the entity. |
+| `modifier.target_not_found` | A modifier target entity does not exist or has no mesh. |
 | `op.not_found` | No operation has this name. |
 | `paint.image_exists` | An image with this ID already exists. |
 | `paint.image_not_found` | No image with this ID exists in the project. |

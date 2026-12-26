@@ -392,6 +392,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.curves =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "modifiers" => {
+                            mark!(30, "modifiers");
+                            scene.modifiers =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -591,6 +596,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "images"
             | "mesh_assets"
             | "mesh_selections"
+            | "modifiers"
             | "physics_bodies"
             | "physics_colliders"
             | "physics_fields"

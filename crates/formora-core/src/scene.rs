@@ -7,6 +7,7 @@ use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::json::pointer;
 use crate::mesh::{MeshAsset, MeshHandle};
+use crate::modifier::Modifier;
 use crate::motion::{RigData, SkinBinding};
 use crate::operation;
 use crate::physics::{
@@ -390,6 +391,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub curves: BTreeMap<String, Curve>,
+    /// Non-destructive modifier stacks keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub modifiers: BTreeMap<String, Vec<Modifier>>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -476,6 +484,7 @@ impl Default for Scene {
             ragdolls: BTreeMap::new(),
             constraints: BTreeMap::new(),
             curves: BTreeMap::new(),
+            modifiers: BTreeMap::new(),
         }
     }
 }
@@ -801,6 +810,7 @@ impl Scene {
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
         crate::curve::validate(self)?;
+        crate::modifier::validate(self)?;
         crate::anim::validate(self)
     }
 
@@ -1041,6 +1051,9 @@ impl Command {
                     if scene.characters.contains_key(id) {
                         u.record_character(scene, id);
                     }
+                    if scene.modifiers.contains_key(id) {
+                        u.record_modifiers(scene, id);
+                    }
                     if scene.game.components.contains_key(id) {
                         u.record_game(scene);
                     }
@@ -1235,6 +1248,7 @@ pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
     scene.physics_bodies.remove(id);
     scene.physics_colliders.remove(id);
     scene.characters.remove(id);
+    scene.modifiers.remove(id);
     scene.game.components.remove(id);
     forget_placement(&mut scene.object_context, id);
     true

@@ -10,6 +10,7 @@ pub mod cleanup;
 pub mod feedback;
 pub mod generative;
 pub mod modeling;
+pub mod modifier;
 pub mod operations;
 pub mod paint;
 pub mod primitives;
