@@ -1068,3 +1068,154 @@ fn mask_stroke_spacing_dyntopo_quad_and_multires_undo_redo() {
     ws.ok("history.redo", &project, &json!({}));
     assert_eq!(query_vertices(&ws, &project, "qbox").len(), l0_verts);
 }
+
+#[test]
+fn review_multires_subdivide_rejects_empty_and_wire_mesh() {
+    let ws = Workspace::new();
+    let project = ws.init_project("review_empty.formora");
+    // Empty mesh (0 vertices, 0 faces)
+    ws.ok(
+        "mesh.create",
+        &project,
+        &json!({"mesh": "empty", "positions": [], "faces": []}),
+    );
+    ws.err(
+        "sculpt.multires_subdivide",
+        &project,
+        &json!({"mesh": "empty"}),
+        "sculpt.invalid_value",
+    );
+    // Wire/circle mesh with fill=none (has vertices/edges, 0 faces)
+    ws.ok(
+        "mesh.primitive_circle",
+        &project,
+        &json!({"mesh": "wire", "radius": 1.0, "segments": 8, "fill": "none"}),
+    );
+    ws.err(
+        "sculpt.multires_subdivide",
+        &project,
+        &json!({"mesh": "wire"}),
+        "sculpt.invalid_value",
+    );
+}
+
+#[test]
+fn review_dyntopo_quad_midpoint_inside_and_moved_count() {
+    let ws = Workspace::new();
+    let project = ws.init_project("review_dyntopo.formora");
+    // Single 1x1m quad centered at origin: corners at (±0.5, ±0.5, 0) (dist 0.707 > radius 0.55),
+    // edge midpoints at (±0.5, 0, 0) and (0, ±0.5, 0) (dist 0.5 < radius 0.55)!
+    ws.ok(
+        "mesh.create",
+        &project,
+        &json!({
+            "mesh": "quad",
+            "positions": [
+                [-0.5, -0.5, 0.0],
+                [0.5, -0.5, 0.0],
+                [0.5, 0.5, 0.0],
+                [-0.5, 0.5, 0.0]
+            ],
+            "faces": [[0, 1, 2, 3]]
+        }),
+    );
+    let res = ws.ok(
+        "sculpt.stroke",
+        &project,
+        &json!({
+            "mesh": "quad",
+            "strokes": [{
+                "brush": "draw",
+                "radius": 0.55,
+                "strength": 0.1,
+                "dyntopo": {"detail_size": 0.3},
+                "points": [{"position": [0.0, 0.0, 0.0]}]
+            }]
+        }),
+    );
+    assert!(
+        res["result"]["vertices_moved"].as_u64().unwrap() >= 2,
+        "expected accurate moved vertex count >= 2 with dyntopo, got {res}"
+    );
+    let faces_res = ws.ok(
+        "mesh.query",
+        &project,
+        &json!({"mesh": "quad", "domain": "face", "offset": 0, "limit": 200}),
+    );
+    for f in faces_res["result"]["elements"].as_array().unwrap() {
+        assert_eq!(
+            f["vertices"].as_array().unwrap().len(),
+            3,
+            "expected all faces touching brush midpoint to be triangles: {f}"
+        );
+    }
+}
+
+#[test]
+fn review_mask_stroke_counts_distinct_vertices_once() {
+    let ws = Workspace::new();
+    let project = ws.init_project("review_mask_count.formora");
+    ws.ok(
+        "mesh.primitive_plane",
+        &project,
+        &json!({"mesh": "grid", "size": [1.0, 1.0], "cuts": [1, 1]}),
+    );
+    // 3x3 = 9 vertices total; apply 5 overlapping stroke points covering all 9 vertices.
+    let res = ws.ok(
+        "sculpt.mask",
+        &project,
+        &json!({
+            "mesh": "grid",
+            "mode": "set",
+            "value": 0.9,
+            "stroke": {
+                "radius": 2.0,
+                "strength": 0.2,
+                "symmetry": ["x"],
+                "points": [
+                    {"position": [0.2, 0.0, 0.0]},
+                    {"position": [0.2, 0.0, 0.0]},
+                    {"position": [0.2, 0.0, 0.0]},
+                    {"position": [0.2, 0.0, 0.0]},
+                    {"position": [0.2, 0.0, 0.0]}
+                ]
+            }
+        }),
+    );
+    let affected = res["result"]["vertices_affected"].as_u64().unwrap();
+    assert!(
+        affected <= 9,
+        "vertices_affected {affected} exceeded total vertex count 9 (double-counted)"
+    );
+}
+
+#[test]
+fn review_remesh_open_plane_stays_bounded_and_manifold() {
+    let ws = Workspace::new();
+    let project = ws.init_project("review_remesh.formora");
+    // Open plane: previously band > pad contaminated (0,0,0) with sdf < 0 and inverted the grid.
+    ws.ok(
+        "mesh.primitive_plane",
+        &project,
+        &json!({"mesh": "plane", "size": [1.0, 1.0], "cuts": [2, 2]}),
+    );
+    let res = ws.ok(
+        "sculpt.remesh",
+        &project,
+        &json!({"mesh": "plane", "voxel_size": 0.25}),
+    );
+    let verts = query_vertices(&ws, &project, "plane");
+    assert!(!verts.is_empty());
+    // Must not span out to the entire padded bounding box (would be ~1.75m wide if inverted!).
+    let max_abs_z = verts
+        .values()
+        .map(|p| p[2].abs())
+        .fold(0.0f64, f64::max);
+    assert!(
+        max_abs_z < 0.75,
+        "remeshed open plane appears inverted/expanded (max |z| = {max_abs_z}, res = {res})"
+    );
+    let (vcode, vres) = ws.run("mesh.validate", &project, &json!({"mesh": "plane"}));
+    assert_eq!(vcode, 0, "remesh validation failed: {vres}");
+    assert_eq!(vres["result"]["passed"], true, "{vres}");
+}
