@@ -208,9 +208,9 @@ fn apply_weights_to_positions(
         }
         for entry in &data.deltas {
             let pos = &mut positions[entry.vertex as usize];
-            for c in 0..3 {
-                pos[c] += weight * entry.delta[c];
-                if !pos[c].is_finite() {
+            for (coord, delta) in pos.iter_mut().zip(entry.delta) {
+                *coord += weight * delta;
+                if !coord.is_finite() {
                     return Err(Error::new(
                         Code::ShapekeyValueNotFinite,
                         format!("/shape_keys/{mesh_id}/keys/{key_name}"),
