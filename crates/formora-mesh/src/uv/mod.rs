@@ -615,13 +615,6 @@ fn transform_op(cx: &mut EditContext, input: TransformInput) -> Result<Transform
     };
     check_vec(input.offset, "/offset", "offset")?;
     check_vec(input.scale, "/scale", "scale")?;
-    if !input.rotate_degrees.is_finite() {
-        return Err(Error::new(
-            Code::InputInvalid,
-            "/rotate_degrees",
-            "rotate_degrees must be finite",
-        ));
-    }
     if let Some(pivot) = input.pivot {
         check_vec(pivot, "/pivot", "pivot")?;
     }

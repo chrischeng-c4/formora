@@ -63,9 +63,7 @@ fn check_manifold_and_seams(mesh: &Mesh) -> Result<Vec<bool>> {
             .hint("make adjacent face winding consistent before unwrapping"));
         }
         if has_seam {
-            if let Ok(Attr::Bool(flag)) = mesh.value("seam", edge) {
-                is_seam[edge.index()] = flag;
-            }
+            is_seam[edge.index()] = matches!(mesh.value("seam", edge), Ok(Attr::Bool(true)));
         }
     }
     Ok(is_seam)
@@ -217,9 +215,10 @@ pub fn read_uv_layer(mesh: &Mesh, layer: &str, path: &str) -> Result<Vec<[f64; 2
     let mut uvs = vec![[0.0; 2]; mesh.places(Domain::Corner)];
     for face in mesh.faces() {
         for corner in mesh.face_corners(face) {
-            if let Ok(Attr::Vec2(uv)) = mesh.value(layer, corner) {
-                uvs[corner.index()] = uv;
-            }
+            uvs[corner.index()] = match mesh.value(layer, corner) {
+                Ok(Attr::Vec2(uv)) => uv,
+                _ => [0.0; 2],
+            };
         }
     }
     Ok(uvs)

@@ -160,6 +160,15 @@ pub fn total_uv_area(mesh: &Mesh, uvs: &[[f64; 2]]) -> f64 {
     area
 }
 
+fn margin_err(margin: f64, count: usize) -> Error {
+    Error::new(
+        Code::InputInvalid,
+        "/margin",
+        format!("margin {margin} leaves insufficient space to pack {count} islands into [0, 1]^2"),
+    )
+    .hint("reduce --margin")
+}
+
 /// Packs `islands` in-place within `uvs` into `[0, 1]^2` with guaranteed post-scale distance >= `margin`.
 pub fn pack_islands(
     mesh: &Mesh,
@@ -224,17 +233,8 @@ pub fn pack_islands(
     };
 
     // Quick feasibility check for zero-size islands at the given margin.
-    let zero_placed = shelf_place(&items, 0.0, search_margin, rotate).ok_or_else(|| {
-        Error::new(
-            Code::InputInvalid,
-            "/margin",
-            format!(
-                "margin {margin} is too large to pack {} islands into [0, 1]^2",
-                islands.len()
-            ),
-        )
-        .hint("reduce --margin")
-    })?;
+    let zero_placed = shelf_place(&items, 0.0, search_margin, rotate)
+        .ok_or_else(|| margin_err(margin, islands.len()))?;
 
     // Upper bound on scale from max dimension and total area.
     let max_dim = items
@@ -276,15 +276,7 @@ pub fn pack_islands(
 
     let placements = best_placements;
     if max_dim > 1e-15 && best_scale <= 1e-12 {
-        return Err(Error::new(
-            Code::InputInvalid,
-            "/margin",
-            format!(
-                "margin {margin} leaves insufficient space to pack {} islands into [0, 1]^2",
-                islands.len()
-            ),
-        )
-        .hint("reduce --margin"));
+        return Err(margin_err(margin, islands.len()));
     }
 
     let mut final_bounds = vec![[0.0; 4]; islands.len()];
@@ -324,15 +316,7 @@ pub fn pack_islands(
     let coverage = total_uv_area(mesh, uvs);
     let min_distance = min_pairwise_aabb_distance(&final_bounds);
     if min_distance.is_some_and(|d| d < margin - 1e-9) {
-        return Err(Error::new(
-            Code::InputInvalid,
-            "/margin",
-            format!(
-                "margin {margin} cannot be satisfied for {} islands in [0, 1]^2",
-                islands.len()
-            ),
-        )
-        .hint("reduce --margin"));
+        return Err(margin_err(margin, islands.len()));
     }
     Ok(PackSummary {
         islands: islands.len(),

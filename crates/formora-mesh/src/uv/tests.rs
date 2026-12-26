@@ -807,4 +807,42 @@ fn review_370_check_non_finite_and_thin_sliver_overlap() {
         .code,
         Code::InputInvalid
     );
+
+    // Two disconnected faces cover build_seam_islands sort closure in formora-mesh test build.
+    let two_disjoint = Mesh::from_faces(
+        &[
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [3.0, 0.0, 0.0],
+            [2.0, 1.0, 0.0],
+        ],
+        &[[0, 1, 2], [3, 4, 5]],
+    )
+    .unwrap();
+    assert_eq!(build_seam_islands(&two_disjoint).ok().unwrap().len(), 2);
+
+    // Pack with margin barely below zero-size limit triggers best_scale <= 1e-12 guard.
+    let mut nine = Mesh::default();
+    let mut n_uvs = Vec::new();
+    for i in 0..9usize {
+        let x0 = (i as f64) * 2.0;
+        let v0 = nine.add_vertex([x0, 0.0, 0.0]).unwrap();
+        let v1 = nine.add_vertex([x0 + 1.0, 0.0, 0.0]).unwrap();
+        let v2 = nine.add_vertex([x0 + 1.0, 1.0, 0.0]).unwrap();
+        let v3 = nine.add_vertex([x0, 1.0, 0.0]).unwrap();
+        let f = nine.add_face(&[v0, v1, v2, v3]).unwrap();
+        for c in nine.face_corners(f) {
+            let p = nine.position(nine.corner_vertex(c));
+            n_uvs.push([p[0] - x0, p[1]]);
+        }
+    }
+    let n_isls = build_uv_islands(&nine, &n_uvs);
+    assert_eq!(
+        pack_islands(&nine, &n_isls, &mut n_uvs, 0.499999999999, false)
+            .unwrap_err()
+            .code,
+        Code::InputInvalid
+    );
 }
