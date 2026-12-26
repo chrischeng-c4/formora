@@ -528,6 +528,113 @@ fn parse_json_string(bytes: &[u8], pos: usize) -> Option<(String, usize)> {
     None
 }
 
+/// Returns true if `field` is omitted by serde when its value is `{}`.
+fn is_omittable_map(field: &str) -> bool {
+    matches!(
+        field,
+        "actions"
+            | "collections"
+            | "drivers"
+            | "game"
+            | "mesh_assets"
+            | "mesh_selections"
+            | "physics_bodies"
+            | "physics_colliders"
+            | "physics_fields"
+            | "physics_joints"
+    )
+}
+
+/// Returns true if `field` is omitted by serde when its value is `null`.
+fn is_omittable_opt(field: &str) -> bool {
+    matches!(
+        field,
+        "authoring_context" | "object_context" | "render_settings"
+    )
+}
+
+fn is_canonical_escape(bytes: &[u8], slash_pos: usize) -> Option<usize> {
+    match *bytes.get(slash_pos + 1)? {
+        b'"' | b'\\' | b'b' | b'f' | b'n' | b'r' | b't' => Some(slash_pos + 2),
+        b'u' => {
+            let hex = bytes.get(slash_pos + 2..slash_pos + 6)?;
+            if hex[0] != b'0' || hex[1] != b'0' {
+                return None;
+            }
+            let hex_digit = |b: u8| match b {
+                b'0'..=b'9' => Some(b - b'0'),
+                b'a'..=b'f' => Some(b - b'a' + 10),
+                _ => None,
+            };
+            let code = (hex_digit(hex[2])? << 4) | hex_digit(hex[3])?;
+            // serde_json emits short escapes for \b, \f, \n, \r, \t and \u00xx for the rest < 0x20.
+            if code >= 0x20 || matches!(code, 0x08 | 0x09 | 0x0a | 0x0c | 0x0d) {
+                return None;
+            }
+            Some(slash_pos + 6)
+        }
+        _ => None,
+    }
+}
+
+fn is_canonical_number(raw: &[u8]) -> bool {
+    if raw.is_empty() {
+        return false;
+    }
+    let unsigned = raw.strip_prefix(b"-").unwrap_or(raw);
+    if unsigned.is_empty() || !unsigned[0].is_ascii_digit() {
+        return false;
+    }
+    if raw.iter().any(|&b| b == b'E') || raw.windows(2).any(|w| w == b"e+") {
+        return false;
+    }
+    if let Some(dot) = raw.iter().position(|&b| b == b'.') {
+        let exp = raw.iter().position(|&b| b == b'e');
+        let frac = &raw[dot + 1..exp.unwrap_or(raw.len())];
+        if frac.is_empty() {
+            return false;
+        }
+        // Leading zero check on integer part.
+        if unsigned.len() > 1 && unsigned[0] == b'0' && unsigned[1].is_ascii_digit() {
+            return false;
+        }
+        // Reject trailing zeros after decimal point except a single `.0`.
+        if frac.len() > 1 && *frac.last().unwrap() == b'0' {
+            return false;
+        }
+        // For scientific notation, verify exact serde_json round-trip.
+        if exp.is_some() {
+            let Ok(num) = serde_json::from_slice::<serde_json::Number>(raw) else {
+                return false;
+            };
+            return serde_json::to_vec(&num).ok().as_deref() == Some(raw);
+        }
+        true
+    } else if raw.contains(&b'e') {
+        let Ok(num) = serde_json::from_slice::<serde_json::Number>(raw) else {
+            return false;
+        };
+        serde_json::to_vec(&num).ok().as_deref() == Some(raw)
+    } else {
+        // Plain integer: reject leading zeros and `-0`.
+        if unsigned == b"0" {
+            return raw == b"0";
+        }
+        unsigned[0] != b'0' && unsigned.iter().all(u8::is_ascii_digit)
+    }
+}
+
+/// Compares two raw JSON string slices (including quotes) by their decoded UTF-8 bytes.
+fn raw_key_gt(prev_raw: &[u8], cur_raw: &[u8], prev_esc: bool, cur_esc: bool) -> Option<bool> {
+    if !prev_esc && !cur_esc {
+        Some(cur_raw[1..cur_raw.len() - 1] > prev_raw[1..prev_raw.len() - 1])
+    } else {
+        let prev: String = serde_json::from_slice(prev_raw).ok()?;
+        let cur: String = serde_json::from_slice(cur_raw).ok()?;
+        Some(cur > prev)
+    }
+}
+
 /// Skips one JSON value starting at `pos`, verifying canonical formatting along the way.
 /// Returns the byte index immediately after the value.
 fn skip_canonical_value(bytes: &[u8], pos: usize, depth: usize) -> Option<usize> {
@@ -538,7 +645,7 @@ fn skip_canonical_value(bytes: &[u8], pos: usize, depth: usize) -> Option<usize>
             while i < bytes.len() {
                 let b = bytes[i];
                 if b == b'\\' {
-                    i += 2;
+                    i = is_canonical_escape(bytes, i)?;
                 } else if b == b'"' {
                     return Some(i + 1);
                 } else if b < 0x20 {
@@ -558,6 +665,7 @@ fn skip_canonical_value(bytes: &[u8], pos: usize, depth: usize) -> Option<usize>
             }
             let mut i = pos + 2;
             let expected_indent = (depth + 1) * 2;
+            let mut prev_key: Option<(usize, usize, bool)> = None;
             loop {
                 for _ in 0..expected_indent {
                     if bytes.get(i) != Some(&b' ') {
@@ -568,7 +676,29 @@ fn skip_canonical_value(bytes: &[u8], pos: usize, depth: usize) -> Option<usize>
                 if bytes.get(i) != Some(&b'"') {
                     return None;
                 }
-                i = skip_canonical_value(bytes, i, depth + 1)?;
+                let key_start = i;
+                let mut key_esc = false;
+                let mut k = key_start + 1;
+                let key_end = loop {
+                    let &b = bytes.get(k)?;
+                    if b == b'\\' {
+                        key_esc = true;
+                        k = is_canonical_escape(bytes, k)?;
+                    } else if b == b'"' {
+                        break k + 1;
+                    } else if b < 0x20 {
+                        return None;
+                    } else {
+                        k += 1;
+                    }
+                };
+                if let Some((ps, pe, pesc)) = prev_key {
+                    if !raw_key_gt(&bytes[ps..pe], &bytes[key_start..key_end], pesc, key_esc)? {
+                        return None;
+                    }
+                }
+                prev_key = Some((key_start, key_end, key_esc));
+                i = key_end;
                 if bytes.get(i) != Some(&b':') || bytes.get(i + 1) != Some(&b' ') {
                     return None;
                 }
@@ -659,7 +789,7 @@ fn skip_canonical_value(bytes: &[u8], pos: usize, depth: usize) -> Option<usize>
                     _ => break,
                 }
             }
-            Some(i)
+            is_canonical_number(&bytes[pos..i]).then_some(i)
         }
         _ => None,
     }
@@ -719,6 +849,12 @@ pub(super) fn patch_bytes(
         }
         let val_start = key_end + 2;
         let val_end = skip_canonical_value(old_bytes, val_start, 1)?;
+        let val_slice = &old_bytes[val_start..val_end];
+        if (is_omittable_map(&key) && val_slice == b"{}")
+            || (is_omittable_opt(&key) && val_slice == b"null")
+        {
+            return None;
+        }
         let next_i = match old_bytes.get(val_end)? {
             b',' => {
                 if old_bytes.get(val_end + 1) != Some(&b'\n') {

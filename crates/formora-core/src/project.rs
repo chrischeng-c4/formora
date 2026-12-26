@@ -210,7 +210,7 @@ fn batch_uses_diff(name: &str, input: &Value) -> bool {
     }
     input["operations"]
         .as_array()
-        .is_some_and(|ops| ops.iter().any(|s| s["operation"] == "scene.diff_revisions"))
+        .is_some_and(|ops| ops.iter().any(|s| s["operation"] == "diff.revisions"))
 }
 
 /// Every asset that the scene of a call needs and that the project at `folder` lacks.

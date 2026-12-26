@@ -625,7 +625,13 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     if !delta.entities_removed.is_empty() || delta.game {
         crate::game::validate(scene)?;
     }
-    if !delta.collections.is_empty() || !delta.entities_removed.is_empty() {
+    let has_dirty_instance = delta.entities.iter().any(|id| {
+        matches!(
+            scene.entities.get(id).map(|e| &e.content),
+            Some(EntityKind::Instance { .. })
+        )
+    });
+    if !delta.collections.is_empty() || !delta.entities_removed.is_empty() || has_dirty_instance {
         instances::check(scene)?;
     }
     if !delta.entities_removed.is_empty()
@@ -635,13 +641,16 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     {
         crate::anim::validate(scene)?;
     } else if !scene.actions.is_empty() || !scene.drivers.is_empty() {
-        // An entity kind swap (e.g., light -> cube) can invalidate an animation target.
+        // An entity kind swap (e.g., light -> cube) can invalidate an animation target or driver variable.
         for id in &delta.entities {
             if scene
                 .actions
                 .values()
                 .any(|a| a.channels.keys().any(|p| p.contains(id.as_str())))
-                || scene.drivers.keys().any(|p| p.contains(id.as_str()))
+                || scene.drivers.iter().any(|(target_ptr, d)| {
+                    target_ptr.contains(id.as_str())
+                        || d.variables.values().any(|p| p.contains(id.as_str()))
+                })
             {
                 crate::anim::validate(scene)?;
                 break;
