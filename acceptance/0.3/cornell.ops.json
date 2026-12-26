@@ -1,0 +1,250 @@
+{
+  "operations": [
+    {
+      "operation": "texture.generate",
+      "input": {
+        "id": "wall_pattern",
+        "type": "checker",
+        "size": [64, 64],
+        "scale": 4.0,
+        "color_a": [0.74, 0.74, 0.74, 1.0],
+        "color_b": [0.70, 0.70, 0.70, 1.0]
+      }
+    },
+    {
+      "operation": "material.create",
+      "input": {
+        "id": "wall",
+        "model": "layered"
+      }
+    },
+    {
+      "operation": "material.set_graph",
+      "input": {
+        "id": "wall",
+        "nodes": {
+          "tint": {
+            "type": "param",
+            "params": {
+              "name": "tint",
+              "default": [0.73, 0.73, 0.73]
+            }
+          },
+          "rough": {
+            "type": "constant",
+            "params": {
+              "value": 0.9
+            }
+          },
+          "ior_val": {
+            "type": "constant",
+            "params": {
+              "value": 1.0
+            }
+          }
+        },
+        "outputs": {
+          "base_color": "tint",
+          "roughness": "rough",
+          "ior": "ior_val"
+        }
+      }
+    },
+    {
+      "operation": "material.instance",
+      "input": {
+        "parent": "wall",
+        "id": "wall_red",
+        "params": {
+          "tint": [0.65, 0.06, 0.06]
+        }
+      }
+    },
+    {
+      "operation": "material.instance",
+      "input": {
+        "parent": "wall",
+        "id": "wall_green",
+        "params": {
+          "tint": [0.12, 0.45, 0.15]
+        }
+      }
+    },
+    {
+      "operation": "material.create",
+      "input": {
+        "id": "sphere_mat",
+        "model": "layered"
+      }
+    },
+    {
+      "operation": "material.set_graph",
+      "input": {
+        "id": "sphere_mat",
+        "nodes": {
+          "base": {
+            "type": "constant",
+            "params": {
+              "value": [0.78, 0.76, 0.72]
+            }
+          },
+          "rough": {
+            "type": "constant",
+            "params": {
+              "value": 0.75
+            }
+          },
+          "ior_val": {
+            "type": "constant",
+            "params": {
+              "value": 1.0
+            }
+          }
+        },
+        "outputs": {
+          "base_color": "base",
+          "roughness": "rough",
+          "ior": "ior_val"
+        }
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "floor",
+        "kind": "cube",
+        "size": [2.2, 2.2, 0.1],
+        "translation": [0.0, 0.0, -0.05],
+        "material": "wall"
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "ceiling",
+        "kind": "cube",
+        "size": [2.2, 2.2, 0.1],
+        "translation": [0.0, 0.0, 2.05],
+        "material": "wall"
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "back_wall",
+        "kind": "cube",
+        "size": [2.2, 0.1, 2.2],
+        "translation": [0.0, 1.05, 1.0],
+        "material": "wall"
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "left_wall",
+        "kind": "cube",
+        "size": [0.1, 2.2, 2.2],
+        "translation": [-1.05, 0.0, 1.0],
+        "material": "wall_red"
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "right_wall",
+        "kind": "cube",
+        "size": [0.1, 2.2, 2.2],
+        "translation": [1.05, 0.0, 1.0],
+        "material": "wall_green"
+      }
+    },
+    {
+      "operation": "mesh.primitive_ico_sphere",
+      "input": {
+        "mesh": "center_sphere_mesh",
+        "radius": 0.45,
+        "level": 3
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "center_sphere",
+        "kind": "mesh",
+        "mesh": "center_sphere_mesh",
+        "translation": [0.0, 0.15, 0.45],
+        "material": "sphere_mat"
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "main",
+        "kind": "camera",
+        "translation": [0.0, -3.6, 1.0],
+        "rotation_euler_degrees": [90.0, 0.0, 0.0],
+        "vertical_fov_degrees": 45.0
+      }
+    },
+    {
+      "operation": "scene.set_active_camera",
+      "input": {
+        "id": "main"
+      }
+    },
+    {
+      "operation": "light.add",
+      "input": {
+        "id": "ceiling_light",
+        "type": "area",
+        "shape": "rect",
+        "width": 0.7,
+        "height": 0.7,
+        "power": 18.0,
+        "color": [1.0, 0.96, 0.9],
+        "position": [0.0, 0.0, 1.92],
+        "direction": [0.0, 0.0, -1.0]
+      }
+    },
+    {
+      "operation": "environment.set",
+      "input": {
+        "color": [0.05, 0.05, 0.05],
+        "strength": 1.0
+      }
+    },
+    {
+      "operation": "render.settings",
+      "input": {
+        "exposure": 0.0,
+        "ssao": false,
+        "shadows": true,
+        "gi": {
+          "enabled": true,
+          "rays_per_probe": 128,
+          "grid_dims": [4, 4, 4],
+          "bounce_iterations": 3,
+          "seed": 1
+        },
+        "reflections": {
+          "enabled": false
+        },
+        "fog": {
+          "enabled": false
+        },
+        "taa": {
+          "enabled": false
+        },
+        "bloom": {
+          "enabled": false
+        },
+        "dof": {
+          "enabled": false
+        },
+        "motion_blur": {
+          "enabled": false
+        }
+      }
+    }
+  ]
+}
