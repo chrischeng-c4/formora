@@ -7,6 +7,7 @@ use crate::constraints::Constraint;
 use crate::curve::Curve;
 use crate::game::GameData;
 use crate::image::ImageAsset;
+use crate::lod::LodEntry;
 use crate::material_graph::MaterialDef;
 use crate::mesh::MeshHandle;
 use crate::modifier::Modifier;
@@ -60,6 +61,7 @@ pub(crate) struct SceneDelta {
     pub procedural_bindings: BTreeSet<String>,
     pub multires: BTreeSet<String>,
     pub material_graphs: BTreeSet<String>,
+    pub lod_assets: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -151,6 +153,7 @@ pub(crate) struct SceneUndo {
     pub procedural_bindings: BTreeMap<String, Option<ProceduralBinding>>,
     pub multires: BTreeMap<String, Option<MultiresHierarchy>>,
     pub material_graphs: BTreeMap<String, Option<MaterialDef>>,
+    pub lod_assets: BTreeMap<String, Option<LodEntry>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -182,6 +185,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_procedural_bindings: Option<bool>,
     pub was_empty_multires: Option<bool>,
     pub was_empty_material_graphs: Option<bool>,
+    pub was_empty_lod_assets: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -275,6 +279,12 @@ impl SceneUndo {
         record_map_key!(self, scene, multires, was_empty_multires, mesh_id);
         self.delta.multires.insert(mesh_id.to_owned());
         self.step_delta.multires.insert(mesh_id.to_owned());
+    }
+
+    pub fn record_lod_asset(&mut self, scene: &Scene, mesh_id: &str) {
+        record_map_key!(self, scene, lod_assets, was_empty_lod_assets, mesh_id);
+        self.delta.lod_assets.insert(mesh_id.to_owned());
+        self.step_delta.lod_assets.insert(mesh_id.to_owned());
     }
 
     pub fn record_skin_binding(&mut self, scene: &Scene, mesh_id: &str) {
@@ -432,6 +442,7 @@ impl SceneUndo {
         restore_map(&mut scene.procedural_bindings, &self.procedural_bindings);
         restore_map(&mut scene.multires, &self.multires);
         restore_map(&mut scene.material_graphs, &self.material_graphs);
+        restore_map(&mut scene.lod_assets, &self.lod_assets);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -544,6 +555,11 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         if scene.multires.contains_key(mesh_id) {
             return fail(format!("multires refers to missing mesh asset: {mesh_id}"));
         }
+        if scene.lod_assets.contains_key(mesh_id) {
+            return fail(format!(
+                "lod_assets refers to missing mesh asset: {mesh_id}"
+            ));
+        }
     }
     for mesh_id in &delta.multires {
         if let Some(hierarchy) = scene.multires.get(mesh_id) {
@@ -553,6 +569,11 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     for mesh_id in &delta.shape_keys {
         if let Some(mesh_keys) = scene.shape_keys.get(mesh_id) {
             crate::shapekey::validate_entry(scene, mesh_id, mesh_keys)?;
+        }
+    }
+    for mesh_id in &delta.lod_assets {
+        if let Some(entry) = scene.lod_assets.get(mesh_id) {
+            crate::lod::validate_entry(scene, mesh_id, entry)?;
         }
     }
     for rig_id in &delta.rigs {
@@ -1247,6 +1268,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changed_fields.push("previous_time_seconds");
         }
     }
+    diff_map!(
+        "lod_assets",
+        lod_assets,
+        true,
+        undo.was_empty_lod_assets,
+        to_sorted_value
+    );
     diff_map!(
         "ragdolls",
         ragdolls,

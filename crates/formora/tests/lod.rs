@@ -11,10 +11,8 @@ impl TempDir {
     fn new(tag: &str) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "formora-lod-{tag}-{}-{id}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("formora-lod-{tag}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         Self(path)
@@ -121,8 +119,8 @@ fn lod_level7_icosphere_build_cuts_monotonic_quality_distance_and_determinism() 
     let proj_a = dir.project("a.formora");
     let p_a = proj_a.to_str().unwrap();
 
-    // Level 7 icosphere: 20 * 4^7 = 327,680 triangles.
-    create_icosphere(p_a, "statue", 1.0, 7);
+    // Subdivided 7 times (primitive_ico_sphere level 8: 20 * 4^7 = 327,680 triangles).
+    create_icosphere(p_a, "statue", 1.0, 8);
 
     // Record base mesh asset hash so we verify lod.build leaves the base mesh untouched.
     let before_doc: Value =
@@ -160,7 +158,9 @@ fn lod_level7_icosphere_build_cuts_monotonic_quality_distance_and_determinism() 
     let after_doc: Value =
         serde_json::from_slice(&fs::read(proj_a.join("project.json")).unwrap()).unwrap();
     assert_eq!(
-        after_doc["mesh_assets"]["statue"]["asset"].as_str().unwrap(),
+        after_doc["mesh_assets"]["statue"]["asset"]
+            .as_str()
+            .unwrap(),
         base_mesh_hash
     );
 
