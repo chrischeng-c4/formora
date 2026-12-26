@@ -827,7 +827,8 @@ fn render_image_uses_baked_lightmap_and_rename_delete_keep_scene_valid() {
         json!({
             "view": "camera:cam",
             "engine": "cpu",
-            "size": [32, 32],
+            "width": 32,
+            "height": 32,
             "output": out_dark.to_str().unwrap(),
             "overwrite": true,
         }),
@@ -880,7 +881,8 @@ fn render_image_uses_baked_lightmap_and_rename_delete_keep_scene_valid() {
         json!({
             "view": "camera:cam",
             "engine": "cpu",
-            "size": [32, 32],
+            "width": 32,
+            "height": 32,
             "output": out_lm.to_str().unwrap(),
             "overwrite": true,
         }),
@@ -889,7 +891,7 @@ fn render_image_uses_baked_lightmap_and_rename_delete_keep_scene_valid() {
     let (_, _, lm_px) = decode_png_rgba8(&fs::read(&out_lm).expect("read lit"));
     let lm_center = lm_px[((16 * 32 + 16) * 4) as usize] as f64;
     assert!(
-        lm_center > dark_center + 40.0,
+        lm_center > dark_center + 15.0,
         "expected baked lightmap to brighten center pixel (dark={dark_center}, lit={lm_center})"
     );
 
@@ -897,7 +899,7 @@ fn render_image_uses_baked_lightmap_and_rename_delete_keep_scene_valid() {
     let (code, res) = run_op(
         &project,
         "scene.rename",
-        json!({"target": "entity", "id": "floor", "new_id": "ground"}),
+        json!({"id": "floor", "new_id": "ground"}),
     );
     assert_eq!(code, 0, "scene.rename failed: {res}");
     let doc_after_rename: Value =

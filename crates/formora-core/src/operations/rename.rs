@@ -110,6 +110,7 @@ fn apply_id_renames(
                     states.insert(new_id, state);
                 }
             }
+            move_keys(&mut scene.lightmaps, renames);
             anim::rename_entity_targets(scene, renames);
             crate::constraints::rename_entity_targets(scene, renames);
         }

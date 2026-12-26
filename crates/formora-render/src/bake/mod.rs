@@ -121,14 +121,37 @@ pub fn resolve_entity_mesh(
     Ok((mesh_id, world))
 }
 
-/// Extract triangles, smooth normals, unique vertex topology, and optional corner UVs from a mesh.
-pub fn extract_bake_mesh(
+/// Extract triangles, smooth normals, unique vertex topology, and optional corner UVs from a mesh
+/// using a precomputed world transform matrix.
+pub(crate) fn extract_bake_mesh_with_world(
     scene: &Scene,
     entity_id: &str,
+    world: DMat4,
     uv_layer: Option<&str>,
     field_path: &str,
 ) -> Result<BakeMeshData> {
-    let (mesh_id, world) = resolve_entity_mesh(scene, entity_id, field_path)?;
+    let entity = scene.entities.get(entity_id).ok_or_else(|| {
+        Error::new(
+            Code::BakeTargetNotFound,
+            field_path,
+            format!("entity \"{entity_id}\" does not exist"),
+        )
+        .hint("check the entity ID with scene.query")
+    })?;
+    let mesh_id = match &entity.content {
+        EntityKind::Mesh {
+            geometry: Geometry::Asset { id },
+            ..
+        } => id.clone(),
+        _ => {
+            return Err(Error::new(
+                Code::BakeTargetNotFound,
+                field_path,
+                format!("entity \"{entity_id}\" is not a mesh asset entity"),
+            )
+            .hint("bake operations require a mesh asset entity with topology UVs"));
+        }
+    };
     let handle = scene.mesh_assets.get(&mesh_id).ok_or_else(|| {
         Error::new(
             Code::BakeTargetNotFound,
@@ -153,6 +176,17 @@ pub fn extract_bake_mesh(
         let asset = handle.get()?;
         extract_from_asset(asset, world, normal_matrix, field_path)
     }
+}
+
+/// Extract triangles, smooth normals, unique vertex topology, and optional corner UVs from a mesh.
+pub fn extract_bake_mesh(
+    scene: &Scene,
+    entity_id: &str,
+    uv_layer: Option<&str>,
+    field_path: &str,
+) -> Result<BakeMeshData> {
+    let (_mesh_id, world) = resolve_entity_mesh(scene, entity_id, field_path)?;
+    extract_bake_mesh_with_world(scene, entity_id, world, uv_layer, field_path)
 }
 
 fn extract_from_topology(

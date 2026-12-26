@@ -46,6 +46,7 @@ pub(crate) struct SceneDelta {
     pub shape_keys: BTreeSet<String>,
     pub images: BTreeSet<String>,
     pub textures: BTreeSet<String>,
+    pub lightmaps: BTreeSet<String>,
     pub rigs: BTreeSet<String>,
     pub skin_bindings: BTreeSet<String>,
     pub characters: BTreeSet<String>,
@@ -135,6 +136,7 @@ pub(crate) struct SceneUndo {
     pub shape_keys: BTreeMap<String, Option<MeshShapeKeys>>,
     pub images: BTreeMap<String, Option<ImageAsset>>,
     pub textures: BTreeMap<String, Option<crate::texture::TextureAsset>>,
+    pub lightmaps: BTreeMap<String, Option<crate::scene::LightmapBinding>>,
     pub rigs: BTreeMap<String, Option<RigData>>,
     pub skin_bindings: BTreeMap<String, Option<SkinBinding>>,
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
@@ -164,6 +166,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_shape_keys: Option<bool>,
     pub was_empty_images: Option<bool>,
     pub was_empty_textures: Option<bool>,
+    pub was_empty_lightmaps: Option<bool>,
     pub was_empty_rigs: Option<bool>,
     pub was_empty_skin_bindings: Option<bool>,
     pub was_empty_characters: Option<bool>,
@@ -264,6 +267,15 @@ impl SceneUndo {
         record_map_key!(self, scene, skin_bindings, was_empty_skin_bindings, mesh_id);
         self.delta.skin_bindings.insert(mesh_id.to_owned());
         self.step_delta.skin_bindings.insert(mesh_id.to_owned());
+    }
+
+    pub fn record_lightmap(&mut self, scene: &Scene, entity_id: &str) {
+        if self.was_empty_lightmaps.is_none() {
+            self.was_empty_lightmaps = Some(scene.lightmaps.is_empty());
+        }
+        self.lightmaps
+            .entry(entity_id.to_owned())
+            .or_insert_with(|| scene.lightmaps.get(entity_id).cloned());
     }
 
     pub fn record_character(&mut self, scene: &Scene, entity_id: &str) {
@@ -399,6 +411,7 @@ impl SceneUndo {
         restore_map(&mut scene.shape_keys, &self.shape_keys);
         restore_map(&mut scene.images, &self.images);
         restore_map(&mut scene.textures, &self.textures);
+        restore_map(&mut scene.lightmaps, &self.lightmaps);
         restore_map(&mut scene.rigs, &self.rigs);
         restore_map(&mut scene.skin_bindings, &self.skin_bindings);
         restore_map(&mut scene.characters, &self.characters);
@@ -557,6 +570,22 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     for id in &delta.textures {
         if let Some(tex) = scene.textures.get(id) {
             crate::texture::check_texture_dimensions(tex.width, tex.height, 16, id)?;
+        }
+    }
+    for id in &delta.lightmaps {
+        if let Some(binding) = scene.lightmaps.get(id) {
+            if !scene.entities.contains_key(id) {
+                return fail(format!("lightmap binding references missing entity: {id}"));
+            }
+            if !scene.textures.contains_key(&binding.texture) {
+                return fail(format!(
+                    "lightmap binding for {id} references missing texture: {}",
+                    binding.texture
+                ));
+            }
+            if binding.uv_layer.is_empty() {
+                return fail(format!("lightmap binding for {id} has an empty uv_layer"));
+            }
         }
     }
     // Parent hierarchy check only when any parent link changed or entity was removed.
@@ -1101,6 +1130,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         textures,
         true,
         undo.was_empty_textures,
+        to_sorted_value
+    );
+    diff_map!(
+        "lightmaps",
+        lightmaps,
+        true,
+        undo.was_empty_lightmaps,
         to_sorted_value
     );
     diff_map!("materials", materials, false, None::<bool>, to_sorted_value);

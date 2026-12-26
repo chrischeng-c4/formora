@@ -56,7 +56,9 @@ fn triangle_overlap_area(a: [[f64; 2]; 3], b: [[f64; 2]; 3]) -> f64 {
         let cp1 = clip[i];
         let cp2 = clip[(i + 1) % clip.len()];
         let input = std::mem::take(&mut output);
-        let mut s = *input.last().unwrap();
+        let Some(mut s) = input.last().copied() else {
+            return 0.0;
+        };
         for e in input {
             let e_in = edge_fn(cp1, cp2, e) >= -1e-15;
             let s_in = edge_fn(cp1, cp2, s) >= -1e-15;

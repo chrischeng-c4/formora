@@ -801,6 +801,24 @@ impl Scene {
         }
         // A missing parent has its own message above.
         references::check(self)?;
+        for (entity_id, binding) in &self.lightmaps {
+            if !self.entities.contains_key(entity_id) {
+                return fail(format!(
+                    "lightmap binding references missing entity: {entity_id}"
+                ));
+            }
+            if !self.textures.contains_key(&binding.texture) {
+                return fail(format!(
+                    "lightmap binding for {entity_id} references missing texture: {}",
+                    binding.texture
+                ));
+            }
+            if binding.uv_layer.is_empty() {
+                return fail(format!(
+                    "lightmap binding for {entity_id} has an empty uv_layer"
+                ));
+            }
+        }
         if let Some(id) = &self.active_camera {
             if !matches!(
                 self.entities.get(id).map(|e| &e.content),
@@ -1080,6 +1098,9 @@ impl Command {
                     if scene.characters.contains_key(id) {
                         u.record_character(scene, id);
                     }
+                    if scene.lightmaps.contains_key(id) {
+                        u.record_lightmap(scene, id);
+                    }
                     if scene.game.components.contains_key(id) {
                         u.record_game(scene);
                     }
@@ -1278,6 +1299,7 @@ pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
     scene.physics_bodies.remove(id);
     scene.physics_colliders.remove(id);
     scene.characters.remove(id);
+    scene.lightmaps.remove(id);
     scene.game.components.remove(id);
     forget_placement(&mut scene.object_context, id);
     true

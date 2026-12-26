@@ -59,6 +59,7 @@ pub struct EvaluatedScene {
     pub environment: Option<crate::lighting::EnvironmentDef>,
     pub environment_image: Option<crate::image::ImageAsset>,
     pub lightmaps: BTreeMap<String, crate::scene::LightmapBinding>,
+    pub textures: BTreeMap<String, crate::texture::TextureAsset>,
     pub active_camera: Option<String>,
     pub annotations: Vec<Annotation>,
     pub volumes: BTreeMap<String, Volume>,
@@ -290,6 +291,16 @@ fn expand(scene: &Scene) -> Result<EvaluatedScene> {
         active_camera: scene.active_camera.clone(),
         annotations: scene.annotations.clone(),
         lightmaps: scene.lightmaps.clone(),
+        textures: scene
+            .lightmaps
+            .values()
+            .filter_map(|b| {
+                scene
+                    .textures
+                    .get(&b.texture)
+                    .map(|t| (b.texture.clone(), t.clone()))
+            })
+            .collect(),
         volumes: BTreeMap::new(),
         particles: BTreeMap::new(),
         strokes: BTreeMap::new(),

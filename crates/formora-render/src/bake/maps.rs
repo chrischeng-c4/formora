@@ -81,11 +81,17 @@ fn validate_options(opts: &BakeMapOptions) -> Result<()> {
 /// for ray-traced ambient occlusion.
 fn build_scene_ao_bvh(scene: &Scene) -> (Vec<[DVec3; 3]>, Bvh) {
     let mut tris = Vec::new();
+    let Ok(worlds) = formora_core::transforms::world_matrices_validated(scene) else {
+        return (tris, Bvh::build(&[]));
+    };
     for (id, entity) in &scene.entities {
         if !matches!(entity.content, EntityKind::Mesh { .. }) {
             continue;
         }
-        if let Ok(mesh) = extract_bake_mesh(scene, id, None, "") {
+        let Some(&world) = worlds.get(id) else {
+            continue;
+        };
+        if let Ok(mesh) = crate::bake::extract_bake_mesh_with_world(scene, id, world, None, "") {
             tris.extend(mesh.positions);
         }
     }
@@ -284,7 +290,9 @@ pub fn bake_map(scene: &Scene, opts: &BakeMapOptions) -> Result<BakeMapResult> {
                     mask[idx] = true;
                 }
                 BakeMapType::Ao => {
-                    let (ref tris, ref bvh) = *ao_accel.as_ref().unwrap();
+                    let Some((ref tris, ref bvh)) = ao_accel else {
+                        continue;
+                    };
                     let (t_basis, b_basis) = orthonormal_basis(smooth_n);
                     let eps = ray_offset_eps(pos);
                     let origin = pos + geo_n * eps;

@@ -258,17 +258,21 @@ fn build_lightmap_scene(scene: &Scene) -> LightmapSceneData {
     let mut tris = Vec::new();
     let mut geo_normals = Vec::new();
     let mut albedos = Vec::new();
+    let worlds = formora_core::transforms::world_matrices_validated(scene).unwrap_or_default();
 
     for (id, entity) in &scene.entities {
         let material_id = match &entity.content {
             EntityKind::Mesh { material, .. } => material.as_deref(),
             _ => continue,
         };
+        let Some(&world) = worlds.get(id) else {
+            continue;
+        };
         let albedo = material_id
             .and_then(|m| scene.materials.get(m))
             .map(|m| [m.base_color[0], m.base_color[1], m.base_color[2]])
             .unwrap_or([0.5, 0.5, 0.5]);
-        if let Ok(mesh) = extract_bake_mesh(scene, id, None, "") {
+        if let Ok(mesh) = crate::bake::extract_bake_mesh_with_world(scene, id, world, None, "") {
             for (p, gn) in mesh.positions.into_iter().zip(mesh.geo_normals.into_iter()) {
                 tris.push(p);
                 geo_normals.push(gn);
@@ -423,17 +427,35 @@ pub fn bake_lightmaps(
                     geo_n,
                 );
 
-                // Deterministic direct irradiance.
-                let mut direct_rng = PathRng::new(opts.seed, x as u32, y as u32, 0);
-                let mut irradiance = eval_direct_irradiance(
-                    pos,
-                    geo_n,
-                    smooth_n,
-                    &scene_data.lights,
-                    &scene_data.tris,
-                    &scene_data.bvh,
-                    &mut direct_rng,
-                );
+                // Deterministic direct irradiance: average over `spp` when area lights are present
+                // so finite-area emitters converge with sample count.
+                let has_area_light = scene_data
+                    .lights
+                    .iter()
+                    .any(|l| matches!(l.kind, LightKind::Area { .. }));
+                let direct_samples = if has_area_light { opts.spp } else { 1 };
+                let mut direct_acc = [0.0_f64; 3];
+                for s_idx in 0..direct_samples {
+                    let mut direct_rng = PathRng::new(opts.seed, x as u32, y as u32, s_idx);
+                    let d = eval_direct_irradiance(
+                        pos,
+                        geo_n,
+                        smooth_n,
+                        &scene_data.lights,
+                        &scene_data.tris,
+                        &scene_data.bvh,
+                        &mut direct_rng,
+                    );
+                    direct_acc[0] += d[0];
+                    direct_acc[1] += d[1];
+                    direct_acc[2] += d[2];
+                }
+                let inv_direct = 1.0 / f64::from(direct_samples);
+                let mut irradiance = [
+                    direct_acc[0] * inv_direct,
+                    direct_acc[1] * inv_direct,
+                    direct_acc[2] * inv_direct,
+                ];
 
                 // Indirect GI irradiance via cosine-weighted hemisphere sampling.
                 if trace_indirect && !scene_data.tris.is_empty() {

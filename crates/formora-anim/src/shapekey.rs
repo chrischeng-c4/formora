@@ -1243,6 +1243,7 @@ mod tests {
             environment: None,
             environment_image: None,
             lightmaps: BTreeMap::new(),
+            textures: BTreeMap::new(),
             active_camera: None,
             annotations: Vec::new(),
             volumes: BTreeMap::new(),
