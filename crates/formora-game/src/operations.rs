@@ -10,6 +10,8 @@ use crate::script::{
 };
 use crate::spatial::validate_input_events;
 use crate::template::build_template;
+use crate::ttf::TtfFont;
+use crate::ui::{DecodedImage, UiLayoutResult, compute_layout, render_ui_png};
 use formora_core::error::{Code, Error, quoted};
 use formora_core::game::{
     CameraMode, CameraRigComponent, CharacterComponent, DEFAULT_CAMERA_CLIP_RADIUS,
@@ -23,11 +25,16 @@ use formora_core::game::{
     MAX_TRIGGER_EXTENT, MAX_VALUE, MeleeComponent, RandomComponent, ScriptAsset, StateMachine,
     StateMachineState, StateTransition, TriggerComponent, TriggerShape, VelocityComponent,
 };
+use formora_core::image::decode_rgba8_png;
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
+    Warning,
 };
 use formora_core::project::AssetId;
 use formora_core::scene::{EntityKind, Scene, check_new_id};
+use formora_core::ui::{
+    MAX_UI_DOCUMENTS, UiDocument, UiNode, check_ui_viewport, validate_ui_document,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -184,6 +191,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         registry.add(operation)?;
     }
     crate::ragdoll::register(registry)?;
+    register_ui(registry)?;
     Ok(())
 }
 
@@ -1238,7 +1246,9 @@ fn play_run(cx: &mut ExternalContext, input: PlayRunInput) -> Result<RunSummary>
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
     let use_sys = sys.has_active_components()
         || runtime.has_spatial()
-        || events.iter().any(|e| e.action == "emit_event");
+        || events
+            .iter()
+            .any(|e| e.action == "emit_event" || e.action == "ui.press");
     let checkpoints = if use_sys {
         sys.run_ticks(&mut runtime, input.ticks, &events)?
     } else {
@@ -1291,7 +1301,9 @@ fn play_state(cx: &mut QueryContext, input: PlayStateInput) -> Result<StateQuery
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
     let use_sys = sys.has_active_components()
         || runtime.has_spatial()
-        || events.iter().any(|e| e.action == "emit_event");
+        || events
+            .iter()
+            .any(|e| e.action == "emit_event" || e.action == "ui.press");
     if use_sys {
         let _ = sys.run_ticks(&mut runtime, input.at_tick, &events)?;
     } else {
@@ -1995,7 +2007,9 @@ fn play_query_sight(
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
     let use_sys = sys.has_active_components()
         || runtime.has_spatial()
-        || events.iter().any(|e| e.action == "emit_event");
+        || events
+            .iter()
+            .any(|e| e.action == "emit_event" || e.action == "ui.press");
     if input.at_tick > 0 {
         if use_sys {
             let _ = sys.run_ticks(&mut runtime, input.at_tick, &events)?;
@@ -2024,5 +2038,439 @@ fn play_query_sight(
         visible: !blocked,
         start,
         end,
+    })
+}
+
+// ---- ui.set / ui.layout / ui.render ----
+
+fn register_ui(registry: &mut Registry) -> std::result::Result<(), RegistrationError> {
+    let hud_doc = || {
+        json!({
+            "id": "hud",
+            "root": {
+                "id": "root_panel",
+                "kind": "panel",
+                "width": 200,
+                "height": 60
+            }
+        })
+    };
+    for operation in [
+        Operation::edit(
+            "ui.set",
+            "Create or replace a declarative UI document in game.ui_documents",
+            ui_set,
+        )
+        .example(hud_doc()),
+        Operation::query(
+            "ui.layout",
+            "Evaluate UI node rectangles, visibility, and bound text at a resolution and tick",
+            ui_layout,
+        )
+        .example_after(
+            [("ui.set", hud_doc())],
+            json!({"id": "hud", "width": 1280, "height": 720}),
+        ),
+        Operation::external(
+            "ui.render",
+            "Render a UI document offscreen on the CPU to an 8-bit RGBA PNG file",
+            ui_render,
+        )
+        .example_after(
+            [("ui.set", hud_doc())],
+            json!({"id": "hud", "width": 320, "height": 180, "output": "hud.png"}),
+        ),
+    ] {
+        registry.add(operation)?;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct UiSetInput {
+    /// UI document ID (`1..=128` of `[A-Za-z0-9_-]`).
+    id: String,
+    /// Root node of the UI tree (depth 1). Pass `null` or `remove: true` to remove the document.
+    root: Option<UiNode>,
+    /// When true, removes the UI document.
+    #[serde(default)]
+    remove: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct UiSetOutput {
+    /// UI document ID.
+    id: String,
+    /// Total node count in the stored document (0 when removed).
+    node_count: usize,
+    /// True if the document was removed.
+    removed: bool,
+}
+
+fn ui_set(cx: &mut EditContext, input: UiSetInput) -> Result<UiSetOutput> {
+    check_new_id("/id", &input.id)?;
+    if input.remove || input.root.is_none() {
+        cx.scene_mut().game.ui_documents.remove(&input.id);
+        return Ok(UiSetOutput {
+            id: input.id,
+            node_count: 0,
+            removed: true,
+        });
+    }
+    let root = input.root.expect("checked above");
+    let doc = UiDocument { root };
+    let existing = cx.scene().game.ui_documents.contains_key(&input.id);
+    if !existing && cx.scene().game.ui_documents.len() >= MAX_UI_DOCUMENTS {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "/id",
+            format!("at most {MAX_UI_DOCUMENTS} UI documents allowed"),
+        ));
+    }
+    let node_count = validate_ui_document(
+        &doc,
+        &cx.scene().game.rules.variables,
+        &cx.scene().images,
+        "",
+    )?;
+    cx.scene_mut()
+        .game
+        .ui_documents
+        .insert(input.id.clone(), doc);
+    Ok(UiSetOutput {
+        id: input.id,
+        node_count,
+        removed: false,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct UiLayoutInput {
+    /// UI document ID to evaluate.
+    id: String,
+    /// Viewport width in pixels (`1..=8192`).
+    width: u32,
+    /// Viewport height in pixels (`1..=8192`).
+    height: u32,
+    /// Simulation tick at which variables are evaluated (`0..=1,000,000`). Defaults to 0.
+    #[serde(default)]
+    at_tick: u64,
+    /// Fixed tick rate in Hz (`1..=240`). Defaults to 60.
+    #[serde(default = "default_tick_rate")]
+    tick_rate: u32,
+    /// Explicit PRNG seed. Defaults to 0.
+    #[serde(default)]
+    seed: u64,
+    /// Optional path to a JSON input log file.
+    input_log: Option<String>,
+    /// Optional path to a local `.ttf` font file for glyph metrics and coverage.
+    font: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct UiRenderInput {
+    /// UI document ID to render.
+    id: String,
+    /// Output image width in pixels (`1..=8192`).
+    width: u32,
+    /// Output image height in pixels (`1..=8192`).
+    height: u32,
+    /// Output PNG file path (must be outside the project folder).
+    output: String,
+    /// Allow overwriting an existing output PNG. Defaults to false.
+    #[serde(default)]
+    overwrite: bool,
+    /// Simulation tick at which variables are evaluated (`0..=1,000,000`). Defaults to 0.
+    #[serde(default)]
+    at_tick: u64,
+    /// Fixed tick rate in Hz (`1..=240`). Defaults to 60.
+    #[serde(default = "default_tick_rate")]
+    tick_rate: u32,
+    /// Explicit PRNG seed. Defaults to 0.
+    #[serde(default)]
+    seed: u64,
+    /// Optional path to a JSON input log file.
+    input_log: Option<String>,
+    /// Optional path to a local `.ttf` font file for text rendering.
+    font: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct UiRenderOutput {
+    /// UI document ID.
+    id: String,
+    /// Rendered image width in pixels.
+    width: u32,
+    /// Rendered image height in pixels.
+    height: u32,
+    /// Simulation tick represented by the render.
+    at_tick: u64,
+    /// Output PNG path written.
+    output: String,
+    /// Byte length of the encoded PNG file.
+    bytes: usize,
+    /// Number of nodes in the rendered document.
+    node_count: usize,
+}
+
+fn load_optional_ttf(font_path: Option<&str>) -> Result<Option<TtfFont>> {
+    let Some(path_str) = font_path else {
+        return Ok(None);
+    };
+    let path = Path::new(path_str);
+    let file = std::fs::File::open(path).map_err(|e| {
+        Error::new(
+            Code::InputInvalid,
+            "/font",
+            format!("cannot open font file {}: {e}", quoted(path_str)),
+        )
+    })?;
+    let mut bytes = Vec::new();
+    file.take((crate::ttf::MAX_TTF_BYTES as u64) + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| {
+            Error::new(
+                Code::InputInvalid,
+                "/font",
+                format!("cannot read font file {}: {e}", quoted(path_str)),
+            )
+        })?;
+    Ok(Some(TtfFont::parse(bytes)?))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_ui_variables(
+    scene: &Scene,
+    tick_rate: u32,
+    seed: u64,
+    at_tick: u64,
+    input_log: Option<&str>,
+    load_asset: impl Fn(&AssetId) -> Result<std::sync::Arc<[u8]>>,
+) -> Result<BTreeMap<String, GameValue>> {
+    let mut runtime = Runtime::from_scene(scene, tick_rate, seed, at_tick)?;
+    let events = match input_log {
+        Some(path) => load_input_log(Path::new(path))?,
+        None => Vec::new(),
+    };
+    validate_input_events(runtime.input_map(), &events, "/input_log")?;
+    let script_assets = load_script_assets(scene, load_asset)?;
+    let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
+    let use_sys = sys.has_active_components()
+        || runtime.has_spatial()
+        || events
+            .iter()
+            .any(|e| e.action == "emit_event" || e.action == "ui.press");
+    if use_sys {
+        let _ = sys.run_ticks(&mut runtime, at_tick, &events)?;
+    } else {
+        let _ = runtime.run(at_tick, &events)?;
+    }
+    let state = runtime.query_state(None, 0, 0);
+    Ok(state.variables)
+}
+
+fn missing_glyph_warning(doc_id: &str, missing: &[char]) -> Option<Warning> {
+    if missing.is_empty() {
+        return None;
+    }
+    let chars: Vec<String> = missing.iter().map(|c| c.to_string()).collect();
+    Some(Warning {
+        code: Code::UiMissingGlyph,
+        path: format!("/{doc_id}"),
+        message: format!("missing glyphs in active UI font: {}", chars.join(", ")),
+    })
+}
+
+fn ui_layout(cx: &mut QueryContext, input: UiLayoutInput) -> Result<UiLayoutResult> {
+    check_ui_viewport(input.width, input.height)?;
+    let scene = cx.scene()?;
+    let doc = scene.game.ui_documents.get(&input.id).ok_or_else(|| {
+        Error::new(
+            Code::UiUnknownNode,
+            "/id",
+            format!("UI document {} does not exist", quoted(&input.id)),
+        )
+        .hint("create it with ui.set first")
+    })?;
+    let ttf = load_optional_ttf(input.font.as_deref())?;
+    let variables = evaluate_ui_variables(
+        scene,
+        input.tick_rate,
+        input.seed,
+        input.at_tick,
+        input.input_log.as_deref(),
+        |id| cx.asset(id),
+    )?;
+    let result = compute_layout(
+        &input.id,
+        doc,
+        input.width,
+        input.height,
+        input.at_tick,
+        &variables,
+        ttf.as_ref(),
+    )?;
+    if let Some(warning) = missing_glyph_warning(&input.id, &result.missing_glyphs) {
+        cx.warn(warning);
+    }
+    Ok(result)
+}
+
+fn collect_image_ids(node: &UiNode, out: &mut BTreeSet<String>) {
+    if let Some(id) = &node.image {
+        out.insert(id.clone());
+    }
+    for child in &node.children {
+        collect_image_ids(child, out);
+    }
+}
+
+fn write_bytes_atomic(path: &Path, bytes: &[u8], overwrite: bool, field: &str) -> Result<()> {
+    if path.as_os_str().is_empty() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            field,
+            "output path must not be empty",
+        ));
+    }
+    if path.exists() && !overwrite {
+        return Err(Error::new(
+            Code::InputInvalid,
+            field,
+            format!("output file already exists: {}", path.display()),
+        )
+        .hint("pass overwrite: true or choose a new path"));
+    }
+    if path.is_dir() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            field,
+            format!("output path is a directory: {}", path.display()),
+        ));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if !parent.exists() {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            Error::new(
+                Code::InputInvalid,
+                field,
+                format!("cannot create directory {}: {e}", parent.display()),
+            )
+        })?;
+    }
+    let name = path
+        .file_name()
+        .ok_or_else(|| Error::new(Code::InputInvalid, field, "output path needs a filename"))?
+        .to_string_lossy();
+    let tmp = parent.join(format!(".{name}.formora-{}.tmp", std::process::id()));
+    let res = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&tmp)?;
+        std::io::Write::write_all(&mut file, bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, path)
+    })();
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(Error::new(
+            Code::InputInvalid,
+            field,
+            format!("failed writing {}: {e}", path.display()),
+        ));
+    }
+    Ok(())
+}
+
+fn ui_render(cx: &mut ExternalContext, input: UiRenderInput) -> Result<UiRenderOutput> {
+    check_ui_viewport(input.width, input.height)?;
+    let out_path = Path::new(&input.output);
+    if cx.is_in_project(out_path) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/output",
+            "UI render output path must be outside the project folder",
+        )
+        .hint("choose a path outside --project"));
+    }
+    if out_path.exists() && !input.overwrite {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/output",
+            format!("output file already exists: {}", out_path.display()),
+        )
+        .hint("pass overwrite: true or choose a new path"));
+    }
+    let scene = cx.scene()?;
+    let doc = scene.game.ui_documents.get(&input.id).ok_or_else(|| {
+        Error::new(
+            Code::UiUnknownNode,
+            "/id",
+            format!("UI document {} does not exist", quoted(&input.id)),
+        )
+        .hint("create it with ui.set first")
+    })?;
+    let ttf = load_optional_ttf(input.font.as_deref())?;
+    let mut img_ids = BTreeSet::new();
+    collect_image_ids(&doc.root, &mut img_ids);
+    let mut decoded_images = BTreeMap::new();
+    for img_id in img_ids {
+        let Some(meta) = scene.images.get(&img_id) else {
+            return Err(Error::new(
+                Code::PaintImageNotFound,
+                "",
+                format!("UI image asset {} does not exist", quoted(&img_id)),
+            ));
+        };
+        let bytes = cx.asset(&meta.asset.id())?;
+        let (w, h, pixels) = decode_rgba8_png(&bytes, &format!("/images/{img_id}"))?;
+        decoded_images.insert(
+            img_id,
+            DecodedImage {
+                width: w,
+                height: h,
+                pixels,
+            },
+        );
+    }
+    let variables = evaluate_ui_variables(
+        scene,
+        input.tick_rate,
+        input.seed,
+        input.at_tick,
+        input.input_log.as_deref(),
+        |id| cx.asset(id),
+    )?;
+    let (layout, png_bytes) = render_ui_png(
+        &input.id,
+        doc,
+        input.width,
+        input.height,
+        input.at_tick,
+        &variables,
+        &decoded_images,
+        ttf.as_ref(),
+    )?;
+    write_bytes_atomic(out_path, &png_bytes, input.overwrite, "/output")?;
+    if let Some(warning) = missing_glyph_warning(&input.id, &layout.missing_glyphs) {
+        cx.warn(warning);
+    }
+    Ok(UiRenderOutput {
+        id: input.id,
+        width: input.width,
+        height: input.height,
+        at_tick: input.at_tick,
+        output: input.output,
+        bytes: png_bytes.len(),
+        node_count: layout.nodes.len(),
     })
 }

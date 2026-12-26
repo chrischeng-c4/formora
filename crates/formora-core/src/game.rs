@@ -703,6 +703,12 @@ pub struct GameData {
     pub scripts: BTreeMap<String, ScriptAsset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_map: Option<InputMap>,
+    #[serde(
+        default,
+        deserialize_with = "crate::scene::unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub ui_documents: BTreeMap<String, crate::ui::UiDocument>,
 }
 
 impl GameData {
@@ -712,6 +718,7 @@ impl GameData {
             && self.state_machines.is_empty()
             && self.scripts.is_empty()
             && self.input_map.is_none()
+            && self.ui_documents.is_empty()
     }
 }
 
@@ -1088,6 +1095,23 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
                     return fail(format!("invalid input codes for binding: {name}"));
                 }
             }
+        }
+    }
+    if game.ui_documents.len() > crate::ui::MAX_UI_DOCUMENTS {
+        return fail(format!(
+            "too many UI documents: {}, limit is {}",
+            game.ui_documents.len(),
+            crate::ui::MAX_UI_DOCUMENTS
+        ));
+    }
+    for (id, doc) in &game.ui_documents {
+        if !valid_id(id) {
+            return fail(format!("invalid UI document ID: {id}"));
+        }
+        if let Err(err) =
+            crate::ui::validate_ui_document(doc, &game.rules.variables, &scene.images, "")
+        {
+            return fail(format!("UI document {id}: {}", err.message));
         }
     }
     Ok(())

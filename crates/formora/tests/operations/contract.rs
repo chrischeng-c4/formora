@@ -989,7 +989,7 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 12] = [
+const WARNINGS: [&str; 13] = [
     "anim.ik_unreachable",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
@@ -1000,6 +1000,7 @@ const WARNINGS: [&str; 12] = [
     "mesh.snap_out_of_range",
     "ragdoll.short_bone_merged",
     "rig.weights_fallback",
+    "ui.missing_glyph",
     "usd.corner_colors_not_shaded",
     "usd.ignored",
 ];
@@ -2122,6 +2123,79 @@ fn game_failures(table: &mut Table) {
         &blk_ws,
         "play.run",
         &json!({"ticks": 1}),
+    );
+
+    // #180 error codes: ui.unknown_node, ui.duplicate_id, ui.unknown_variable,
+    // ui.not_interactable, ui.too_deep, ui.invalid_size.
+    let ui_ws = Workspace::room();
+    table.run(
+        "ui.unknown_node",
+        &ui_ws,
+        "ui.set",
+        &json!({"id": "bad_kind", "root": {"id": "r", "kind": "slider"}}),
+    );
+    table.run(
+        "ui.duplicate_id",
+        &ui_ws,
+        "ui.set",
+        &json!({
+            "id": "dup",
+            "root": {
+                "id": "same",
+                "kind": "panel",
+                "children": [{"id": "same", "kind": "text", "text": "x"}]
+            }
+        }),
+    );
+    table.run(
+        "ui.unknown_variable",
+        &ui_ws,
+        "ui.set",
+        &json!({"id": "bad_var", "root": {"id": "r", "kind": "text", "text": "{missing}"}}),
+    );
+    let mut deep = json!({"id": "d33", "kind": "panel"});
+    for i in (1..33).rev() {
+        deep = json!({"id": format!("d{i}"), "kind": "panel", "children": [deep]});
+    }
+    table.run(
+        "ui.too_deep",
+        &ui_ws,
+        "ui.set",
+        &json!({"id": "deep", "root": deep}),
+    );
+    ui_ws.call(
+        "ui.set",
+        &json!({
+            "id": "menu",
+            "root": {
+                "id": "btn",
+                "kind": "button",
+                "enabled": false,
+                "on_press": "menu.go"
+            }
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "ui.invalid_size",
+        &ui_ws,
+        "ui.layout",
+        &json!({"id": "menu", "width": 0, "height": 720}),
+    );
+    ui_ws.write(
+        "press_disabled.json",
+        serde_json::to_vec(&json!({
+            "schema_version": 1,
+            "events": [{"tick": 0, "action": "ui.press", "value": {"ui": "menu", "node": "btn"}}]
+        }))
+        .unwrap(),
+    );
+    table.run(
+        "ui.not_interactable",
+        &ui_ws,
+        "play.run",
+        &json!({"ticks": 1, "input_log": ui_ws.path("press_disabled.json")}),
     );
 }
 

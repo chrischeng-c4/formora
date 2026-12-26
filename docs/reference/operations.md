@@ -159,6 +159,9 @@
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
+| [`ui.layout`](#uilayout) | query | Evaluate UI node rectangles, visibility, and bound text at a resolution and tick |
+| [`ui.render`](#uirender) | external | Render a UI document offscreen on the CPU to an 8-bit RGBA PNG file |
+| [`ui.set`](#uiset) | edit | Create or replace a declarative UI document in game.ui_documents |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
 | [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
@@ -4185,6 +4188,94 @@ formora ops run scene.create --project room.formora --input '{"id":"crate","kind
 formora ops run state_machine.set --project room.formora --input '{"entity":"crate","id":"door_sm","initial":"closed","states":[{"name":"closed"},{"name":"open"}],"transitions":[{"event":"door.open","from":"closed","to":"open"}]}'
 ```
 
+### ui.layout
+
+Evaluate UI node rectangles, visibility, and bound text at a resolution and tick.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | `0` | Simulation tick at which variables are evaluated (`0..=1,000,000`). Defaults to 0. |
+| `font` | string | - | Optional path to a local `.ttf` font file for glyph metrics and coverage. |
+| `height` | integer | required | Viewport height in pixels (`1..=8192`). |
+| `id` | string | required | UI document ID to evaluate. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (`1..=240`). Defaults to 60. |
+| `width` | integer | required | Viewport width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `at_tick` | integer | Simulation tick at which variables were evaluated. |
+| `height` | integer | Viewport height in pixels. |
+| `id` | string | UI document ID. |
+| `missing_glyphs` | list of strings | Unique characters absent from the active font (triggers `ui.missing_glyph` warning). |
+| `nodes` | list of objects | All nodes in deterministic pre-order. |
+| `scale` | number | Height-proportional scale factor (`height / 1080.0`). |
+| `width` | integer | Viewport width in pixels. |
+
+```sh
+formora ops run ui.set --project room.formora --input '{"id":"hud","root":{"height":60,"id":"root_panel","kind":"panel","width":200}}'
+formora ops run ui.layout --project room.formora --input '{"height":720,"id":"hud","width":1280}'
+```
+
+### ui.render
+
+Render a UI document offscreen on the CPU to an 8-bit RGBA PNG file.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | `0` | Simulation tick at which variables are evaluated (`0..=1,000,000`). Defaults to 0. |
+| `font` | string | - | Optional path to a local `.ttf` font file for text rendering. |
+| `height` | integer | required | Output image height in pixels (`1..=8192`). |
+| `id` | string | required | UI document ID to render. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `output` | string | required | Output PNG file path (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Allow overwriting an existing output PNG. Defaults to false. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (`1..=240`). Defaults to 60. |
+| `width` | integer | required | Output image width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `at_tick` | integer | Simulation tick represented by the render. |
+| `bytes` | integer | Byte length of the encoded PNG file. |
+| `height` | integer | Rendered image height in pixels. |
+| `id` | string | UI document ID. |
+| `node_count` | integer | Number of nodes in the rendered document. |
+| `output` | string | Output PNG path written. |
+| `width` | integer | Rendered image width in pixels. |
+
+```sh
+formora ops run ui.set --project room.formora --input '{"id":"hud","root":{"height":60,"id":"root_panel","kind":"panel","width":200}}'
+formora ops run ui.render --project room.formora --input '{"height":180,"id":"hud","output":"hud.png","width":320}'
+```
+
+### ui.set
+
+Create or replace a declarative UI document in game.ui_documents.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | UI document ID (`1..=128` of `[A-Za-z0-9_-]`). |
+| `remove` | boolean | `false` | When true, removes the UI document. |
+| `root` | object | - | Root node of the UI tree (depth 1). Pass `null` or `remove: true` to remove the document. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | UI document ID. |
+| `node_count` | integer | Total node count in the stored document (0 when removed). |
+| `removed` | boolean | True if the document was removed. |
+
+```sh
+formora ops run ui.set --project room.formora --input '{"id":"hud","root":{"height":60,"id":"root_panel","kind":"panel","width":200}}'
+```
+
 ### usd.export
 
 Write the scene or some entities as a USD ASCII file (.usda).
@@ -4625,6 +4716,13 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
 | `transform.singular` | The transform matrix is singular and cannot be inverted. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |
+| `ui.duplicate_id` | Two nodes in a UI document share the same ID. |
+| `ui.invalid_size` | The UI viewport width or height is outside 1 to 8192 pixels. |
+| `ui.missing_glyph` | One or more characters are absent from the active UI font. |
+| `ui.not_interactable` | The button node is hidden, disabled, or not a button and cannot be pressed. |
+| `ui.too_deep` | The UI node tree exceeds the maximum nesting depth of 32. |
+| `ui.unknown_node` | A UI node has an unknown kind or references a missing UI document or node. |
+| `ui.unknown_variable` | A UI binding references a game variable that does not exist. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |
 | `usd.invalid_request` | The list of entities is empty. |

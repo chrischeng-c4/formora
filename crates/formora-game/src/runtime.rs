@@ -824,7 +824,10 @@ pub fn verify_replay_with_assets(
     let mut sys = crate::events::EventFsmScriptSystem::from_scene(scene, script_assets)?;
     let use_sys = sys.has_active_components()
         || runtime.has_spatial()
-        || replay.inputs.iter().any(|ev| ev.action == "emit_event");
+        || replay
+            .inputs
+            .iter()
+            .any(|ev| ev.action == "emit_event" || ev.action == "ui.press");
     if use_sys {
         runtime.set_extra_snapshots(sys.system_snapshots());
     }

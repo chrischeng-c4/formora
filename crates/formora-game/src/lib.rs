@@ -12,6 +12,9 @@ pub mod script;
 pub mod spatial;
 pub mod strike;
 pub mod template;
+pub mod ttf;
+pub mod ui;
+pub mod ui_font;
 
 pub use events::{EventFsmScriptSystem, GameEvent};
 pub use occluders::Occluders;

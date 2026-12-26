@@ -28,3 +28,4 @@ pub mod schema;
 pub mod serve;
 pub mod shapekey;
 pub mod transforms;
+pub mod ui;

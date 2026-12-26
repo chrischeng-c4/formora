@@ -130,6 +130,7 @@ impl FsmInstance {
 pub struct EventFsmScriptSystem {
     fsms: BTreeMap<String, FsmInstance>,
     scripts: BTreeMap<String, ScriptInstance>,
+    ui_documents: BTreeMap<String, formora_core::ui::UiDocument>,
     events: Vec<GameEvent>,
     events_count: u64,
     events_digest: [u8; 32],
@@ -200,6 +201,7 @@ impl EventFsmScriptSystem {
         Ok(Self {
             fsms,
             scripts,
+            ui_documents: scene.game.ui_documents.clone(),
             events: Vec::new(),
             events_count: 0,
             events_digest: [0u8; 32],
@@ -448,6 +450,26 @@ impl EventFsmScriptSystem {
                     ));
                 }
                 pending.push_back((name.to_owned(), input.entity.clone(), payload));
+            } else if input.action == "ui.press" {
+                let (ui_id, node_id) = parse_ui_press_target(input)?;
+                if let Some((ev_name, btn_id, payload)) = crate::ui::resolve_ui_press(
+                    &self.ui_documents,
+                    ctx.variables,
+                    ui_id.as_deref(),
+                    &node_id,
+                )? {
+                    let payload_len = serde_json::to_vec(&payload).map_or(usize::MAX, |b| b.len());
+                    if payload_len > MAX_EVENT_PAYLOAD_BYTES {
+                        return Err(Error::new(
+                            Code::LimitExceeded,
+                            "/input_log",
+                            format!(
+                                "event {ev_name:?} payload ({payload_len} bytes) exceeds limit of {MAX_EVENT_PAYLOAD_BYTES} bytes"
+                            ),
+                        ));
+                    }
+                    pending.push_back((ev_name, Some(btn_id), payload));
+                }
             }
         }
 
@@ -615,6 +637,42 @@ impl RuntimeSystem for EventFsmScriptSystem {
             }
         }
         Ok(())
+    }
+}
+
+fn parse_ui_press_target(input: &InputEvent) -> Result<(Option<String>, String)> {
+    match &input.value {
+        Some(Value::Object(obj)) => {
+            let ui_id = match obj.get("ui") {
+                Some(Value::String(s)) => Some(s.clone()),
+                Some(Value::Null) | None => input.entity.clone(),
+                Some(_) => {
+                    return Err(Error::new(
+                        Code::InputInvalid,
+                        "/input_log",
+                        "ui.press field 'ui' must be a string",
+                    ));
+                }
+            };
+            let node_id = obj
+                .get("node")
+                .or_else(|| obj.get("id"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    Error::new(
+                        Code::InputInvalid,
+                        "/input_log",
+                        "ui.press requires string field 'node'",
+                    )
+                })?;
+            Ok((ui_id, node_id.to_owned()))
+        }
+        Some(Value::String(node_id)) => Ok((input.entity.clone(), node_id.clone())),
+        _ => Err(Error::new(
+            Code::InputInvalid,
+            "/input_log",
+            "ui.press action requires object value {\"ui\"?: ..., \"node\": ...} or node ID string",
+        )),
     }
 }
 
