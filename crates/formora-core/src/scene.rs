@@ -5,6 +5,7 @@ use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::json::pointer;
+use crate::material_graph::MaterialDef;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::motion::{RigData, SkinBinding};
 use crate::operation;
@@ -382,6 +383,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub constraints: BTreeMap<String, Constraint>,
+    /// Authored material node graphs and parameter instances keyed by material ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub material_graphs: BTreeMap<String, MaterialDef>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -467,6 +475,7 @@ impl Default for Scene {
             characters: BTreeMap::new(),
             ragdolls: BTreeMap::new(),
             constraints: BTreeMap::new(),
+            material_graphs: BTreeMap::new(),
         }
     }
 }
@@ -791,6 +800,7 @@ impl Scene {
         crate::image::validate(self)?;
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
+        crate::material_graph::validate_scene(self)?;
         crate::anim::validate(self)
     }
 

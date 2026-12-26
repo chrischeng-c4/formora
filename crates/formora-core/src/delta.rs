@@ -6,6 +6,7 @@ use crate::anim::{Action, Driver};
 use crate::constraints::Constraint;
 use crate::game::GameData;
 use crate::image::ImageAsset;
+use crate::material_graph::MaterialDef;
 use crate::mesh::MeshHandle;
 use crate::motion::{RigData, SkinBinding};
 use crate::physics::{
@@ -49,6 +50,7 @@ pub(crate) struct SceneDelta {
     pub characters: BTreeSet<String>,
     pub ragdolls: BTreeSet<String>,
     pub constraints: BTreeSet<String>,
+    pub material_graphs: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -134,6 +136,7 @@ pub(crate) struct SceneUndo {
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
     pub ragdolls: BTreeMap<String, Option<RagdollData>>,
     pub constraints: BTreeMap<String, Option<Constraint>>,
+    pub material_graphs: BTreeMap<String, Option<MaterialDef>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -159,6 +162,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_characters: Option<bool>,
     pub was_empty_ragdolls: Option<bool>,
     pub was_empty_constraints: Option<bool>,
+    pub was_empty_material_graphs: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -385,6 +389,7 @@ impl SceneUndo {
         restore_map(&mut scene.characters, &self.characters);
         restore_map(&mut scene.ragdolls, &self.ragdolls);
         restore_map(&mut scene.constraints, &self.constraints);
+        restore_map(&mut scene.material_graphs, &self.material_graphs);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -513,6 +518,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     if !delta.constraints.is_empty() || !delta.rigs.is_empty() || !delta.entities_removed.is_empty()
     {
         crate::constraints::validate(scene)?;
+    }
+    if !delta.material_graphs.is_empty() || !delta.materials_removed.is_empty() {
+        crate::material_graph::validate_scene(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1001,6 +1009,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         drivers,
         true,
         undo.was_empty_drivers,
+        to_sorted_value
+    );
+    diff_map!(
+        "material_graphs",
+        material_graphs,
+        true,
+        undo.was_empty_material_graphs,
         to_sorted_value
     );
     diff_map!("entities", entities, false, None::<bool>, to_sorted_value);

@@ -44,11 +44,16 @@
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
 | [`io.inspect`](#ioinspect) | query | Inspect a glTF, GLB, OBJ, STL or PLY file and report lossy features |
+| [`material.compile`](#materialcompile) | query | Compile a material graph or instance into deterministic WGSL and node stats |
+| [`material.create`](#materialcreate) | edit | Create a layered PBR material with a default constant node graph |
+| [`material.evaluate`](#materialevaluate) | query | Evaluate all layered PBR output channels of a material on the CPU at a UV point |
 | [`material.import`](#materialimport) | external | Check a material project and copy it to a new folder |
 | [`material.inspect`](#materialinspect) | query | Check a material project and the hashes of its files |
+| [`material.instance`](#materialinstance) | edit | Create a material instance that overrides declared parameters of a parent material |
 | [`material.sample`](#materialsample) | query | Read texture colors at UV points of a material project |
 | [`material.schema`](#materialschema) | query | Show the JSON Schemas of material projects and their receipts |
 | [`material.set`](#materialset) | edit | Create or replace a material with a color, roughness and metalness |
+| [`material.set_graph`](#materialset_graph) | edit | Validate and replace the JSON node graph of a material |
 | [`measure.angle`](#measureangle) | query | Measure the angle between three 3D points or two entity axes |
 | [`measure.bounds`](#measurebounds) | query | Compute the world-space axis-aligned bounding box of entities |
 | [`measure.distance`](#measuredistance) | query | Measure exact f64 distance between two entities or two 3D points |
@@ -1041,6 +1046,86 @@ Effect: query. Works without a project.
 formora ops run io.inspect --input '{"file":"triangle.glb"}'
 ```
 
+### material.compile
+
+Compile a material graph or instance into deterministic WGSL and node stats.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Material ID to compile. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `function_count` | integer |  |
+| `id` | string |  |
+| `instruction_count` | integer |  |
+| `model` | "layered" |  |
+| `node_count` | integer |  |
+| `parameter_count` | integer |  |
+| `resolved_from` | string |  |
+| `wgsl` | string |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.compile --project room.formora --input '{"id":"paint"}'
+```
+
+### material.create
+
+Create a layered PBR material with a default constant node graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | New material ID: 1 to 128 of A-Z a-z 0-9 _ - |
+| `model` | "layered" | `"layered"` | Shading model (`layered`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `model` | "layered" |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+```
+
+### material.evaluate
+
+Evaluate all layered PBR output channels of a material on the CPU at a UV point.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Material ID to evaluate. |
+| `normal` | list of 3 numbers | `[0.0,0.0,1.0]` | Surface normal vector (Z up). |
+| `position` | list of 3 numbers | `[0.0,0.0,0.0]` | World-space surface position in metres (Z up). |
+| `uv` | list of 2 numbers | `[0.0,0.0]` | Texture coordinates `[u, v]`. |
+| `vertex_color` | list of 4 numbers | `[1.0,1.0,1.0,1.0]` | Linear RGBA vertex color. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `base_color` | list of 3 numbers |  |
+| `coat` | number |  |
+| `coat_roughness` | number |  |
+| `emission` | list of 3 numbers |  |
+| `id` | string |  |
+| `ior` | number |  |
+| `metallic` | number |  |
+| `normal` | list of 3 numbers |  |
+| `opacity` | number |  |
+| `roughness` | number |  |
+| `sheen` | number |  |
+| `transmission` | number |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.evaluate --project room.formora --input '{"id":"paint","uv":[0.5,0.5]}'
+```
+
 ### material.import
 
 Check a material project and copy it to a new folder.
@@ -1112,6 +1197,30 @@ Effect: query. Works without a project.
 formora ops run material.inspect --input '{"expected_project_sha256":"21ed6a4ded954936347102b1b9d44c2c990aab7aaf0d21ebe1ea1ee911065f0e","file":"texture/project.json"}'
 ```
 
+### material.instance
+
+Create a material instance that overrides declared parameters of a parent material.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | New material instance ID: 1 to 128 of A-Z a-z 0-9 _ - |
+| `params` | object | `{}` | Parameter overrides keyed by parameter name declared in the parent graph. |
+| `parent` | string | required | Parent material ID (graph, instance, or legacy material). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `overridden` | list of strings |  |
+| `parent` | string |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.set_graph --project room.formora --input '{"id":"paint","nodes":{"tint":{"params":{"default":[0.2,0.4,0.8],"name":"tint"},"type":"param"}},"outputs":{"base_color":"tint"}}'
+formora ops run material.instance --project room.formora --input '{"id":"paint_red","params":{"tint":[0.8,0.05,0.05]},"parent":"paint"}'
+```
+
 ### material.sample
 
 Read texture colors at UV points of a material project.
@@ -1181,6 +1290,31 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run material.set --project room.formora --input '{"base_color":[0.5,0.15,0.1,1],"id":"brick","metallic":0,"roughness":0.9}'
+```
+
+### material.set_graph
+
+Validate and replace the JSON node graph of a material.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `functions` | object | `{}` | Reusable function subgraphs callable via `call` nodes (maximum call depth 8). |
+| `id` | string | required | Existing material ID whose graph will be replaced. |
+| `nodes` | object | `{}` | Node definitions keyed by node ID (maximum 256 nodes). |
+| `outputs` | object | `{}` | Output channel connections for layered PBR. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `function_count` | integer |  |
+| `id` | string |  |
+| `node_count` | integer |  |
+| `parameter_count` | integer |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.set_graph --project room.formora --input '{"id":"paint","nodes":{"base":{"params":{"value":[0.2,0.5,0.8]},"type":"constant"},"rough":{"params":{"value":0.4},"type":"constant"}},"outputs":{"base_color":"base","roughness":"rough"}}'
 ```
 
 ### measure.angle
@@ -3834,6 +3968,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `limit.exceeded` | The input is larger than a stated limit. |
 | `material.closure_mismatch` | The material project does not name exactly the files that it uses. |
 | `material.exists` | A material already has this ID. |
+| `material.graph_cycle` | A material node graph, function call graph, or instance chain contains a cycle. |
 | `material.hash_mismatch` | A file of the material project has another SHA-256. |
 | `material.image_missing` | An image of the material project cannot be read. |
 | `material.invalid_binding` | A binding of the material project is not valid. |
@@ -3845,11 +3980,16 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `material.invalid_sample` | A sample point does not exist or is out of range. |
 | `material.invalid_scene` | The scene of the material project is not valid. |
 | `material.io_error` | The file system refused a read or a write. |
+| `material.limit_exceeded` | A material node graph exceeded the node count or function call depth limit. |
+| `material.missing_input` | A material node or output is missing a required input or names a nonexistent node. |
 | `material.missing_uv` | A textured face has no UV layer of the bound name. |
 | `material.not_found` | No material has this ID. |
 | `material.output_exists` | The output folder already exists. |
 | `material.project_missing` | The material project file cannot be read. |
 | `material.scene_missing` | The scene of the material project cannot be read. |
+| `material.type_mismatch` | A material node input, output, or parameter override has an incompatible type. |
+| `material.unknown_node` | A material node specifies an unknown node type. |
+| `material.unknown_parameter` | A material instance overrides a parameter that is not declared by its parent. |
 | `material.unsupported_image` | The image format is not supported. |
 | `material.unsupported_producer` | The producer of the material project is not supported. |
 | `material.unsupported_profile` | The profile of the material project is not supported. |

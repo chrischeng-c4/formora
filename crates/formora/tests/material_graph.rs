@@ -301,9 +301,15 @@ fn graph_cycle_and_validation_errors_leave_revision_unchanged() {
             "unexpected error: {out}"
         );
         let path = out["error"]["path"].as_str().unwrap_or("");
-        assert!(!path.is_empty(), "error path must point to node/field: {out}");
+        assert!(
+            !path.is_empty(),
+            "error path must point to node/field: {out}"
+        );
         let rev_after = ws.scene("scene.formora")["revision"].as_u64().unwrap();
-        assert_eq!(rev_after, rev_before, "revision must stay unchanged on error");
+        assert_eq!(
+            rev_after, rev_before,
+            "revision must stay unchanged on error"
+        );
     };
 
     // Cycle: a -> b -> a
