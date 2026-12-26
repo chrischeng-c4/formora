@@ -815,7 +815,10 @@ fn review_closed_curve_tube_sweep_positive_volume() {
     assert_eq!(non_manifold_edges(&mesh), 0);
     assert_eq!(euler_characteristic(&mesh), 0);
     let vol = signed_volume(&mesh);
-    assert!(vol > 0.0, "expected positive outward volume for closed curve sweep, got {vol}");
+    assert!(
+        vol > 0.0,
+        "expected positive outward volume for closed curve sweep, got {vol}"
+    );
 }
 
 #[test]
