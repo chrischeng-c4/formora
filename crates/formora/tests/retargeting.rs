@@ -12,7 +12,8 @@ impl TempDir {
     fn new() -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("formora-retarget-{}-{id}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("formora-retarget-{}-{id}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("create temp dir");
         Self(path)
@@ -70,8 +71,9 @@ fn project_revision(project: &Path) -> u64 {
 }
 
 fn read_scene(project: &Path) -> formora_core::scene::Scene {
-    let bytes = std::fs::read(project.join("project.json")).expect("read project.json");
-    serde_json::from_slice(&bytes).expect("parse Scene")
+    formora_core::project::read(project, |s| Ok(s.clone()))
+        .expect("read project scene")
+        .1
 }
 
 fn world_matrices_at(
@@ -133,7 +135,13 @@ fn biped_hips_local_delta(world_delta: [f64; 3]) -> [f64; 3] {
     [world_delta[0], world_delta[2], -world_delta[1]]
 }
 
-fn set_bone_euler_keys(project: &Path, action: &str, rig: &str, bone: &str, samples: &[(f64, [f64; 3])]) {
+fn set_bone_euler_keys(
+    project: &Path,
+    action: &str,
+    rig: &str,
+    bone: &str,
+    samples: &[(f64, [f64; 3])],
+) {
     for axis in 0..3 {
         let keys: Vec<Value> = samples
             .iter()
@@ -148,7 +156,13 @@ fn set_bone_euler_keys(project: &Path, action: &str, rig: &str, bone: &str, samp
     }
 }
 
-fn set_bone_trans_keys(project: &Path, action: &str, rig: &str, bone: &str, samples: &[(f64, [f64; 3])]) {
+fn set_bone_trans_keys(
+    project: &Path,
+    action: &str,
+    rig: &str,
+    bone: &str,
+    samples: &[(f64, [f64; 3])],
+) {
     for axis in 0..3 {
         let keys: Vec<Value> = samples
             .iter()
@@ -453,11 +467,8 @@ fn a_pose_target_matches_t_pose_upper_arm_world_direction_within_0_1_deg() {
         for arm in ["upper_arm.L", "upper_arm.R"] {
             let src_dir = src_w[arm].transform_vector3(DVec3::Y).normalize();
             let dst_dir = dst_w[arm].transform_vector3(DVec3::Y).normalize();
-            let angle_deg = src_dir
-                .dot(dst_dir)
-                .clamp(-1.0, 1.0)
-                .acos()
-                * (180.0 / std::f64::consts::PI);
+            let angle_deg =
+                src_dir.dot(dst_dir).clamp(-1.0, 1.0).acos() * (180.0 / std::f64::consts::PI);
             assert!(
                 angle_deg < 0.1,
                 "{arm} at t={t}: world direction differs by {angle_deg:.6} deg >= 0.1 deg"
@@ -517,7 +528,10 @@ fn root_motion_extract_loops_4_2m_in_3s_and_roundtrips_within_1e5_m() {
         "--new-action",
         "walk_merged",
     ]);
-    assert_eq!(code, 0, "root-motion-remove merge_to_hips failed: {val} {stderr}");
+    assert_eq!(
+        code, 0,
+        "root-motion-remove merge_to_hips failed: {val} {stderr}"
+    );
 
     let scene = read_scene(&project);
     let bone_names: Vec<String> = scene.rigs["hero"].bones.keys().cloned().collect();
@@ -550,7 +564,10 @@ fn root_motion_extract_loops_4_2m_in_3s_and_roundtrips_within_1e5_m() {
         "--new-action",
         "walk_ip",
     ]);
-    assert_eq!(code, 0, "root-motion-remove in_place failed: {val} {stderr}");
+    assert_eq!(
+        code, 0,
+        "root-motion-remove in_place failed: {val} {stderr}"
+    );
     for t in [0.0, 0.5, 1.0] {
         let root_p = world_matrices_at(&project, "hero", "walk_ip", t)["root"]
             .w_axis
@@ -696,7 +713,11 @@ fn missing_left_leg_mapping_returns_chain_missing_without_revision_change() {
     );
     assert_eq!(code, 1, "expected exit 1: {val}");
     assert_eq!(val["error"]["code"], "retarget.chain_missing", "{val}");
-    assert_eq!(project_revision(&project), rev_before, "revision changed on error");
+    assert_eq!(
+        project_revision(&project),
+        rev_before,
+        "revision changed on error"
+    );
 }
 
 #[test]
@@ -897,4 +918,159 @@ fn degenerate_rest_pose_returns_rest_pose_invalid() {
     );
     assert_eq!(code, 1, "expected exit 1: {val}");
     assert_eq!(val["error"]["code"], "retarget.rest_pose_invalid", "{val}");
+}
+
+#[test]
+fn root_motion_extract_transfers_yaw_and_roundtrips_with_rotation() {
+    let dir = TempDir::new();
+    let project = init_project(dir.path());
+    let (code, val) = ops_run(
+        &project,
+        "rig.template",
+        &json!({"kind": "biped", "rig": "hero", "mesh": "body", "height": 1.8}),
+    );
+    assert_eq!(code, 0, "{val}");
+    let (code, val) = ops_run(
+        &project,
+        "anim.action_create",
+        &json!({"action": "turn", "fps": 30, "start": 0.0, "end": 1.0, "loop": false}),
+    );
+    assert_eq!(code, 0, "{val}");
+
+    // On biped_rig, hips local +Y points along world +Z, so local Y rotation is world yaw!
+    set_bone_euler_keys(
+        &project,
+        "turn",
+        "hero",
+        "hips",
+        &[(0.0, [0.0, 0.0, 0.0]), (1.0, [10.0, 45.0, 0.0])],
+    );
+    set_bone_trans_keys(
+        &project,
+        "turn",
+        "hero",
+        "hips",
+        &[
+            (0.0, biped_hips_local_delta([0.0, 0.0, 0.0])),
+            (1.0, biped_hips_local_delta([0.5, 1.0, 0.03])),
+        ],
+    );
+
+    let (code, val) = ops_run(
+        &project,
+        "anim.root_motion_extract",
+        &json!({"action": "turn", "rig": "hero", "axes": "xy,yaw", "new_action": "turn_rm"}),
+    );
+    assert_eq!(code, 0, "root_motion_extract yaw failed: {val}");
+
+    // Root should have rotated ~45 deg around world +Z at t=1.0.
+    let w_rm = world_matrices_at(&project, "hero", "turn_rm", 1.0);
+    let root_x = w_rm["root"].transform_vector3(DVec3::X).normalize();
+    let yaw_deg = root_x.y.atan2(root_x.x) * (180.0 / std::f64::consts::PI);
+    assert!(
+        (yaw_deg - 45.0).abs() < 1.0,
+        "expected root yaw near 45 deg, got {yaw_deg:.4} deg"
+    );
+
+    // Round-trip back onto hips preserves every bone world position and rotation.
+    let (code, val) = ops_run(
+        &project,
+        "anim.root_motion_remove",
+        &json!({"action": "turn_rm", "rig": "hero", "mode": "merge_to_hips", "new_action": "turn_back"}),
+    );
+    assert_eq!(code, 0, "root_motion_remove merge_to_hips failed: {val}");
+    let orig = world_matrices_at(&project, "hero", "turn", 1.0);
+    let back = world_matrices_at(&project, "hero", "turn_back", 1.0);
+    for bone in orig.keys() {
+        let err = (orig[bone].w_axis.truncate() - back[bone].w_axis.truncate()).length();
+        assert!(err < 1e-5, "yaw round-trip pos err on {bone}: {err}");
+    }
+}
+
+#[test]
+fn auto_map_normalizes_mixamo_names_reports_unmapped_and_preserves_source() {
+    let dir = TempDir::new();
+    let project = init_project(dir.path());
+    let (code, val) = ops_run(
+        &project,
+        "rig.template",
+        &json!({"kind": "biped", "rig": "dst", "mesh": "dst_mesh", "height": 1.8}),
+    );
+    assert_eq!(code, 0, "{val}");
+    let (code, val) = ops_run(&project, "rig.create", &json!({"rig": "mix"}));
+    assert_eq!(code, 0, "{val}");
+    for (bone, parent, head, tail) in [
+        ("mixamorig_Hips", None, [0.0, 0.0, 0.9], [0.0, 0.0, 1.0]),
+        (
+            "mixamorig_LeftUpLeg",
+            Some("mixamorig_Hips"),
+            [0.1, 0.0, 0.86],
+            [0.1, 0.0, 0.48],
+        ),
+        (
+            "mixamorig_LeftLeg",
+            Some("mixamorig_LeftUpLeg"),
+            [0.1, 0.0, 0.48],
+            [0.1, 0.0, 0.09],
+        ),
+        (
+            "mixamorig_RightUpLeg",
+            Some("mixamorig_Hips"),
+            [-0.1, 0.0, 0.86],
+            [-0.1, 0.0, 0.48],
+        ),
+        (
+            "mixamorig_RightLeg",
+            Some("mixamorig_RightUpLeg"),
+            [-0.1, 0.0, 0.48],
+            [-0.1, 0.0, 0.09],
+        ),
+        (
+            "ponytail_01",
+            Some("mixamorig_Hips"),
+            [0.0, 0.1, 1.5],
+            [0.0, 0.2, 1.4],
+        ),
+    ] {
+        let mut input = json!({"rig": "mix", "bone": bone, "head": head, "tail": tail});
+        if let Some(p) = parent {
+            input["parent"] = json!(p);
+        }
+        let (code, val) = ops_run(&project, "rig.bone_set", &input);
+        assert_eq!(code, 0, "rig.bone_set {bone} failed: {val}");
+    }
+
+    let (code, val) = ops_run(
+        &project,
+        "retarget.map_set",
+        &json!({"map": "mix_to_dst", "source": "mix", "target": "dst", "auto": true}),
+    );
+    assert_eq!(code, 0, "retarget.map_set failed: {val}");
+    assert_eq!(val["result"]["unmapped"], json!(["ponytail_01"]), "{val}");
+    assert_eq!(val["result"]["bones"]["mixamorig_LeftUpLeg"], "thigh.L");
+    assert_eq!(val["result"]["bones"]["mixamorig_RightLeg"], "shin.R");
+
+    let (code, val) = ops_run(
+        &project,
+        "anim.action_create",
+        &json!({"action": "src_clip", "fps": 30, "start": 0.0, "end": 1.0, "loop": false}),
+    );
+    assert_eq!(code, 0, "{val}");
+    set_bone_euler_keys(
+        &project,
+        "src_clip",
+        "mix",
+        "mixamorig_LeftUpLeg",
+        &[(0.0, [0.0, 0.0, 0.0]), (1.0, [25.0, 0.0, 0.0])],
+    );
+    let before = read_scene(&project).actions["src_clip"].clone();
+
+    let (code, val) = ops_run(
+        &project,
+        "retarget.apply",
+        &json!({"map": "mix_to_dst", "action": "src_clip", "new_action": "dst_clip"}),
+    );
+    assert_eq!(code, 0, "retarget.apply failed: {val}");
+    let after = read_scene(&project).actions["src_clip"].clone();
+    assert_eq!(before, after, "source action was mutated by retarget.apply");
 }

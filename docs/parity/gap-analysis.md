@@ -30,13 +30,13 @@ A test keeps this table equal to the data.
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
 | 0.2 Modeling | 13 | 3 | 14 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
-| 0.4 Animation and characters | 16 | 1 | 9 | 26 | 6 |
+| 0.4 Animation and characters | 18 | 1 | 7 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 68 | 24 | 143 | 235 | 42 |
+| All | 70 | 24 | 141 | 235 | 42 |
 
 ## What works today
 
@@ -66,7 +66,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
   HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
   A four-pixel reference check covers the material renderer (`quality.image-regression`).
-- **Animation.** Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys with sparse binary delta storage (`Stage::ShapeKey`), skeletal rigging with LBS/DQS skinning (`Stage::Skinning`), Baran & Popović (2007) heat-diffusion auto-weights, weight smooth/mirror editing, and FK posing (`rig.skeleton`, `rig.skinning`, `rig.auto_weights`, `rig.weight_edit`, `rig.pose_fk`), analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`Stage::Constraint`), and IK/FK pose matching (`rig.ik`, `rig.constraints`), plus NLA tracks/strips (`replace`/`additive`, fades, bone masks), animation state machines with crossfades, 1D/2D Delaunay blend spaces with phase synchronization, named action events, contact-interval `foot_lock` IK, baking, and horizontal foot-slide checking (`anim.blend`, `anim.nla`, `anim.state_machine`, `anim.blend_space`, `anim.events`) are available through the animation, rig, and constraint operations (`anim.keyframes`, `anim.curves`, `anim.drivers`, `anim.shape_keys`). From Rust only: a procedural gait (`anim.gait`).
+- **Animation.** Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys with sparse binary delta storage (`Stage::ShapeKey`), and skeletal rigging with LBS/DQS skinning (`Stage::Skinning`), Baran & Popović (2007) heat-diffusion auto-weights, weight smooth/mirror editing, and FK posing (`rig.skeleton`, `rig.skinning`, `rig.auto_weights`, `rig.weight_edit`, `rig.pose_fk`), analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`Stage::Constraint`), and IK/FK pose matching (`rig.ik`, `rig.constraints`), NLA tracks/strips (`replace`/`additive`, fades, bone masks), animation state machines with crossfades, 1D/2D Delaunay blend spaces with phase synchronization, named action events, contact-interval `foot_lock` IK, baking, and horizontal foot-slide checking (`anim.blend`, `anim.nla`, `anim.state_machine`, `anim.blend_space`, `anim.events`), plus world-space retargeting with T/A-pose alignment, arc-length chain rotation distribution, leg-length hip scaling, contact `foot_lock`, and root-motion extraction/removal (`anim.retarget`, `anim.root_motion`) are available through the animation, rig, constraint, and retarget operations (`anim.keyframes`, `anim.curves`, `anim.drivers`, `anim.shape_keys`). From Rust only: a procedural gait (`anim.gait`).
 - **Physics and effects.** The crate `formora-physics` and the eight physics operations author and simulate rigid bodies with gravity and force fields
   in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
   materials (`physics.colliders`), joints without motors (`physics.joints`), ray, sweep and overlap queries
@@ -110,7 +110,7 @@ light (`light.environment`), none of these real-time effects (`realtime.gi-refle
 
 ### 0.4 Animation and characters
 
-Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys, skeletal rigs, LBS/DQS skinning, heat-diffusion auto-weights, weight smoothing/mirroring, FK posing, analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`ik`, `copy_location`, `copy_rotation`, `copy_transforms`, `limit_location`, `limit_rotation`, `aim`, `child_of`), IK/FK pose matching, NLA tracks/strips, animation state machines, 1D/2D blend spaces, action events, contact-interval `foot_lock` IK, baking, and horizontal foot-slide validation are implemented in `formora-anim`. Missing: retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`, `io.gltf_animation`).
+Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys, skeletal rigs, LBS/DQS skinning, heat-diffusion auto-weights, weight smoothing/mirroring, FK posing, analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`ik`, `copy_location`, `copy_rotation`, `copy_transforms`, `limit_location`, `limit_rotation`, `aim`, `child_of`), IK/FK pose matching, NLA tracks/strips, animation state machines, 1D/2D blend spaces, action events, contact-interval `foot_lock` IK, baking, horizontal foot-slide validation, world-space retargeting, and root-motion extraction/removal are implemented in `formora-anim`. Missing: glTF animation (`io.gltf_animation`).
 
 ### 0.5 Physics and effects
 

@@ -23,6 +23,7 @@ pub mod operations;
 pub mod physics;
 pub mod project;
 mod references;
+pub mod retarget;
 pub mod scene;
 pub mod scene_store;
 pub mod schema;
