@@ -814,3 +814,151 @@ fn sample_out_of_bounds_reports_point_index() {
     );
     assert_eq!(err["error"]["path"], "/points/1");
 }
+
+/// Regression #287 (1): sculpting outer right/top edge of a 1x1 terrain must not underflow,
+/// and sculpting a 2x2 terrain touching an interior seam from the right must not underflow or
+/// break shared tile boundary equality.
+#[test]
+fn regression_287_sculpt_outer_edge_and_interior_seam() {
+    let ws = Workspace::new();
+
+    // 1x1 terrain: size_m = 128, spacing_m = 2, tile_samples = 65 => total = 65, tps = 1.
+    // World bounds: [-64, 64] x [-64, 64]. Outer right/top corner is (64, 64) where gx = gy = 64 (% 64 == 0).
+    let p1 = ws.init_project("edge1x1.formora");
+    ws.ok(&[
+        "terrain", "create",
+        "--project", p1.to_str().unwrap(),
+        "--id", "solo",
+        "--size-m", "128",
+        "--spacing-m", "2",
+        "--tile-samples", "65",
+        "--noise", "fbm",
+        "--amplitude-m", "20",
+        "--seed", "5",
+    ]);
+    ws.ok(&[
+        "terrain", "sculpt",
+        "--project", p1.to_str().unwrap(),
+        "--terrain", "solo",
+        "--layer", "edits",
+        "--mode", "raise",
+        "--center", "64,64",
+        "--radius-m", "10",
+        "--amount-m", "4",
+    ]);
+
+    // 2x2 terrain: size_m = 256, spacing_m = 2, tile_samples = 65 => total = 129, tps = 2.
+    // Interior seam is at x = 0.0 (gx = 64). Touching it from the right and crossing it must stay bit-identical.
+    let p2 = ws.init_project("seam2x2.formora");
+    ws.ok(&[
+        "terrain", "create",
+        "--project", p2.to_str().unwrap(),
+        "--id", "grid",
+        "--size-m", "256",
+        "--spacing-m", "2",
+        "--tile-samples", "65",
+        "--noise", "fbm",
+        "--amplitude-m", "20",
+        "--seed", "5",
+    ]);
+    // Sculpt outer right edge of 2x2 terrain too (gx == 128).
+    ws.ok(&[
+        "terrain", "sculpt",
+        "--project", p2.to_str().unwrap(),
+        "--terrain", "grid",
+        "--layer", "edits",
+        "--mode", "raise",
+        "--center", "128,128",
+        "--radius-m", "10",
+        "--amount-m", "3",
+    ]);
+    // Sculpt touching the interior seam from the right (min_x == 0.0 -> gx_lo = 64).
+    ws.ok(&[
+        "terrain", "sculpt",
+        "--project", p2.to_str().unwrap(),
+        "--terrain", "grid",
+        "--layer", "edits",
+        "--mode", "raise",
+        "--center", "10,0",
+        "--radius-m", "10",
+        "--amount-m", "5",
+    ]);
+    let doc = ws.doc(&p2);
+    let t = &doc["terrains"]["grid"];
+    let ts = t["tile_samples"].as_u64().unwrap() as usize;
+    for ty in 0..2 {
+        let left_h = t["composite_tiles"][format!("0,{ty}")].as_str().unwrap();
+        let right_h = t["composite_tiles"][format!("1,{ty}")].as_str().unwrap();
+        let left = ws.read_tile_f32(&p2, left_h);
+        let right = ws.read_tile_f32(&p2, right_h);
+        for ly in 0..ts {
+            assert_eq!(
+                left[ly * ts + (ts - 1)].to_bits(),
+                right[ly * ts].to_bits(),
+                "X-seam height mismatch at row {ly}"
+            );
+        }
+    }
+}
+
+/// Regression #287 (2): painting with a brush on outer edges and touching an interior seam
+/// from the right must clamp tile indices cleanly and keep shared-boundary weights equal.
+#[test]
+fn regression_287_paint_outer_edge_and_interior_seam() {
+    let ws = Workspace::new();
+    let p = ws.init_project("paint_seam.formora");
+    ws.ok(&[
+        "terrain", "create",
+        "--project", p.to_str().unwrap(),
+        "--id", "grid",
+        "--size-m", "256",
+        "--spacing-m", "2",
+        "--tile-samples", "65",
+        "--noise", "fbm",
+        "--amplitude-m", "20",
+        "--seed", "9",
+    ]);
+    // Brush whose bounding box lands on the interior X seam (min_x = 0.0) and slightly past it.
+    ws.ok(&[
+        "terrain", "paint",
+        "--project", p.to_str().unwrap(),
+        "--terrain", "grid",
+        "--layer", "moss",
+        "--center", "10,0",
+        "--radius-m", "10.0001",
+        "--weight", "1.0",
+    ]);
+    // Also paint directly on the outer right edge (128, 0).
+    ws.ok(&[
+        "terrain", "paint",
+        "--project", p.to_str().unwrap(),
+        "--terrain", "grid",
+        "--layer", "moss",
+        "--center", "128,0",
+        "--radius-m", "6",
+        "--weight", "0.8",
+    ]);
+
+    let doc = ws.doc(&p);
+    let t = &doc["terrains"]["grid"];
+    let ts = t["tile_samples"].as_u64().unwrap() as usize;
+    let tps = t["tiles_per_side"].as_u64().unwrap() as usize;
+    let mat_layers = t["material_layers"].as_object().unwrap();
+
+    for (layer_name, layer) in mat_layers {
+        for ty in 0..tps {
+            let lhash = layer["tiles"].get(&format!("0,{ty}")).and_then(Value::as_str);
+            let rhash = layer["tiles"].get(&format!("1,{ty}")).and_then(Value::as_str);
+            let left = lhash.map(|h| ws.read_tile_f32(&p, h)).unwrap_or_else(|| vec![0.0; ts * ts]);
+            let right = rhash.map(|h| ws.read_tile_f32(&p, h)).unwrap_or_else(|| vec![0.0; ts * ts]);
+            for ly in 0..ts {
+                assert_eq!(
+                    left[ly * ts + (ts - 1)].to_bits(),
+                    right[ly * ts].to_bits(),
+                    "X-seam weight mismatch for layer {layer_name} tile row {ty} ly {ly}"
+                );
+            }
+        }
+    }
+}
+
