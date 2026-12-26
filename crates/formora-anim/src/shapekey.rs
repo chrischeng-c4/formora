@@ -1239,6 +1239,7 @@ mod tests {
             meshes: BTreeMap::new(),
             materials: BTreeMap::new(),
             material_graphs: BTreeMap::new(),
+            textures: BTreeMap::new(),
             active_camera: None,
             annotations: Vec::new(),
             volumes: BTreeMap::new(),

@@ -250,6 +250,20 @@ fn all_assets(completed: &Completed, folder: Option<&Path>) -> Result<NewAssets>
             }
         }
     }
+    for texture in completed
+        .scene
+        .iter()
+        .flat_map(|scene| scene.textures.values())
+    {
+        for handle in texture.tiles.values() {
+            if !folder.is_some_and(|folder| handle.is_stored_in(folder)) {
+                if let Some(bytes) = handle.cached_bytes() {
+                    assets::check_size(&bytes)?;
+                    assets.insert(handle.id(), bytes);
+                }
+            }
+        }
+    }
     Ok(assets)
 }
 

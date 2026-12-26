@@ -99,7 +99,6 @@ CPU evaluation (`eval.rs`) and generated WGSL (`wgsl.rs`) share identical determ
 | Dimensions > `16384` or decoded size > `1 GiB` (checked from header before allocating) | `texture.size_limit` |
 | Corrupt, truncated, or invalid image bytes | `texture.decode_failed` |
 | Missing tile `1001` or gap in `{udim}` tile sequence | `texture.udim_missing` |
-| Unsupported image format | `texture.unsupported_format` |
 | Texture ID already exists | `texture.exists` |
 | Texture ID does not exist | `texture.not_found` |
 | Invalid parameter, sampler option, UV, mip level, or procedural spec | `texture.invalid_value` |

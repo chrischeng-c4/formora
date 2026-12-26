@@ -60,8 +60,8 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   checks (`uv.unwrap`, `uv.pack-check`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
   (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), quaternion, Euler, axis-angle and delta transforms
   and vertex moves (`mesh.transform`), conditional selection with combinators and named selections (`mesh.selection`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and import of one static model package profile (`io.d25-package`).
-- **Materials and rendering.** Material node graphs compile deterministically to WGSL and evaluate on CPU with reusable functions and parameter instances (`material.node-graph`, `material.reuse`), and a clean-room layered PBR BRDF supports energy-conserving GGX multi-scattering, clearcoat, sheen, and transmission (`material.layered-pbr`). `render-glb` draws a GLB file to PNG with metallic-roughness PBR,
-  embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
+- **Materials and rendering.** Material node graphs compile deterministically to WGSL and evaluate on CPU with reusable functions and parameter instances (`material.node-graph`, `material.reuse`), and a clean-room layered PBR BRDF supports energy-conserving GGX multi-scattering, clearcoat, sheen, and transmission (`material.layered-pbr`). Content-addressed texture assets support PNG (8/16-bit), baseline DCT JPEG, Radiance HDR, and uncompressed OpenEXR with header prechecks, linear-space mip chains, normal renormalization, UDIM tiles, and deterministic seeded procedural textures (`noise`, `fbm`, `voronoi`, `checker`, `gradient`) in both `texture.generate` and material graphs (`texture.assets`, `texture.procedural`). `render-glb` draws a GLB file to PNG with metallic-roughness PBR,
+  embedded PNG textures, one sun (`light.types`) with a shadow map
   (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
   rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
   HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
@@ -103,7 +103,7 @@ This is the largest distance from Blender. Missing: proportional editing and sna
 
 ### 0.3 Materials and rendering
 
-No procedural textures (`texture.procedural`), no HDRI environment
+No HDRI environment
 light (`light.environment`), none of these real-time effects (`realtime.gi-reflections`,
 `realtime.volumetric-fog`, `realtime.anti-aliasing`, `realtime.lens-effects`), no path tracer or baking
 (`offline.path-tracer`, `offline.denoise`, `bake.maps`, `bake.lightmap`), no passes or EXR (`output.passes`,

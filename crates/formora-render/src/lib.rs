@@ -19,3 +19,4 @@ pub mod operations;
 pub mod pbr_renderer;
 #[cfg(feature = "preview")]
 pub mod preview;
+pub mod texture;

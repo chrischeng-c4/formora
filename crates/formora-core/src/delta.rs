@@ -45,6 +45,7 @@ pub(crate) struct SceneDelta {
     pub drivers: BTreeSet<String>,
     pub shape_keys: BTreeSet<String>,
     pub images: BTreeSet<String>,
+    pub textures: BTreeSet<String>,
     pub rigs: BTreeSet<String>,
     pub skin_bindings: BTreeSet<String>,
     pub characters: BTreeSet<String>,
@@ -131,6 +132,7 @@ pub(crate) struct SceneUndo {
     pub drivers: BTreeMap<String, Option<Driver>>,
     pub shape_keys: BTreeMap<String, Option<MeshShapeKeys>>,
     pub images: BTreeMap<String, Option<ImageAsset>>,
+    pub textures: BTreeMap<String, Option<crate::texture::TextureAsset>>,
     pub rigs: BTreeMap<String, Option<RigData>>,
     pub skin_bindings: BTreeMap<String, Option<SkinBinding>>,
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
@@ -157,6 +159,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_drivers: Option<bool>,
     pub was_empty_shape_keys: Option<bool>,
     pub was_empty_images: Option<bool>,
+    pub was_empty_textures: Option<bool>,
     pub was_empty_rigs: Option<bool>,
     pub was_empty_skin_bindings: Option<bool>,
     pub was_empty_characters: Option<bool>,
@@ -390,6 +393,7 @@ impl SceneUndo {
         restore_map(&mut scene.drivers, &self.drivers);
         restore_map(&mut scene.shape_keys, &self.shape_keys);
         restore_map(&mut scene.images, &self.images);
+        restore_map(&mut scene.textures, &self.textures);
         restore_map(&mut scene.rigs, &self.rigs);
         restore_map(&mut scene.skin_bindings, &self.skin_bindings);
         restore_map(&mut scene.characters, &self.characters);
@@ -531,6 +535,11 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
             crate::image::validate_entry(id, image)?;
+        }
+    }
+    for id in &delta.textures {
+        if let Some(tex) = scene.textures.get(id) {
+            crate::texture::check_texture_dimensions(tex.width, tex.height, 4, id)?;
         }
     }
     // Parent hierarchy check only when any parent link changed or entity was removed.
@@ -1044,6 +1053,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         images,
         true,
         undo.was_empty_images,
+        to_sorted_value
+    );
+    diff_map!(
+        "textures",
+        textures,
+        true,
+        undo.was_empty_textures,
         to_sorted_value
     );
     diff_map!("materials", materials, false, None::<bool>, to_sorted_value);

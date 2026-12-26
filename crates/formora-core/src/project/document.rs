@@ -359,6 +359,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.images =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "textures" => {
+                            mark!(30, "textures");
+                            scene.textures =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         "previous_time_seconds" => {
                             mark!(23, "previous_time_seconds");
                             scene.previous_time_seconds = map.next_value()?;
@@ -433,6 +438,7 @@ pub(super) fn from_bytes(bytes: &[u8], folder: &Arc<Path>) -> Result<Scene> {
             Some(RawVersion::U64(v)) if v == u64::from(SCHEMA_VERSION) => {
                 crate::shapekey::attach_folders(&mut scene, folder);
                 crate::image::attach_folders(&mut scene, folder);
+                crate::texture::attach_folders(&mut scene, folder);
                 Ok(scene)
             }
             _ => fallback_from_bytes(bytes, folder),
@@ -502,6 +508,7 @@ pub(super) fn to_scene(mut document: Value, folder: &Arc<Path>) -> Result<Scene>
     }
     crate::shapekey::attach_folders(&mut scene, folder);
     crate::image::attach_folders(&mut scene, folder);
+    crate::texture::attach_folders(&mut scene, folder);
     Ok(scene)
 }
 
@@ -599,6 +606,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "rigs"
             | "shape_keys"
             | "skin_bindings"
+            | "textures"
     )
 }
 

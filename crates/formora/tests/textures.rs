@@ -48,7 +48,13 @@ fn run_json(args: &[&str]) -> (i32, Value) {
 
 fn init_project(dir: &TempDir) -> PathBuf {
     let project = dir.path().join("scene.formora");
-    let (code, res) = run_json(&["ops", "run", "project.init", "--project", project.to_str().unwrap()]);
+    let (code, res) = run_json(&[
+        "ops",
+        "run",
+        "project.init",
+        "--project",
+        project.to_str().unwrap(),
+    ]);
     assert_eq!(code, 0, "project.init failed: {res}");
     assert_eq!(res["ok"], true, "project.init ok: {res}");
     project
@@ -110,33 +116,48 @@ fn checker_2x2_srgb_mip1_is_linear_half() {
     let png_path = dir.path().join("checker2x2.png");
     // 2x2 black & white checkerboard
     let pixels = [
-        0, 0, 0, 255, 255, 255, 255, 255,
-        255, 255, 255, 255, 0, 0, 0, 255,
+        0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255,
     ];
     write_rgba_png(&png_path, 2, 2, &pixels);
 
     let (code, imp) = run_json(&[
-        "texture", "import",
-        "--project", project.to_str().unwrap(),
-        "--id", "chk",
-        "--file", png_path.to_str().unwrap(),
-        "--color-space", "srgb",
+        "texture",
+        "import",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "chk",
+        "--file",
+        png_path.to_str().unwrap(),
+        "--color-space",
+        "srgb",
     ]);
     assert_eq!(code, 0, "import failed: {imp}");
     assert_eq!(imp["result"]["mip_count"], 2);
 
     let (code, sample) = run_json(&[
-        "texture", "sample",
-        "--project", project.to_str().unwrap(),
-        "--id", "chk",
-        "--uv", "0.5,0.5",
-        "--mip", "1",
+        "texture",
+        "sample",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "chk",
+        "--uv",
+        "0.5,0.5",
+        "--mip",
+        "1",
     ]);
     assert_eq!(code, 0, "sample failed: {sample}");
     let r_lin = sample["result"]["linear"][0].as_f64().unwrap();
     let r_srgb = sample["result"]["srgb"][0].as_u64().unwrap();
-    assert!((r_lin - 0.5).abs() < 0.01, "expected linear ~0.5, got {r_lin}");
-    assert!((187..=189).contains(&r_srgb), "expected srgb 188+-1, got {r_srgb}");
+    assert!(
+        (r_lin - 0.5).abs() < 0.01,
+        "expected linear ~0.5, got {r_lin}"
+    );
+    assert!(
+        (187..=189).contains(&r_srgb),
+        "expected srgb 188+-1, got {r_srgb}"
+    );
 }
 
 #[test]
@@ -144,13 +165,40 @@ fn generate_same_seed_same_hash_different_seed_different_hash() {
     let dir = TempDir::new("seed");
     let project = init_project(&dir);
 
-    let input_a = json!({"id": "n1", "type": "noise", "size": [64, 64], "scale": 8.0, "seed": 42}).to_string();
-    let input_b = json!({"id": "n2", "type": "noise", "size": [64, 64], "scale": 8.0, "seed": 42}).to_string();
-    let input_c = json!({"id": "n3", "type": "noise", "size": [64, 64], "scale": 8.0, "seed": 43}).to_string();
+    let input_a = json!({"id": "n1", "type": "noise", "size": [64, 64], "scale": 8.0, "seed": 42})
+        .to_string();
+    let input_b = json!({"id": "n2", "type": "noise", "size": [64, 64], "scale": 8.0, "seed": 42})
+        .to_string();
+    let input_c = json!({"id": "n3", "type": "noise", "size": [64, 64], "scale": 8.0, "seed": 43})
+        .to_string();
 
-    let (c1, r1) = run_json(&["ops", "run", "texture.generate", "--project", project.to_str().unwrap(), "--input", &input_a]);
-    let (c2, r2) = run_json(&["ops", "run", "texture.generate", "--project", project.to_str().unwrap(), "--input", &input_b]);
-    let (c3, r3) = run_json(&["ops", "run", "texture.generate", "--project", project.to_str().unwrap(), "--input", &input_c]);
+    let (c1, r1) = run_json(&[
+        "ops",
+        "run",
+        "texture.generate",
+        "--project",
+        project.to_str().unwrap(),
+        "--input",
+        &input_a,
+    ]);
+    let (c2, r2) = run_json(&[
+        "ops",
+        "run",
+        "texture.generate",
+        "--project",
+        project.to_str().unwrap(),
+        "--input",
+        &input_b,
+    ]);
+    let (c3, r3) = run_json(&[
+        "ops",
+        "run",
+        "texture.generate",
+        "--project",
+        project.to_str().unwrap(),
+        "--input",
+        &input_c,
+    ]);
     assert_eq!(c1, 0, "gen1 failed: {r1}");
     assert_eq!(c2, 0, "gen2 failed: {r2}");
     assert_eq!(c3, 0, "gen3 failed: {r3}");
@@ -172,8 +220,17 @@ fn checker_scale4_512x512_exact_white_pixel_count() {
         "type": "checker",
         "size": [512, 512],
         "scale": 4.0
-    }).to_string();
-    let (code, res) = run_json(&["ops", "run", "texture.generate", "--project", project.to_str().unwrap(), "--input", &input]);
+    })
+    .to_string();
+    let (code, res) = run_json(&[
+        "ops",
+        "run",
+        "texture.generate",
+        "--project",
+        project.to_str().unwrap(),
+        "--input",
+        &input,
+    ]);
     assert_eq!(code, 0, "generate failed: {res}");
 
     let sha = res["result"]["sha256"].as_str().unwrap();
@@ -206,19 +263,39 @@ fn import_same_file_twice_deduplicates_assets_dir() {
     let before = fs::read_dir(&assets_dir).map(|d| d.count()).unwrap_or(0);
 
     let (c1, r1) = run_json(&[
-        "texture", "import", "--project", project.to_str().unwrap(),
-        "--id", "wood_a", "--file", png_path.to_str().unwrap(), "--color-space", "srgb",
+        "texture",
+        "import",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "wood_a",
+        "--file",
+        png_path.to_str().unwrap(),
+        "--color-space",
+        "srgb",
     ]);
     assert_eq!(c1, 0, "first import failed: {r1}");
 
     let (c2, r2) = run_json(&[
-        "texture", "import", "--project", project.to_str().unwrap(),
-        "--id", "wood_b", "--file", png_path.to_str().unwrap(), "--color-space", "srgb",
+        "texture",
+        "import",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "wood_b",
+        "--file",
+        png_path.to_str().unwrap(),
+        "--color-space",
+        "srgb",
     ]);
     assert_eq!(c2, 0, "second import failed: {r2}");
 
     let after = fs::read_dir(&assets_dir).map(|d| d.count()).unwrap_or(0);
-    assert_eq!(after - before, 1, "importing same file twice must add exactly 1 asset file");
+    assert_eq!(
+        after - before,
+        1,
+        "importing same file twice must add exactly 1 asset file"
+    );
     assert_eq!(r1["result"]["sha256"], r2["result"]["sha256"]);
 }
 
@@ -230,12 +307,21 @@ fn png_header_100000x100000_rejected_with_size_limit() {
     write_fake_png_header(&bomb, 100_000, 100_000);
 
     let (code, res) = run_json(&[
-        "texture", "import", "--project", project.to_str().unwrap(),
-        "--id", "bomb", "--file", bomb.to_str().unwrap(),
+        "texture",
+        "import",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "bomb",
+        "--file",
+        bomb.to_str().unwrap(),
     ]);
     assert_eq!(code, 1, "expected failure exit 1: {res}");
     assert_eq!(res["ok"], false);
-    assert_eq!(res["error"]["code"], "texture.size_limit", "unexpected error: {res}");
+    assert_eq!(
+        res["error"]["code"], "texture.size_limit",
+        "unexpected error: {res}"
+    );
 }
 
 #[test]
@@ -246,11 +332,20 @@ fn corrupt_file_rejected_with_decode_failed() {
     fs::write(&bad, b"not a valid png file at all").unwrap();
 
     let (code, res) = run_json(&[
-        "texture", "import", "--project", project.to_str().unwrap(),
-        "--id", "bad", "--file", bad.to_str().unwrap(),
+        "texture",
+        "import",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "bad",
+        "--file",
+        bad.to_str().unwrap(),
     ]);
     assert_eq!(code, 1);
-    assert_eq!(res["error"]["code"], "texture.decode_failed", "unexpected error: {res}");
+    assert_eq!(
+        res["error"]["code"], "texture.decode_failed",
+        "unexpected error: {res}"
+    );
 }
 
 #[test]
@@ -265,15 +360,31 @@ fn udim_1001_1002_sample_and_missing_tile() {
 
     let pattern = dir.path().join("tile_{udim}.png");
     let (code, imp) = run_json(&[
-        "texture", "import", "--project", project.to_str().unwrap(),
-        "--id", "udim_tex", "--file", pattern.to_str().unwrap(), "--color-space", "linear",
+        "texture",
+        "import",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "udim_tex",
+        "--file",
+        pattern.to_str().unwrap(),
+        "--color-space",
+        "linear",
     ]);
     assert_eq!(code, 0, "udim import failed: {imp}");
     assert_eq!(imp["result"]["tile_count"], 2);
 
     let (code, sample) = run_json(&[
-        "texture", "sample", "--project", project.to_str().unwrap(),
-        "--id", "udim_tex", "--uv", "1.5,0.5", "--mip", "0",
+        "texture",
+        "sample",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "udim_tex",
+        "--uv",
+        "1.5,0.5",
+        "--mip",
+        "0",
     ]);
     assert_eq!(code, 0, "udim sample failed: {sample}");
     assert_eq!(sample["result"]["udim_tile"], 1002);
@@ -285,15 +396,34 @@ fn udim_1001_1002_sample_and_missing_tile() {
     // Gap: 1001 and 1003 without 1002
     let gap_dir = dir.path().join("gap");
     fs::create_dir_all(&gap_dir).unwrap();
-    write_rgba_png(&gap_dir.join("g_1001.png"), 2, 2, &[255, 0, 0, 255].repeat(4));
-    write_rgba_png(&gap_dir.join("g_1003.png"), 2, 2, &[0, 0, 255, 255].repeat(4));
+    write_rgba_png(
+        &gap_dir.join("g_1001.png"),
+        2,
+        2,
+        &[255, 0, 0, 255].repeat(4),
+    );
+    write_rgba_png(
+        &gap_dir.join("g_1003.png"),
+        2,
+        2,
+        &[0, 0, 255, 255].repeat(4),
+    );
     let gap_pattern = gap_dir.join("g_{udim}.png");
     let (code, res) = run_json(&[
-        "texture", "import", "--project", project.to_str().unwrap(),
-        "--id", "gap_tex", "--file", gap_pattern.to_str().unwrap(),
+        "texture",
+        "import",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "gap_tex",
+        "--file",
+        gap_pattern.to_str().unwrap(),
     ]);
     assert_eq!(code, 1);
-    assert_eq!(res["error"]["code"], "texture.udim_missing", "unexpected error: {res}");
+    assert_eq!(
+        res["error"]["code"], "texture.udim_missing",
+        "unexpected error: {res}"
+    );
 }
 
 #[test]
@@ -304,13 +434,26 @@ fn texture_info_and_not_found() {
     write_rgba_png(&png_path, 8, 4, &[200u8; 8 * 4 * 4]);
 
     let (code, _) = run_json(&[
-        "texture", "import", "--project", project.to_str().unwrap(),
-        "--id", "a", "--file", png_path.to_str().unwrap(), "--color-space", "linear",
+        "texture",
+        "import",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "a",
+        "--file",
+        png_path.to_str().unwrap(),
+        "--color-space",
+        "linear",
     ]);
     assert_eq!(code, 0);
 
     let (code, info) = run_json(&[
-        "texture", "info", "--project", project.to_str().unwrap(), "--id", "a",
+        "texture",
+        "info",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "a",
     ]);
     assert_eq!(code, 0, "info failed: {info}");
     assert_eq!(info["result"]["id"], "a");
@@ -321,7 +464,12 @@ fn texture_info_and_not_found() {
     assert_eq!(info["result"]["color_space"], "linear");
 
     let (code, missing) = run_json(&[
-        "texture", "info", "--project", project.to_str().unwrap(), "--id", "does_not_exist",
+        "texture",
+        "info",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "does_not_exist",
     ]);
     assert_eq!(code, 1);
     assert_eq!(missing["error"]["code"], "texture.not_found");

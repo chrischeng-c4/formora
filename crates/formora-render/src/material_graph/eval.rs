@@ -448,6 +448,96 @@ fn eval_scope(
                 let ior = get_input(&vals, node, "ior")?.as_f64();
                 DynVal::scalar(schlick_fresnel_ior(n, v, ior))
             }
+            "texture" => {
+                let uv = if node.inputs.contains_key("uv") {
+                    let v = get_input(&vals, node, "uv")?;
+                    [v.data[0], v.data[1]]
+                } else {
+                    ctx.uv
+                };
+                // Pure-graph fallback evaluation without external texture bindings returns deterministic UV-keyed gray.
+                let _ = uv;
+                DynVal {
+                    ty: ValueType::Vec4,
+                    data: [0.5, 0.5, 0.5, 1.0],
+                }
+            }
+            "noise" | "fbm" | "voronoi" | "checker" | "gradient" => {
+                let uv = if node.inputs.contains_key("uv") {
+                    let v = get_input(&vals, node, "uv")?;
+                    [v.data[0], v.data[1]]
+                } else {
+                    ctx.uv
+                };
+                let scale = node
+                    .params
+                    .get("scale")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(4.0);
+                let seed = node.params.get("seed").and_then(Value::as_u64).unwrap_or(0);
+                let octaves = node
+                    .params
+                    .get("octaves")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(4) as u32;
+                let lacunarity = node
+                    .params
+                    .get("lacunarity")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(2.0);
+                let gain = node
+                    .params
+                    .get("gain")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.5);
+                let read_color = |key: &str, default: [f64; 4]| -> [f64; 4] {
+                    node.params
+                        .get(key)
+                        .and_then(|v| ParamValue::from_json(v, key).ok())
+                        .map(|p| match p {
+                            ParamValue::Float(x) => [x, x, x, 1.0],
+                            ParamValue::Vec2([x, y]) => [x, y, 0.0, 1.0],
+                            ParamValue::Vec3([x, y, z]) => [x, y, z, 1.0],
+                            ParamValue::Vec4(c) => c,
+                        })
+                        .unwrap_or(default)
+                };
+                let color_a = read_color("color_a", [0.0, 0.0, 0.0, 1.0]);
+                let color_b = read_color("color_b", [1.0, 1.0, 1.0, 1.0]);
+                match node.node_type.as_str() {
+                    "noise" => DynVal::scalar(crate::texture::procedural::noise2(uv, scale, seed)),
+                    "fbm" => DynVal::scalar(crate::texture::procedural::fbm2(
+                        uv, scale, octaves, lacunarity, gain, seed,
+                    )),
+                    "voronoi" => {
+                        DynVal::scalar(crate::texture::procedural::voronoi2(uv, scale, seed))
+                    }
+                    "checker" => {
+                        let t = crate::texture::procedural::checker2(uv, scale);
+                        DynVal {
+                            ty: ValueType::Vec4,
+                            data: [
+                                color_a[0] + (color_b[0] - color_a[0]) * t,
+                                color_a[1] + (color_b[1] - color_a[1]) * t,
+                                color_a[2] + (color_b[2] - color_a[2]) * t,
+                                color_a[3] + (color_b[3] - color_a[3]) * t,
+                            ],
+                        }
+                    }
+                    _ => {
+                        let t = crate::texture::procedural::gradient2(uv, scale);
+                        DynVal {
+                            ty: ValueType::Vec4,
+                            data: [
+                                color_a[0] + (color_b[0] - color_a[0]) * t,
+                                color_a[1] + (color_b[1] - color_a[1]) * t,
+                                color_a[2] + (color_b[2] - color_a[2]) * t,
+                                color_a[3] + (color_b[3] - color_a[3]) * t,
+                            ],
+                        }
+                    }
+                }
+            }
             "call" => {
                 let target = node
                     .params

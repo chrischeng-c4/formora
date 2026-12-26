@@ -143,6 +143,10 @@
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
+| [`texture.generate`](#texturegenerate) | edit | Generate a deterministic procedural texture asset (noise, fbm, voronoi, checker, or gradient) |
+| [`texture.import`](#textureimport) | edit | Import a PNG, JPEG, Radiance HDR, or OpenEXR image (or {udim} tile set) as a content-addressed texture asset |
+| [`texture.info`](#textureinfo) | query | Inspect metadata, mip count, sampler settings, UDIM tiles, and content SHA-256 of a texture asset |
+| [`texture.sample`](#texturesample) | query | Sample a texture asset at UV coordinates (bottom-left origin) and mip level or trilinear LOD |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
 | [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
@@ -3676,6 +3680,141 @@ formora ops run scene.create --project room.formora --input '{"id":"crate","kind
 formora ops run state_machine.set --project room.formora --input '{"entity":"crate","id":"door_sm","initial":"closed","states":[{"name":"closed"},{"name":"open"}],"transitions":[{"event":"door.open","from":"closed","to":"open"}]}'
 ```
 
+### texture.generate
+
+Generate a deterministic procedural texture asset (noise, fbm, voronoi, checker, or gradient).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `color_a` | list of 4 numbers | `[0.0,0.0,0.0,1.0]` | First color for `checker`/`gradient` (default opaque black). |
+| `color_b` | list of 4 numbers | `[1.0,1.0,1.0,1.0]` | Second color for `checker`/`gradient` (default opaque white). |
+| `color_space` | "srgb" or "linear" or "normal" | `"linear"` | Color space interpretation (default `linear`). |
+| `filter` | "nearest" or "linear" or "trilinear" | `"linear"` | Sampling filter. |
+| `gain` | number | `0.5` | fBM amplitude multiplier per octave (default `0.5`). |
+| `id` | string | required | Texture asset ID. |
+| `lacunarity` | number | `2.0` | fBM frequency multiplier per octave (default `2.0`). |
+| `octaves` | integer | `4` | Number of fBM octaves (`1..=16`, default `4`). |
+| `scale` | number | `4.0` | Pattern scale (default `4.0`). |
+| `seed` | integer | `0` | Deterministic PRNG seed (default `0`). |
+| `size` | list of 2 integers | `[256,256]` | Output dimensions `[width, height]`. |
+| `type` | "noise" or "fbm" or "voronoi" or "checker" or "gradient" | required | Procedural generator type. |
+| `wrap` | "repeat" or "clamp" or "mirror" | `"repeat"` | Wrap mode. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `color_space` | "srgb" or "linear" or "normal" |  |
+| `filter` | "nearest" or "linear" or "trilinear" |  |
+| `format` | "png" or "jpeg" or "hdr" or "exr" |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `mip_count` | integer |  |
+| `seed` | integer |  |
+| `sha256` | string |  |
+| `source` | "imported" or "procedural" |  |
+| `tile_count` | integer |  |
+| `udim_tiles` | list of integers |  |
+| `width` | integer |  |
+| `wrap` | "repeat" or "clamp" or "mirror" |  |
+
+```sh
+formora ops run texture.generate --project room.formora --input '{"id":"n1","scale":8.0,"seed":42,"size":[64,64],"type":"noise"}'
+```
+
+### texture.import
+
+Import a PNG, JPEG, Radiance HDR, or OpenEXR image (or {udim} tile set) as a content-addressed texture asset.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `color_space` | "srgb" or "linear" or "normal" | `"srgb"` | Color space interpretation (`srgb`, `linear`, or `normal`). |
+| `file` | string | required | File path or `{udim}` pattern (starting at 1001). |
+| `filter` | "nearest" or "linear" or "trilinear" | `"linear"` | Sampling filter (`nearest`, `linear`, or `trilinear`). |
+| `id` | string | required | Texture asset ID. |
+| `wrap` | "repeat" or "clamp" or "mirror" | `"repeat"` | Wrap mode (`repeat`, `clamp`, or `mirror`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `color_space` | "srgb" or "linear" or "normal" |  |
+| `filter` | "nearest" or "linear" or "trilinear" |  |
+| `format` | "png" or "jpeg" or "hdr" or "exr" |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `mip_count` | integer |  |
+| `seed` | integer |  |
+| `sha256` | string |  |
+| `source` | "imported" or "procedural" |  |
+| `tile_count` | integer |  |
+| `udim_tiles` | list of integers |  |
+| `width` | integer |  |
+| `wrap` | "repeat" or "clamp" or "mirror" |  |
+
+```sh
+formora ops run texture.import --project room.formora --input '{"color_space":"srgb","file":"texture/four-colors.png","id":"wood"}'
+```
+
+### texture.info
+
+Inspect metadata, mip count, sampler settings, UDIM tiles, and content SHA-256 of a texture asset.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Texture asset ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `color_space` | "srgb" or "linear" or "normal" |  |
+| `filter` | "nearest" or "linear" or "trilinear" |  |
+| `format` | "png" or "jpeg" or "hdr" or "exr" |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `mip_count` | integer |  |
+| `seed` | integer |  |
+| `sha256` | string |  |
+| `source` | "imported" or "procedural" |  |
+| `tile_count` | integer |  |
+| `udim_tiles` | list of integers |  |
+| `width` | integer |  |
+| `wrap` | "repeat" or "clamp" or "mirror" |  |
+
+```sh
+formora ops run texture.generate --project room.formora --input '{"id":"n1","scale":2.0,"size":[16,16],"type":"checker"}'
+formora ops run texture.info --project room.formora --input '{"id":"n1"}'
+```
+
+### texture.sample
+
+Sample a texture asset at UV coordinates (bottom-left origin) and mip level or trilinear LOD.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Texture asset ID. |
+| `lod` | number | - | Optional continuous LOD for trilinear filtering. |
+| `mip` | integer | `0` | Explicit mip level (default `0`). |
+| `uv` | list of 2 numbers | `[0.0,0.0]` | UV coordinates `[u, v]` (bottom-left origin). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `color_space` | "srgb" or "linear" or "normal" |  |
+| `id` | string |  |
+| `linear` | list of 4 numbers |  |
+| `mip` | integer |  |
+| `srgb` | list of 4 integers |  |
+| `udim_tile` | integer |  |
+| `uv` | list of 2 numbers |  |
+
+```sh
+formora ops run texture.generate --project room.formora --input '{"id":"n1","scale":2.0,"size":[16,16],"type":"checker"}'
+formora ops run texture.sample --project room.formora --input '{"id":"n1","mip":0,"uv":[0.25,0.75]}'
+```
+
 ### usd.export
 
 Write the scene or some entities as a USD ASCII file (.usda).
@@ -4111,6 +4250,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
+| `texture.decode_failed` | The texture file is corrupt, truncated, or cannot be decoded. |
+| `texture.exists` | A texture asset already has this ID. |
+| `texture.invalid_value` | A texture parameter, sampler option, UV coordinate, mip level, or procedural spec is invalid. |
+| `texture.not_found` | No texture asset has this ID. |
+| `texture.size_limit` | Texture dimensions or decoded byte size exceed the permitted limit. |
+| `texture.udim_missing` | A UDIM pattern is missing tile 1001 or has a gap in its tile sequence. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |
