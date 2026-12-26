@@ -5,7 +5,7 @@ use formora_core::mesh::topology::Mesh;
 use std::collections::BTreeMap;
 
 const MAX_COMPOSITE_DEPTH: u32 = 8;
-const MAX_FONT_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_FONT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_CONTOUR_POINTS: usize = 65_536;
 
 struct TableRange {
@@ -13,8 +13,12 @@ struct TableRange {
     length: usize,
 }
 
+enum CmapSubtable {
+    Format4(usize),
+    Format12(usize),
+}
+
 struct Font<'a> {
-    data: &'a [u8],
     units_per_em: u16,
     index_to_loc_format: i16,
     num_glyphs: u16,
@@ -22,7 +26,8 @@ struct Font<'a> {
     hmtx: &'a [u8],
     loca: &'a [u8],
     glyf: &'a [u8],
-    cmap: BTreeMap<u32, u16>,
+    cmap_bytes: &'a [u8],
+    cmap_subtable: CmapSubtable,
 }
 
 fn read_u16(b: &[u8], off: usize) -> Option<u16> {
@@ -109,9 +114,8 @@ impl<'a> Font<'a> {
         if num_h_metrics == 0 {
             return Err(font_err("hhea.numberOfHMetrics must be > 0"));
         }
-        let cmap = parse_cmap(cmap_bytes)?;
+        let cmap_subtable = select_cmap_subtable(cmap_bytes)?;
         Ok(Self {
-            data,
             units_per_em,
             index_to_loc_format,
             num_glyphs,
@@ -119,7 +123,8 @@ impl<'a> Font<'a> {
             hmtx,
             loca,
             glyf,
-            cmap,
+            cmap_bytes,
+            cmap_subtable,
         })
     }
 
@@ -128,8 +133,14 @@ impl<'a> Font<'a> {
         read_u16(self.hmtx, idx * 4).unwrap_or(0) as f64
     }
 
+    fn lookup_glyph(&self, cp: u32) -> Result<Option<u16>, Error> {
+        match self.cmap_subtable {
+            CmapSubtable::Format12(off) => lookup_cmap_format12(self.cmap_bytes, off, cp),
+            CmapSubtable::Format4(off) => lookup_cmap_format4(self.cmap_bytes, off, cp),
+        }
+    }
+
     fn glyph_slice(&self, gid: u16) -> Result<&'a [u8], Error> {
-        let _ = self.data;
         if gid >= self.num_glyphs {
             return Err(font_err("glyph id out of range"));
         }
@@ -271,12 +282,14 @@ impl<'a> Font<'a> {
     }
 }
 
-fn parse_cmap(cmap: &[u8]) -> Result<BTreeMap<u32, u16>, Error> {
+fn select_cmap_subtable(cmap: &[u8]) -> Result<CmapSubtable, Error> {
     let num_tables = read_u16(cmap, 2).ok_or_else(|| font_err("truncated cmap header"))? as usize;
     let mut best_format4 = None;
     let mut best_format12 = None;
     for i in 0..num_tables {
-        let rec = 4 + i * 8;
+        let rec = 4usize
+            .checked_add(i.checked_mul(8).ok_or_else(|| font_err("cmap overflow"))?)
+            .ok_or_else(|| font_err("cmap overflow"))?;
         let platform = read_u16(cmap, rec).ok_or_else(|| font_err("truncated cmap record"))?;
         let encoding = read_u16(cmap, rec + 2).ok_or_else(|| font_err("truncated cmap record"))?;
         let off =
@@ -290,83 +303,119 @@ fn parse_cmap(cmap: &[u8]) -> Result<BTreeMap<u32, u16>, Error> {
         }
     }
     if let Some(off) = best_format12 {
-        return parse_cmap_format12(cmap, off);
+        return Ok(CmapSubtable::Format12(off));
     }
     if let Some(off) = best_format4 {
-        return parse_cmap_format4(cmap, off);
+        return Ok(CmapSubtable::Format4(off));
     }
     Err(font_err(
         "cmap has no supported Unicode subtable (format 4 or 12)",
     ))
 }
 
-fn parse_cmap_format12(cmap: &[u8], off: usize) -> Result<BTreeMap<u32, u16>, Error> {
+fn lookup_cmap_format12(cmap: &[u8], off: usize, cp: u32) -> Result<Option<u16>, Error> {
+    let count_off = off
+        .checked_add(12)
+        .ok_or_else(|| font_err("cmap12 overflow"))?;
     let num_groups =
-        read_u32(cmap, off + 12).ok_or_else(|| font_err("truncated cmap format 12"))? as usize;
-    let mut map = BTreeMap::new();
+        read_u32(cmap, count_off).ok_or_else(|| font_err("truncated cmap format 12"))? as usize;
+    let groups_base = off
+        .checked_add(16)
+        .ok_or_else(|| font_err("cmap12 overflow"))?;
     for i in 0..num_groups {
-        let g = off + 16 + i * 12;
+        let g = groups_base
+            .checked_add(
+                i.checked_mul(12)
+                    .ok_or_else(|| font_err("cmap12 overflow"))?,
+            )
+            .ok_or_else(|| font_err("cmap12 overflow"))?;
         let start = read_u32(cmap, g).ok_or_else(|| font_err("truncated cmap12 group"))?;
         let end = read_u32(cmap, g + 4).ok_or_else(|| font_err("truncated cmap12 group"))?;
         let gid0 = read_u32(cmap, g + 8).ok_or_else(|| font_err("truncated cmap12 group"))?;
-        if end < start || (end - start) > 0x10_0000 {
-            continue;
-        }
-        for cp in start..=end {
+        if cp >= start && cp <= end {
             let gid = gid0.wrapping_add(cp - start);
-            if let Ok(gid16) = u16::try_from(gid) {
-                if gid16 != 0 {
-                    map.insert(cp, gid16);
-                }
-            }
+            return Ok(u16::try_from(gid).ok().filter(|&v| v != 0));
         }
     }
-    Ok(map)
+    Ok(None)
 }
 
-fn parse_cmap_format4(cmap: &[u8], off: usize) -> Result<BTreeMap<u32, u16>, Error> {
+fn lookup_cmap_format4(cmap: &[u8], off: usize, cp: u32) -> Result<Option<u16>, Error> {
+    let Ok(cp16) = u16::try_from(cp) else {
+        return Ok(None);
+    };
+    let seg_off = off
+        .checked_add(6)
+        .ok_or_else(|| font_err("cmap4 overflow"))?;
     let seg_count_x2 =
-        read_u16(cmap, off + 6).ok_or_else(|| font_err("truncated cmap format 4"))? as usize;
+        read_u16(cmap, seg_off).ok_or_else(|| font_err("truncated cmap format 4"))? as usize;
     if seg_count_x2 == 0 || seg_count_x2 % 2 != 0 {
         return Err(font_err("invalid cmap format 4 segCountX2"));
     }
     let seg_count = seg_count_x2 / 2;
-    let end_base = off + 14;
-    let start_base = end_base + seg_count_x2 + 2;
-    let delta_base = start_base + seg_count_x2;
-    let range_base = delta_base + seg_count_x2;
-    let mut map = BTreeMap::new();
+    let end_base = off
+        .checked_add(14)
+        .ok_or_else(|| font_err("cmap4 overflow"))?;
+    let start_base = end_base
+        .checked_add(seg_count_x2 + 2)
+        .ok_or_else(|| font_err("cmap4 overflow"))?;
+    let delta_base = start_base
+        .checked_add(seg_count_x2)
+        .ok_or_else(|| font_err("cmap4 overflow"))?;
+    let range_base = delta_base
+        .checked_add(seg_count_x2)
+        .ok_or_else(|| font_err("cmap4 overflow"))?;
     for i in 0..seg_count {
-        let end_code =
-            read_u16(cmap, end_base + i * 2).ok_or_else(|| font_err("truncated cmap4"))?;
-        let start_code =
-            read_u16(cmap, start_base + i * 2).ok_or_else(|| font_err("truncated cmap4"))?;
-        let id_delta =
-            read_i16(cmap, delta_base + i * 2).ok_or_else(|| font_err("truncated cmap4"))?;
-        let id_range_pos = range_base + i * 2;
+        let step = i.checked_mul(2).ok_or_else(|| font_err("cmap4 overflow"))?;
+        let end_code = read_u16(
+            cmap,
+            end_base
+                .checked_add(step)
+                .ok_or_else(|| font_err("cmap4 overflow"))?,
+        )
+        .ok_or_else(|| font_err("truncated cmap4"))?;
+        let start_code = read_u16(
+            cmap,
+            start_base
+                .checked_add(step)
+                .ok_or_else(|| font_err("cmap4 overflow"))?,
+        )
+        .ok_or_else(|| font_err("truncated cmap4"))?;
+        let id_delta = read_i16(
+            cmap,
+            delta_base
+                .checked_add(step)
+                .ok_or_else(|| font_err("cmap4 overflow"))?,
+        )
+        .ok_or_else(|| font_err("truncated cmap4"))?;
+        let id_range_pos = range_base
+            .checked_add(step)
+            .ok_or_else(|| font_err("cmap4 overflow"))?;
         let id_range_off =
             read_u16(cmap, id_range_pos).ok_or_else(|| font_err("truncated cmap4"))? as usize;
         if start_code == 0xFFFF && end_code == 0xFFFF {
             break;
         }
-        for cp in start_code..=end_code {
+        if cp16 >= start_code && cp16 <= end_code {
             let gid = if id_range_off == 0 {
-                (cp as i32 + id_delta as i32) as u16
+                (cp16 as i32).wrapping_add(id_delta as i32) as u16
             } else {
-                let gpos = id_range_pos + id_range_off + (cp - start_code) as usize * 2;
+                let rel = (cp16 - start_code) as usize;
+                let gpos = id_range_pos
+                    .checked_add(id_range_off)
+                    .and_then(|v| v.checked_add(rel * 2))
+                    .ok_or_else(|| font_err("cmap4 overflow"))?;
                 let raw = read_u16(cmap, gpos).unwrap_or(0);
                 if raw == 0 {
                     0
                 } else {
-                    (raw as i32 + id_delta as i32) as u16
+                    (raw as i32).wrapping_add(id_delta as i32) as u16
                 }
             };
-            if gid != 0 {
-                map.insert(cp as u32, gid);
-            }
+            return Ok((gid != 0).then_some(gid));
         }
     }
-    Ok(map)
+    Ok(None)
 }
 
 fn parse_simple_glyph(g: &[u8], n_contours: usize, tol: f64) -> Result<Vec<Vec<[f64; 2]>>, Error> {
@@ -420,7 +469,7 @@ fn parse_simple_glyph(g: &[u8], n_contours: usize, tol: f64) -> Result<Vec<Vec<[
             pos += 2;
             v
         };
-        x += dx;
+        x = x.wrapping_add(dx);
         xs.push(x as f64);
     }
     let mut ys = Vec::with_capacity(n_pts);
@@ -437,7 +486,7 @@ fn parse_simple_glyph(g: &[u8], n_contours: usize, tol: f64) -> Result<Vec<Vec<[
             pos += 2;
             v
         };
-        y += dy;
+        y = y.wrapping_add(dy);
         ys.push(y as f64);
     }
     let mut contours = Vec::with_capacity(n_contours);
@@ -833,7 +882,7 @@ pub fn text_to_mesh(
 
     for ch in text.chars() {
         let cp = ch as u32;
-        let gid = *font.cmap.get(&cp).ok_or_else(|| {
+        let gid = font.lookup_glyph(cp)?.ok_or_else(|| {
             Error::new(
                 Code::TextMissingGlyph,
                 "/text",

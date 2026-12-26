@@ -1,7 +1,7 @@
 //! Adaptive curve sampling, parallel-transport sweeping, and rotational spin.
 use formora_core::curve::{Curve, CurveKind, CurvePoint};
 use formora_core::error::{Code, Error};
-use formora_core::mesh::topology::Mesh;
+use formora_core::mesh::topology::{MAX_CORNERS, MAX_FACES, MAX_VERTICES, Mesh};
 use glam::DVec3;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -315,6 +315,31 @@ fn parallel_transport_frames(samples: &[CurveSample], closed: bool) -> Vec<(DVec
         .collect()
 }
 
+fn check_grid_limits(vertices: u64, faces: u64, corners: u64) -> Result<(), Error> {
+    if vertices > MAX_VERTICES as u64 {
+        return Err(Error::new(
+            Code::MeshLimitExceeded,
+            "/mesh",
+            format!("generated vertex count {vertices} exceeds limit {MAX_VERTICES}"),
+        ));
+    }
+    if faces > MAX_FACES as u64 {
+        return Err(Error::new(
+            Code::MeshLimitExceeded,
+            "/mesh",
+            format!("generated face count {faces} exceeds limit {MAX_FACES}"),
+        ));
+    }
+    if corners > MAX_CORNERS as u64 {
+        return Err(Error::new(
+            Code::MeshLimitExceeded,
+            "/mesh",
+            format!("generated corner count {corners} exceeds limit {MAX_CORNERS}"),
+        ));
+    }
+    Ok(())
+}
+
 /// Sweep a 2D cross-section profile along a sampled curve using parallel-transport frames.
 pub fn sweep_profile(
     curve: &Curve,
@@ -351,6 +376,18 @@ pub fn sweep_profile(
     let frames = parallel_transport_frames(&samples, curve.closed);
     let m = samples.len();
     let k = profile.len();
+    let seg_along = if curve.closed { m } else { m - 1 };
+    let seg_prof = if profile_closed { k } else { k - 1 };
+    let est_verts = (m as u64)
+        .checked_mul(k as u64)
+        .ok_or_else(|| Error::new(Code::MeshLimitExceeded, "/mesh", "vertex count overflow"))?;
+    let est_faces = (seg_along as u64)
+        .checked_mul(seg_prof as u64)
+        .ok_or_else(|| Error::new(Code::MeshLimitExceeded, "/mesh", "face count overflow"))?;
+    let est_corners = est_faces
+        .checked_mul(4)
+        .ok_or_else(|| Error::new(Code::MeshLimitExceeded, "/mesh", "corner count overflow"))?;
+    check_grid_limits(est_verts, est_faces, est_corners)?;
     let mut positions = Vec::with_capacity(m * k);
     for (i, s) in samples.iter().enumerate() {
         let (n, b, _) = frames[i];
@@ -362,8 +399,6 @@ pub fn sweep_profile(
         }
     }
     let mut faces: Vec<Vec<u32>> = Vec::new();
-    let seg_along = if curve.closed { m } else { m - 1 };
-    let seg_prof = if profile_closed { k } else { k - 1 };
     for i in 0..seg_along {
         let i_next = (i + 1) % m;
         for j in 0..seg_prof {
@@ -404,7 +439,7 @@ pub fn sweep_profile(
     }
     let mut mesh = Mesh::from_faces(&positions, &faces)
         .map_err(|e| Error::new(e.code.as_code(), "/mesh", e.message))?;
-    if cap && profile_closed && !curve.closed {
+    if profile_closed && (cap || curve.closed) {
         ensure_positive_volume(&mut mesh, &positions, &mut faces)?;
     }
     Ok(mesh)
@@ -488,6 +523,17 @@ pub fn spin_curve(curve: &Curve, spin: &SpinOptions, tolerance: f64) -> Result<M
     let full_turn = libm::fabs(spin.angle_degrees - 360.0) < 1e-9;
     let steps = spin.steps as usize;
     let ring_count = if full_turn { steps } else { steps + 1 };
+    let seg_prof = if curve.closed { k } else { k - 1 };
+    let est_verts = (ring_count as u64)
+        .checked_mul(k as u64)
+        .ok_or_else(|| Error::new(Code::MeshLimitExceeded, "/mesh", "vertex count overflow"))?;
+    let est_faces = (steps as u64)
+        .checked_mul(seg_prof as u64)
+        .ok_or_else(|| Error::new(Code::MeshLimitExceeded, "/mesh", "face count overflow"))?;
+    let est_corners = est_faces
+        .checked_mul(4)
+        .ok_or_else(|| Error::new(Code::MeshLimitExceeded, "/mesh", "corner count overflow"))?;
+    check_grid_limits(est_verts, est_faces, est_corners)?;
     let angle_rad = spin.angle_degrees * PI / 180.0;
     let mut positions = Vec::with_capacity(ring_count * k);
     for i in 0..ring_count {
@@ -499,7 +545,6 @@ pub fn spin_curve(curve: &Curve, spin: &SpinOptions, tolerance: f64) -> Result<M
         }
     }
     let mut faces: Vec<Vec<u32>> = Vec::new();
-    let seg_prof = if curve.closed { k } else { k - 1 };
     for i in 0..steps {
         let i_next = if full_turn { (i + 1) % steps } else { i + 1 };
         for j in 0..seg_prof {

@@ -224,11 +224,12 @@ fn infer_bounds(node: &VolumeNode) -> (DVec3, DVec3) {
         }
         VolumeNode::Metaballs { threshold, balls } => {
             let scale = 1.0 / libm::sqrt(*threshold);
+            let cluster = libm::sqrt(balls.len() as f64).max(1.5);
             let mut mn = DVec3::splat(f64::INFINITY);
             let mut mx = DVec3::splat(f64::NEG_INFINITY);
             for b in balls {
                 let c = DVec3::from_array(b.center);
-                let r = DVec3::splat(b.radius * scale * 1.5);
+                let r = DVec3::splat(b.radius * scale * cluster);
                 mn = mn.min(c - r);
                 mx = mx.max(c + r);
             }
@@ -335,12 +336,14 @@ pub fn volume_to_mesh(
     let nx_f = libm::ceil((max_pt.x - min_pt.x) / voxel_size) + 1.0;
     let ny_f = libm::ceil((max_pt.y - min_pt.y) / voxel_size) + 1.0;
     let nz_f = libm::ceil((max_pt.z - min_pt.z) / voxel_size) + 1.0;
+    let max_f = MAX_VOXELS as f64;
     if !nx_f.is_finite()
         || !ny_f.is_finite()
         || !nz_f.is_finite()
-        || nx_f > 512.0
-        || ny_f > 512.0
-        || nz_f > 512.0
+        || nx_f > max_f
+        || ny_f > max_f
+        || nz_f > max_f
+        || nx_f * ny_f * nz_f > max_f
     {
         return Err(Error::new(
             Code::VolumeLimitExceeded,
