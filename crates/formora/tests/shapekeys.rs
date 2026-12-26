@@ -796,3 +796,70 @@ fn query_pagination_is_deterministic() {
         .collect();
     assert_eq!(names2, vec!["c_key"]);
 }
+
+#[test]
+fn review_351_corrupt_mesh_asset_propagates_and_duplicate_zero_offset_rejected() {
+    let ws = Workspace::new();
+    let p = ws.init();
+    create_mesh_asset(&ws, &p, "body", triangle_mesh(0.0));
+    create_mesh_asset(&ws, &p, "other", triangle_mesh(0.05));
+
+    // Bug 2: duplicate vertex index must be rejected regardless of zero delta ordering.
+    for offsets in [
+        json!([{"vertex": 0, "delta": [0.0, 0.0, 0.0]}, {"vertex": 0, "delta": [0.0, 0.0, 0.01]}]),
+        json!([{"vertex": 0, "delta": [0.0, 0.0, 0.01]}, {"vertex": 0, "delta": [0.0, 0.0, 0.0]}]),
+    ] {
+        let (_, err) = ws.err(
+            "shapekey.create",
+            &p,
+            &json!({"mesh": "body", "key": "dup", "offsets": offsets}),
+        );
+        assert_eq!(err["error"]["code"], "input.invalid", "offsets={offsets}");
+    }
+
+    // Create a valid shape key before corrupting mesh assets.
+    ws.ok(
+        "shapekey.create",
+        &p,
+        &json!({
+            "mesh": "body",
+            "key": "smile",
+            "offsets": [{"vertex": 2, "delta": [0.0, 0.0, 0.01]}]
+        }),
+    );
+
+    // Bug 1a: corrupt target_mesh asset must propagate project.corrupt on shapekey.create.
+    let doc = ws.project_json();
+    let other_sha = doc["mesh_assets"]["other"]["asset"].as_str().unwrap();
+    let other_path = ws.project().join("assets").join(other_sha);
+    let orig_other = fs::read(&other_path).unwrap();
+    fs::write(&other_path, b"corrupted").unwrap();
+    let (_, err_target) = ws.err(
+        "shapekey.create",
+        &p,
+        &json!({"mesh": "body", "key": "from_bad", "target_mesh": "other"}),
+    );
+    assert_eq!(err_target["error"]["code"], "project.corrupt");
+    assert_eq!(err_target["error"]["path"], format!("/assets/{other_sha}"));
+    fs::write(&other_path, orig_other).unwrap();
+
+    // Bug 1b: corrupt basis mesh asset must propagate project.corrupt on query, set, and create.
+    let body_sha = doc["mesh_assets"]["body"]["asset"].as_str().unwrap();
+    let body_path = ws.project().join("assets").join(body_sha);
+    fs::write(&body_path, b"corrupted").unwrap();
+    for (op, input) in [
+        ("shapekey.query", json!({"mesh": "body"})),
+        (
+            "shapekey.set",
+            json!({"mesh": "body", "key": "smile", "value": 0.5}),
+        ),
+        (
+            "shapekey.create",
+            json!({"mesh": "body", "key": "another", "offsets": [{"vertex": 0, "delta": [0.0, 0.0, 0.01]}]}),
+        ),
+    ] {
+        let (_, err) = ws.err(op, &p, &input);
+        assert_eq!(err["error"]["code"], "project.corrupt", "{op}: {err}");
+        assert_eq!(err["error"]["path"], format!("/assets/{body_sha}"), "{op}: {err}");
+    }
+}
