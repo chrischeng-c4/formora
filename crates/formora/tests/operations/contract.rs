@@ -989,8 +989,9 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 12] = [
+const WARNINGS: [&str; 13] = [
     "anim.ik_unreachable",
+    "audio.clipped",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
@@ -3058,6 +3059,49 @@ fn generative_failures(table: &mut Table) {
     }
 }
 
+fn audio_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.write("bad.ogg", b"OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00");
+    ws.write("trunc.wav", b"RIFF\x24\x00\x00\x00WAVEfmt ");
+    let big = ws.path("big.wav");
+    let f = std::fs::File::create(&big).unwrap();
+    f.set_len(256 * 1024 * 1024 + 1).unwrap();
+    drop(f);
+    table.run(
+        "audio.unsupported_format",
+        &ws,
+        "audio.import",
+        &json!({"id": "bad", "file": "bad.ogg"}),
+    );
+    table.run(
+        "audio.truncated",
+        &ws,
+        "audio.import",
+        &json!({"id": "trunc", "file": "trunc.wav"}),
+    );
+    table.run(
+        "audio.too_large",
+        &ws,
+        "audio.import",
+        &json!({"id": "big", "file": "big.wav"}),
+    );
+    table.run(
+        "audio.unknown_sound",
+        &ws,
+        "audio.set_event",
+        &json!({"on": "door.opened", "sound": "missing"}),
+    );
+    table.run(
+        "audio.bus_cycle",
+        &ws,
+        "batch.run",
+        &json!({"operations": [
+            step("audio.set_bus", json!({"id": "a", "parent": "b", "gain_db": 0.0})),
+            step("audio.set_bus", json!({"id": "b", "parent": "a", "gain_db": 0.0}))
+        ]}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3076,6 +3120,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     model_failures(&mut table);
     physics_failures(&mut table);
     game_failures(&mut table);
+    audio_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);
     let mut covered = table.0;

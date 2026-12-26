@@ -32,11 +32,11 @@ A test keeps this table equal to the data.
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
-| 0.6 Games and multiplayer | 15 | 0 | 13 | 28 | 5 |
+| 0.6 Games and multiplayer | 14 | 2 | 12 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 75 | 21 | 139 | 235 | 42 |
+| All | 74 | 23 | 138 | 235 | 42 |
 
 ## What works today
 
@@ -76,11 +76,11 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   SHA-256 checkpoints (`game.replay`), FIFO events and tick timers (`game.events`), declarative state machines
   (`game.state-machine`), sandboxed WASM/WAT scripts (`script.sandbox`), action/axis input mapping (`input.mapping`),
   follow and first-person cameras with obstacle clipping (`camera.follow`), character collision, hinged doors,
-  triggers, and sight queries (`game.collision-trigger`), melee arc detection (`game.melee`),
-  deterministic navigation mesh building and A* + funnel pathfinding (`nav.navmesh`), simple disc separation
-  avoidance (`nav.avoidance`), JSON behavior trees and blackboards (`ai.behavior-tree`), sight/hearing
-  perception with memory (`ai.perception`), and versioned checksummed game saves with atomic writes and
-  resume (`save.game`). From Rust only: streaming navmesh (`stream.navmesh`).
+  triggers, and sight queries (`game.collision-trigger`), and melee arc detection (`game.melee`). The crate
+  `formora-audio` adds WAV import, bus mixing with cycle checks (`audio.mixing`), event-driven playback with
+  concurrency limits (`audio.events`), spatial attenuation and equal-power panning (`audio.spatial`), and
+  deterministic 48 kHz stereo offline WAV rendering and FFT measurement (`audio.mixdown`). From Rust only:
+  path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
 - **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
@@ -124,7 +124,8 @@ Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic caps
 
 ### 0.6 Games and multiplayer
 
-There are still no audio (`audio.spatial`, `audio.mixing`, `audio.events`, `audio.mixdown`),
+There are still no saves (`save.game`), AI
+(`ai.behavior-tree`, `nav.avoidance`),
 game UI (`ui.declarative`) or networking (`net.authority-replication`, `net.prediction`, `net.diagnostics`).
 
 ### 0.7 Worlds and scene generation

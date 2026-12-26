@@ -12,11 +12,12 @@ ALLOWED = {
     'formora-core': set(),
     'formora-mesh': {'formora-core'},
     'formora-anim': {'formora-core'},
+    'formora-audio': {'formora-core'},
     'formora-io': {'formora-core', 'formora-mesh'},
     'formora-render': {'formora-core', 'formora-mesh'},
     'formora-physics': {'formora-core', 'formora-mesh'},
-    'formora-game': {'formora-core', 'formora-mesh', 'formora-physics'},
-    'formora': {'formora-core', 'formora-game', 'formora-mesh', 'formora-io', 'formora-anim', 'formora-physics', 'formora-render'},
+    'formora-game': {'formora-core', 'formora-mesh', 'formora-physics', 'formora-audio'},
+    'formora': {'formora-core', 'formora-game', 'formora-mesh', 'formora-io', 'formora-anim', 'formora-physics', 'formora-render', 'formora-audio'},
 }
 WINDOW_AND_GPU = {'wgpu', 'winit', 'pollster', 'arboard'}
 
@@ -117,6 +118,10 @@ class Crates(unittest.TestCase):
     def test_anim_reaches_no_window_or_gpu(self):
         self.crate('formora-anim')
         self.assertEqual(reached(self.data, 'formora-anim') & WINDOW_AND_GPU, set())
+
+    def test_audio_reaches_no_window_or_gpu(self):
+        self.crate('formora-audio')
+        self.assertEqual(reached(self.data, 'formora-audio') & WINDOW_AND_GPU, set())
 
     def test_io_reaches_no_window_or_gpu(self):
         self.crate('formora-io')
@@ -226,7 +231,7 @@ class Paths(unittest.TestCase):
         self.assertRegex(script, r'all_lanes=\([^)]*\bfeatures\b')
         lane = script[script.index('lane_features()'):].split('\n}')[0]
         for option in ['--no-default-features', '--features render', '--features preview',
-                       'formora-core', 'formora-mesh', 'formora-anim', 'formora-io', 'formora-render',
+                       'formora-core', 'formora-audio', 'formora-mesh', 'formora-anim', 'formora-io', 'formora-render',
                        'formora-physics', 'formora-game']:
             with self.subTest(option):
                 self.assertIn(option, lane)
