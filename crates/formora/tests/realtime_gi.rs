@@ -803,7 +803,7 @@ fn regression_default_auto_engine_applies_gi_ssr_fog_on_png() {
             {"operation": "light.add", "input": {
                 "id": "sun",
                 "type": "directional",
-                "irradiance": 3.14159265,
+                "irradiance": std::f64::consts::PI,
                 "direction": [0.0, 1.0, 0.0]
             }},
             {"operation": "scene.create", "input": {

@@ -703,6 +703,29 @@ fn render_image_buffer(
         height,
         "/view",
     )?;
+    let (gi_cfg, refl_cfg, fog_cfg) = crate::gi::active_effects(&render_scene);
+    let any_effect = gi_cfg.is_some() || refl_cfg.is_some() || fog_cfg.is_some();
+    if pass == RenderPass::Color && any_effect && engine != RenderEngine::Gpu {
+        let hdr = crate::gi::render_linear_hdr_image(&render_scene, &camera, width, height)?;
+        let data = linear_image_to_rgba8_srgb(&hdr);
+        return Ok((
+            RasterBuffer::Rgba8 {
+                width,
+                height,
+                data,
+            },
+            ImageMeta {
+                view: view_spec.canonical_name(),
+                pass,
+                engine: "cpu".into(),
+                gpu: None,
+                near: None,
+                far: None,
+                object_ids: None,
+            },
+        ));
+    }
+
     let backend = ResolvedBackend::acquire(engine)?;
     let buffer = backend.render(&render_scene, &camera, width, height, pass)?;
     Ok((

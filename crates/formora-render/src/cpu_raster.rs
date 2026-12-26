@@ -873,24 +873,6 @@ pub fn rasterize_cpu(
     height: u32,
     pass: RenderPass,
 ) -> RasterBuffer {
-    let (gi_cfg, refl_cfg, fog_cfg) = crate::gi::active_effects(scene);
-    if pass == RenderPass::Color && (gi_cfg.is_some() || refl_cfg.is_some() || fog_cfg.is_some()) {
-        if let Ok(hdr) = crate::gi::render_linear_hdr_image(scene, camera, width, height) {
-            let mut buffer = RasterBuffer::blank(width, height, pass);
-            if let RasterBuffer::Rgba8 { data, .. } = &mut buffer {
-                let pixels = (width as usize) * (height as usize);
-                for i in 0..pixels {
-                    let s = i * 4;
-                    data[s] = linear_to_srgb_u8(hdr.data[s]);
-                    data[s + 1] = linear_to_srgb_u8(hdr.data[s + 1]);
-                    data[s + 2] = linear_to_srgb_u8(hdr.data[s + 2]);
-                    data[s + 3] = 255;
-                }
-            }
-            return buffer;
-        }
-    }
-
     let mut buffer = RasterBuffer::blank(width, height, pass);
     let mut depth_buf = vec![1.0_f32; (width as usize) * (height as usize)];
 
