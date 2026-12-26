@@ -1196,4 +1196,158 @@ impl ScriptInstance {
             "rng_calls": self.store.data().rng_calls,
         })
     }
+
+    /// Captures full deterministic script state (linear memory, mutable exported globals, RNG counter).
+    pub fn save_state(&self) -> ScriptSaveState {
+        let mut globals = BTreeMap::new();
+        for (name, g) in &self.exported_globals {
+            if g.ty(&self.store).mutability() != wasmi::Mutability::Var {
+                continue;
+            }
+            let val = match g.get(&self.store) {
+                Val::I32(v) => Some(ScriptGlobalValue::I32(v)),
+                Val::I64(v) => Some(ScriptGlobalValue::I64(v)),
+                Val::F32(v) => Some(ScriptGlobalValue::F32(v.to_bits())),
+                Val::F64(v) => Some(ScriptGlobalValue::F64(v.to_bits())),
+                _ => None,
+            };
+            if let Some(v) = val {
+                globals.insert(name.clone(), v);
+            }
+        }
+        let (memory_len, memory_hex) = if let Some(mem) = self.memory {
+            let bytes = mem.data(&self.store);
+            let total = bytes.len();
+            let trimmed_end = bytes.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+            let mut hex = String::with_capacity(trimmed_end * 2);
+            for b in &bytes[..trimmed_end] {
+                use std::fmt::Write;
+                let _ = write!(&mut hex, "{b:02x}");
+            }
+            (total, Some(hex))
+        } else {
+            (0, None)
+        };
+        ScriptSaveState {
+            memory_len,
+            memory_hex,
+            globals,
+            rng_calls: self.store.data().rng_calls,
+        }
+    }
+
+    /// Restores full deterministic script state from a `.fsave` snapshot.
+    pub fn restore_state(&mut self, state: &ScriptSaveState) -> Result<()> {
+        if state.memory_len > MAX_SCRIPT_MEMORY_BYTES {
+            return Err(Error::new(
+                Code::ScriptMemoryLimit,
+                "",
+                format!(
+                    "saved script memory ({} bytes) exceeds 16 MiB limit",
+                    state.memory_len
+                ),
+            ));
+        }
+        if let Some(mem) = self.memory {
+            let current_len = mem.data(&self.store).len();
+            if state.memory_len > current_len {
+                let extra_bytes = state.memory_len - current_len;
+                let pages = extra_bytes.div_ceil(64 * 1024) as u64;
+                mem.grow(&mut self.store, pages).map_err(|e| {
+                    Error::new(
+                        Code::ScriptMemoryLimit,
+                        "",
+                        format!("failed to grow script memory on restore: {e}"),
+                    )
+                })?;
+            }
+            let target = mem.data_mut(&mut self.store);
+            target.fill(0);
+            if let Some(hex) = &state.memory_hex {
+                let decoded = decode_hex_bytes(hex).ok_or_else(|| {
+                    Error::new(
+                        Code::SaveChecksumMismatch,
+                        "",
+                        "saved script memory hex encoding is invalid",
+                    )
+                })?;
+                if decoded.len() > target.len() {
+                    return Err(Error::new(
+                        Code::ScriptMemoryLimit,
+                        "",
+                        "saved script memory exceeds allocated linear memory",
+                    ));
+                }
+                target[..decoded.len()].copy_from_slice(&decoded);
+            }
+        }
+        for (name, saved_val) in &state.globals {
+            if let Some((_, g)) = self.exported_globals.iter().find(|(n, _)| n == name) {
+                if g.ty(&self.store).mutability() != wasmi::Mutability::Var {
+                    continue;
+                }
+                let val = match saved_val {
+                    ScriptGlobalValue::I32(v) => Val::I32(*v),
+                    ScriptGlobalValue::I64(v) => Val::I64(*v),
+                    ScriptGlobalValue::F32(bits) => Val::F32(wasmi::core::F32::from_bits(*bits)),
+                    ScriptGlobalValue::F64(bits) => Val::F64(wasmi::core::F64::from_bits(*bits)),
+                };
+                g.set(&mut self.store, val).map_err(|e| {
+                    Error::new(
+                        Code::ScriptTrap,
+                        "",
+                        format!("failed to restore script global {name:?}: {e}"),
+                    )
+                })?;
+            }
+        }
+        self.store.data_mut().rng_calls = state.rng_calls;
+        Ok(())
+    }
+}
+
+/// Bit-exact representation of a mutable exported WASM global.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub enum ScriptGlobalValue {
+    I32(i32),
+    I64(i64),
+    F32(u32),
+    F64(u64),
+}
+
+/// Serializable state of one [`ScriptInstance`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScriptSaveState {
+    pub memory_len: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_hex: Option<String>,
+    #[serde(default)]
+    pub globals: BTreeMap<String, ScriptGlobalValue>,
+    pub rng_calls: u64,
+}
+
+fn decode_hex_bytes(hex: &str) -> Option<Vec<u8>> {
+    if hex.len() % 2 != 0 {
+        return None;
+    }
+    let bytes = hex.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0;
+    while i < bytes.len() {
+        let hi = from_hex_digit(bytes[i])?;
+        let lo = from_hex_digit(bytes[i + 1])?;
+        out.push((hi << 4) | lo);
+        i += 2;
+    }
+    Some(out)
+}
+
+fn from_hex_digit(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }

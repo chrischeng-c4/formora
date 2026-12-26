@@ -186,6 +186,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     }
     crate::ragdoll::register(registry)?;
     crate::nav_ai_ops::register(registry)?;
+    crate::save::register(registry)?;
     Ok(())
 }
 
@@ -1203,12 +1204,14 @@ fn script_check(cx: &mut QueryContext, input: ScriptCheckInput) -> Result<Script
 struct PlayRunInput {
     /// Number of fixed ticks to run (0..=1,000,000).
     ticks: u64,
-    /// Fixed tick rate in Hz (1..=240). Defaults to 60.
+    /// Fixed tick rate in Hz (1..=240). Defaults to 60 (or the save's tick rate when --from-save is set).
     #[serde(default = "default_tick_rate")]
     tick_rate: u32,
-    /// Explicit PRNG seed. Defaults to 0.
+    /// Explicit PRNG seed. Defaults to 0 (or the save's seed when --from-save is set).
     #[serde(default)]
     seed: u64,
+    /// Optional path to a `.fsave` file to resume simulation from.
+    from_save: Option<String>,
     /// Optional path to a JSON input log file.
     input_log: Option<String>,
     /// Optional output path for the replay JSON file (must be outside the project folder).
@@ -1230,7 +1233,24 @@ fn play_run(cx: &mut ExternalContext, input: PlayRunInput) -> Result<RunSummary>
             .hint("choose a path outside --project"));
         }
     }
-    let mut runtime = Runtime::from_scene(scene, input.tick_rate, input.seed, input.ticks)?;
+    let loaded_save = match &input.from_save {
+        Some(path) => {
+            let loaded = crate::save::load_save_file(Path::new(path), "/from_save")?;
+            crate::save::verify_save_matches_scene(&loaded.save, scene, "/from_save")?;
+            Some(loaded.save)
+        }
+        None => None,
+    };
+    let (tick_rate, seed, total_limit) = if let Some(save) = &loaded_save {
+        (
+            save.tick_rate,
+            save.seed,
+            save.tick.saturating_add(input.ticks),
+        )
+    } else {
+        (input.tick_rate, input.seed, input.ticks)
+    };
+    let mut runtime = Runtime::from_scene(scene, tick_rate, seed, total_limit)?;
     let navmesh = crate::nav_ai_ops::load_navmesh_asset(scene, |id| cx.asset(id))?;
     runtime.attach_ai(scene, navmesh);
     let events = match &input.input_log {
@@ -1240,7 +1260,12 @@ fn play_run(cx: &mut ExternalContext, input: PlayRunInput) -> Result<RunSummary>
     validate_input_events(runtime.input_map(), &events, "/input_log")?;
     let script_assets = load_script_assets(scene, |id| cx.asset(id))?;
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
+    if let Some(save) = &loaded_save {
+        crate::save::restore_game(save, &mut runtime, &mut sys)?;
+    }
     let use_sys = sys.has_active_components()
+        || sys.events_count() > 0
+        || !sys.logs().is_empty()
         || runtime.has_spatial()
         || runtime.has_ai()
         || events.iter().any(|e| e.action == "emit_event");

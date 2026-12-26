@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -633,14 +633,7 @@ fn epic7_step5_robot_course_save_at_300_resumes_to_identical_win_hash() {
     let proj = ws.path("course.formora");
     let p = proj.to_str().unwrap();
 
-    ws.json_ok(&[
-        "game",
-        "template",
-        "--name",
-        "robot_course",
-        "--project",
-        p,
-    ]);
+    ws.json_ok(&["game", "template", "--name", "robot_course", "--project", p]);
     ws.json_ok(&[
         "nav",
         "build",

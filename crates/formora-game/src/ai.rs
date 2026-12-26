@@ -1060,6 +1060,75 @@ impl AiSystem {
             perceived,
         }
     }
+
+    /// Captures full deterministic AI state (behavior trees, cached paths, perception memory).
+    pub fn save_state(&self) -> Option<AiSystemSaveState> {
+        if !self.active {
+            return None;
+        }
+        let trees = self
+            .trees
+            .iter()
+            .map(|(entity_id, tree)| {
+                (
+                    entity_id.clone(),
+                    TreeSaveState {
+                        id: tree.id.clone(),
+                        wait_elapsed: tree.wait_elapsed.clone(),
+                        repeat_count: tree.repeat_count.clone(),
+                        cached_paths: tree.cached_paths.clone(),
+                        active_node_path: tree.active_node_path.clone(),
+                        last_status: tree.last_status,
+                        blackboard: tree.blackboard.clone(),
+                    },
+                )
+            })
+            .collect();
+        Some(AiSystemSaveState {
+            perceived: self.perceived.clone(),
+            trees,
+        })
+    }
+
+    /// Restores full deterministic AI state from a `.fsave` snapshot.
+    pub fn restore_state(&mut self, state: &AiSystemSaveState) {
+        self.perceived = state.perceived.clone();
+        for (entity_id, saved) in &state.trees {
+            if let Some(tree) = self.trees.get_mut(entity_id) {
+                tree.wait_elapsed = saved.wait_elapsed.clone();
+                tree.repeat_count = saved.repeat_count.clone();
+                tree.cached_paths = saved.cached_paths.clone();
+                tree.active_node_path = saved.active_node_path.clone();
+                tree.last_status = saved.last_status;
+                tree.blackboard = saved.blackboard.clone();
+            }
+        }
+    }
+}
+
+/// Serializable state of one behavior tree instance.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TreeSaveState {
+    pub id: String,
+    #[serde(default)]
+    pub wait_elapsed: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub repeat_count: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub cached_paths: BTreeMap<String, ([f64; 3], Vec<[f64; 3]>)>,
+    pub active_node_path: String,
+    pub last_status: BtStatus,
+    #[serde(default)]
+    pub blackboard: BTreeMap<String, Value>,
+}
+
+/// Serializable state of [`AiSystem`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AiSystemSaveState {
+    #[serde(default)]
+    pub perceived: BTreeMap<String, BTreeMap<String, PerceivedEntry>>,
+    #[serde(default)]
+    pub trees: BTreeMap<String, TreeSaveState>,
 }
 
 #[cfg(test)]

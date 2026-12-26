@@ -144,6 +144,8 @@
 | [`rig.validate`](#rigvalidate) | query | Check unbound vertices, weight sums, zero-length bones, cycles, and stale bindings |
 | [`rig.weights_auto`](#rigweights_auto) | edit | Compute Baran & Popovic (2007) heat-diffusion vertex weights on weight:<bone> layers |
 | [`rig.weights_edit`](#rigweights_edit) | edit | Smooth vertex weights or mirror .L/.R weights across an axis |
+| [`save.inspect`](#saveinspect) | query | Verify a .fsave file's framing and checksum, then return version, tick, size, and variables summary |
+| [`save.write`](#savewrite) | external | Run to a specified tick and atomically write a versioned, checksummed .fsave snapshot |
 | [`scene.advance`](#sceneadvance) | edit | Advance the scene time and move the doors |
 | [`scene.create`](#scenecreate) | edit | Create an entity: empty, cube, plane, mesh, camera, light or collection instance |
 | [`scene.delete`](#scenedelete) | edit | Delete an entity, with recursive also its descendants |
@@ -3151,11 +3153,12 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `from_save` | string | - | Optional path to a `.fsave` file to resume simulation from. |
 | `input_log` | string | - | Optional path to a JSON input log file. |
 | `overwrite` | boolean | `false` | Allow overwriting an existing replay file. Defaults to false. |
 | `record` | string | - | Optional output path for the replay JSON file (must be outside the project folder). |
-| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
-| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0 (or the save's seed when --from-save is set). |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60 (or the save's tick rate when --from-save is set). |
 | `ticks` | integer | required | Number of fixed ticks to run (0..=1,000,000). |
 
 | Result | Type | Meaning |
@@ -3824,6 +3827,68 @@ formora ops run rig.template --project room.formora --input '{"height":1.8,"kind
 formora ops run rig.bind --project room.formora --input '{"mesh":"body","method":"linear","rig":"hero"}'
 formora ops run rig.weights_auto --project room.formora --input '{"max_influences":4,"mesh":"body","rig":"hero"}'
 formora ops run rig.weights_edit --project room.formora --input '{"from":".L","mesh":"body","mode":"mirror"}'
+```
+
+### save.inspect
+
+Verify a .fsave file's framing and checksum, then return version, tick, size, and variables summary.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the `.fsave` file to inspect. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity_count` | integer |  |
+| `has_ai` | boolean |  |
+| `project_id` | string |  |
+| `revision` | integer |  |
+| `save_schema_version` | integer |  |
+| `seed` | integer |  |
+| `sha256` | string |  |
+| `size_bytes` | integer |  |
+| `tick` | integer |  |
+| `tick_rate` | integer |  |
+| `variables` | object |  |
+
+```sh
+formora ops run save.inspect --input '{"file":"saves/v1_minimal.fsave"}'
+```
+
+### save.write
+
+Run to a specified tick and atomically write a versioned, checksummed .fsave snapshot.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | required | Completed tick index to run to before saving (0..=1,000,000). |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `output` | string | required | Output `.fsave` path (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Allow overwriting an existing save file. Defaults to false. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `output` | string |  |
+| `project_id` | string |  |
+| `revision` | integer |  |
+| `save_schema_version` | integer |  |
+| `seed` | integer |  |
+| `sha256` | string |  |
+| `size_bytes` | integer |  |
+| `state_sha256` | string |  |
+| `tick` | integer |  |
+| `tick_rate` | integer |  |
+| `variables` | object |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run save.write --project room.formora --input '{"at_tick":10,"output":"slot1.fsave","seed":7}'
 ```
 
 ### scene.advance
@@ -4740,6 +4805,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `rig.parent_cycle` | The bone parent relationship forms a cycle. |
 | `rig.scale_unsupported` | Dual quaternion skinning does not support non-uniform bone scale. |
 | `rig.weights_fallback` | A mesh component had no visible bones and fell back to smooth distance weights. |
+| `save.checksum_mismatch` | The save file checksum does not match its contents. |
+| `save.exists` | The save output file already exists and overwrite was not set. |
+| `save.project_mismatch` | The save file belongs to a different project or revision. |
+| `save.too_large` | The save file exceeds the 64 MiB size limit. |
+| `save.truncated` | The save file is truncated or has an invalid framing length. |
+| `save.version_unsupported` | The save file schema version is newer than this program supports. |
 | `scene.has_children` | The entity has children, and the call does not delete them. |
 | `scene.in_use` | Something refers to the entity or collection, or a door sets its rotation. |
 | `scene.instance_cycle` | The collection would contain an instance of itself. |

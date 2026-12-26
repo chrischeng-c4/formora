@@ -3573,14 +3573,26 @@
    "version": "0.6",
    "title": "Game save and load",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": null,
-   "today": "",
-   "gap": "crates/formora-core/src/scene.rs stores only the scene document. It does not save running state.",
+   "today": "save.write snapshots running Runtime, EventFsmScriptSystem (FSMs, WASM linear memory and mutable globals, events, logs), and AiSystem (behavior trees, cached navmesh paths, perception memory) into a 52-byte framed, SHA-256 checksummed .fsave file via atomic write/sync/rename. save.inspect verifies framing and checksums without a project. play.run --from-save resumes deterministically from the saved tick with project/revision checks, 64 MiB limit, and schema migration hook.",
+   "gap": "",
    "issue": 181,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "save.write",
+    "save.inspect",
+    "play.run"
+   ],
+   "tests": [
+    "crates/formora/tests/game_saves.rs::ac1_save_at_300_then_resume_300_matches_straight_600",
+    "crates/formora/tests/game_saves.rs::ac2_fsm_wasm_memory_and_rng_resume_matches_straight_600",
+    "crates/formora/tests/game_saves.rs::ac3_single_byte_corruption_at_200_seeded_positions",
+    "crates/formora/tests/game_saves.rs::ac4_future_schema_version_with_valid_checksum_returns_version_unsupported",
+    "crates/formora/tests/game_saves.rs::ac5_wrong_project_or_revision_returns_project_mismatch",
+    "crates/formora/tests/game_saves.rs::ac6_load_v1_minimal_fixture_matches_expected_tick_and_variables",
+    "crates/formora/tests/game_saves.rs::epic7_step5_robot_course_save_at_300_resumes_to_identical_win_hash"
+   ]
   },
   {
    "id": "net.authority-replication",

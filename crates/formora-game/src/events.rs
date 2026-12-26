@@ -239,8 +239,87 @@ impl EventFsmScriptSystem {
         &self.events
     }
 
+    pub fn events_count(&self) -> u64 {
+        self.events_count
+    }
+
     pub fn logs(&self) -> &[ScriptLogEntry] {
         &self.logs
+    }
+
+    /// Captures full deterministic state of FSMs, WASM scripts, event queue, and logs.
+    pub fn save_state(&self) -> EventSystemSaveState {
+        let fsms = self
+            .fsms
+            .iter()
+            .map(|(entity_id, fsm)| {
+                (
+                    entity_id.clone(),
+                    FsmSaveState {
+                        id: fsm.id.clone(),
+                        state: fsm.state.clone(),
+                        ticks_in_state: fsm.ticks_in_state,
+                        entered_this_tick: fsm.entered_this_tick,
+                    },
+                )
+            })
+            .collect();
+        let scripts = self
+            .scripts
+            .iter()
+            .map(|(entity_id, script)| (entity_id.clone(), script.save_state()))
+            .collect();
+        EventSystemSaveState {
+            fsms,
+            scripts,
+            events_count: self.events_count,
+            events_digest: hex_bytes(&self.events_digest),
+            events: self.events.clone(),
+            logs: self.logs.clone(),
+            pending_external: self.pending_external.clone(),
+            last_tick_events: self.last_tick_events.clone(),
+            last_tick_noise: self.last_tick_noise.clone(),
+        }
+    }
+
+    /// Restores full deterministic state of FSMs, WASM scripts, event queue, and logs.
+    pub fn restore_state(&mut self, state: &EventSystemSaveState) -> Result<()> {
+        for (entity_id, saved) in &state.fsms {
+            if let Some(fsm) = self.fsms.get_mut(entity_id) {
+                if fsm.find_state(&saved.state).is_none() {
+                    return Err(Error::new(
+                        Code::SaveChecksumMismatch,
+                        "",
+                        format!(
+                            "saved FSM state {:?} does not exist for entity {entity_id:?}",
+                            saved.state
+                        ),
+                    ));
+                }
+                fsm.state = saved.state.clone();
+                fsm.ticks_in_state = saved.ticks_in_state;
+                fsm.entered_this_tick = saved.entered_this_tick;
+            }
+        }
+        for (entity_id, saved) in &state.scripts {
+            if let Some(script) = self.scripts.get_mut(entity_id) {
+                script.restore_state(saved)?;
+            }
+        }
+        self.events_count = state.events_count;
+        self.events_digest = parse_hex_32(&state.events_digest).ok_or_else(|| {
+            Error::new(
+                Code::SaveChecksumMismatch,
+                "",
+                "saved events_digest is not a valid 32-byte hex digest",
+            )
+        })?;
+        self.events = state.events.clone();
+        self.logs = state.logs.clone();
+        self.pending_external = state.pending_external.clone();
+        self.last_tick_events = state.last_tick_events.clone();
+        self.last_tick_noise = state.last_tick_noise.clone();
+        Ok(())
     }
 
     pub fn take_error(&mut self) -> Option<Error> {
@@ -649,4 +728,74 @@ fn hex_bytes(bytes: &[u8; 32]) -> String {
         let _ = write!(&mut out, "{b:02x}");
     }
     out
+}
+
+fn parse_hex_32(hex: &str) -> Option<[u8; 32]> {
+    if hex.len() != 64 {
+        return None;
+    }
+    let bytes = hex.as_bytes();
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        let hi = match bytes[i * 2] {
+            b'0'..=b'9' => bytes[i * 2] - b'0',
+            b'a'..=b'f' => bytes[i * 2] - b'a' + 10,
+            b'A'..=b'F' => bytes[i * 2] - b'A' + 10,
+            _ => return None,
+        };
+        let lo = match bytes[i * 2 + 1] {
+            b'0'..=b'9' => bytes[i * 2 + 1] - b'0',
+            b'a'..=b'f' => bytes[i * 2 + 1] - b'a' + 10,
+            b'A'..=b'F' => bytes[i * 2 + 1] - b'A' + 10,
+            _ => return None,
+        };
+        out[i] = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+/// Serializable state of one state machine instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FsmSaveState {
+    pub id: String,
+    pub state: String,
+    pub ticks_in_state: u64,
+    pub entered_this_tick: bool,
+}
+
+/// Serializable state of [`EventFsmScriptSystem`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventSystemSaveState {
+    #[serde(default)]
+    pub fsms: BTreeMap<String, FsmSaveState>,
+    #[serde(default)]
+    pub scripts: BTreeMap<String, crate::script::ScriptSaveState>,
+    pub events_count: u64,
+    pub events_digest: String,
+    #[serde(default)]
+    pub events: Vec<GameEvent>,
+    #[serde(default)]
+    pub logs: Vec<ScriptLogEntry>,
+    #[serde(default)]
+    pub pending_external: Vec<(String, Option<String>, Value)>,
+    #[serde(default)]
+    pub last_tick_events: Vec<(String, Option<String>)>,
+    #[serde(default)]
+    pub last_tick_noise: Vec<(Option<String>, Value)>,
+}
+
+impl Default for EventSystemSaveState {
+    fn default() -> Self {
+        Self {
+            fsms: BTreeMap::new(),
+            scripts: BTreeMap::new(),
+            events_count: 0,
+            events_digest: "0".repeat(64),
+            events: Vec::new(),
+            logs: Vec::new(),
+            pending_external: Vec::new(),
+            last_tick_events: Vec::new(),
+            last_tick_noise: Vec::new(),
+        }
+    }
 }
