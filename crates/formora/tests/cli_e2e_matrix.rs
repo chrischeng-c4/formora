@@ -319,13 +319,17 @@ fn matrix_every_registered_operation_describe_help_ops_run_and_cli_flags() {
             let ops_json = json_out(&ops_out);
             ran_examples += 1;
 
-            // Handle render.glb when built without `preview` or without a GPU adapter.
-            let allowed_unavailable = name == "render.glb"
+            // Handle render.glb when built without `preview` or without a GPU adapter,
+            // and lone-peer net.serve/net.join examples which legitimately time out.
+            let allowed_unavailable = (name == "render.glb"
                 && ops_out.status.code() == Some(1)
                 && matches!(
                     ops_json["error"]["code"].as_str(),
                     Some("render.unavailable" | "render.no_adapter")
-                );
+                ))
+                || (matches!(name, "net.serve" | "net.join")
+                    && ops_out.status.code() == Some(1)
+                    && ops_json["error"]["code"].as_str() == Some("net.timeout"));
             if !allowed_unavailable {
                 assert_eq!(
                     ops_out.status.code(),

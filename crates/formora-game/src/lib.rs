@@ -3,6 +3,7 @@ pub mod ai;
 pub mod events;
 pub mod nav_ai_ops;
 pub mod navmesh;
+pub mod net;
 pub mod occluders;
 pub mod operations;
 pub mod planar;

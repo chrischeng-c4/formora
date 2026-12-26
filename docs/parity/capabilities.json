@@ -3660,51 +3660,76 @@
    "version": "0.6",
    "title": "Authoritative server and state replication",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Networking and Multiplayer",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/networking-and-multiplayer-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No networking.",
+   "today": "Authoritative fixed-tick server with delta snapshots relative to last acknowledged baseline, <= 1200-byte UDP fragmentation/reassembly, reliable final snapshot, handshake version and project content hash checks, input speed clamping, and fuzz-hardened FMNP v1 wire decoding (no encryption; loopback default).",
+   "gap": "",
    "issue": 182,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "net.configure",
+    "net.serve",
+    "net.join"
+   ],
+   "tests": [
+    "crates/formora/tests/multiplayer.rs::ac1_simulated_lossy_network_converges_on_identical_replicated_hash",
+    "crates/formora/tests/multiplayer.rs::ac5_server_clamps_overspeed_inputs",
+    "crates/formora/tests/multiplayer.rs::ac6_fuzz_10000_seeded_random_packets_drops_all_without_panic",
+    "crates/formora/tests/multiplayer.rs::ac7_udp_loopback_serve_and_two_joins_and_project_mismatch",
+    "crates/formora/tests/multiplayer.rs::replicated_hash_excludes_non_replicated_variables_and_large_snapshots_fragment"
+   ]
   },
   {
    "id": "net.prediction",
    "version": "0.6",
    "title": "Client prediction, correction and interpolation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Networked Physics",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/networked-physics?application_version=5.8"
    },
-   "today": "",
-   "gap": "No prediction or correction.",
+   "today": "Client-side prediction on the owned entity with rollback and replay of unacknowledged inputs on authoritative snapshots, correction counting (zero corrections under zero latency/loss), fast server teleport convergence, and buffered remote entity interpolation.",
+   "gap": "",
    "issue": 182,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "net.configure",
+    "net.simulate",
+    "net.join"
+   ],
+   "tests": [
+    "crates/formora/tests/multiplayer.rs::ac3_zero_latency_zero_loss_has_zero_corrections",
+    "crates/formora/tests/multiplayer.rs::ac4_server_teleport_converges_within_rtt_plus_two_snapshot_intervals"
+   ]
   },
   {
    "id": "net.diagnostics",
    "version": "0.6",
    "title": "Network traffic and latency simulation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Networking Insights",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/networking-insights-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No network statistics or simulation.",
+   "today": "Deterministic seeded single-process network simulation with latency, jitter, packet loss, packet/fragment/byte/drop/correction/clamp counters, optional fuzzed packet injection, and net.desync exit code 2 detection.",
+   "gap": "",
    "issue": 182,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "net.simulate",
+    "net.serve",
+    "net.join"
+   ],
+   "tests": [
+    "crates/formora/tests/multiplayer.rs::ac2_same_seed_produces_identical_packets_corrections_and_hashes",
+    "crates/formora/tests/multiplayer.rs::net_simulate_desync_exits_with_code_2_and_server_full_rejects_17_clients",
+    "crates/formora/tests/multiplayer.rs::epic_06_robot_course_net_simulate_converges"
+   ]
   },
   {
    "id": "audio.procedural",

@@ -204,6 +204,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     crate::nav_ai_ops::register(registry)?;
     crate::save::register(registry)?;
     register_ui(registry)?;
+    crate::net::operations::register(registry)?;
     Ok(())
 }
 
