@@ -387,6 +387,10 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.constraints =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "audio" => {
+                            mark!(29, "audio");
+                            scene.audio = map.next_value()?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -577,6 +581,7 @@ fn is_omittable_map(field: &str) -> bool {
     matches!(
         field,
         "actions"
+            | "audio"
             | "characters"
             | "collections"
             | "constraints"

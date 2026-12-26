@@ -180,6 +180,15 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             play_replay,
         )
         .example_after([cube()], json!({"replay": "game/empty.replay.json"})),
+        Operation::external(
+            "audio.render",
+            "Run headless play and mix triggered audio events into a 48 kHz stereo WAV",
+            audio_render,
+        )
+        .example_after(
+            [cube()],
+            json!({"ticks": 6, "seed": 7, "output": "mix.wav"}),
+        ),
     ] {
         registry.add(operation)?;
     }
@@ -2025,4 +2034,56 @@ fn play_query_sight(
         start,
         end,
     })
+}
+
+// ---- audio.render ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AudioRenderInput {
+    /// Number of fixed ticks to simulate and render (0..=1,000,000).
+    ticks: u64,
+    /// Fixed tick rate in Hz (1..=240). Defaults to 60.
+    #[serde(default = "default_tick_rate")]
+    tick_rate: u32,
+    /// Explicit PRNG seed. Defaults to 0.
+    #[serde(default)]
+    seed: u64,
+    /// Optional path to a JSON input log file.
+    input_log: Option<String>,
+    /// Optional listener entity ID (defaults to active_camera, or origin facing +X).
+    listener: Option<String>,
+    /// Output WAV sample format: `pcm16` (default) or `float32`.
+    #[serde(default)]
+    format: formora_audio::wav::WavOutputFormat,
+    /// Output WAV file path (must be outside the project folder).
+    output: String,
+    /// Allow overwriting an existing WAV file. Defaults to false.
+    #[serde(default)]
+    overwrite: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct AudioRenderOutput {
+    output: String,
+    sha256: String,
+    sample_rate: u32,
+    channels: u16,
+    format: formora_audio::wav::WavOutputFormat,
+    frames: usize,
+    duration_seconds: f64,
+    peak_dbfs: f64,
+    rms_dbfs: f64,
+    clipped_samples: u64,
+    events_triggered: usize,
+    voices_stolen: usize,
+    completed_ticks: u64,
+}
+
+fn audio_render(_cx: &mut ExternalContext, _input: AudioRenderInput) -> Result<AudioRenderOutput> {
+    Err(Error::new(
+        Code::InputUnsupported,
+        "",
+        "audio.render not yet implemented",
+    ))
 }

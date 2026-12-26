@@ -3,6 +3,7 @@
 //!
 //! Every Formora crate can use this one, so it depends on none of them.
 pub mod anim;
+pub mod audio;
 mod batch;
 pub mod call;
 pub mod changes;
