@@ -406,11 +406,17 @@ fn inset_faces_region(mesh: &mut Mesh, faces: &[Face], thickness: f64, depth: f6
         })
         .collect();
 
-    // Create new inner vertices for boundary vertices; move interior vertices directly.
+    // Create new inner vertices for boundary vertices (or pinch vertices touching unselected faces);
+    // move strictly interior vertices directly.
     let mut vert_map: BTreeMap<Vertex, Vertex> = BTreeMap::new();
     for &v in &region_verts {
         let pos = target_pos[&v];
-        if boundary_verts.contains(&v) {
+        let touches_outside = mesh
+            .vertex_edges(v)
+            .into_iter()
+            .flat_map(|e| mesh.edge_faces(e))
+            .any(|f| !selected.contains(&f));
+        if boundary_verts.contains(&v) || touches_outside {
             let nv = mesh.add_vertex(pos).map_err(|e| mesh_err("/select", e))?;
             copy_vertex_attrs(mesh, nv, v).map_err(|e| mesh_err("/select", e))?;
             vert_map.insert(v, nv);
@@ -454,6 +460,16 @@ fn inset_faces_region(mesh: &mut Mesh, faces: &[Face], thickness: f64, depth: f6
             for (name, val) in vals {
                 let _ = mesh.set_value(name, ic[ci], val.clone());
             }
+        }
+    }
+    for &e in &touched_edges {
+        if mesh.contains(e) && mesh.edge_corners(e).is_empty() {
+            let _ = mesh.remove_edge(e);
+        }
+    }
+    for &v in &region_verts {
+        if mesh.contains(v) && mesh.vertex_edges(v).is_empty() {
+            let _ = mesh.remove_vertex(v);
         }
     }
     Ok(())
