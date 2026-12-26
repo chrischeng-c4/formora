@@ -1218,3 +1218,221 @@ fn matrix_rig_cli_lifecycle() {
     let out = ws.run_str(&["redo", "--project", p]);
     assert_eq!(out.status.code(), Some(0));
 }
+
+#[test]
+fn matrix_character_ragdoll_cli_lifecycle() {
+    let ws = Workspace::new();
+    let project = ws.init_project("char_ragdoll.formora");
+    let p = project.to_str().unwrap();
+
+    // Floor collider
+    let out = ws.run_str(&[
+        "scene",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "floor",
+        "--kind",
+        "cube",
+        "--translation",
+        "0,0,-0.5",
+        "--size",
+        "40,40,1",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = ws.run_str(&[
+        "physics",
+        "body-set",
+        "--project",
+        p,
+        "--entity",
+        "floor",
+        "--kind",
+        "static",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "physics.collider_set",
+        "--project",
+        p,
+        "--input",
+        r#"{"entity":"floor","shape":{"type":"box","half_extents":[20,20,0.5]}}"#,
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+
+    // Character lifecycle
+    let out = ws.run_str(&[
+        "scene",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "hero",
+        "--kind",
+        "empty",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "character.set",
+        "--project",
+        p,
+        "--input",
+        r#"{"entity":"hero","radius":0.35,"height":1.8,"max_slope_degrees":45,"step_height":0.35}"#,
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "character.simulate",
+        "--project",
+        p,
+        "--input",
+        r#"{"entity":"hero","frames":30,"inputs":[{"frame":0,"move":[1,0],"speed":4}]}"#,
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let sim = json_out(&out);
+    assert_eq!(sim["result"]["frames"].as_array().unwrap().len(), 30);
+
+    // Invalid capsule rejected
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "character.set",
+        "--project",
+        p,
+        "--input",
+        r#"{"entity":"hero","radius":0.35,"height":0.5}"#,
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(json_out(&out)["error"]["code"], "character.invalid_capsule");
+
+    // Ragdoll lifecycle
+    let out = ws.run_str(&["rig", "create", "--project", p, "--id", "hero_rig"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "rig.bone_set",
+        "--project",
+        p,
+        "--input",
+        r#"{"rig":"hero_rig","name":"hips","head":[0,0,1.0],"tail":[0,0,1.2]}"#,
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "rig.bone_set",
+        "--project",
+        p,
+        "--input",
+        r#"{"rig":"hero_rig","name":"chest","parent":"hips","head":[0,0,1.2],"tail":[0,0,1.6]}"#,
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = ws.run_str(&[
+        "ragdoll",
+        "create",
+        "--project",
+        p,
+        "--rig",
+        "hero_rig",
+        "--total-mass",
+        "70",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "ragdoll.configure",
+        "--project",
+        p,
+        "--input",
+        r#"{"ragdoll":"hero_rig","bone":"chest","swing_degrees":30,"twist_degrees":20}"#,
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "ragdoll.simulate",
+        "--project",
+        p,
+        "--input",
+        r#"{"ragdoll":"hero_rig","frames":60,"impulses":[{"bone":"chest","impulse":[10,0,0]}]}"#,
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_eq!(
+        json_out(&out)["result"]["frames"].as_array().unwrap().len(),
+        60
+    );
+
+    // Undo and redo ragdoll configure.
+    let out = ws.run_str(&["undo", "--project", p]);
+    assert_eq!(out.status.code(), Some(0));
+    let out = ws.run_str(&["redo", "--project", p]);
+    assert_eq!(out.status.code(), Some(0));
+}
