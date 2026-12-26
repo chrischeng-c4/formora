@@ -23,7 +23,7 @@ pub const MAX_IMAGE_SIDE: u32 = 8192;
 /// Maximum views in a contact sheet.
 pub const MAX_CONTACT_SHEET_VIEWS: usize = 16;
 
-/// Single render pass (`color`, `unlit`, `depth`, `normal`, `object_id`, `wireframe`).
+/// Render pass (`color`, `unlit`, `depth`, `normal`, `albedo`, `object_id`, `position`, `direct`, `indirect`, `emission`, `wireframe`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RenderPass {
@@ -32,8 +32,31 @@ pub enum RenderPass {
     Unlit,
     Depth,
     Normal,
+    Albedo,
     ObjectId,
+    Position,
+    Direct,
+    Indirect,
+    Emission,
     Wireframe,
+}
+
+impl RenderPass {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Color => "color",
+            Self::Unlit => "unlit",
+            Self::Depth => "depth",
+            Self::Normal => "normal",
+            Self::Albedo => "albedo",
+            Self::ObjectId => "object_id",
+            Self::Position => "position",
+            Self::Direct => "direct",
+            Self::Indirect => "indirect",
+            Self::Emission => "emission",
+            Self::Wireframe => "wireframe",
+        }
+    }
 }
 
 /// Rendering engine selection (`auto`, `cpu`, `gpu`, `path`).
@@ -585,7 +608,13 @@ impl RasterBuffer {
                     data,
                 }
             }
-            RenderPass::Normal | RenderPass::ObjectId => {
+            RenderPass::Normal
+            | RenderPass::ObjectId
+            | RenderPass::Albedo
+            | RenderPass::Position
+            | RenderPass::Direct
+            | RenderPass::Indirect
+            | RenderPass::Emission => {
                 let mut data = vec![0u8; count * 4];
                 for px in data.chunks_exact_mut(4) {
                     px.copy_from_slice(&[0, 0, 0, 255]);
@@ -1115,6 +1144,11 @@ pub fn rasterize_cpu(
                                 }
                             }
                         }
+                        RenderPass::Albedo
+                        | RenderPass::Position
+                        | RenderPass::Direct
+                        | RenderPass::Indirect
+                        | RenderPass::Emission => {}
                     }
                 }
             }

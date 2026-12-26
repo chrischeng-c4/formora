@@ -19,10 +19,8 @@ impl TempDir {
     fn new(label: &str) -> Self {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "formora-154-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("formora-154-{label}-{}-{id}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -74,12 +72,7 @@ fn decode_png_rgba8(path: &Path) -> (u32, u32, Vec<u8>) {
 /// Build a deterministic 3-object scene with a camera and directional light.
 fn setup_three_object_project(dir: &Path) -> PathBuf {
     let proj = dir.join("scene.formora");
-    run_ok(&[
-        "project",
-        "init",
-        "--project",
-        proj.to_str().unwrap(),
-    ]);
+    run_ok(&["project", "init", "--project", proj.to_str().unwrap()]);
     run_ok(&[
         "scene",
         "create",
@@ -89,7 +82,7 @@ fn setup_three_object_project(dir: &Path) -> PathBuf {
         &json!({
             "id": "obj_a",
             "kind": "cube",
-            "transform": { "translation": [-1.2, 0.0, 0.0], "scale": [0.8, 0.8, 0.8] }
+            "transform": { "translation": [-1.2, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [0.8, 0.8, 0.8] }
         })
         .to_string(),
     ]);
@@ -102,7 +95,7 @@ fn setup_three_object_project(dir: &Path) -> PathBuf {
         &json!({
             "id": "obj_b",
             "kind": "cube",
-            "transform": { "translation": [0.0, 0.0, 0.0], "scale": [0.8, 0.8, 0.8] }
+            "transform": { "translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [0.8, 0.8, 0.8] }
         })
         .to_string(),
     ]);
@@ -115,7 +108,7 @@ fn setup_three_object_project(dir: &Path) -> PathBuf {
         &json!({
             "id": "obj_c",
             "kind": "cube",
-            "transform": { "translation": [1.2, 0.0, 0.0], "scale": [0.8, 0.8, 0.8] }
+            "transform": { "translation": [1.2, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [0.8, 0.8, 0.8] }
         })
         .to_string(),
     ]);
@@ -131,7 +124,7 @@ fn setup_three_object_project(dir: &Path) -> PathBuf {
             "vertical_fov_degrees": 50.0,
             "near": 0.1,
             "far": 100.0,
-            "transform": { "translation": [0.0, -5.0, 0.0] }
+            "transform": { "translation": [0.0, -5.0, 0.0], "rotation": [std::f64::consts::FRAC_1_SQRT_2, 0.0, 0.0, std::f64::consts::FRAC_1_SQRT_2], "scale": [1.0, 1.0, 1.0] }
         })
         .to_string(),
     ]);
@@ -167,10 +160,22 @@ fn ac1_standard_transfer_and_exposure() {
         layers: vec![ExrLayer {
             name: "color".into(),
             channels: vec![
-                ExrChannelData { name: "R".into(), data: vec![0.18f32; n] },
-                ExrChannelData { name: "G".into(), data: vec![0.18f32; n] },
-                ExrChannelData { name: "B".into(), data: vec![0.18f32; n] },
-                ExrChannelData { name: "A".into(), data: vec![1.0f32; n] },
+                ExrChannelData {
+                    name: "R".into(),
+                    data: vec![0.18f32; n],
+                },
+                ExrChannelData {
+                    name: "G".into(),
+                    data: vec![0.18f32; n],
+                },
+                ExrChannelData {
+                    name: "B".into(),
+                    data: vec![0.18f32; n],
+                },
+                ExrChannelData {
+                    name: "A".into(),
+                    data: vec![1.0f32; n],
+                },
             ],
         }],
     };
@@ -192,8 +197,8 @@ fn ac1_standard_transfer_and_exposure() {
     ]);
     let (w, h, rgba0) = decode_png_rgba8(&png0);
     assert_eq!((w, h), (16, 16));
-    for c in 0..3 {
-        let v = rgba0[c] as i32;
+    for (c, &byte) in rgba0.iter().enumerate().take(3) {
+        let v = byte as i32;
         assert!(
             (v - 118).abs() <= 1,
             "expected 118±1 at exposure 0 channel {c}, got {v}"
@@ -215,8 +220,8 @@ fn ac1_standard_transfer_and_exposure() {
         png1.to_str().unwrap(),
     ]);
     let (_, _, rgba1) = decode_png_rgba8(&png1);
-    for c in 0..3 {
-        let v = rgba1[c] as i32;
+    for (c, &byte) in rgba1.iter().enumerate().take(3) {
+        let v = byte as i32;
         assert!(
             (v - 162).abs() <= 1,
             "expected 162±1 at exposure +1 channel {c}, got {v}"
@@ -238,9 +243,18 @@ fn ac2_multilayer_exr_bit_identical_round_trip_and_layer_order() {
             ExrLayer {
                 name: "emission".into(),
                 channels: vec![
-                    ExrChannelData { name: "R".into(), data: (0..16).map(|i| i as f32 * 0.125).collect() },
-                    ExrChannelData { name: "G".into(), data: (0..16).map(|i| i as f32 * 0.25).collect() },
-                    ExrChannelData { name: "B".into(), data: (0..16).map(|i| i as f32 * 0.5).collect() },
+                    ExrChannelData {
+                        name: "R".into(),
+                        data: (0..16).map(|i| i as f32 * 0.125).collect(),
+                    },
+                    ExrChannelData {
+                        name: "G".into(),
+                        data: (0..16).map(|i| i as f32 * 0.25).collect(),
+                    },
+                    ExrChannelData {
+                        name: "B".into(),
+                        data: (0..16).map(|i| i as f32 * 0.5).collect(),
+                    },
                 ],
             },
             ExrLayer {
@@ -248,25 +262,52 @@ fn ac2_multilayer_exr_bit_identical_round_trip_and_layer_order() {
                 channels: vec![ExrChannelData {
                     name: "Z".into(),
                     data: (0..16)
-                        .map(|i| if i % 3 == 0 { f32::INFINITY } else { 1.5 + i as f32 * 0.375 })
+                        .map(|i| {
+                            if i % 3 == 0 {
+                                f32::INFINITY
+                            } else {
+                                1.5 + i as f32 * 0.375
+                            }
+                        })
                         .collect(),
                 }],
             },
             ExrLayer {
                 name: "color".into(),
                 channels: vec![
-                    ExrChannelData { name: "R".into(), data: vec![0.18f32; 16] },
-                    ExrChannelData { name: "G".into(), data: vec![1.234_567_9f32; 16] },
-                    ExrChannelData { name: "B".into(), data: vec![-0.0f32; 16] },
-                    ExrChannelData { name: "A".into(), data: vec![1.0f32; 16] },
+                    ExrChannelData {
+                        name: "R".into(),
+                        data: vec![0.18f32; 16],
+                    },
+                    ExrChannelData {
+                        name: "G".into(),
+                        data: vec![1.234_567_9f32; 16],
+                    },
+                    ExrChannelData {
+                        name: "B".into(),
+                        data: vec![-0.0f32; 16],
+                    },
+                    ExrChannelData {
+                        name: "A".into(),
+                        data: vec![1.0f32; 16],
+                    },
                 ],
             },
             ExrLayer {
                 name: "albedo".into(),
                 channels: vec![
-                    ExrChannelData { name: "R".into(), data: vec![0.8f32; 16] },
-                    ExrChannelData { name: "G".into(), data: vec![0.2f32; 16] },
-                    ExrChannelData { name: "B".into(), data: vec![0.1f32; 16] },
+                    ExrChannelData {
+                        name: "R".into(),
+                        data: vec![0.8f32; 16],
+                    },
+                    ExrChannelData {
+                        name: "G".into(),
+                        data: vec![0.2f32; 16],
+                    },
+                    ExrChannelData {
+                        name: "B".into(),
+                        data: vec![0.1f32; 16],
+                    },
                 ],
             },
         ],
@@ -280,12 +321,19 @@ fn ac2_multilayer_exr_bit_identical_round_trip_and_layer_order() {
     assert_eq!(decoded.height, original.height);
     let orig_names: Vec<_> = original.layers.iter().map(|l| l.name.as_str()).collect();
     let dec_names: Vec<_> = decoded.layers.iter().map(|l| l.name.as_str()).collect();
-    assert_eq!(dec_names, orig_names, "layer names and order must match exactly");
+    assert_eq!(
+        dec_names, orig_names,
+        "layer names and order must match exactly"
+    );
 
     for (ol, dl) in original.layers.iter().zip(decoded.layers.iter()) {
         assert_eq!(dl.channels.len(), ol.channels.len(), "layer {}", ol.name);
-        for (oc, dc) in ol.channels.iter().zip(dl.channels.iter()) {
-            assert_eq!(dc.name, oc.name, "layer {}", ol.name);
+        for oc in &ol.channels {
+            let dc = dl
+                .channels
+                .iter()
+                .find(|c| c.name == oc.name)
+                .unwrap_or_else(|| panic!("missing channel {}.{}", ol.name, oc.name));
             for (i, (&ov, &dv)) in oc.data.iter().zip(dc.data.iter()).enumerate() {
                 assert_eq!(
                     dv.to_bits(),
@@ -358,8 +406,8 @@ fn ac3_path_energy_decomposition() {
 
     let depth = ch("depth", "Z");
     let mut non_bg = 0usize;
-    for i in 0..depth.len() {
-        if !depth[i].is_finite() {
+    for (i, &d) in depth.iter().enumerate() {
+        if !d.is_finite() {
             continue;
         }
         non_bg += 1;
@@ -426,19 +474,46 @@ fn ac4_realtime_vs_path_depth_and_normal_agreement() {
         pt_exr.to_str().unwrap(),
     ]);
 
-    let rt = decode_multilayer_exr(&std::fs::read(&rt_exr).unwrap(), &rt_exr, "/a", MAX_IMAGE_PIXELS).unwrap();
-    let pt = decode_multilayer_exr(&std::fs::read(&pt_exr).unwrap(), &pt_exr, "/b", MAX_IMAGE_PIXELS).unwrap();
+    let rt = decode_multilayer_exr(
+        &std::fs::read(&rt_exr).unwrap(),
+        &rt_exr,
+        "/a",
+        MAX_IMAGE_PIXELS,
+    )
+    .unwrap();
+    let pt = decode_multilayer_exr(
+        &std::fs::read(&pt_exr).unwrap(),
+        &pt_exr,
+        "/b",
+        MAX_IMAGE_PIXELS,
+    )
+    .unwrap();
 
-    let ch = |exr: &MultiLayerExr, l: &str, c: &str| -> &[f32] {
-        &exr.layers.iter().find(|x| x.name == l).unwrap()
-            .channels.iter().find(|x| x.name == c).unwrap().data
-    };
+    fn ch<'a>(exr: &'a MultiLayerExr, l: &str, c: &str) -> &'a [f32] {
+        &exr.layers
+            .iter()
+            .find(|x| x.name == l)
+            .unwrap()
+            .channels
+            .iter()
+            .find(|x| x.name == c)
+            .unwrap()
+            .data
+    }
 
     let (w, h) = (48usize, 48usize);
     let rt_d = ch(&rt, "depth", "Z");
     let pt_d = ch(&pt, "depth", "Z");
-    let (rt_nx, rt_ny, rt_nz) = (ch(&rt, "normal", "X"), ch(&rt, "normal", "Y"), ch(&rt, "normal", "Z"));
-    let (pt_nx, pt_ny, pt_nz) = (ch(&pt, "normal", "X"), ch(&pt, "normal", "Y"), ch(&pt, "normal", "Z"));
+    let (rt_nx, rt_ny, rt_nz) = (
+        ch(&rt, "normal", "X"),
+        ch(&rt, "normal", "Y"),
+        ch(&rt, "normal", "Z"),
+    );
+    let (pt_nx, pt_ny, pt_nz) = (
+        ch(&pt, "normal", "X"),
+        ch(&pt, "normal", "Y"),
+        ch(&pt, "normal", "Z"),
+    );
 
     let mut checked = 0usize;
     for y in 1..h - 1 {
@@ -449,7 +524,10 @@ fn ac4_realtime_vs_path_depth_and_normal_agreement() {
             if !rt_d[idx].is_finite() || !pt_d[idx].is_finite() {
                 continue;
             }
-            if neighbors.iter().any(|&n| !rt_d[n].is_finite() || (rt_d[n] - rt_d[idx]).abs() > 0.05) {
+            if neighbors
+                .iter()
+                .any(|&n| !rt_d[n].is_finite() || (rt_d[n] - rt_d[idx]).abs() > 0.05)
+            {
                 continue;
             }
             let d_diff = (rt_d[idx] - pt_d[idx]).abs();
@@ -466,7 +544,10 @@ fn ac4_realtime_vs_path_depth_and_normal_agreement() {
             checked += 1;
         }
     }
-    assert!(checked > 20, "expected >20 interior pixels checked, got {checked}");
+    assert!(
+        checked > 20,
+        "expected >20 interior pixels checked, got {checked}"
+    );
 }
 
 /// AC5: --transform raw PNG equals round(clamp(linear, 0.0, 1.0) * 255.0) exactly.
@@ -477,7 +558,8 @@ fn ac5_raw_transform_exact() {
     let png_path = dir.path().join("raw.png");
 
     let vals: Vec<f32> = vec![
-        -0.5, 0.0, 0.05, 0.18, 0.25, 0.36, 0.5, 0.73, 0.99, 1.0, 1.5, 10.0, 0.001, 0.333, 0.666, 0.999,
+        -0.5, 0.0, 0.05, 0.18, 0.25, 0.36, 0.5, 0.73, 0.99, 1.0, 1.5, 10.0, 0.001, 0.333, 0.666,
+        0.999,
     ];
     let img = MultiLayerExr {
         width: 4,
@@ -485,10 +567,22 @@ fn ac5_raw_transform_exact() {
         layers: vec![ExrLayer {
             name: "color".into(),
             channels: vec![
-                ExrChannelData { name: "R".into(), data: vals.clone() },
-                ExrChannelData { name: "G".into(), data: vals.iter().copied().rev().collect() },
-                ExrChannelData { name: "B".into(), data: vals.iter().map(|v| v * 0.5).collect() },
-                ExrChannelData { name: "A".into(), data: vec![1.0f32; 16] },
+                ExrChannelData {
+                    name: "R".into(),
+                    data: vals.clone(),
+                },
+                ExrChannelData {
+                    name: "G".into(),
+                    data: vals.iter().copied().rev().collect(),
+                },
+                ExrChannelData {
+                    name: "B".into(),
+                    data: vals.iter().map(|v| v * 0.5).collect(),
+                },
+                ExrChannelData {
+                    name: "A".into(),
+                    data: vec![1.0f32; 16],
+                },
             ],
         }],
     };
@@ -506,9 +600,12 @@ fn ac5_raw_transform_exact() {
     ]);
     let (_, _, rgba) = decode_png_rgba8(&png_path);
     for i in 0..16 {
-        let er = (f64::from(img.layers[0].channels[0].data[i]).clamp(0.0, 1.0) * 255.0).round() as u8;
-        let eg = (f64::from(img.layers[0].channels[1].data[i]).clamp(0.0, 1.0) * 255.0).round() as u8;
-        let eb = (f64::from(img.layers[0].channels[2].data[i]).clamp(0.0, 1.0) * 255.0).round() as u8;
+        let er =
+            (f64::from(img.layers[0].channels[0].data[i]).clamp(0.0, 1.0) * 255.0).round() as u8;
+        let eg =
+            (f64::from(img.layers[0].channels[1].data[i]).clamp(0.0, 1.0) * 255.0).round() as u8;
+        let eb =
+            (f64::from(img.layers[0].channels[2].data[i]).clamp(0.0, 1.0) * 255.0).round() as u8;
         assert_eq!(rgba[i * 4], er, "pixel {i} R");
         assert_eq!(rgba[i * 4 + 1], eg, "pixel {i} G");
         assert_eq!(rgba[i * 4 + 2], eb, "pixel {i} B");
@@ -544,9 +641,19 @@ fn ac6_object_id_pass_distinct_count_and_lookup_table() {
     ]);
 
     let table = doc["result"]["object_ids"].as_object().unwrap();
-    assert_eq!(table.len(), 3, "expected 3 objects in lookup table: {table:?}");
+    assert_eq!(
+        table.len(),
+        3,
+        "expected 3 objects in lookup table: {table:?}"
+    );
 
-    let exr = decode_multilayer_exr(&std::fs::read(&exr_path).unwrap(), &exr_path, "/file", MAX_IMAGE_PIXELS).unwrap();
+    let exr = decode_multilayer_exr(
+        &std::fs::read(&exr_path).unwrap(),
+        &exr_path,
+        "/file",
+        MAX_IMAGE_PIXELS,
+    )
+    .unwrap();
     let id_ch = &exr
         .layers
         .iter()
@@ -557,8 +664,17 @@ fn ac6_object_id_pass_distinct_count_and_lookup_table() {
         .find(|c| c.name == "ID")
         .unwrap()
         .data;
-    let distinct: BTreeSet<u32> = id_ch.iter().copied().filter(|&v| v > 0.0).map(|v| v as u32).collect();
-    assert_eq!(distinct.len(), 3, "expected 3 distinct non-background IDs, got {distinct:?}");
+    let distinct: BTreeSet<u32> = id_ch
+        .iter()
+        .copied()
+        .filter(|&v| v > 0.0)
+        .map(|v| v as u32)
+        .collect();
+    assert_eq!(
+        distinct.len(),
+        3,
+        "expected 3 distinct non-background IDs, got {distinct:?}"
+    );
     for id in &distinct {
         assert!(
             table.contains_key(&id.to_string()),

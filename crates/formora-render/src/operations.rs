@@ -249,6 +249,36 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         .example(json!({
             "color": [1.0, 1.0, 1.0], "rotation_degrees": 90.0, "strength": 1.0
         })),
+        Operation::edit(
+            "color.set_view",
+            "Set color management view transform, exposure (EV), and white balance (Kelvin)",
+            color_set_view,
+        )
+        .example(json!({
+            "transform": "standard", "exposure": 0.0, "white_balance_kelvin": 6500.0
+        })),
+        Operation::external(
+            "image.convert",
+            "Convert an EXR or PNG image layer to PNG or EXR with a view transform and exposure",
+            image_convert,
+        )
+        .without_project()
+        .example(json!({
+            "file": "texture/four-colors.png",
+            "layer": "color",
+            "transform": "standard",
+            "output": "out.png",
+            "overwrite": true
+        })),
+        Operation::query(
+            "image.info",
+            "Report image format, dimensions, layers, channels, and per-channel statistics",
+            image_info,
+        )
+        .without_project()
+        .example(json!({
+            "file": "texture/four-colors.png"
+        })),
     ] {
         registry.add(operation)?;
     }
@@ -852,22 +882,216 @@ fn linear_image_to_rgba8_srgb(img: &exr_io::LinearImage) -> Vec<u8> {
     out
 }
 
+fn is_png_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+}
+
+fn check_image_output_format(path: &Path) -> Result<exr_io::ImageFormat> {
+    if is_exr_path(path) {
+        Ok(exr_io::ImageFormat::Exr)
+    } else if is_png_path(path) {
+        Ok(exr_io::ImageFormat::Png)
+    } else {
+        Err(Error::new(
+            Code::RenderUnsupportedFormat,
+            "/output",
+            format!("unsupported image output format for {:?}", path),
+        )
+        .hint("use an .exr or .png output filename"))
+    }
+}
+
+fn build_path_multilayer_exr(
+    out: &pathtracer::PathRenderOutput,
+    passes: &[RenderPass],
+) -> exr_io::MultiLayerExr {
+    let w = out.image.width;
+    let h = out.image.height;
+    let n = (w as usize) * (h as usize);
+    let mut layers = Vec::with_capacity(passes.len());
+    for &p in passes {
+        let layer = match p {
+            RenderPass::Color => exr_io::ExrLayer {
+                name: "color".into(),
+                channels: vec![
+                    exr_io::ExrChannelData {
+                        name: "R".into(),
+                        data: (0..n).map(|i| out.image.data[i * 4]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "G".into(),
+                        data: (0..n).map(|i| out.image.data[i * 4 + 1]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "B".into(),
+                        data: (0..n).map(|i| out.image.data[i * 4 + 2]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "A".into(),
+                        data: (0..n).map(|i| out.image.data[i * 4 + 3]).collect(),
+                    },
+                ],
+            },
+            RenderPass::Depth => exr_io::ExrLayer {
+                name: "depth".into(),
+                channels: vec![exr_io::ExrChannelData {
+                    name: "Z".into(),
+                    data: out.depth.clone(),
+                }],
+            },
+            RenderPass::Normal => {
+                let nrm = out.aovs.normal.as_deref().unwrap_or(&[]);
+                exr_io::ExrLayer {
+                    name: "normal".into(),
+                    channels: vec![
+                        exr_io::ExrChannelData {
+                            name: "X".into(),
+                            data: nrm.iter().map(|v| v[0]).collect(),
+                        },
+                        exr_io::ExrChannelData {
+                            name: "Y".into(),
+                            data: nrm.iter().map(|v| v[1]).collect(),
+                        },
+                        exr_io::ExrChannelData {
+                            name: "Z".into(),
+                            data: nrm.iter().map(|v| v[2]).collect(),
+                        },
+                    ],
+                }
+            }
+            RenderPass::Albedo => {
+                let alb = out.aovs.albedo.as_deref().unwrap_or(&[]);
+                exr_io::ExrLayer {
+                    name: "albedo".into(),
+                    channels: vec![
+                        exr_io::ExrChannelData {
+                            name: "R".into(),
+                            data: alb.iter().map(|v| v[0]).collect(),
+                        },
+                        exr_io::ExrChannelData {
+                            name: "G".into(),
+                            data: alb.iter().map(|v| v[1]).collect(),
+                        },
+                        exr_io::ExrChannelData {
+                            name: "B".into(),
+                            data: alb.iter().map(|v| v[2]).collect(),
+                        },
+                    ],
+                }
+            }
+            RenderPass::ObjectId => exr_io::ExrLayer {
+                name: "object_id".into(),
+                channels: vec![exr_io::ExrChannelData {
+                    name: "ID".into(),
+                    data: out.object_id.iter().map(|&id| id as f32).collect(),
+                }],
+            },
+            RenderPass::Position => exr_io::ExrLayer {
+                name: "position".into(),
+                channels: vec![
+                    exr_io::ExrChannelData {
+                        name: "X".into(),
+                        data: out.position.iter().map(|v| v[0]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "Y".into(),
+                        data: out.position.iter().map(|v| v[1]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "Z".into(),
+                        data: out.position.iter().map(|v| v[2]).collect(),
+                    },
+                ],
+            },
+            RenderPass::Direct => exr_io::ExrLayer {
+                name: "direct".into(),
+                channels: vec![
+                    exr_io::ExrChannelData {
+                        name: "R".into(),
+                        data: out.direct.iter().map(|v| v[0]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "G".into(),
+                        data: out.direct.iter().map(|v| v[1]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "B".into(),
+                        data: out.direct.iter().map(|v| v[2]).collect(),
+                    },
+                ],
+            },
+            RenderPass::Indirect => exr_io::ExrLayer {
+                name: "indirect".into(),
+                channels: vec![
+                    exr_io::ExrChannelData {
+                        name: "R".into(),
+                        data: out.indirect.iter().map(|v| v[0]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "G".into(),
+                        data: out.indirect.iter().map(|v| v[1]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "B".into(),
+                        data: out.indirect.iter().map(|v| v[2]).collect(),
+                    },
+                ],
+            },
+            RenderPass::Emission => exr_io::ExrLayer {
+                name: "emission".into(),
+                channels: vec![
+                    exr_io::ExrChannelData {
+                        name: "R".into(),
+                        data: out.emission.iter().map(|v| v[0]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "G".into(),
+                        data: out.emission.iter().map(|v| v[1]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "B".into(),
+                        data: out.emission.iter().map(|v| v[2]).collect(),
+                    },
+                ],
+            },
+            RenderPass::Unlit | RenderPass::Wireframe => unreachable!(),
+        };
+        layers.push(layer);
+    }
+    exr_io::MultiLayerExr {
+        width: w,
+        height: h,
+        layers,
+    }
+}
+
 fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
     check_size(
         [("width", input.width), ("height", input.height)],
         MIN_IMAGE_SIDE,
         MAX_IMAGE_SIDE,
     )?;
-    let pass = single_pass(&input.passes)?;
+    if cx.is_in_project(&input.output) {
+        let message = "the output is in the project folder, where nothing else is written";
+        return Err(Error::new(Code::InputInvalid, "/output", message)
+            .hint("choose a place outside the project"));
+    }
+    let out_fmt = check_image_output_format(&input.output)?;
+    crate::passes::validate_passes_for_engine(&input.passes, input.engine)?;
+    if out_fmt == exr_io::ImageFormat::Png && input.passes.len() > 1 {
+        return Err(Error::new(
+            Code::RenderPassUnsupported,
+            "/passes",
+            "PNG supports only one render pass per call; use .exr for multi-layer output",
+        )
+        .hint("change --output to *.exr or pass a single value to --passes"));
+    }
+    let primary_pass = input.passes[0];
+    let color_view = cx.scene()?.color_view.clone().unwrap_or_default();
+
     if input.engine == RenderEngine::Path {
-        if pass != RenderPass::Color {
-            return Err(Error::new(
-                Code::RenderPassUnsupported,
-                "/passes",
-                "engine \"path\" currently supports only the color pass",
-            )
-            .hint("pass --passes color or omit --passes"));
-        }
         let settings = PathRenderSettings {
             spp: input.spp.unwrap_or(128),
             max_bounces: input.max_bounces.unwrap_or(8),
@@ -908,27 +1132,33 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
                 path: String::new(),
             });
         }
-        let final_image = if input.denoise {
+        let has_obj_id = input.passes.contains(&RenderPass::ObjectId);
+        let obj_ids = has_obj_id.then(|| out.object_ids.clone());
+        if input.denoise {
             let (clean, _) = denoise_image(
                 &out.image,
                 out.aovs.albedo.as_deref(),
                 out.aovs.normal.as_deref(),
                 &DenoiseOptions::default(),
             )?;
-            clean
-        } else {
-            out.image
-        };
-        if is_exr_path(&input.output) {
-            let pixel_bytes = u64::from(input.width) * u64::from(input.height) * 40;
-            let aovs = if pixel_bytes <= MAX_IMAGE_FILE_BYTES {
-                std::mem::take(&mut out.aovs)
+            out.image = clean;
+        }
+        if out_fmt == exr_io::ImageFormat::Exr {
+            if input.passes.len() == 1 && primary_pass == RenderPass::Color {
+                let pixel_bytes = u64::from(input.width) * u64::from(input.height) * 40;
+                let aovs = if pixel_bytes <= MAX_IMAGE_FILE_BYTES {
+                    std::mem::take(&mut out.aovs)
+                } else {
+                    ExrAovs::default()
+                };
+                write_exr_f32_with_aovs(&input.output, &out.image, &aovs)?;
             } else {
-                ExrAovs::default()
-            };
-            write_exr_f32_with_aovs(&input.output, &final_image, &aovs)?;
+                let ml = build_path_multilayer_exr(&out, &input.passes);
+                exr_io::write_multilayer_exr(&input.output, &ml)?;
+            }
         } else {
-            let rgba8 = linear_image_to_rgba8_srgb(&final_image);
+            let rgba8 =
+                crate::passes::color::linear_rgba_to_display_rgba8(&out.image.data, &color_view);
             write_rgba8_png(&input.output, "/output", input.width, input.height, &rgba8)?;
         }
         return Ok(Image {
@@ -936,12 +1166,18 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
             width: input.width,
             height: input.height,
             view: view_spec.canonical_name(),
-            pass,
+            pass: primary_pass,
             engine: "path".into(),
             gpu: None,
-            near: None,
-            far: None,
-            object_ids: None,
+            near: input
+                .passes
+                .contains(&RenderPass::Depth)
+                .then_some(camera.near),
+            far: input
+                .passes
+                .contains(&RenderPass::Depth)
+                .then_some(camera.far),
+            object_ids: obj_ids,
             spp: Some(settings.spp),
             max_bounces: Some(settings.max_bounces),
             seed: Some(settings.seed),
@@ -951,6 +1187,69 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
     }
 
     check_output_folder(cx, &input.output, input.overwrite)?;
+    let needs_float_aovs = out_fmt == exr_io::ImageFormat::Exr
+        || matches!(primary_pass, RenderPass::Albedo | RenderPass::Position)
+        || (primary_pass == RenderPass::Color && !color_view.is_default_standard());
+    if needs_float_aovs {
+        let evaluated = cx.registry().evaluate(cx.scene()?)?;
+        let view_spec = match input.view.as_deref() {
+            Some(text) => ViewSpec::parse(text, "/view")?,
+            None => match &evaluated.active_camera {
+                Some(id) => ViewSpec::Camera(id.clone()),
+                None => ViewSpec::Front,
+            },
+        };
+        let render_scene = prepare_scene(&evaluated)?;
+        let camera = build_camera(
+            &evaluated,
+            render_scene.bounds,
+            &view_spec,
+            input.width,
+            input.height,
+            "/view",
+        )?;
+        let (ml, id_table) = crate::passes::rasterize_aovs_cpu(
+            &render_scene,
+            &camera,
+            input.width,
+            input.height,
+            &input.passes,
+        );
+        if out_fmt == exr_io::ImageFormat::Exr {
+            exr_io::write_multilayer_exr(&input.output, &ml)?;
+        } else {
+            let rgba_lin = layer_to_linear_rgba(&ml.layers[0], input.width, input.height)?;
+            let rgba8 = crate::passes::color::linear_rgba_to_display_rgba8(&rgba_lin, &color_view);
+            write_rgba8_png(&input.output, "/output", input.width, input.height, &rgba8)?;
+        }
+        return Ok(Image {
+            output: input.output,
+            width: input.width,
+            height: input.height,
+            view: view_spec.canonical_name(),
+            pass: primary_pass,
+            engine: "cpu".into(),
+            gpu: None,
+            near: input
+                .passes
+                .contains(&RenderPass::Depth)
+                .then_some(camera.near),
+            far: input
+                .passes
+                .contains(&RenderPass::Depth)
+                .then_some(camera.far),
+            object_ids: input
+                .passes
+                .contains(&RenderPass::ObjectId)
+                .then_some(id_table),
+            spp: None,
+            max_bounces: None,
+            seed: None,
+            denoised: None,
+            discarded_samples: None,
+        });
+    }
+
     let (buffer, meta) = render_image_buffer(
         cx.registry(),
         cx.scene()?,
@@ -2410,6 +2709,322 @@ fn image_denoise(cx: &mut ExternalContext, input: ImageDenoiseInput) -> Result<I
         mean_luminance_before: stats.mean_luminance_before,
         mean_luminance_after: stats.mean_luminance_after,
         luminance_change_rel: stats.luminance_change_rel,
+    })
+}
+
+// ---- color management and image conversion/info ----
+
+fn layer_to_linear_rgba(layer: &exr_io::ExrLayer, width: u32, height: u32) -> Result<Vec<f32>> {
+    let n = (width as usize) * (height as usize);
+    let find = |name: &str| {
+        layer
+            .channels
+            .iter()
+            .find(|c| c.name == name)
+            .map(|c| c.data.as_slice())
+    };
+    let mut out = vec![0.0_f32; n * 4];
+    if let (Some(r), Some(g), Some(b)) = (find("R"), find("G"), find("B")) {
+        let a = find("A");
+        for i in 0..n {
+            out[i * 4] = r[i];
+            out[i * 4 + 1] = g[i];
+            out[i * 4 + 2] = b[i];
+            out[i * 4 + 3] = a.map_or(1.0, |av| av[i]);
+        }
+        return Ok(out);
+    }
+    if let (Some(x), Some(y), Some(z)) = (find("X"), find("Y"), find("Z")) {
+        for i in 0..n {
+            out[i * 4] = x[i];
+            out[i * 4 + 1] = y[i];
+            out[i * 4 + 2] = z[i];
+            out[i * 4 + 3] = 1.0;
+        }
+        return Ok(out);
+    }
+    if let Some(ch) = layer.channels.first() {
+        for i in 0..n {
+            let v = ch.data[i];
+            out[i * 4] = v;
+            out[i * 4 + 1] = v;
+            out[i * 4 + 2] = v;
+            out[i * 4 + 3] = 1.0;
+        }
+        return Ok(out);
+    }
+    Err(Error::new(
+        Code::ImageInvalid,
+        "/layer",
+        format!("layer {:?} has no channels", layer.name),
+    ))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ColorSetViewInput {
+    /// View transform: standard (sRGB), agx, or raw.
+    #[serde(default)]
+    transform: Option<formora_core::color_mgmt::ViewTransform>,
+    /// Exposure offset in EV stops (-32.0..=32.0).
+    #[serde(default)]
+    exposure: Option<f64>,
+    /// White balance correlated color temperature in Kelvin (1000.0..=40000.0, default 6500.0).
+    #[serde(default)]
+    white_balance_kelvin: Option<f64>,
+}
+
+fn color_set_view(
+    cx: &mut EditContext,
+    input: ColorSetViewInput,
+) -> Result<formora_core::color_mgmt::ColorViewSettings> {
+    let mut settings = cx.scene().color_view.clone().unwrap_or_default();
+    if let Some(t) = input.transform {
+        settings.transform = t;
+    }
+    if let Some(e) = input.exposure {
+        settings.exposure = e;
+    }
+    if let Some(wb) = input.white_balance_kelvin {
+        settings.white_balance_kelvin = wb;
+    }
+    formora_core::color_mgmt::validate_color_view(&settings)?;
+    cx.scene_mut().color_view = Some(settings.clone());
+    Ok(settings)
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ImageConvertInput {
+    /// Source image path (.exr or .png).
+    #[schemars(length(min = 1))]
+    file: PathBuf,
+    /// Destination image path (.png or .exr).
+    #[schemars(length(min = 1))]
+    output: PathBuf,
+    /// Layer name to extract from a multi-layer EXR (default "color").
+    #[serde(default)]
+    layer: Option<String>,
+    /// View transform applied when writing .png (standard, agx, or raw).
+    #[serde(default)]
+    transform: Option<formora_core::color_mgmt::ViewTransform>,
+    /// Exposure offset in EV stops (-32.0..=32.0, default 0.0).
+    #[serde(default)]
+    exposure: Option<f64>,
+    /// White balance color temperature in Kelvin (1000.0..=40000.0, default 6500.0).
+    #[serde(default)]
+    white_balance_kelvin: Option<f64>,
+    /// Replace an existing output file.
+    #[serde(default)]
+    overwrite: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ImageConvertResult {
+    output: PathBuf,
+    width: u32,
+    height: u32,
+    layer: String,
+    transform: formora_core::color_mgmt::ViewTransform,
+    exposure: f64,
+}
+
+fn image_convert(cx: &mut ExternalContext, input: ImageConvertInput) -> Result<ImageConvertResult> {
+    if cx.is_in_project(&input.output) {
+        let message = "the output is in the project folder, where nothing else is written";
+        return Err(Error::new(Code::InputInvalid, "/output", message)
+            .hint("choose a place outside the project"));
+    }
+    let out_fmt = check_image_output_format(&input.output)?;
+    let view = formora_core::color_mgmt::ColorViewSettings {
+        transform: input.transform.unwrap_or_default(),
+        exposure: input.exposure.unwrap_or(0.0),
+        white_balance_kelvin: input
+            .white_balance_kelvin
+            .unwrap_or(formora_core::color_mgmt::DEFAULT_WHITE_BALANCE_KELVIN),
+    };
+    formora_core::color_mgmt::validate_color_view(&view)?;
+    check_output_folder(cx, &input.output, input.overwrite)?;
+
+    let layer_name = input.layer.as_deref().unwrap_or("color");
+    let is_exr_in = is_exr_path(&input.file);
+    let (width, height, linear_rgba, resolved_layer) = if is_exr_in {
+        let ml = exr_io::read_multilayer_exr(&input.file, "/file")?;
+        let layer = ml
+            .layers
+            .iter()
+            .find(|l| l.name == layer_name)
+            .ok_or_else(|| {
+                Error::new(
+                    Code::ImageInvalid,
+                    "/layer",
+                    format!("layer {:?} not found in {:?}", layer_name, input.file),
+                )
+            })?;
+        let rgba = layer_to_linear_rgba(layer, ml.width, ml.height)?;
+        (ml.width, ml.height, rgba, layer.name.clone())
+    } else {
+        let (img, _) = exr_io::read_image(&input.file, "/file")?;
+        (img.width, img.height, img.data, "color".to_owned())
+    };
+
+    if out_fmt == exr_io::ImageFormat::Exr {
+        let n = (width as usize) * (height as usize);
+        let ml = exr_io::MultiLayerExr {
+            width,
+            height,
+            layers: vec![exr_io::ExrLayer {
+                name: resolved_layer.clone(),
+                channels: vec![
+                    exr_io::ExrChannelData {
+                        name: "R".into(),
+                        data: (0..n).map(|i| linear_rgba[i * 4]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "G".into(),
+                        data: (0..n).map(|i| linear_rgba[i * 4 + 1]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "B".into(),
+                        data: (0..n).map(|i| linear_rgba[i * 4 + 2]).collect(),
+                    },
+                    exr_io::ExrChannelData {
+                        name: "A".into(),
+                        data: (0..n).map(|i| linear_rgba[i * 4 + 3]).collect(),
+                    },
+                ],
+            }],
+        };
+        exr_io::write_multilayer_exr(&input.output, &ml)?;
+    } else {
+        let rgba8 = crate::passes::color::linear_rgba_to_display_rgba8(&linear_rgba, &view);
+        write_rgba8_png(&input.output, "/output", width, height, &rgba8)?;
+    }
+
+    Ok(ImageConvertResult {
+        output: input.output,
+        width,
+        height,
+        layer: resolved_layer,
+        transform: view.transform,
+        exposure: view.exposure,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ImageInfoInput {
+    /// Image path (.exr or .png).
+    #[schemars(length(min = 1))]
+    file: PathBuf,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ChannelStats {
+    name: String,
+    min: Option<f64>,
+    max: Option<f64>,
+    mean: Option<f64>,
+    finite_count: u64,
+    non_finite_count: u64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct LayerInfo {
+    name: String,
+    channels: Vec<ChannelStats>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ImageInfoResult {
+    file: PathBuf,
+    format: String,
+    width: u32,
+    height: u32,
+    channel_count: usize,
+    layers: Vec<LayerInfo>,
+}
+
+fn channel_stats(name: String, data: &[f32]) -> ChannelStats {
+    let mut min_v = f64::INFINITY;
+    let mut max_v = f64::NEG_INFINITY;
+    let mut sum = 0.0_f64;
+    let mut finite = 0u64;
+    let mut non_finite = 0u64;
+    for &raw in data {
+        let v = f64::from(raw);
+        if v.is_finite() {
+            if v < min_v {
+                min_v = v;
+            }
+            if v > max_v {
+                max_v = v;
+            }
+            sum += v;
+            finite += 1;
+        } else {
+            non_finite += 1;
+        }
+    }
+    ChannelStats {
+        name,
+        min: (finite > 0).then_some(min_v),
+        max: (finite > 0).then_some(max_v),
+        mean: (finite > 0).then_some(sum / (finite as f64)),
+        finite_count: finite,
+        non_finite_count: non_finite,
+    }
+}
+
+fn image_info(_cx: &mut QueryContext, input: ImageInfoInput) -> Result<ImageInfoResult> {
+    if is_exr_path(&input.file) {
+        let ml = exr_io::read_multilayer_exr(&input.file, "/file")?;
+        let mut channel_count = 0usize;
+        let layers = ml
+            .layers
+            .iter()
+            .map(|l| {
+                channel_count += l.channels.len();
+                LayerInfo {
+                    name: l.name.clone(),
+                    channels: l
+                        .channels
+                        .iter()
+                        .map(|c| channel_stats(c.name.clone(), &c.data))
+                        .collect(),
+                }
+            })
+            .collect();
+        return Ok(ImageInfoResult {
+            file: input.file,
+            format: "exr".into(),
+            width: ml.width,
+            height: ml.height,
+            channel_count,
+            layers,
+        });
+    }
+    let (img, fmt) = exr_io::read_image(&input.file, "/file")?;
+    let n = (img.width as usize) * (img.height as usize);
+    let r: Vec<f32> = (0..n).map(|i| img.data[i * 4]).collect();
+    let g: Vec<f32> = (0..n).map(|i| img.data[i * 4 + 1]).collect();
+    let b: Vec<f32> = (0..n).map(|i| img.data[i * 4 + 2]).collect();
+    let a: Vec<f32> = (0..n).map(|i| img.data[i * 4 + 3]).collect();
+    Ok(ImageInfoResult {
+        file: input.file,
+        format: fmt.as_str().into(),
+        width: img.width,
+        height: img.height,
+        channel_count: 4,
+        layers: vec![LayerInfo {
+            name: "color".into(),
+            channels: vec![
+                channel_stats("R".into(), &r),
+                channel_stats("G".into(), &g),
+                channel_stats("B".into(), &b),
+                channel_stats("A".into(), &a),
+            ],
+        }],
     })
 }
 

@@ -401,6 +401,10 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             mark!(31, "environment");
                             scene.environment = map.next_value()?;
                         }
+                        "color_view" => {
+                            mark!(32, "color_view");
+                            scene.color_view = map.next_value()?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -617,6 +621,7 @@ fn is_omittable_opt(field: &str) -> bool {
     matches!(
         field,
         "authoring_context"
+            | "color_view"
             | "environment"
             | "object_context"
             | "previous_time_seconds"

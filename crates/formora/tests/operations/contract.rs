@@ -1484,6 +1484,8 @@ fn render_failures(table: &mut Table) {
     table.run("render.invalid_setting", &room, "render.image", &bad_spp);
     let timeout = json!({"output": "a.exr", "engine": "path", "width": 64, "height": 64, "spp": 65536, "time_limit": 0.000001});
     table.run("render.time_limit", &room, "render.image", &timeout);
+    let bad_fmt = json!({"output": "a.bmp", "engine": "cpu"});
+    table.run("render.unsupported_format", &room, "render.image", &bad_fmt);
     let empty = Workspace::new();
     empty.ok(&["project", "init", "--project", "empty.formora"]);
     let empty_input = json!({"output": "empty.png", "engine": "cpu"});
