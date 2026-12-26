@@ -427,9 +427,7 @@ pub fn validate_bytes(
             "Scene materials must include all and only entity and slot references".into(),
         ));
     }
-    if (!is_d25 && counts.triangles == 0)
-        || (is_d25 && counts.triangles == 0 && counts.polygons == 0)
-    {
+    if counts.triangles == 0 && (!is_d25 || counts.polygons == 0) {
         return Err(fail(
             ErrorCode::UnsupportedFeature,
             Stage::Profile,
