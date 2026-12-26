@@ -662,7 +662,9 @@ fn try_auto_step(
     let landed = if land_normal.z >= cos_max_slope - 1e-6 {
         let p = after_fwd - DVec3::new(0.0, 0.0, (land_hit.distance - SKIN_WIDTH).max(0.0));
         let height_gain = p.z - start_pos.z;
-        if height_gain > cfg.step_height + 1e-4 {
+        if height_gain > cfg.step_height + 1e-4
+            || land_hit.point[2] - start_pos.z > cfg.step_height + 1e-4
+        {
             return Ok(None);
         }
         p
@@ -889,6 +891,97 @@ mod tests {
                 &filter,
                 DVec3::new(0.0, 0.0, SKIN_WIDTH),
                 DVec3::new(0.2, 0.0, 0.0),
+                cos_max
+            )
+            .unwrap()
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn unit_character_try_auto_step_branches() {
+        let cfg = CharacterConfig::default();
+        let shape = capsule_shape(&cfg, 0.0);
+        let filter = Filter::default();
+        let cos_max = libm::cos(cfg.max_slope_degrees * PI / 180.0);
+
+        // 1. Tall wall directly ahead stops forward cast (fwd_travel <= 1e-4).
+        let mut wall = Body::new("wall", BodyKind::Static);
+        wall.position = [1.0, 0.0, 1.0];
+        wall.colliders = vec![Collider::new(Shape::Box {
+            half_extents: [0.5, 2.0, 1.0],
+        })];
+        let wall_world = floor_world(vec![wall]);
+        assert!(
+            try_auto_step(
+                &wall_world,
+                &shape,
+                &cfg,
+                &filter,
+                DVec3::new(0.149, 0.0, SKIN_WIDTH),
+                DVec3::new(0.2, 0.0, 0.0),
+                cos_max
+            )
+            .unwrap()
+            .is_none()
+        );
+
+        // 2. Step wide enough that bottom hemisphere lands directly on the flat top.
+        let mut step = Body::new("step", BodyKind::Static);
+        step.position = [2.0, 0.0, 0.10];
+        step.colliders = vec![Collider::new(Shape::Box {
+            half_extents: [1.0, 2.0, 0.10],
+        })];
+        let step_world = floor_world(vec![step]);
+        let res = try_auto_step(
+            &step_world,
+            &shape,
+            &cfg,
+            &filter,
+            DVec3::new(0.649, 0.0, SKIN_WIDTH),
+            DVec3::new(0.7, 0.0, 0.0),
+            cos_max,
+        )
+        .unwrap();
+        assert!(res.is_some());
+        let (landed, _) = res.unwrap();
+        assert!((landed.z - 0.20).abs() < 0.02);
+
+        // 3. No floor beneath forward target -> down sweep misses.
+        let empty = World::new(&WorldDesc::default()).unwrap();
+        assert!(
+            try_auto_step(
+                &empty,
+                &shape,
+                &cfg,
+                &filter,
+                DVec3::ZERO,
+                DVec3::new(0.3, 0.0, 0.0),
+                cos_max
+            )
+            .unwrap()
+            .is_none()
+        );
+
+        // 4. Steep surface below foot after spawn.
+        let mut step_too_high = Body::new("step_high", BodyKind::Static);
+        step_too_high.position = [2.0, 0.0, 0.20];
+        step_too_high.colliders = vec![Collider::new(Shape::Box {
+            half_extents: [1.0, 2.0, 0.20],
+        })];
+        let high_world = floor_world(vec![step_too_high]);
+        let cfg_short = CharacterConfig {
+            step_height: 0.30,
+            ..cfg
+        };
+        assert!(
+            try_auto_step(
+                &high_world,
+                &shape,
+                &cfg_short,
+                &filter,
+                DVec3::new(0.649, 0.0, SKIN_WIDTH),
+                DVec3::new(0.7, 0.0, 0.0),
                 cos_max
             )
             .unwrap()
