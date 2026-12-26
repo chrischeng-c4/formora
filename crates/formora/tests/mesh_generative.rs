@@ -763,3 +763,173 @@ fn volume_tiny_voxel_size_limit_exceeded() {
         "volume.limit_exceeded",
     );
 }
+
+// ---- Review #70 regression tests ----
+
+#[test]
+fn review_closed_curve_tube_sweep_positive_volume() {
+    let dir = TempDir::new("rev-closed-sweep");
+    dir.init_project();
+    let proj = dir.project();
+    let proj_s = proj.to_str().unwrap();
+
+    let k = 4.0 * (2.0_f64.sqrt() - 1.0) / 3.0;
+    let circle = json!({
+        "kind": "bezier",
+        "closed": true,
+        "tolerance": 0.01,
+        "points": [
+            {"position": [1.0, 0.0, 0.0], "handle_left": [1.0, -k, 0.0], "handle_right": [1.0, k, 0.0]},
+            {"position": [0.0, 1.0, 0.0], "handle_left": [k, 1.0, 0.0], "handle_right": [-k, 1.0, 0.0]},
+            {"position": [-1.0, 0.0, 0.0], "handle_left": [-1.0, k, 0.0], "handle_right": [-1.0, -k, 0.0]},
+            {"position": [0.0, -1.0, 0.0], "handle_left": [-k, -1.0, 0.0], "handle_right": [k, -1.0, 0.0]}
+        ]
+    });
+    let path = dir.write_file("circle.json", circle.to_string().as_bytes());
+    dir.run_ok(&[
+        "curve",
+        "create",
+        "--project",
+        proj_s,
+        "--curve",
+        "ring",
+        "--input",
+        path.to_str().unwrap(),
+    ]);
+    let resp = dir.run_ok(&[
+        "curve",
+        "to-mesh",
+        "--project",
+        proj_s,
+        "--curve",
+        "ring",
+        "--mesh",
+        "torus_tube",
+        "--bevel-radius",
+        "0.15",
+        "--segments",
+        "16",
+    ]);
+    let sha = resp["result"]["asset"].as_str().unwrap();
+    let mesh = dir.load_mesh(sha);
+    assert_eq!(non_manifold_edges(&mesh), 0);
+    assert_eq!(euler_characteristic(&mesh), 0);
+    let vol = signed_volume(&mesh);
+    assert!(vol > 0.0, "expected positive outward volume for closed curve sweep, got {vol}");
+}
+
+#[test]
+fn review_curve_to_mesh_rejects_spin_and_profile_together() {
+    let dir = TempDir::new("rev-spin-prof");
+    dir.init_project();
+    let proj = dir.project();
+    let proj_s = proj.to_str().unwrap();
+
+    let rail = json!({
+        "kind": "poly",
+        "points": [{"position": [1.0, 0.0, 0.0]}, {"position": [1.0, 0.0, 1.0]}]
+    });
+    let rail_path = dir.write_file("rail.json", rail.to_string().as_bytes());
+    dir.run_ok(&[
+        "curve",
+        "create",
+        "--project",
+        proj_s,
+        "--curve",
+        "rail",
+        "--input",
+        rail_path.to_str().unwrap(),
+    ]);
+
+    let conflict = json!({
+        "curve": "rail",
+        "mesh": "bad",
+        "profile": [[-0.1, -0.1], [0.1, -0.1], [0.1, 0.1]],
+        "spin": {"axis": [0.0, 0.0, 1.0], "angle_degrees": 360.0, "steps": 8}
+    });
+    let conflict_path = dir.write_file("conflict.json", conflict.to_string().as_bytes());
+    dir.run_err(
+        &[
+            "curve",
+            "to-mesh",
+            "--project",
+            proj_s,
+            "--input",
+            conflict_path.to_str().unwrap(),
+        ],
+        "curve.invalid",
+    );
+}
+
+#[test]
+fn review_volume_thin_grid_over_512_single_axis_succeeds() {
+    let dir = TempDir::new("rev-thin-grid");
+    dir.init_project();
+    let proj = dir.project();
+    let proj_s = proj.to_str().unwrap();
+
+    // 600 x 8 x 8 = 38,400 voxels << 512^3 (134,217,728)
+    let input = json!({
+        "mesh": "thin_rod",
+        "voxel_size": 0.05,
+        "bounds": {"min": [-15.0, -0.2, -0.2], "max": [14.95, 0.15, 0.15]},
+        "shape": {
+            "type": "capsule",
+            "a": [-10.0, 0.0, 0.0],
+            "b": [10.0, 0.0, 0.0],
+            "radius": 0.08
+        }
+    });
+    let path = dir.write_file("thin.json", input.to_string().as_bytes());
+    let resp = dir.run_ok(&[
+        "volume",
+        "to-mesh",
+        "--project",
+        proj_s,
+        "--input",
+        path.to_str().unwrap(),
+    ]);
+    let grid = resp["result"]["grid"].as_array().unwrap();
+    assert!(grid[0].as_u64().unwrap() > 512);
+    let sha = resp["result"]["asset"].as_str().unwrap();
+    let mesh = dir.load_mesh(sha);
+    assert_eq!(non_manifold_edges(&mesh), 0);
+    assert_eq!(euler_characteristic(&mesh), 2);
+}
+
+#[test]
+fn review_volume_metaballs_cluster_unclipped() {
+    let dir = TempDir::new("rev-metaballs");
+    dir.init_project();
+    let proj = dir.project();
+    let proj_s = proj.to_str().unwrap();
+
+    let input = json!({
+        "mesh": "meta",
+        "voxel_size": 0.08,
+        "shape": {
+            "type": "metaballs",
+            "threshold": 1.0,
+            "balls": [
+                {"center": [-0.3, 0.0, 0.0], "radius": 0.35},
+                {"center": [0.3, 0.0, 0.0], "radius": 0.35},
+                {"center": [0.0, 0.3, 0.0], "radius": 0.35},
+                {"center": [0.0, -0.3, 0.0], "radius": 0.35}
+            ]
+        }
+    });
+    let path = dir.write_file("meta.json", input.to_string().as_bytes());
+    let resp = dir.run_ok(&[
+        "volume",
+        "to-mesh",
+        "--project",
+        proj_s,
+        "--input",
+        path.to_str().unwrap(),
+    ]);
+    let sha = resp["result"]["asset"].as_str().unwrap();
+    let mesh = dir.load_mesh(sha);
+    assert_eq!(non_manifold_edges(&mesh), 0);
+    assert_eq!(queries::parts(&mesh).len(), 1);
+    assert_eq!(euler_characteristic(&mesh), 2);
+}
