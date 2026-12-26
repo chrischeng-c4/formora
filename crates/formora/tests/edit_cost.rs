@@ -813,3 +813,60 @@ fn ac5_broken_references_and_bad_revision_match_oracle() {
         .unwrap();
     assert!(scene.validate().is_err());
 }
+
+#[test]
+fn regression_review_310_diff_revisions_in_batch_and_non_canonical_fallback() {
+    // Bug 1: `diff.revisions` inside `batch.run` must read the saved `Folder::scene`.
+    let temp = TempProject::new();
+    temp.call("project.init", json!({})).unwrap();
+    temp.call("scene.create", json!({"id": "box", "kind": "cube"}))
+        .unwrap();
+    let standalone = temp
+        .call("diff.revisions", json!({"from": 0, "to": 1}))
+        .unwrap();
+    let batched = temp
+        .call(
+            "batch.run",
+            json!({
+                "operations": [
+                    {"operation": "diff.revisions", "input": {"from": 0, "to": 1}}
+                ]
+            }),
+        )
+        .unwrap();
+    assert_eq!(batched.result["results"][0], standalone.result);
+
+    // Bug 2: non-canonical untouched fields in `project.json` must fall back to full canonical output.
+    temp.call("scene.create", json!({"id": "box2", "kind": "cube"}))
+        .unwrap();
+    let canonical_text = String::from_utf8(temp.doc_bytes()).unwrap();
+    // Inject: (a) empty omittable `"collections": {}`, (b) `1.00`, (c) swapped `"parent"` before `"name"` in `box2`.
+    let non_canonical = canonical_text
+        .replace(
+            "  \"doors\": {},\n",
+            "  \"collections\": {},\n  \"doors\": {},\n",
+        )
+        .replace("1.0", "1.00")
+        .replace(
+            "      \"name\": \"box2\",\n      \"parent\": null,",
+            "      \"parent\": null,\n      \"name\": \"box2\",",
+        );
+    assert_ne!(non_canonical, canonical_text);
+    fs::write(temp.doc_path(), non_canonical.as_bytes()).unwrap();
+
+    let done = temp
+        .call(
+            "scene.set_transform",
+            json!({"id": "box", "translation": [1.0, 2.0, 3.0]}),
+        )
+        .unwrap();
+    let got_bytes = temp.doc_bytes();
+    let expected_scene = oracle_load_scene(&got_bytes, &temp.path());
+    let expected_bytes = oracle_document_bytes(&oracle_document_value(&expected_scene));
+    assert_eq!(
+        String::from_utf8(got_bytes).unwrap(),
+        String::from_utf8(expected_bytes).unwrap(),
+        "non-canonical untouched bytes were preserved instead of canonicalized (rev {:?})",
+        done.revision
+    );
+}

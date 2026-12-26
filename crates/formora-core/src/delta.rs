@@ -1734,4 +1734,100 @@ mod tests {
         d.touch_entity_parent("a");
         assert!(validate(&s, &d).is_err());
     }
+
+    #[test]
+    fn regression_review_310_instance_depth_and_driver_variable_validation() {
+        // Creating an instance that exceeds MAX_INSTANCE_DEPTH touches only `delta.entities`.
+        let depth = crate::evaluated::MAX_INSTANCE_DEPTH;
+        let mut s = Scene::default();
+        for i in 0..=depth {
+            let cid = format!("c{i}");
+            let mut members = BTreeSet::new();
+            if i > 0 {
+                let inst_id = format!("i{}", i - 1);
+                s.entities.insert(
+                    inst_id.clone(),
+                    Entity {
+                        name: inst_id.clone(),
+                        parent: None,
+                        transform: Transform::default(),
+                        content: EntityKind::Instance {
+                            collection: format!("c{}", i - 1),
+                        },
+                    },
+                );
+                members.insert(inst_id);
+            }
+            s.collections.insert(
+                cid,
+                Collection {
+                    entities: members,
+                    visible: true,
+                },
+            );
+        }
+        s.validate().unwrap();
+        // Add an instance of the deepest collection (depth == MAX_INSTANCE_DEPTH -> rejected).
+        s.entities.insert(
+            "too_deep".into(),
+            Entity {
+                name: "too_deep".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Instance {
+                    collection: format!("c{depth}"),
+                },
+            },
+        );
+        assert!(s.validate().is_err(), "oracle must reject deep instance");
+        let mut d = SceneDelta::default();
+        d.touch_entity("too_deep");
+        assert!(
+            validate(&s, &d).is_err(),
+            "delta::validate must reject deep instance when only delta.entities is dirty"
+        );
+
+        // Changing entity kind of a driver variable target must run `anim::validate`.
+        let mut s = Scene::default();
+        s.entities.insert(
+            "e1".into(),
+            Entity {
+                name: "e1".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Light {
+                    color: [1.0, 1.0, 1.0],
+                    intensity: 10.0,
+                },
+            },
+        );
+        s.entities.insert(
+            "e2".into(),
+            Entity {
+                name: "e2".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Empty,
+            },
+        );
+        s.drivers.insert(
+            "/entities/e2/translation/0".into(),
+            Driver {
+                expression: "lit".into(),
+                variables: BTreeMap::from([("lit".into(), "/entities/e1/intensity".into())]),
+            },
+        );
+        s.validate().unwrap();
+        s.entities.get_mut("e1").unwrap().content = EntityKind::Empty;
+        assert!(
+            s.validate().is_err(),
+            "oracle must reject driver variable targeting non-light"
+        );
+        let mut d = SceneDelta::default();
+        d.touch_entity("e1");
+        assert!(
+            validate(&s, &d).is_err(),
+            "delta::validate must catch invalid driver.variables target when entity kind changes"
+        );
+    }
 }

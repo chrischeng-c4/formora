@@ -1289,4 +1289,68 @@ mod tests {
         let v = serde_json::to_value(step).unwrap();
         serde_json::from_value(v["patch"].clone()).unwrap()
     }
+
+    #[test]
+    fn regression_review_310_patch_bytes_rejects_subtle_non_canonical() {
+        let base_doc = json!({
+            "active_camera": null,
+            "annotations": [],
+            "doors": {},
+            "entities": {
+                "a": {"content": {"kind": "empty"}, "name": "a", "parent": null, "transform": {"rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0], "translation": [0.0, 0.0, 0.0]}}
+            },
+            "materials": {},
+            "revision": 1,
+            "schema_version": 2,
+            "time_seconds": 0.0
+        });
+        let base_text = String::from_utf8(to_bytes(&base_doc).unwrap()).unwrap();
+        let cases = [
+            (
+                "unsorted nested keys",
+                base_text.replace(
+                    "      \"name\": \"a\",\n      \"parent\": null,",
+                    "      \"parent\": null,\n      \"name\": \"a\",",
+                ),
+            ),
+            (
+                "empty omittable collections",
+                base_text.replace(
+                    "  \"doors\": {},\n",
+                    "  \"collections\": {},\n  \"doors\": {},\n",
+                ),
+            ),
+            (
+                "null omittable render_settings",
+                base_text.replace(
+                    "  \"revision\": 1,\n",
+                    "  \"render_settings\": null,\n  \"revision\": 1,\n",
+                ),
+            ),
+            ("trailing zero float 1.00", base_text.replace("1.0", "1.00")),
+            (
+                "uppercase exponent 1E2",
+                base_text.replace("\"time_seconds\": 0.0", "\"time_seconds\": 1E2"),
+            ),
+            (
+                "explicit plus exponent 1e+2",
+                base_text.replace("\"time_seconds\": 0.0", "\"time_seconds\": 1e+2"),
+            ),
+            (
+                "non-canonical \\u0061 escape",
+                base_text.replace("\"name\": \"a\"", "\"name\": \"\\u0061\""),
+            ),
+            (
+                "non-canonical integer -0",
+                base_text.replace("\"revision\": 1", "\"revision\": 01"),
+            ),
+        ];
+        for (label, text) in cases {
+            assert_ne!(text, base_text, "test fixture unchanged for {label}");
+            assert!(
+                patch_bytes(text.as_bytes(), &[], 2).is_none(),
+                "patch_bytes must reject {label}"
+            );
+        }
+    }
 }
