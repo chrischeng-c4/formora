@@ -2144,6 +2144,118 @@ fn anim_failures(table: &mut Table) {
     }
 }
 
+fn shapekey_failures(table: &mut Table) {
+    let room = Workspace::room();
+    let step = |op: &str, input: Value| json!({"operation": op, "input": input});
+    let tri = |z: f64| {
+        json!({
+            "vertices": {"v0": [0.0, 0.0, 0.0], "v1": [1.0, 0.0, 0.0], "v2": [0.0, 1.0, z]},
+            "triangles": {"t0": {"vertices": ["v0", "v1", "v2"], "uv_layers": {}, "corner_normals": null, "material_slot": null}},
+            "material_slots": []
+        })
+    };
+    let quad = json!({
+        "vertices": {"v0": [0.0, 0.0, 0.0], "v1": [1.0, 0.0, 0.0], "v2": [1.0, 1.0, 0.0], "v3": [0.0, 1.0, 0.0]},
+        "triangles": {
+            "t0": {"vertices": ["v0", "v1", "v2"], "uv_layers": {}, "corner_normals": null, "material_slot": null},
+            "t1": {"vertices": ["v0", "v2", "v3"], "uv_layers": {}, "corner_normals": null, "material_slot": null}
+        },
+        "material_slots": []
+    });
+    let base = step("mesh.set_asset", json!({"mesh": "body", "asset": tri(0.0)}));
+    let key = step(
+        "shapekey.create",
+        json!({"mesh": "body", "key": "smile", "offsets": [{"vertex": 2, "delta": [0.0, 0.0, 0.01]}]}),
+    );
+    let mut limit_steps = vec![base.clone()];
+    for i in 0..=256 {
+        limit_steps.push(step(
+            "shapekey.create",
+            json!({"mesh": "body", "key": format!("k{i:03}"), "offsets": [{"vertex": 0, "delta": [0.001, 0.0, 0.0]}]}),
+        ));
+    }
+    for (code, steps) in [
+        (
+            "shapekey.name_conflict",
+            vec![base.clone(), key.clone(), key.clone()],
+        ),
+        (
+            "shapekey.not_found",
+            vec![
+                base.clone(),
+                step(
+                    "shapekey.set",
+                    json!({"mesh": "body", "key": "missing", "value": 0.5}),
+                ),
+            ],
+        ),
+        (
+            "shapekey.vertex_out_of_range",
+            vec![
+                base.clone(),
+                step(
+                    "shapekey.create",
+                    json!({"mesh": "body", "key": "bad", "offsets": [{"vertex": 9, "delta": [0.0, 0.0, 0.01]}]}),
+                ),
+            ],
+        ),
+        (
+            "shapekey.vertex_count_mismatch",
+            vec![
+                base.clone(),
+                step(
+                    "mesh.set_asset",
+                    json!({"mesh": "other", "asset": quad.clone()}),
+                ),
+                step(
+                    "shapekey.create",
+                    json!({"mesh": "body", "key": "bad", "target_mesh": "other"}),
+                ),
+            ],
+        ),
+        (
+            "shapekey.value_out_of_range",
+            vec![
+                base.clone(),
+                key.clone(),
+                step(
+                    "shapekey.set",
+                    json!({"mesh": "body", "key": "smile", "value": 2.0}),
+                ),
+            ],
+        ),
+        (
+            "shapekey.value_not_finite",
+            vec![
+                step(
+                    "mesh.set_asset",
+                    json!({"mesh": "body", "asset": tri(-1e308)}),
+                ),
+                step(
+                    "mesh.set_asset",
+                    json!({"mesh": "far", "asset": tri(1e308)}),
+                ),
+                step(
+                    "shapekey.create",
+                    json!({"mesh": "body", "key": "bad", "target_mesh": "far"}),
+                ),
+            ],
+        ),
+        (
+            "shapekey.stale",
+            vec![
+                base.clone(),
+                key,
+                step("mesh.set_asset", json!({"mesh": "body", "asset": quad})),
+                step("shapekey.query", json!({"mesh": "body"})),
+            ],
+        ),
+        ("shapekey.limit_exceeded", limit_steps),
+    ] {
+        table.run(code, &room, "batch.run", &json!({"operations": steps}));
+    }
+}
+
 fn io_failures(table: &mut Table) {
     let room = Workspace::room();
     room.write("taken.glb", "x");
@@ -2200,6 +2312,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
     scene_failures(&mut table);
     anim_failures(&mut table);
+    shapekey_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

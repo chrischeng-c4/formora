@@ -349,6 +349,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.drivers =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "shape_keys" => {
+                            mark!(21, "shape_keys");
+                            scene.shape_keys =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -386,8 +391,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
 pub(super) fn from_bytes(bytes: &[u8], folder: &Arc<Path>) -> Result<Scene> {
     let mut de = serde_json::Deserializer::from_slice(bytes);
     match (ProjectSeed { folder }).deserialize(&mut de) {
-        Ok((scene, version)) if de.end().is_ok() => match version {
-            Some(RawVersion::U64(v)) if v == u64::from(SCHEMA_VERSION) => Ok(scene),
+        Ok((mut scene, version)) if de.end().is_ok() => match version {
+            Some(RawVersion::U64(v)) if v == u64::from(SCHEMA_VERSION) => {
+                crate::shapekey::attach_folders(&mut scene, folder);
+                Ok(scene)
+            }
             _ => fallback_from_bytes(bytes, folder),
         },
         _ => fallback_from_bytes(bytes, folder),
@@ -453,6 +461,7 @@ pub(super) fn to_scene(mut document: Value, folder: &Arc<Path>) -> Result<Scene>
         let mesh = MeshHandle::stored(Arc::clone(folder), asset);
         scene.mesh_assets.insert(id, mesh);
     }
+    crate::shapekey::attach_folders(&mut scene, folder);
     Ok(scene)
 }
 
@@ -542,6 +551,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "physics_colliders"
             | "physics_fields"
             | "physics_joints"
+            | "shape_keys"
     )
 }
 

@@ -2065,7 +2065,7 @@
    "version": "0.4",
    "title": "Shape keys (morph targets)",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Shape Keys",
     "url": "https://docs.blender.org/manual/en/5.2/animation/shape_keys/introduction.html"
@@ -2074,11 +2074,25 @@
     "feature": "Morph Target Previewer",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/morph-target-previewer?application_version=5.8"
    },
-   "today": "",
-   "gap": "No data, blending or operations.",
+   "today": "Relative shape keys live in formora-core/src/shapekey.rs with sparse binary FORSKEY delta assets in assets/, deterministic topology SHA-256 stale detection, /shape_keys/<mesh>/keys/<key>/value animation/driver targets, Stage::ShapeKey evaluator before Stage::Skinning, and shapekey.create, shapekey.set, shapekey.remove and shapekey.query operations in formora-anim.",
+   "gap": "",
    "issue": 162,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "shapekey.create",
+    "shapekey.set",
+    "shapekey.remove",
+    "shapekey.query"
+   ],
+   "tests": [
+    "crates/formora/tests/shapekeys.rs::ac1_single_key_moves_vertex_by_weighted_delta",
+    "crates/formora/tests/shapekeys.rs::ac2_two_keys_sum_linearly_on_same_vertex",
+    "crates/formora/tests/shapekeys.rs::ac3_all_zero_weights_keep_basis_bit_identical",
+    "crates/formora/tests/shapekeys.rs::ac4_value_out_of_range_rejected_without_revision_change",
+    "crates/formora/tests/shapekeys.rs::ac5_linear_keyframe_animation_at_half_second",
+    "crates/formora/tests/shapekeys.rs::ac6_shapekey_runs_before_skinning_so_delta_rotates_90_degrees",
+    "crates/formora/tests/shapekeys.rs::stale_topology_detection_and_error_codes_and_limits",
+    "crates/formora/tests/shapekeys.rs::driver_references_rename_and_undo_roundtrip"
+   ]
   },
   {
    "id": "anim.blend",

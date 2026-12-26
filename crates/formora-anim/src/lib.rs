@@ -4,3 +4,4 @@ pub mod curve;
 pub mod driver;
 pub mod eval;
 pub mod operations;
+pub mod shapekey;

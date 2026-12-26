@@ -6,6 +6,7 @@ use crate::json::pointer;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::operation;
 use crate::physics::{PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint};
+use crate::shapekey::MeshShapeKeys;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};
 use schemars::JsonSchema;
@@ -324,6 +325,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub drivers: BTreeMap<String, Driver>,
+    /// Relative shape keys keyed by mesh asset ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub shape_keys: BTreeMap<String, MeshShapeKeys>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -401,6 +409,7 @@ impl Default for Scene {
             render_settings: None,
             actions: BTreeMap::new(),
             drivers: BTreeMap::new(),
+            shape_keys: BTreeMap::new(),
         }
     }
 }
@@ -695,6 +704,7 @@ impl Scene {
         crate::physics::validate(self)?;
         crate::game::validate(self)?;
         instances::check(self)?;
+        crate::shapekey::validate(self)?;
         crate::anim::validate(self)
     }
 
@@ -864,14 +874,33 @@ impl Command {
                 if !scene.mesh_assets.contains_key(id) {
                     return Err(unknown_mesh("/id", id));
                 }
+                let mut anim_users = BTreeSet::new();
+                references::each(scene, |from, named, name| {
+                    if named == references::Named::Mesh
+                        && name == id.as_str()
+                        && matches!(
+                            from,
+                            references::Referrer::Action(_) | references::Referrer::Driver(_)
+                        )
+                    {
+                        anim_users.insert(from.to_string());
+                    }
+                });
+                if !anim_users.is_empty() {
+                    return Err(crate::operations::structure::in_use("mesh", id, anim_users));
+                }
                 if let Some(u) = undo.as_deref_mut() {
                     u.record_mesh_asset_removed(scene, id);
                     if scene.mesh_selections.contains_key(id) {
                         u.record_mesh_selection(scene, id);
                     }
+                    if scene.shape_keys.contains_key(id) {
+                        u.record_shape_keys(scene, id);
+                    }
                 }
                 scene.mesh_assets.remove(id);
                 scene.mesh_selections.remove(id);
+                scene.shape_keys.remove(id);
             }
             Self::CreateEntity { id, entity } => {
                 if scene.entities.contains_key(id) {

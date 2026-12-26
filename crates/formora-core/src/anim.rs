@@ -137,6 +137,7 @@ pub enum PropertyTarget {
     MaterialBaseColor { id: String, component: usize },
     MaterialRoughness { id: String },
     MaterialMetallic { id: String },
+    ShapeKeyValue { mesh: String, key: String },
 }
 
 fn parse_index(segment: &str, len: usize) -> Option<usize> {
@@ -209,6 +210,12 @@ pub fn parse_target(pointer: &str) -> Option<PropertyTarget> {
         ["materials", id, "metallic"] if valid_id(id) => Some(PropertyTarget::MaterialMetallic {
             id: (*id).to_owned(),
         }),
+        ["shape_keys", mesh, "keys", key, "value"] if valid_id(mesh) && valid_id(key) => {
+            Some(PropertyTarget::ShapeKeyValue {
+                mesh: (*mesh).to_owned(),
+                key: (*key).to_owned(),
+            })
+        }
         _ => None,
     }
 }
@@ -236,6 +243,7 @@ impl PropertyTarget {
             }
             Self::MaterialRoughness { id } => format!("/materials/{id}/roughness"),
             Self::MaterialMetallic { id } => format!("/materials/{id}/metallic"),
+            Self::ShapeKeyValue { mesh, key } => format!("/shape_keys/{mesh}/keys/{key}/value"),
         }
     }
 
@@ -253,7 +261,8 @@ impl PropertyTarget {
             | Self::CameraFar { id } => Some(id),
             Self::MaterialBaseColor { .. }
             | Self::MaterialRoughness { .. }
-            | Self::MaterialMetallic { .. } => None,
+            | Self::MaterialMetallic { .. }
+            | Self::ShapeKeyValue { .. } => None,
         }
     }
 
@@ -262,6 +271,13 @@ impl PropertyTarget {
             Self::MaterialBaseColor { id, .. }
             | Self::MaterialRoughness { id }
             | Self::MaterialMetallic { id } => Some(id),
+            _ => None,
+        }
+    }
+
+    pub fn mesh_id(&self) -> Option<&str> {
+        match self {
+            Self::ShapeKeyValue { mesh, .. } => Some(mesh),
             _ => None,
         }
     }
@@ -310,6 +326,16 @@ impl PropertyTarget {
             other => other.clone(),
         }
     }
+
+    pub fn with_mesh_id(&self, new_id: &str) -> Self {
+        match self {
+            Self::ShapeKeyValue { key, .. } => Self::ShapeKeyValue {
+                mesh: new_id.to_owned(),
+                key: key.clone(),
+            },
+            other => other.clone(),
+        }
+    }
 }
 
 fn target_not_found(path: &str, pointer: &str, reason: &str) -> Error {
@@ -318,7 +344,7 @@ fn target_not_found(path: &str, pointer: &str, reason: &str) -> Error {
         path,
         format!("animation target {}: {reason}", quoted(pointer)),
     )
-    .hint("use a valid JSON Pointer to an existing entity, light, camera or material property")
+    .hint("use a valid JSON Pointer to an existing entity, light, camera, material or shape key property")
 }
 
 /// Parses `pointer` and verifies the target entity/material and property kind exist in `scene`.
@@ -441,6 +467,12 @@ pub fn read_target_value(scene: &Scene, path: &str, target: &PropertyTarget) -> 
             .get(id)
             .map(|m| m.metallic)
             .ok_or_else(|| target_not_found(path, &ptr, "material does not exist")),
+        PropertyTarget::ShapeKeyValue { mesh, key } => scene
+            .shape_keys
+            .get(mesh)
+            .and_then(|m| m.keys.get(key))
+            .map(|k| k.value)
+            .ok_or_else(|| target_not_found(path, &ptr, "shape key does not exist")),
     }
 }
 
@@ -572,17 +604,28 @@ pub(crate) fn validate(scene: &Scene) -> scene::Result<()> {
     Ok(())
 }
 
-fn id_slice(ptr: &str, is_entity: bool) -> Option<&str> {
-    let prefix = if is_entity {
-        "/entities/"
-    } else {
-        "/materials/"
-    };
-    let rest = ptr.strip_prefix(prefix)?;
-    rest.split('/').next()
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum TargetKind {
+    Entity,
+    Material,
+    Mesh,
 }
 
-/// Visits every entity or material referenced by actions and drivers.
+fn ref_slice<'a>(ptr: &'a str, target: &PropertyTarget) -> Option<(TargetKind, &'a str)> {
+    let (kind, prefix) = if target.entity_id().is_some() {
+        (TargetKind::Entity, "/entities/")
+    } else if target.material_id().is_some() {
+        (TargetKind::Material, "/materials/")
+    } else if target.mesh_id().is_some() {
+        (TargetKind::Mesh, "/shape_keys/")
+    } else {
+        return None;
+    };
+    let rest = ptr.strip_prefix(prefix)?;
+    Some((kind, rest.split('/').next()?))
+}
+
+/// Visits every entity, material or mesh referenced by actions and drivers.
 pub(crate) fn visit_references<'a>(
     scene: &'a Scene,
     mut visit: impl FnMut(crate::references::Referrer<'a>, crate::references::Named, &'a str),
@@ -590,14 +633,13 @@ pub(crate) fn visit_references<'a>(
     use crate::references::{Named, Referrer};
     let mut emit = |referrer: Referrer<'a>, ptr: &'a str| {
         if let Some(target) = parse_target(ptr) {
-            let is_entity = target.entity_id().is_some();
-            if let Some(slice) = id_slice(ptr, is_entity) {
-                let kind = if is_entity {
-                    Named::Entity
-                } else {
-                    Named::Material
+            if let Some((kind, slice)) = ref_slice(ptr, &target) {
+                let named = match kind {
+                    TargetKind::Entity => Named::Entity,
+                    TargetKind::Material => Named::Material,
+                    TargetKind::Mesh => Named::Mesh,
                 };
-                visit(referrer, kind, slice);
+                visit(referrer, named, slice);
             }
         }
     };
@@ -605,9 +647,8 @@ pub(crate) fn visit_references<'a>(
         let mut seen = BTreeSet::new();
         for target_ptr in action.channels.keys() {
             if let Some(target) = parse_target(target_ptr) {
-                let is_entity = target.entity_id().is_some();
-                if let Some(slice) = id_slice(target_ptr, is_entity) {
-                    if seen.insert((is_entity, slice)) {
+                if let Some((kind, slice)) = ref_slice(target_ptr, &target) {
+                    if seen.insert((kind, slice)) {
                         emit(Referrer::Action(action_id), target_ptr);
                     }
                 }
@@ -622,52 +663,69 @@ pub(crate) fn visit_references<'a>(
     }
 }
 
-fn remap_pointer(pointer: &str, renames: &BTreeMap<String, String>, entity: bool) -> String {
+fn remap_pointer(pointer: &str, renames: &BTreeMap<String, String>, kind: TargetKind) -> String {
     let Some(target) = parse_target(pointer) else {
         return pointer.to_owned();
     };
-    if entity {
-        if let Some(id) = target.entity_id() {
-            if let Some(new_id) = renames.get(id) {
-                return target.with_entity_id(new_id).pointer();
+    match kind {
+        TargetKind::Entity => {
+            if let Some(id) = target.entity_id() {
+                if let Some(new_id) = renames.get(id) {
+                    return target.with_entity_id(new_id).pointer();
+                }
             }
         }
-    } else if let Some(id) = target.material_id() {
-        if let Some(new_id) = renames.get(id) {
-            return target.with_material_id(new_id).pointer();
+        TargetKind::Material => {
+            if let Some(id) = target.material_id() {
+                if let Some(new_id) = renames.get(id) {
+                    return target.with_material_id(new_id).pointer();
+                }
+            }
+        }
+        TargetKind::Mesh => {
+            if let Some(id) = target.mesh_id() {
+                if let Some(new_id) = renames.get(id) {
+                    return target.with_mesh_id(new_id).pointer();
+                }
+            }
         }
     }
     pointer.to_owned()
 }
 
-fn rename_targets(scene: &mut Scene, renames: &BTreeMap<String, String>, entity: bool) {
+fn rename_targets(scene: &mut Scene, renames: &BTreeMap<String, String>, kind: TargetKind) {
     for action in scene.actions.values_mut() {
         let old = std::mem::take(&mut action.channels);
         for (ptr, channel) in old {
             action
                 .channels
-                .insert(remap_pointer(&ptr, renames, entity), channel);
+                .insert(remap_pointer(&ptr, renames, kind), channel);
         }
     }
     let old_drivers = std::mem::take(&mut scene.drivers);
     for (ptr, mut driver) in old_drivers {
         for var_ptr in driver.variables.values_mut() {
-            *var_ptr = remap_pointer(var_ptr, renames, entity);
+            *var_ptr = remap_pointer(var_ptr, renames, kind);
         }
         scene
             .drivers
-            .insert(remap_pointer(&ptr, renames, entity), driver);
+            .insert(remap_pointer(&ptr, renames, kind), driver);
     }
 }
 
 /// Updates all action channel targets and driver pointers after entity ID renames.
 pub(crate) fn rename_entity_targets(scene: &mut Scene, renames: &BTreeMap<String, String>) {
-    rename_targets(scene, renames, true);
+    rename_targets(scene, renames, TargetKind::Entity);
 }
 
 /// Updates all action channel targets and driver pointers after material ID renames.
 pub(crate) fn rename_material_targets(scene: &mut Scene, renames: &BTreeMap<String, String>) {
-    rename_targets(scene, renames, false);
+    rename_targets(scene, renames, TargetKind::Material);
+}
+
+/// Updates all action channel targets and driver pointers after mesh asset ID renames.
+pub(crate) fn rename_mesh_targets(scene: &mut Scene, renames: &BTreeMap<String, String>) {
+    rename_targets(scene, renames, TargetKind::Mesh);
 }
 
 /// Copies action channels and drivers targeting duplicated entities onto the new entity IDs.
@@ -696,7 +754,7 @@ pub(crate) fn duplicate_entity_targets(scene: &mut Scene, copies: &BTreeMap<Stri
             let new_id = copies.get(old_id)?;
             let mut new_driver = driver.clone();
             for var_ptr in new_driver.variables.values_mut() {
-                *var_ptr = remap_pointer(var_ptr, copies, true);
+                *var_ptr = remap_pointer(var_ptr, copies, TargetKind::Entity);
             }
             Some((target.with_entity_id(new_id).pointer(), new_driver))
         })
@@ -1014,7 +1072,10 @@ mod tests {
         });
         assert!(refs.iter().any(|(_, n)| n == "m1"));
         assert!(refs.iter().any(|(_, n)| n == "e1"));
-        assert_eq!(remap_pointer("/bad", &BTreeMap::new(), true), "/bad");
+        assert_eq!(
+            remap_pointer("/bad", &BTreeMap::new(), TargetKind::Entity),
+            "/bad"
+        );
 
         // Duplicate entity targets.
         scene
