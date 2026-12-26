@@ -936,7 +936,7 @@
    "version": "0.2",
    "title": "Merge, dissolve, delete and split",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Deleting & Dissolving",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/delete.html"
@@ -945,18 +945,32 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A mesh can only be replaced as a whole.",
+   "today": "mesh.merge, mesh.dissolve, mesh.delete, mesh.split and mesh.join edit mesh topology deterministically while preserving layers and rejecting hole-creating dissolves.",
+   "gap": "",
    "issue": 138,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.merge",
+    "mesh.dissolve",
+    "mesh.delete",
+    "mesh.split",
+    "mesh.join"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_cleanup.rs::merge_split_cube_restores_eight_vertices_and_euler_two",
+    "crates/formora/tests/mesh_cleanup.rs::merge_target_modes_center_first_last_point",
+    "crates/formora/tests/mesh_cleanup.rs::limited_dissolve_subdivided_cube_restores_eight_vertices_six_faces",
+    "crates/formora/tests/mesh_cleanup.rs::dissolve_invalid_when_would_create_face_with_hole",
+    "crates/formora/tests/mesh_cleanup.rs::delete_cube_top_face_leaves_four_boundary_edges",
+    "crates/formora/tests/mesh_cleanup.rs::split_face_to_new_mesh_separates_top_face",
+    "crates/formora/tests/mesh_cleanup.rs::join_two_cubes_preserves_counts_and_uv_attributes"
+   ]
   },
   {
    "id": "mesh.symmetrize",
    "version": "0.2",
    "title": "Symmetrize",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Symmetrize",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/symmetrize.html"
@@ -965,18 +979,22 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No symmetrize.",
+   "today": "mesh.symmetrize clips across object-space x=0, y=0 or z=0, welds seam vertices within tolerance and mirrors with reversed winding.",
+   "gap": "",
    "issue": 138,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.symmetrize"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_cleanup.rs::symmetrize_offset_ico_sphere_has_exact_mirror_vertices"
+   ]
   },
   {
    "id": "mesh.normals",
    "version": "0.2",
    "title": "Normals, smooth shading and sharp edges",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Editing Normals",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/normals.html"
@@ -985,11 +1003,17 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "Mesh assets store the corner normals, polygon normals and smooth flags that the caller gives. Runtime and preview do not use the smooth flags.",
-   "gap": "No recalculation or flipping. No sharp edges. Smooth flags have no effect.",
+   "today": "mesh.normals recalculates outward/inward winding (rejecting non-orientable surfaces with mesh.not_orientable), flips faces, marks sharp edges and computes angle-weighted corner normals.",
+   "gap": "",
    "issue": 138,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.normals"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_cleanup.rs::normals_recalculate_outside_fixes_flipped_half_cube",
+    "crates/formora/tests/mesh_cleanup.rs::normals_sharp_30_degrees_cube_corner_normals_match_face_normals",
+    "crates/formora/tests/mesh_cleanup.rs::normals_recalculate_outside_on_mobius_strip_returns_not_orientable"
+   ]
   },
   {
    "id": "mesh.boolean",

@@ -2779,10 +2779,72 @@ fn constraint_failures(table: &mut Table) {
     }
 }
 
+fn mesh_cleanup_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "mesh.create",
+        &json!({
+            "mesh": "ring",
+            "positions": [
+                [-2.0, -2.0, 0.0], [2.0, -2.0, 0.0], [2.0, 2.0, 0.0], [-2.0, 2.0, 0.0],
+                [-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]
+            ],
+            "faces": [[0, 1, 2, 6, 5, 4], [2, 3, 0, 4, 7, 6]]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "mesh.dissolve_invalid",
+        &ws,
+        "mesh.dissolve",
+        &json!({
+            "mesh": "ring",
+            "select": {"domain": "edge", "where": {"ids": ["e5"]}}
+        }),
+    );
+
+    let segments = 12usize;
+    let mut positions = Vec::with_capacity(segments * 2);
+    let mut faces = Vec::with_capacity(segments);
+    for i in 0..segments {
+        let theta = 2.0 * std::f64::consts::PI * (i as f64) / (segments as f64);
+        let half = theta * 0.5;
+        for s in [-1.0, 1.0] {
+            let w = s * 0.25;
+            let r = 1.0 + w * half.cos();
+            positions.push([r * theta.cos(), r * theta.sin(), w * half.sin()]);
+        }
+    }
+    for i in 0..segments {
+        let a0 = (i * 2) as u32;
+        let a1 = (i * 2 + 1) as u32;
+        if i + 1 < segments {
+            let next = i + 1;
+            faces.push(vec![a0, (next * 2) as u32, (next * 2 + 1) as u32, a1]);
+        } else {
+            faces.push(vec![a0, 1, 0, a1]);
+        }
+    }
+    ws.call(
+        "mesh.create",
+        &json!({"mesh": "mobius", "positions": positions, "faces": faces}),
+        &[],
+        0,
+    );
+    table.run(
+        "mesh.not_orientable",
+        &ws,
+        "mesh.normals",
+        &json!({"mesh": "mobius", "mode": "recalculate_outside"}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
     scene_failures(&mut table);
+    mesh_cleanup_failures(&mut table);
     anim_failures(&mut table);
     shapekey_failures(&mut table);
     rig_failures(&mut table);
