@@ -12,6 +12,7 @@ use crate::operation;
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
+use crate::plugin::PluginRecord;
 use crate::shapekey::MeshShapeKeys;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};
@@ -390,6 +391,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub curves: BTreeMap<String, Curve>,
+    /// Installed sandboxed WASM plugins keyed by plugin ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub plugins: BTreeMap<String, PluginRecord>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -476,6 +484,7 @@ impl Default for Scene {
             ragdolls: BTreeMap::new(),
             constraints: BTreeMap::new(),
             curves: BTreeMap::new(),
+            plugins: BTreeMap::new(),
         }
     }
 }
@@ -801,6 +810,7 @@ impl Scene {
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
         crate::curve::validate(self)?;
+        crate::plugin::validate(self)?;
         crate::anim::validate(self)
     }
 

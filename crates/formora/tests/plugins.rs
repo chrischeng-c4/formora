@@ -195,10 +195,11 @@ fn minimal_manifest(id: &str, verb: &str, effect: &str) -> Value {
 
 /// Helper WAT module that ignores its input and returns the given static JSON response.
 fn static_response_wat(response_json: &str) -> String {
-    let escaped: String = response_json
-        .bytes()
-        .map(|b| format!("\\{b:02x}"))
-        .collect();
+    let escaped = response_json.bytes().fold(String::new(), |mut acc, b| {
+        use std::fmt::Write as _;
+        let _ = write!(&mut acc, "\\{b:02x}");
+        acc
+    });
     let len = response_json.len();
     format!(
         r#"(module
@@ -262,7 +263,13 @@ fn ac1_stairs_build_bounds_and_single_undo() {
             .any(|o| o["name"] == "stairs.build")
     );
     let desc = ws.run_json(
-        &["ops", "describe", "stairs.build", "--project", "room.formora"],
+        &[
+            "ops",
+            "describe",
+            "stairs.build",
+            "--project",
+            "room.formora",
+        ],
         0,
     );
     assert_eq!(desc["result"]["name"], "stairs.build");
@@ -566,7 +573,9 @@ fn ac7_mcp_matches_cli_byte_for_byte() {
             }),
         ],
     );
-    assert_eq!(replies.len(), 4);
+    // replies[0] is the response to `initialize` (id: 0).
+    assert_eq!(replies.len(), 5);
+    let replies = &replies[1..];
     let tools = replies[0]["result"]["tools"].as_array().unwrap();
     let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(
@@ -661,13 +670,27 @@ fn plugin_inspect_list_remove_and_error_cases() {
     assert_eq!(list["result"]["plugins"][0]["id"], "stairs");
 
     let removed = ws.run_json(
-        &["plugin", "remove", "--project", "room.formora", "--id", "stairs"],
+        &[
+            "plugin",
+            "remove",
+            "--project",
+            "room.formora",
+            "--id",
+            "stairs",
+        ],
         0,
     );
     assert_eq!(removed["ok"], true);
 
     let missing = ws.run_json(
-        &["plugin", "remove", "--project", "room.formora", "--id", "stairs"],
+        &[
+            "plugin",
+            "remove",
+            "--project",
+            "room.formora",
+            "--id",
+            "stairs",
+        ],
         1,
     );
     assert_eq!(missing["error"]["code"], "plugin.not_found");

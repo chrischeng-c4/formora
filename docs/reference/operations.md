@@ -119,6 +119,10 @@
 | [`play.run`](#playrun) | external | Run fixed ticks without modifying the project and optionally record a replay file |
 | [`play.state`](#playstate) | query | Query entities, game variables, and system snapshots at a given tick with filtering and pagination |
 | [`play.window`](#playwindow) | external | Open a read-only play window reading keyboard, mouse, and gamepad input |
+| [`plugin.inspect`](#plugininspect) | query | Validate a plugin manifest and WASM module without installing it |
+| [`plugin.install`](#plugininstall) | edit | Validate and install a sandboxed WASM plugin into the project |
+| [`plugin.list`](#pluginlist) | query | List installed plugins with their SHA-256 hashes, permissions, and operations |
+| [`plugin.remove`](#pluginremove) | edit | Remove an installed plugin from the project |
 | [`project.info`](#projectinfo) | query | Show the version, revision and sizes of a project, also of a damaged one |
 | [`project.init`](#projectinit) | edit | Make a new project without entities |
 | [`project.migrate`](#projectmigrate) | edit | Make a new project from a scene file of version 1, which stays as it is |
@@ -3172,6 +3176,95 @@ formora ops run scene.create --project room.formora --input '{"id":"box","kind":
 formora ops run play.window --project room.formora --input '{"window":true}'
 ```
 
+### plugin.inspect
+
+Validate a plugin manifest and WASM module without installing it.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the compiled WebAssembly plugin module (`.wasm`, max 16 MiB). |
+| `manifest` | string | required | Path to the plugin manifest JSON document (max 256 KiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `abi` | integer |  |
+| `effects` | list of "query" or "edit" |  |
+| `exports` | list of strings |  |
+| `id` | string |  |
+| `imports` | list of strings |  |
+| `operations` | list of objects |  |
+| `permissions` | list of strings |  |
+| `sha256` | string |  |
+| `size_bytes` | integer |  |
+| `version` | string |  |
+
+```sh
+formora ops run plugin.inspect --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+```
+
+### plugin.install
+
+Validate and install a sandboxed WASM plugin into the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the compiled WebAssembly plugin module (`.wasm`, max 16 MiB). |
+| `manifest` | string | required | Path to the plugin manifest JSON document (max 256 KiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `abi` | integer |  |
+| `effects` | list of "query" or "edit" |  |
+| `id` | string |  |
+| `operations` | list of objects |  |
+| `permissions` | list of strings |  |
+| `sha256` | string |  |
+| `version` | string |  |
+
+```sh
+formora ops run plugin.install --project room.formora --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+```
+
+### plugin.list
+
+List installed plugins with their SHA-256 hashes, permissions, and operations.
+
+Effect: query. Needs `--project`.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `plugins` | list of objects |  |
+
+```sh
+formora ops run plugin.list --project room.formora --input '{}'
+```
+
+### plugin.remove
+
+Remove an installed plugin from the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | ID of the installed plugin to remove. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run plugin.install --project room.formora --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+formora ops run plugin.remove --project room.formora --input '{"id":"stairs"}'
+```
+
 ### project.info
 
 Show the version, revision and sizes of a project, also of a damaged one.
@@ -4698,6 +4791,17 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `play.replay_mismatch` | A replay checkpoint hash did not match the recorded hash. |
 | `play.revision_mismatch` | The replay was recorded for a different project revision. |
 | `play.tick_limit` | The requested tick count exceeds the runtime limit of 1,000,000. |
+| `plugin.already_exists` | A plugin with this ID is already installed in the project. |
+| `plugin.corrupt` | The installed plugin WASM file is missing or does not match its locked SHA-256 hash. |
+| `plugin.forbidden_import` | The plugin WASM module imports a host function, which is forbidden by the sandbox. |
+| `plugin.fuel_exhausted` | Plugin execution exceeded the fuel limit of 1,000,000,000. |
+| `plugin.invalid_manifest` | The plugin manifest is malformed, has an invalid ID or ABI, or collides with a built-in domain. |
+| `plugin.invalid_module` | The plugin WASM module is malformed or missing required ABI exports. |
+| `plugin.memory_limit` | The plugin WASM module attempted to use or grow memory beyond 256 MiB. |
+| `plugin.not_found` | No plugin with this ID is installed in the project. |
+| `plugin.output_limit` | The plugin output exceeded 16 MiB or emitted more than 1,000 operations. |
+| `plugin.too_large` | The plugin WASM or manifest file exceeds the size limit. |
+| `plugin.trap` | Plugin execution trapped or returned an invalid ABI response. |
 | `project.corrupt` | The project document is not a scene, or an asset is damaged. |
 | `project.exists` | Something is already at the path of the new project. |
 | `project.io` | The file system refused to read or save the project. |

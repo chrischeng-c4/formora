@@ -127,6 +127,12 @@ impl<'a> QueryContext<'a> {
     pub fn warn(&mut self, warning: Warning) {
         self.warnings.push(warning);
     }
+
+    /// Runs a batch of built-in query-only operations on this context.
+    pub fn run_query_batch(&mut self, operations: Value) -> Result<Value> {
+        let scene = self.scene()?;
+        batch::run_builtin_queries(self.registry, operations, scene, self.assets, self.warnings)
+    }
 }
 
 /// What an edit receives: a mutable scene that replaces the project if the call succeeds.
@@ -187,6 +193,55 @@ impl<'a> EditContext<'a> {
 
     pub fn warn(&mut self, warning: Warning) {
         self.warnings.push(warning);
+    }
+
+    /// Runs a batch of built-in operations atomically on this edit context.
+    ///
+    /// On failure, rolls back all mutations made inside this batch and leaves `revision`
+    /// unchanged. Plugin operations and `plugin.*` are disallowed to prevent recursion.
+    pub fn run_batch(&mut self, operations: Value) -> Result<Value> {
+        let base_revision = self.scene.revision;
+        let project_path = self.folder.map(|f| f.path().as_ref());
+        match self.undo.as_deref_mut() {
+            Some(undo) => {
+                let (result, _) = batch::run_builtin_tracked(
+                    self.registry,
+                    operations,
+                    self.scene,
+                    undo,
+                    project_path,
+                    self.folder,
+                    self.assets,
+                    self.warnings,
+                )?;
+                self.scene.revision = base_revision;
+                Ok(result)
+            }
+            None => {
+                let mut undo = SceneUndo::default();
+                let res = batch::run_builtin_tracked(
+                    self.registry,
+                    operations,
+                    self.scene,
+                    &mut undo,
+                    project_path,
+                    self.folder,
+                    self.assets,
+                    self.warnings,
+                );
+                match res {
+                    Ok((result, _)) => {
+                        self.scene.revision = base_revision;
+                        Ok(result)
+                    }
+                    Err(err) => {
+                        undo.rollback(self.scene);
+                        self.scene.revision = base_revision;
+                        Err(err)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -292,11 +347,16 @@ fn output_schema<O: JsonSchema>() -> Value {
     settings.into_generator().into_root_schema_for::<O>().into()
 }
 
+fn empty_schema() -> Value {
+    Value::Null
+}
+
 /// One capability: a name, a summary, two types, examples and a function.
 pub struct Operation {
     name: String,
     summary: String,
     project: ProjectUse,
+    dynamic: bool,
     examples: Vec<Example>,
     input: fn() -> Value,
     input_cache: OnceLock<Value>,
@@ -330,12 +390,59 @@ impl Operation {
             name: name.into(),
             summary: summary.into(),
             project: ProjectUse::Required,
+            dynamic: false,
             examples: Vec::new(),
             input,
             input_cache: OnceLock::new(),
             output,
             output_cache: OnceLock::new(),
             run,
+        }
+    }
+
+    /// Creates a dynamic query operation backed by runtime JSON Schemas (used by plugins).
+    pub fn dynamic_query(
+        name: &str,
+        summary: &str,
+        input_schema: Value,
+        output_schema: Value,
+        examples: Vec<Example>,
+        run: impl Fn(&mut QueryContext, Value) -> Result<Value> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            summary: summary.into(),
+            project: ProjectUse::Required,
+            dynamic: true,
+            examples,
+            input: empty_schema,
+            input_cache: OnceLock::from(input_schema),
+            output: empty_schema,
+            output_cache: OnceLock::from(output_schema),
+            run: Run::Query(Box::new(run)),
+        }
+    }
+
+    /// Creates a dynamic edit operation backed by runtime JSON Schemas (used by plugins).
+    pub fn dynamic_edit(
+        name: &str,
+        summary: &str,
+        input_schema: Value,
+        output_schema: Value,
+        examples: Vec<Example>,
+        run: impl Fn(&mut EditContext, Value) -> Result<Value> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            summary: summary.into(),
+            project: ProjectUse::Required,
+            dynamic: true,
+            examples,
+            input: empty_schema,
+            input_cache: OnceLock::from(input_schema),
+            output: empty_schema,
+            output_cache: OnceLock::from(output_schema),
+            run: Run::Edit(Box::new(run)),
         }
     }
 
@@ -494,6 +601,11 @@ impl Operation {
 
     pub fn project(&self) -> ProjectUse {
         self.project
+    }
+
+    /// True when this operation was registered dynamically at runtime (for example from a plugin).
+    pub fn is_dynamic(&self) -> bool {
+        self.dynamic
     }
 
     pub fn examples(&self) -> &[Example] {
@@ -693,6 +805,17 @@ impl Registry {
 
     pub fn iter(&self) -> impl Iterator<Item = &Operation> {
         self.operations.values()
+    }
+
+    /// True when any registered operation or alias uses `domain`.
+    pub fn has_domain(&self, domain: &str) -> bool {
+        self.operations.values().any(|op| op.domain() == domain)
+            || self.aliases.contains_key(domain)
+    }
+
+    /// True when an operation with this exact name is registered.
+    pub fn contains(&self, name: &str) -> bool {
+        self.operations.contains_key(name)
     }
 
     /// `op.not_found` has the closest names in its hint.

@@ -518,7 +518,7 @@ fn matrix_exit_codes_legacy_commands_and_untrusted_inputs() {
             "--expect-revision",
             "nope",
         ],
-        vec!["ops", "list", "--project", "p"],
+        vec!["ops", "list", "--expect-revision", "1"],
     ] {
         let out = ws.run_str(&args);
         assert_eq!(out.status.code(), Some(64), "expected 64 for {args:?}");

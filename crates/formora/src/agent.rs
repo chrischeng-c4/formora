@@ -763,40 +763,62 @@ fn rpc_error(id: Value, code: i64, message: impl Into<String>) -> Value {
 impl McpServer {
     /// Handle one JSON-RPC message against a project folder (no persistent write lock).
     pub fn handle_project(&mut self, project_path: &Path, request: Value) -> Option<Value> {
-        self.handle_with(request, |registry, name, arguments| match name {
-            "ops_search" => {
-                let (doc, is_error) = envelope(
-                    "ops.list",
-                    false,
-                    project::call(registry, "ops.list", arguments, None, Options::default()),
-                );
-                tool_json_reply(doc, is_error)
-            }
-            "ops_describe" => {
-                let (doc, is_error) = envelope(
-                    "ops.describe",
-                    false,
-                    project::call(
-                        registry,
+        self.handle_with(request, |base_registry, name, arguments| {
+            let needs_plugins = matches!(
+                name,
+                "ops_search" | "ops_describe" | "ops_run" | "ops_batch"
+            );
+            let extended = if needs_plugins {
+                let mut reg = crate::operations::registry().expect("registry is valid");
+                let _ = project::read(project_path, |scene| {
+                    formora_plugin::register_project_plugins(&mut reg, scene)
+                        .map(|_| ())
+                        .map_err(|e| Error::new(Code::SceneInvalid, "", e.to_string()))
+                });
+                Some(reg)
+            } else {
+                None
+            };
+            let registry = extended.as_ref().unwrap_or(base_registry);
+            match name {
+                "ops_search" => {
+                    let (doc, is_error) = envelope(
+                        "ops.list",
+                        false,
+                        project::call(registry, "ops.list", arguments, None, Options::default()),
+                    );
+                    tool_json_reply(doc, is_error)
+                }
+                "ops_describe" => {
+                    let (doc, is_error) = envelope(
                         "ops.describe",
-                        arguments,
-                        None,
-                        Options::default(),
-                    ),
-                );
-                tool_json_reply(doc, is_error)
+                        false,
+                        project::call(
+                            registry,
+                            "ops.describe",
+                            arguments,
+                            None,
+                            Options::default(),
+                        ),
+                    );
+                    tool_json_reply(doc, is_error)
+                }
+                "ops_run" => run_ops_run(arguments, |op, input, opts| {
+                    project::call(registry, op, input, Some(project_path), opts)
+                }),
+                "ops_batch" => run_with_options("batch.run", arguments, true, |input, opts| {
+                    project::call(registry, "batch.run", input, Some(project_path), opts)
+                }),
+                "project_query" => {
+                    run_with_options("scene.query", arguments, false, |input, opts| {
+                        project::call(registry, "scene.query", input, Some(project_path), opts)
+                    })
+                }
+                "render" => {
+                    render_mcp_with_limit(registry, project_path, arguments, MAX_MCP_PNG_BYTES)
+                }
+                _ => unreachable!("tool name was validated"),
             }
-            "ops_run" => run_ops_run(arguments, |op, input, opts| {
-                project::call(registry, op, input, Some(project_path), opts)
-            }),
-            "ops_batch" => run_with_options("batch.run", arguments, true, |input, opts| {
-                project::call(registry, "batch.run", input, Some(project_path), opts)
-            }),
-            "project_query" => run_with_options("scene.query", arguments, false, |input, opts| {
-                project::call(registry, "scene.query", input, Some(project_path), opts)
-            }),
-            "render" => render_mcp_with_limit(registry, project_path, arguments, MAX_MCP_PNG_BYTES),
-            _ => unreachable!("tool name was validated"),
         })
     }
 

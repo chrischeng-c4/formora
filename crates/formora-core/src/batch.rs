@@ -94,6 +94,110 @@ pub(crate) fn run_tracked(
     warnings: &mut Vec<Warning>,
 ) -> Result<(Value, bool)> {
     let steps = decode::<Batch>(input)?.operations;
+    run_tracked_inner(
+        registry,
+        steps,
+        scene,
+        undo,
+        project_path,
+        folder,
+        assets,
+        warnings,
+        true,
+        false,
+    )
+}
+
+/// Runs a batch of built-in query/edit operations (disallowing dynamic plugin ops and `plugin.*`).
+#[expect(clippy::too_many_arguments, reason = "internal batch runner")]
+pub(crate) fn run_builtin_tracked(
+    registry: &Registry,
+    operations: Value,
+    scene: &mut Scene,
+    undo: &mut SceneUndo,
+    project_path: Option<&Path>,
+    folder: Option<&Folder>,
+    assets: &mut NewAssets,
+    warnings: &mut Vec<Warning>,
+) -> Result<(Value, bool)> {
+    let steps = decode::<Batch>(json!({ "operations": operations }))?.operations;
+    run_tracked_inner(
+        registry,
+        steps,
+        scene,
+        undo,
+        project_path,
+        folder,
+        assets,
+        warnings,
+        false,
+        false,
+    )
+}
+
+/// Runs a batch of built-in query-only operations (disallowing edits, dynamic ops, and `plugin.*`).
+pub(crate) fn run_builtin_queries(
+    registry: &Registry,
+    operations: Value,
+    scene: &Scene,
+    assets: &NewAssets,
+    warnings: &mut Vec<Warning>,
+) -> Result<Value> {
+    let steps = decode::<Batch>(json!({ "operations": operations }))?.operations;
+    if steps.len() > MAX_STEPS {
+        let message = format!("a batch has at most {MAX_STEPS} steps, not {}", steps.len());
+        return Err(Error::new(Code::LimitExceeded, "/operations", message));
+    }
+    let mut results = Vec::with_capacity(steps.len());
+    let (mut inputs_left, mut results_left, mut warnings_left) = (MAX_BYTES, MAX_BYTES, MAX_BYTES);
+    let mut dummy_assets = assets.clone();
+    let mut dummy_scene = scene.clone();
+    let mut dummy_undo = SceneUndo::default();
+    for (number, step) in steps.into_iter().enumerate() {
+        let at = format!("/operations/{number}");
+        let operation =
+            find_with_policy(registry, &step.operation, false, true).map_err(|error| Error {
+                path: format!("{at}/operation"),
+                ..error
+            })?;
+        let mut input = Value::Object(step.input);
+        replace(&mut input, &results, &mut inputs_left).map_err(|stop| stop.error(&at))?;
+        let warned = warnings.len();
+        let (result, _) = schema::check(operation.input_schema_ref(), &input)
+            .and_then(|()| {
+                registry.apply_tracked(
+                    operation,
+                    input,
+                    &mut dummy_scene,
+                    &mut dummy_undo,
+                    None,
+                    None,
+                    &mut dummy_assets,
+                    warnings,
+                )
+            })
+            .map_err(|error| in_step(&at, error))?;
+        charge(&mut results_left, json_bytes(&result), "results", &at)?;
+        let added = warnings[warned..].iter().map(json_bytes).sum();
+        charge(&mut warnings_left, added, "warnings", &at)?;
+        results.push(result);
+    }
+    Ok(json!({ "results": results }))
+}
+
+#[expect(clippy::too_many_arguments, reason = "internal batch runner")]
+fn run_tracked_inner(
+    registry: &Registry,
+    steps: Vec<Step>,
+    scene: &mut Scene,
+    undo: &mut SceneUndo,
+    project_path: Option<&Path>,
+    folder: Option<&Folder>,
+    assets: &mut NewAssets,
+    warnings: &mut Vec<Warning>,
+    allow_dynamic: bool,
+    query_only: bool,
+) -> Result<(Value, bool)> {
     if steps.len() > MAX_STEPS {
         let message = format!("a batch has at most {MAX_STEPS} steps, not {}", steps.len());
         return Err(Error::new(Code::LimitExceeded, "/operations", message));
@@ -104,10 +208,11 @@ pub(crate) fn run_tracked(
     let (mut inputs_left, mut results_left, mut warnings_left) = (MAX_BYTES, MAX_BYTES, MAX_BYTES);
     for (number, step) in steps.into_iter().enumerate() {
         let at = format!("/operations/{number}");
-        let operation = find(registry, &step.operation).map_err(|error| Error {
-            path: format!("{at}/operation"),
-            ..error
-        })?;
+        let operation = find_with_policy(registry, &step.operation, allow_dynamic, query_only)
+            .map_err(|error| Error {
+                path: format!("{at}/operation"),
+                ..error
+            })?;
         let mut input = Value::Object(step.input);
         replace(&mut input, &results, &mut inputs_left).map_err(|stop| stop.error(&at))?;
         let warned = warnings.len();
@@ -148,8 +253,27 @@ fn charge(left: &mut usize, bytes: usize, what: &str, at: &str) -> Result<()> {
     Ok(())
 }
 
-fn find<'a>(registry: &'a Registry, name: &str) -> Result<&'a Operation> {
+fn find_with_policy<'a>(
+    registry: &'a Registry,
+    name: &str,
+    allow_dynamic: bool,
+    query_only: bool,
+) -> Result<&'a Operation> {
     let operation = registry.find(name)?;
+    if !allow_dynamic && (operation.is_dynamic() || operation.domain() == "plugin") {
+        let message = format!(
+            "plugins may emit only built-in operations, not {}",
+            quoted(name)
+        );
+        return Err(Error::new(Code::PluginTrap, "", message));
+    }
+    if query_only && operation.effect() != crate::operation::Effect::Query {
+        let message = format!(
+            "a query plugin may emit only query operations, not {}",
+            quoted(name)
+        );
+        return Err(Error::new(Code::PluginTrap, "", message));
+    }
     if operation.runs_in_batch() {
         return Ok(operation);
     }
