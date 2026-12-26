@@ -113,7 +113,8 @@ pub fn blended_contact_active(
     let avg_u = libm::atan2(u_sin, u_cos).rem_euclid(tau) / tau;
     let avg_start = libm::atan2(start_sin, start_cos).rem_euclid(tau) / tau;
     let blended_len = len_sum / weight_sum;
-    (avg_u - avg_start).rem_euclid(1.0) <= blended_len
+    let d = (avg_u - avg_start).rem_euclid(1.0);
+    d <= blended_len + 1e-9 || d >= 1.0 - 1e-9
 }
 
 /// Checks whether `event_name` is active on `action` at `action_time` (seconds).
@@ -581,5 +582,71 @@ mod tests {
             err < 1e-6,
             "foot_lock IK residual {err} m: after={after_foot:?}, anchor={anchor:?}"
         );
+    }
+
+    #[test]
+    fn blended_contact_active_merges_wrap_around_and_guards_ulp() {
+        let mut scene = Scene::default();
+        scene.actions.insert(
+            "walk".into(),
+            Action {
+                fps: 60.0,
+                start: 0.0,
+                end: 1.0,
+                loop_playback: true,
+                channels: BTreeMap::new(),
+                events: vec![
+                    formora_core::anim::ActionEvent {
+                        name: "contact.R".into(),
+                        from: 0.5,
+                        to: 1.0,
+                    },
+                    formora_core::anim::ActionEvent {
+                        name: "contact.R".into(),
+                        from: 0.0,
+                        to: 0.1,
+                    },
+                ],
+            },
+        );
+        scene.actions.insert(
+            "run".into(),
+            Action {
+                fps: 60.0,
+                start: 0.0,
+                end: 0.7,
+                loop_playback: true,
+                channels: BTreeMap::new(),
+                events: vec![formora_core::anim::ActionEvent {
+                    name: "contact.R".into(),
+                    from: 0.35,
+                    to: 0.63,
+                }],
+            },
+        );
+
+        // At 50/50 blend, blended_len = 0.5 * 0.6 + 0.5 * 0.4 = 0.50 (start = 0.50).
+        let active_50 = |u: f64| {
+            let actions = vec![
+                ("walk".to_owned(), u * 1.0, 0.5),
+                ("run".to_owned(), u * 0.7, 0.5),
+            ];
+            blended_contact_active(&scene, &actions, "contact.R")
+        };
+        // Heel-strike boundary with 1-ULP underflow must stay active.
+        assert!(active_50(0.5 - 1e-15));
+        assert!(active_50(0.75));
+        assert!(!active_50(0.05));
+
+        // At 90/10 walk-heavy blend, blended_len = 0.9 * 0.6 + 0.1 * 0.4 = 0.58 (wraps past 1.0).
+        let active_90 = |u: f64| {
+            let actions = vec![
+                ("walk".to_owned(), u * 1.0, 0.9),
+                ("run".to_owned(), u * 0.7, 0.1),
+            ];
+            blended_contact_active(&scene, &actions, "contact.R")
+        };
+        assert!(active_90(0.04));
+        assert!(!active_90(0.15));
     }
 }

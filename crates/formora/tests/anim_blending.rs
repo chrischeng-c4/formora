@@ -1093,3 +1093,144 @@ fn neg_y_biped_mixed_stance_ramp_foot_lock_and_sample_world_positions() {
         );
     }
 }
+
+/// Regression test (#225 / #231): exact `ramp_10s` with wrap-around `contact.R`
+/// (`[0.5, 1.0]` + `[0.0, 0.1]` on `walk` `dur=1.0, stance=0.6`, and `[0.35, 0.63]` on `run`
+/// `dur=0.7, stance=0.4`) across a 10s linear speed ramp `1.4 -> 4.0 m/s`.
+#[test]
+fn ramp_10s_wraparound_contact_foot_slide() {
+    let dir = TempDir::new();
+    let project = init_project(dir.path());
+    let (code, val) = ops_run(
+        &project,
+        "rig.template",
+        &json!({"kind": "biped", "rig": "hero", "mesh": "body", "height": 1.8}),
+    );
+    assert_eq!(code, 0, "rig.template failed: {val}");
+
+    for (action, dur, stance_end, swing_deg, crouch) in [
+        ("walk", 1.0_f64, 0.6_f64, 20.0_f64, -0.05_f64),
+        ("run", 0.7_f64, 0.28_f64, 30.0_f64, -0.08_f64),
+    ] {
+        let (code, val) = ops_run(
+            &project,
+            "anim.action_create",
+            &json!({"action": action, "fps": 60, "start": 0.0, "end": dur, "loop": true}),
+        );
+        assert_eq!(code, 0, "create {action}: {val}");
+
+        let half = dur * 0.5;
+        for (bone, keys) in [
+            (
+                "thigh.L",
+                json!([
+                    {"time": 0.0, "value": swing_deg, "interpolation": "linear"},
+                    {"time": stance_end, "value": -swing_deg, "interpolation": "linear"},
+                    {"time": dur, "value": swing_deg, "interpolation": "linear"}
+                ]),
+            ),
+            (
+                "thigh.R",
+                json!([
+                    {"time": 0.0, "value": -swing_deg * 0.5, "interpolation": "linear"},
+                    {"time": half, "value": swing_deg, "interpolation": "linear"},
+                    {"time": (half + stance_end).min(dur), "value": -swing_deg, "interpolation": "linear"},
+                    {"time": dur, "value": -swing_deg * 0.5, "interpolation": "linear"}
+                ]),
+            ),
+            (
+                "hips",
+                json!([
+                    {"time": 0.0, "value": crouch, "interpolation": "linear"},
+                    {"time": dur, "value": crouch, "interpolation": "linear"}
+                ]),
+            ),
+        ] {
+            let target = if bone == "hips" {
+                "/rigs/hero/bones/hips/translation/1".to_owned()
+            } else {
+                format!("/rigs/hero/bones/{bone}/rotation_euler_degrees/0")
+            };
+            let (code, val) = ops_run(
+                &project,
+                "anim.key_set",
+                &json!({"action": action, "target": target, "keys": keys}),
+            );
+            assert_eq!(code, 0, "key_set {action}/{bone}: {val}");
+        }
+
+        let (code, val) = ops_run(
+            &project,
+            "anim.event_set",
+            &json!({"action": action, "name": "contact.L", "from": 0.0, "to": stance_end}),
+        );
+        assert_eq!(code, 0, "event contact.L: {val}");
+        let (code, val) = ops_run(
+            &project,
+            "anim.event_set",
+            &json!({"action": action, "name": "contact.R", "from": half, "to": (half + stance_end).min(dur)}),
+        );
+        assert_eq!(code, 0, "event contact.R: {val}");
+    }
+
+    let graph = json!({
+        "parameters": {"speed": 1.4},
+        "initial_state": "move",
+        "states": [{
+            "name": "move",
+            "kind": "blend_space_1d",
+            "parameter": "speed",
+            "sync_phase": true,
+            "samples": [
+                {"action": "walk", "position": 1.4, "speed": 1.4, "period": 1.0},
+                {"action": "run", "position": 4.0, "speed": 2.8, "period": 0.7}
+            ]
+        }],
+        "transitions": [],
+        "foot_lock": {
+            "enabled": true,
+            "feet": [
+                {"bone": "foot.L", "contact_event": "contact.L", "chain_length": 2, "ease_in": 0.05, "ease_out": 0.05},
+                {"bone": "foot.R", "contact_event": "contact.R", "chain_length": 2, "ease_in": 0.05, "ease_out": 0.05}
+            ]
+        }
+    });
+    let (code, val) = ops_run(
+        &project,
+        "anim.graph_set",
+        &json!({"graph": "loco_wrap", "definition": graph}),
+    );
+    assert_eq!(code, 0, "graph_set failed: {val}");
+
+    let params = json!([
+        {"time": 0.0, "speed": 1.4},
+        {"time": 10.0, "speed": 4.0}
+    ]);
+    let (code, bake_val) = ops_run(
+        &project,
+        "anim.bake",
+        &json!({
+            "rig": "hero",
+            "graph": "loco_wrap",
+            "action": "walk_run_wrap",
+            "duration": 10.0,
+            "dt": 1.0 / 60.0,
+            "parameters": params
+        }),
+    );
+    assert_eq!(code, 0, "bake failed: {bake_val}");
+
+    let (code, fs_val) = ops_run(
+        &project,
+        "anim.foot_slide",
+        &json!({
+            "rig": "hero",
+            "action": "walk_run_wrap",
+            "feet": "foot.L,foot.R",
+            "max": 0.005
+        }),
+    );
+    assert_eq!(code, 0, "foot_slide should pass <= 0.005 m: {fs_val}");
+    assert_eq!(fs_val["result"]["passed"], true);
+    assert!(fs_val["result"]["max_slide"].as_f64().unwrap() < 0.005);
+}
