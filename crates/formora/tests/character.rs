@@ -1197,3 +1197,195 @@ fn character_and_ragdoll_edge_cases_rename_delete_and_validation() {
         "ragdoll.invalid_value"
     );
 }
+
+#[test]
+fn review_439_ragdoll_parent_cycle_rejected_without_crash() {
+    let ws = Workspace::new();
+    let p = ws.init();
+    ws.ok("rig.create", &p, &json!({"rig": "hero_rig"}));
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "hero_rig", "bone": "hips", "head": [0.0, 0.0, 1.0], "tail": [0.0, 0.0, 1.2]}),
+    );
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "hero_rig", "bone": "chest", "parent": "hips", "head": [0.0, 0.0, 1.2], "tail": [0.0, 0.0, 1.6]}),
+    );
+    ws.ok("ragdoll.create", &p, &json!({"rig": "hero_rig"}));
+
+    // Inject a 2-bone parent cycle into project.json (untrusted input).
+    let proj_file = PathBuf::from(&p).join("project.json");
+    let mut doc: Value = serde_json::from_slice(&fs::read(&proj_file).unwrap()).unwrap();
+    doc["ragdolls"]["hero_rig"]["bones"]["hips"]["parent"] = json!("chest");
+    doc["ragdolls"]["hero_rig"]["bones"]["chest"]["parent"] = json!("hips");
+    fs::write(&proj_file, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+
+    let out = ws.run_json(
+        "ragdoll.simulate",
+        &p,
+        &json!({"ragdoll": "hero_rig", "frames": 5}),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "expected clean exit 1 on ragdoll parent cycle, got {:?}: stdout={} stderr={}",
+        out.status.code(),
+        stdout(&out),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let val: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val["ok"], false, "{val}");
+}
+
+#[test]
+fn review_439_ragdoll_simulate_starts_from_rig_pose() {
+    let ws = Workspace::new();
+    let p = ws.init();
+    ws.ok("rig.create", &p, &json!({"rig": "hero_rig"}));
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "hero_rig", "bone": "hips", "head": [0.0, 0.0, 1.0], "tail": [0.0, 0.0, 1.2]}),
+    );
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "hero_rig", "bone": "chest", "parent": "hips", "head": [0.0, 0.0, 1.2], "tail": [0.0, 0.0, 1.6]}),
+    );
+    ws.ok("ragdoll.create", &p, &json!({"rig": "hero_rig"}));
+
+    // Pose hips so it translates +5.0 m along its local +Y axis (world +Z for vertical bone).
+    ws.ok(
+        "rig.pose_set",
+        &p,
+        &json!({
+            "rig": "hero_rig",
+            "bones": {
+                "hips": {"translation": [0.0, 5.0, 0.0]}
+            }
+        }),
+    );
+    let sim = ws.ok(
+        "ragdoll.simulate",
+        &p,
+        &json!({
+            "ragdoll": "hero_rig",
+            "frames": 5,
+            "gravity": [0.0, 0.0, 0.0]
+        }),
+    );
+    let f0 = &sim["result"]["frames"][0]["bones"];
+    let hips_pos = parse_vec3(&f0["hips"]["position"]);
+    let chest_pos = parse_vec3(&f0["chest"]["position"]);
+    assert!(
+        (hips_pos[2] - 6.1).abs() < 0.05,
+        "expected hips to start from posed FK position z~6.1, got {hips_pos:?}"
+    );
+    assert!(
+        (chest_pos[2] - 6.4).abs() < 0.05,
+        "expected chest to follow posed hips z~6.4, got {chest_pos:?}"
+    );
+}
+
+#[test]
+fn review_439_ragdoll_configure_rejects_length_below_twice_radius() {
+    let ws = Workspace::new();
+    let p = ws.init();
+    ws.ok("rig.create", &p, &json!({"rig": "hero_rig"}));
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "hero_rig", "bone": "hips", "head": [0.0, 0.0, 1.0], "tail": [0.0, 0.0, 1.4]}),
+    );
+    ws.ok("ragdoll.create", &p, &json!({"rig": "hero_rig"}));
+    let rev = ws.revision(&p);
+
+    // Both supplied with length < 2 * radius.
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.configure",
+            &p,
+            &json!({"ragdoll": "hero_rig", "bone": "hips", "radius": 0.5, "length": 0.2})
+        ),
+        "ragdoll.invalid_value"
+    );
+    assert_eq!(ws.revision(&p), rev);
+
+    // Radius alone exceeds half of existing length (0.4).
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.configure",
+            &p,
+            &json!({"ragdoll": "hero_rig", "bone": "hips", "radius": 0.25})
+        ),
+        "ragdoll.invalid_value"
+    );
+    assert_eq!(ws.revision(&p), rev);
+
+    // Length alone smaller than 2 * existing radius.
+    assert_eq!(
+        ws.err_code(
+            "ragdoll.configure",
+            &p,
+            &json!({"ragdoll": "hero_rig", "bone": "hips", "length": 0.05})
+        ),
+        "ragdoll.invalid_value"
+    );
+    assert_eq!(ws.revision(&p), rev);
+}
+
+#[test]
+fn review_439_ragdoll_collides_with_non_default_env_layer() {
+    let ws = Workspace::new();
+    let p = ws.init();
+    // Static floor on layer 2 (bitmask 4), NOT layer 0 (bitmask 1).
+    ws.ok(
+        "scene.create",
+        &p,
+        &json!({
+            "id": "floor_l2",
+            "kind": "cube",
+            "translation": [0.0, 0.0, -0.5],
+            "size": [40.0, 40.0, 1.0]
+        }),
+    );
+    ws.ok(
+        "physics.body_set",
+        &p,
+        &json!({"entity": "floor_l2", "kind": "static"}),
+    );
+    ws.ok(
+        "physics.collider_set",
+        &p,
+        &json!({
+            "entity": "floor_l2",
+            "shape": {"type": "box", "half_extents": [20.0, 20.0, 0.5]},
+            "layers": 4,
+            "friction": 0.8,
+            "restitution": 0.0
+        }),
+    );
+    ws.ok("rig.create", &p, &json!({"rig": "hero_rig"}));
+    ws.ok(
+        "rig.bone_set",
+        &p,
+        &json!({"rig": "hero_rig", "bone": "hips", "head": [0.0, 0.0, 0.8], "tail": [0.0, 0.0, 1.2]}),
+    );
+    ws.ok("ragdoll.create", &p, &json!({"rig": "hero_rig"}));
+
+    let sim = ws.ok(
+        "ragdoll.simulate",
+        &p,
+        &json!({"ragdoll": "hero_rig", "frames": 180}),
+    );
+    let last_pos = parse_vec3(
+        &sim["result"]["frames"].as_array().unwrap().last().unwrap()["bones"]["hips"]["position"],
+    );
+    assert!(
+        last_pos[2] > -0.05,
+        "expected ragdoll to collide with floor on layer 4, fell to z={}",
+        last_pos[2]
+    );
+}
