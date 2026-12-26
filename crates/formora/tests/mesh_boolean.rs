@@ -631,3 +631,172 @@ fn touching_cubes_at_vertex_emits_non_manifold_warning() {
         "expected mesh.non_manifold warning: {doc}"
     );
 }
+
+#[test]
+fn cube_minus_two_parallel_cylinders_has_euler_minus_two() {
+    let ws = Workspace::init();
+    ws.add_cube("block", [4.0, 2.0, 2.0], [0.0, 0.0, 0.0]);
+    ws.op_ok(
+        "mesh.primitive_cylinder",
+        &json!({"mesh": "h1", "radius": 0.4, "height": 4.0, "segments": 16, "translation": [-1.0, 0.0, 0.0]}),
+    );
+    ws.op_ok(
+        "mesh.primitive_cylinder",
+        &json!({"mesh": "h2", "radius": 0.4, "height": 4.0, "segments": 16, "translation": [1.0, 0.0, 0.0]}),
+    );
+    ws.op_ok(
+        "mesh.boolean",
+        &json!({"mesh": "block", "tool": "h1", "mode": "difference"}),
+    );
+    let doc = ws.op_ok(
+        "mesh.boolean",
+        &json!({"mesh": "block", "tool": "h2", "mode": "difference"}),
+    );
+    let mesh = ws.mesh("block");
+    let cyl_vol = signed_volume(&ws.mesh("h1"));
+    assert_approx(
+        signed_volume(&mesh),
+        16.0 - cyl_vol,
+        1e-7,
+        "two-hole cube volume",
+    );
+    assert_eq!(euler(&mesh), -2, "genus-2 block must have Euler -2");
+    assert_eq!(doc["result"]["non_manifold_edges"], 0);
+    assert_eq!(doc["result"]["non_manifold_vertices"], 0);
+    assert!(formora_mesh::check::validate(&mesh, 16).passed());
+}
+
+#[test]
+fn rotated_cube_inclusion_exclusion_and_mirror_transform() {
+    let ws = Workspace::init();
+    ws.add_cube("a", [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]);
+    ws.add_cube("b", [1.0, 1.0, 1.0], [0.3, 0.2, 0.1]);
+    ws.op_ok(
+        "scene.set_transform",
+        &json!({
+            "id": "b",
+            "rotation_euler_degrees": [25.0, 35.0, 45.0],
+            "scale": [-1.0, 1.0, 1.0]
+        }),
+    );
+    let u_ws = Workspace::init();
+    u_ws.add_cube("a", [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]);
+    u_ws.add_cube("b", [1.0, 1.0, 1.0], [0.3, 0.2, 0.1]);
+    u_ws.op_ok(
+        "scene.set_transform",
+        &json!({
+            "id": "b",
+            "rotation_euler_degrees": [25.0, 35.0, 45.0],
+            "scale": [-1.0, 1.0, 1.0]
+        }),
+    );
+    ws.op_ok(
+        "mesh.boolean",
+        &json!({"mesh": "a", "tool": "b", "mode": "intersect"}),
+    );
+    u_ws.op_ok(
+        "mesh.boolean",
+        &json!({"mesh": "a", "tool": "b", "mode": "union"}),
+    );
+    let vol_n = signed_volume(&ws.mesh("a"));
+    let vol_u = signed_volume(&u_ws.mesh("a"));
+    assert!(
+        vol_n > 0.0,
+        "mirrored tool must keep positive intersection volume"
+    );
+    assert_approx(
+        vol_u,
+        2.0 - vol_n,
+        1e-7,
+        "rotated+mirrored inclusion-exclusion",
+    );
+    assert!(formora_mesh::check::validate(&ws.mesh("a"), 16).passed());
+    assert!(formora_mesh::check::validate(&u_ws.mesh("a"), 16).passed());
+}
+
+#[test]
+fn non_manifold_and_inconsistent_winding_inputs_fail_clearly() {
+    // Non-manifold edge: 3 triangles sharing edge (0, 1).
+    let ws = Workspace::init();
+    ws.op_ok(
+        "mesh.create",
+        &json!({
+            "mesh": "nm",
+            "positions": [[0,0,0],[1,0,0],[0,1,0],[0,0,1],[0,-1,0]],
+            "faces": [[0,1,2],[0,1,3],[0,1,4]]
+        }),
+    );
+    ws.add_cube("b", [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]);
+    let err = ws.op_error(
+        "mesh.boolean",
+        &json!({"mesh": "nm", "tool": "b", "mode": "union"}),
+        "mesh.boolean_not_closed",
+        "/mesh",
+    );
+    assert!(
+        !err["error"]["details"]["edges"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    // Closed tetrahedron with one flipped face -> inconsistent winding.
+    let ws2 = Workspace::init();
+    ws2.op_ok(
+        "mesh.create",
+        &json!({
+            "mesh": "bad_wind",
+            "positions": [[0,0,0],[1,0,0],[0,1,0],[0,0,1]],
+            "faces": [[0,2,1],[0,1,3],[1,2,3],[0,2,3]]
+        }),
+    );
+    ws2.add_cube("b", [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]);
+    let err2 = ws2.op_error(
+        "mesh.boolean",
+        &json!({"mesh": "bad_wind", "tool": "b", "mode": "union"}),
+        "mesh.boolean_not_closed",
+        "/mesh",
+    );
+    assert_eq!(
+        err2["error"]["details"]["edges"].as_array().unwrap().len(),
+        3
+    );
+}
+
+#[test]
+fn face_limit_exceeded_fails_upfront() {
+    // 500,001 tiny disjoint triangles exceed MAX_INPUT_FACES (500,000).
+    let mut positions = Vec::with_capacity(500_001 * 3);
+    let mut faces = Vec::with_capacity(500_001);
+    for i in 0..500_001u32 {
+        let base = i * 3;
+        let x = (i % 1000) as f64;
+        let y = (i / 1000) as f64;
+        positions.push([x, y, 0.0]);
+        positions.push([x + 0.5, y, 0.0]);
+        positions.push([x, y + 0.5, 0.0]);
+        faces.push([base, base + 1, base + 2]);
+    }
+    let big = Mesh::from_faces(&positions, &faces).unwrap();
+    let cube = make_box_mesh([1.0, 1.0, 1.0], [0.0, 0.0, 0.0]);
+    let err = formora_mesh::boolean::boolean(&big, &cube, formora_mesh::boolean::Mode::Union)
+        .unwrap_err();
+    assert_eq!(err.code, formora::error::Code::MeshLimitExceeded);
+}
+
+#[test]
+fn singular_target_transform_fails_with_invalid_value() {
+    let ws = Workspace::init();
+    ws.add_cube("a", [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]);
+    ws.add_cube("b", [1.0, 1.0, 1.0], [0.5, 0.0, 0.0]);
+    ws.op_ok(
+        "scene.set_transform",
+        &json!({"id": "a", "scale": [0.0, 1.0, 1.0]}),
+    );
+    ws.op_error(
+        "mesh.boolean",
+        &json!({"mesh": "a", "tool": "b", "mode": "union"}),
+        "mesh.invalid_value",
+        "/mesh",
+    );
+}
