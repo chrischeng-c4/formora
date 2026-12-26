@@ -29,7 +29,7 @@ pub fn parse_condition(
     path: &str,
     allowed_params: &BTreeSet<String>,
 ) -> Result<Condition, Error> {
-    let trimmed = source.trim();
+    let trimmed = strip_outer_parens(source.trim());
     if trimmed.is_empty() {
         return Err(Error::new(
             Code::AnimExpressionInvalid,
@@ -93,6 +93,37 @@ pub fn eval_condition(
     }
 }
 
+/// Strips balanced outer parentheses enclosing the entire expression.
+fn strip_outer_parens(mut s: &str) -> &str {
+    loop {
+        let trimmed = s.trim();
+        let bytes = trimmed.as_bytes();
+        if bytes.len() < 2 || bytes[0] != b'(' || bytes[bytes.len() - 1] != b')' {
+            return trimmed;
+        }
+        let mut depth = 0usize;
+        let mut wraps_all = true;
+        for (i, &b) in bytes.iter().enumerate() {
+            match b {
+                b'(' => depth += 1,
+                b')' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 && i + 1 < bytes.len() {
+                        wraps_all = false;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if wraps_all && depth == 0 {
+            s = &trimmed[1..trimmed.len() - 1];
+        } else {
+            return trimmed;
+        }
+    }
+}
+
 /// Splits `s` on the first top-level (paren-depth 0) occurrence of `op`.
 fn split_top_level<'a>(s: &'a str, op: &str) -> Option<(&'a str, &'a str)> {
     let bytes = s.as_bytes();
@@ -130,5 +161,19 @@ mod tests {
         assert!(eval_condition(&c1, &vars, "/condition").unwrap());
         let c2 = parse_condition("speed <= 2.0 || grounded != 1", "/condition", &allowed).unwrap();
         assert!(!eval_condition(&c2, &vars, "/condition").unwrap());
+        let c3 = parse_condition(
+            "(speed > 2.5 || grounded == 0) && (speed < 5.0)",
+            "/condition",
+            &allowed,
+        )
+        .unwrap();
+        assert!(eval_condition(&c3, &vars, "/condition").unwrap());
+        let c4 = parse_condition(
+            "(speed > 10.0 || grounded == 0) && speed < 5.0",
+            "/condition",
+            &allowed,
+        )
+        .unwrap();
+        assert!(!eval_condition(&c4, &vars, "/condition").unwrap());
     }
 }

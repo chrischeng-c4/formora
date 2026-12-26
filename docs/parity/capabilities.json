@@ -2250,7 +2250,7 @@
    "version": "0.4",
    "title": "Pose and action blending, layering and bone masks",
    "required": true,
-   "status": "implemented",
+   "status": "done",
    "blender": {
     "feature": "NLA Blending",
     "url": "https://docs.blender.org/manual/en/5.2/editors/nla/sidebar.html#bpy-types-animdata-action-blend-type"
@@ -2269,7 +2269,8 @@
     "anim.foot_slide"
    ],
    "tests": [
-    "crates/formora/tests/anim_blending.rs"
+    "crates/formora/tests/anim_blending.rs::foot_lock_foot_slide_smoothness_bake_and_determinism",
+    "crates/formora/tests/anim_blending.rs::nla_replace_additive_and_mask"
    ]
   },
   {
@@ -2277,7 +2278,7 @@
    "version": "0.4",
    "title": "Non-linear animation tracks (NLA)",
    "required": true,
-   "status": "implemented",
+   "status": "done",
    "blender": {
     "feature": "Nonlinear Animation",
     "url": "https://docs.blender.org/manual/en/5.2/editors/nla/introduction.html"
@@ -2294,7 +2295,7 @@
     "anim.bake"
    ],
    "tests": [
-    "crates/formora/tests/anim_blending.rs"
+    "crates/formora/tests/anim_blending.rs::nla_replace_additive_and_mask"
    ]
   },
   {
@@ -2302,7 +2303,7 @@
    "version": "0.4",
    "title": "Animation state machine",
    "required": true,
-   "status": "implemented",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "StateTree (general state machine, not an animation state machine page)",
@@ -2317,7 +2318,8 @@
     "anim.bake"
    ],
    "tests": [
-    "crates/formora/tests/anim_blending.rs"
+    "crates/formora/tests/anim_blending.rs::state_machine_crossfade_midpoint_weights",
+    "crates/formora/tests/anim_blending.rs::error_codes_degenerate_limit_missing_action_unknown_param"
    ]
   },
   {
@@ -2325,7 +2327,7 @@
    "version": "0.4",
    "title": "Blend spaces (1D, 2D) and gait synchronization",
    "required": true,
-   "status": "implemented",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Skeletal Mesh Animation System",
@@ -2340,7 +2342,8 @@
     "anim.bake"
    ],
    "tests": [
-    "crates/formora/tests/anim_blending.rs"
+    "crates/formora/tests/anim_blending.rs::blend_space_1d_weights_period_and_root_distance",
+    "crates/formora/tests/anim_blending.rs::blend_space_2d_weights_and_directional_root_motion"
    ]
   },
   {
@@ -2348,7 +2351,7 @@
    "version": "0.4",
    "title": "Animation events and foot contact markers",
    "required": true,
-   "status": "implemented",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Skeletal Mesh Animation System",
@@ -2362,7 +2365,7 @@
     "anim.foot_slide"
    ],
    "tests": [
-    "crates/formora/tests/anim_blending.rs"
+    "crates/formora/tests/anim_blending.rs::foot_lock_foot_slide_smoothness_bake_and_determinism"
    ]
   },
   {

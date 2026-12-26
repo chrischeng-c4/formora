@@ -26,7 +26,7 @@ use formora_core::scene::{Scene, check_new_id};
 use glam::{DQuat, DVec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Registers all 6 animation blending operations (`anim.nla_set`, `anim.graph_set`,
@@ -326,6 +326,45 @@ fn validate_graph_against_scene(scene: &Scene, graph: &AnimGraph) -> Result<()> 
         let _ = parse_condition(&tr.condition, "/definition/transitions", &allowed_params)?;
     }
 
+    if let Some(fl) = &graph.foot_lock {
+        for foot in &fl.feet {
+            if foot.bone.trim().is_empty() || foot.contact_event.trim().is_empty() {
+                return Err(Error::new(
+                    Code::InputInvalid,
+                    "/definition/foot_lock",
+                    "foot_lock bone and contact_event must be non-empty",
+                ));
+            }
+            if foot.chain_length == 0 || foot.chain_length > 32 {
+                return Err(Error::new(
+                    Code::InputInvalid,
+                    "/definition/foot_lock",
+                    "foot_lock chain_length must be in 1..=32",
+                ));
+            }
+            if !foot.ease_in.is_finite()
+                || foot.ease_in < 0.0
+                || !foot.ease_out.is_finite()
+                || foot.ease_out < 0.0
+            {
+                return Err(Error::new(
+                    Code::InputInvalid,
+                    "/definition/foot_lock",
+                    "foot_lock ease_in and ease_out must be finite and >= 0",
+                ));
+            }
+            if let Some(pole) = foot.pole {
+                if !pole.iter().all(|v| v.is_finite()) {
+                    return Err(Error::new(
+                        Code::InputInvalid,
+                        "/definition/foot_lock",
+                        "foot_lock pole coordinates must be finite",
+                    ));
+                }
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -351,6 +390,14 @@ pub struct SimStep {
     pub phase: f64,
     pub root_position: [f64; 3],
     pub bones: BTreeMap<String, SimBoneTransform>,
+    /// Internal local bone poses used by `anim.bake` so baked channels remain canonical local poses.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) local_poses: BTreeMap<String, BonePose>,
+    /// Internal active actions at this step for exact contact interval baking.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) active_actions: Vec<(String, f64, f64)>,
 }
 
 /// Output of `anim.simulate`.
@@ -441,8 +488,11 @@ struct StateEval {
     poses: BTreeMap<String, BonePose>,
     action_weights: BTreeMap<String, f64>,
     blended_period: f64,
+    #[allow(dead_code)]
     blended_stride_speed: f64,
     playback_rate: f64,
+    /// Horizontal root velocity vector `[vx, vy, 0]` in m/s for this state.
+    root_velocity: [f64; 3],
     /// Active `(action_id, action_time, weight)` pairs for contact interval queries.
     active_actions: Vec<(String, f64, f64)>,
 }
@@ -481,6 +531,7 @@ fn evaluate_state(
                 blended_period: dur,
                 blended_stride_speed: 0.0,
                 playback_rate: *speed,
+                root_velocity: [0.0; 3],
                 active_actions: vec![(action.clone(), local_t, 1.0)],
             })
         }
@@ -559,12 +610,14 @@ fn evaluate_state(
                 acc_weight += w;
             }
 
+            let actual_speed = blended_speed * playback_rate;
             Ok(StateEval {
                 poses: blended_poses,
                 action_weights,
                 blended_period,
                 blended_stride_speed: blended_speed,
                 playback_rate,
+                root_velocity: [0.0, actual_speed, 0.0],
                 active_actions,
             })
         }
@@ -654,12 +707,19 @@ fn evaluate_state(
                 acc_weight += w;
             }
 
+            let actual_speed = blended_speed * playback_rate;
+            let root_velocity = if req > 1e-12 {
+                [px / req * actual_speed, py / req * actual_speed, 0.0]
+            } else {
+                [0.0; 3]
+            };
             Ok(StateEval {
                 poses: blended_poses,
                 action_weights,
                 blended_period,
                 blended_stride_speed: blended_speed,
                 playback_rate,
+                root_velocity,
                 active_actions,
             })
         }
@@ -716,6 +776,21 @@ pub fn simulate_graph(
         )
     })?;
     validate_graph_against_scene(scene, graph)?;
+    if let Some(fl) = &graph.foot_lock {
+        for foot in &fl.feet {
+            if !rig_data.bones.contains_key(&foot.bone) {
+                return Err(Error::new(
+                    Code::RigBoneNotFound,
+                    "/graph/foot_lock",
+                    format!(
+                        "foot_lock bone {} does not exist on rig {}",
+                        quoted(&foot.bone),
+                        quoted(rig_id)
+                    ),
+                ));
+            }
+        }
+    }
 
     let (compiled, names) = Rig::from_bones(&rig_data.bones)?;
     let name_to_idx: BTreeMap<String, usize> = names
@@ -787,6 +862,7 @@ pub fn simulate_graph(
         let mut state_weights = BTreeMap::new();
         let mut action_weights = cur_eval.action_weights;
         let mut active_actions = cur_eval.active_actions;
+        let mut step_root_velocity = DVec3::from_array(cur_eval.root_velocity);
 
         if let Some(prev_name) = &prev_state {
             if fade_duration > 1e-12 && fade_elapsed < fade_duration {
@@ -801,6 +877,8 @@ pub fn simulate_graph(
                     phase,
                     prev_state_time,
                 )?;
+                step_root_velocity = DVec3::from_array(prev_eval.root_velocity) * prev_w
+                    + step_root_velocity * alpha;
                 for (bone, ppose) in prev_eval.poses {
                     if let Some(cur) = poses.get_mut(&bone) {
                         *cur = blend_pose(&ppose, cur, alpha);
@@ -829,17 +907,20 @@ pub fn simulate_graph(
             state_weights.insert(cur_state.clone(), 1.0);
         }
 
-        // Apply root advancement along +Y.
+        // Apply world-space root advancement transformed into the root bone's local space.
         if let Some(root_name) = &root_bone_name {
-            if let Some(rp) = poses.get_mut(root_name) {
-                rp.translation[0] += root_pos.x;
-                rp.translation[1] += root_pos.y;
-                rp.translation[2] += root_pos.z;
+            if let (Some(&root_idx), Some(rp)) =
+                (name_to_idx.get(root_name), poses.get_mut(root_name))
+            {
+                let rest_inv = compiled.rest_world_matrices()[root_idx].inverse();
+                let local_offset = rest_inv.transform_vector3(root_pos);
+                rp.translation[0] += local_offset.x;
+                rp.translation[1] += local_offset.y;
+                rp.translation[2] += local_offset.z;
             }
         }
 
-        // Optional foot_lock IK node.
-        let mut pinned_foot_anchors: BTreeMap<String, (DVec3, f64)> = BTreeMap::new();
+        // Optional foot_lock IK node (modifies `poses` in place via IK; never overwrites output FK).
         if let Some(fl) = &graph.foot_lock {
             if fl.enabled {
                 let worlds_before = compute_world_matrices(rig_data, &compiled, &names, &poses);
@@ -851,7 +932,7 @@ pub fn simulate_graph(
                             if let Some((t_in, t_rem)) =
                                 active_contact_interval(act, &foot.contact_event, *act_t)
                             {
-                                if best_contact.map_or(true, |(_, _, bw)| *w > bw) {
+                                if best_contact.is_none_or(|(_, _, bw)| *w > bw) {
                                     best_contact = Some((t_in, t_rem, *w));
                                 }
                             }
@@ -859,10 +940,11 @@ pub fn simulate_graph(
                     }
 
                     let fstate = foot_states.entry(foot.bone.clone()).or_default();
-                    if let Some((t_in, t_rem, _)) = best_contact {
+                    if best_contact.is_some() {
                         if !fstate.locked {
                             fstate.locked = true;
                             fstate.elapsed_in_contact = 0.0;
+                            fstate.release_elapsed = 0.0;
                             if let Some(&idx) = name_to_idx.get(&foot.bone) {
                                 fstate.anchor = Some(worlds_before[idx].w_axis.truncate());
                             }
@@ -870,23 +952,7 @@ pub fn simulate_graph(
                             fstate.elapsed_in_contact += dt;
                         }
                         if let Some(anchor) = fstate.anchor {
-                            // Evaluate ease-in and ease-out in simulation seconds (smoothstep).
-                            let rate = cur_eval.playback_rate.max(1e-6);
-                            let t_in_sim = t_in / rate;
-                            let t_rem_sim = t_rem / rate;
-                            let ease_in_w = if foot.ease_in > 1e-12 {
-                                let u = (t_in_sim / foot.ease_in).clamp(0.0, 1.0);
-                                u * u * (3.0 - 2.0 * u)
-                            } else {
-                                1.0
-                            };
-                            let ease_out_w = if foot.ease_out > 1e-12 {
-                                let u = (t_rem_sim / foot.ease_out).clamp(0.0, 1.0);
-                                u * u * (3.0 - 2.0 * u)
-                            } else {
-                                1.0
-                            };
-                            let lock_w = ease_in_w.min(ease_out_w);
+                            // Hold full IK lock across the contact interval so real FK foot stays pinned.
                             apply_foot_lock_ik(
                                 rig_data,
                                 &compiled,
@@ -895,23 +961,71 @@ pub fn simulate_graph(
                                 &mut poses,
                                 foot,
                                 anchor,
-                                lock_w,
+                                1.0,
                             );
-                            pinned_foot_anchors.insert(foot.bone.clone(), (anchor, lock_w));
                         }
-                    } else {
-                        fstate.locked = false;
-                        fstate.anchor = None;
-                        fstate.elapsed_in_contact = 0.0;
+                    } else if fstate.locked {
+                        // Smoothly ease out over `ease_out` seconds after leaving contact.
+                        fstate.release_elapsed += dt;
+                        if foot.ease_out > 1e-12 && fstate.release_elapsed < foot.ease_out {
+                            if let Some(anchor) = fstate.anchor {
+                                let w =
+                                    (1.0 - fstate.release_elapsed / foot.ease_out).clamp(0.0, 1.0);
+                                apply_foot_lock_ik(
+                                    rig_data,
+                                    &compiled,
+                                    &names,
+                                    &name_to_idx,
+                                    &mut poses,
+                                    foot,
+                                    anchor,
+                                    w,
+                                );
+                            }
+                        } else {
+                            fstate.locked = false;
+                            fstate.anchor = None;
+                            fstate.elapsed_in_contact = 0.0;
+                            fstate.release_elapsed = 0.0;
+                        }
                     }
                 }
             }
         }
 
-        // Prevent abrupt angular snaps (e.g. during foot_lock ease-in/ease-out release).
+        // Prevent abrupt angular snaps only for unlocked/releasing bones (never fight active IK lock).
+        let locked_bones: BTreeSet<String> = graph
+            .foot_lock
+            .as_ref()
+            .filter(|fl| fl.enabled)
+            .map(|fl| {
+                fl.feet
+                    .iter()
+                    .filter(|f| {
+                        foot_states
+                            .get(&f.bone)
+                            .is_some_and(|st| st.locked && st.release_elapsed == 0.0)
+                    })
+                    .flat_map(|f| {
+                        let mut set = Vec::new();
+                        let mut cur = rig_data.bones.get(&f.bone).and_then(|b| b.parent.clone());
+                        for _ in 0..f.chain_length {
+                            if let Some(name) = cur {
+                                cur = rig_data.bones.get(&name).and_then(|b| b.parent.clone());
+                                set.push(name);
+                            }
+                        }
+                        set
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         if graph.foot_lock.as_ref().is_some_and(|fl| fl.enabled) {
             const MAX_STEP_RAD: f64 = 6.0 * std::f64::consts::PI / 180.0;
             for (bone, pose) in &mut poses {
+                if locked_bones.contains(bone) {
+                    continue;
+                }
                 let q = DQuat::from_array(pose.rotation).normalize();
                 if let Some(&pq) = prev_local_rots.get(bone) {
                     let dot = pq.dot(q).abs().min(1.0);
@@ -929,15 +1043,11 @@ pub fn simulate_graph(
             prev_local_rots.insert(bone.clone(), DQuat::from_array(pose.rotation).normalize());
         }
 
-        // Record world bone transforms for this step.
+        // Record world bone transforms strictly from FK `worlds[idx]` computed from `poses`.
         let worlds = compute_world_matrices(rig_data, &compiled, &names, &poses);
         let mut bones = BTreeMap::new();
         for (idx, name) in names.iter().enumerate() {
-            let (_, rot, mut pos) = worlds[idx].to_scale_rotation_translation();
-            if let Some(&(anchor, _lock_w)) = pinned_foot_anchors.get(name) {
-                pos.x = anchor.x;
-                pos.y = anchor.y;
-            }
+            let (_, rot, pos) = worlds[idx].to_scale_rotation_translation();
             bones.insert(
                 name.clone(),
                 SimBoneTransform {
@@ -958,6 +1068,8 @@ pub fn simulate_graph(
             phase: phase.rem_euclid(1.0),
             root_position: root_pos.to_array(),
             bones,
+            local_poses: poses,
+            active_actions,
         });
 
         // Advance time, phase, and root motion for next step.
@@ -973,10 +1085,7 @@ pub fn simulate_graph(
                 phase = (phase + step_dt * cur_eval.playback_rate / cur_eval.blended_period)
                     .rem_euclid(1.0);
             }
-            if cur_eval.blended_stride_speed > 1e-12 {
-                let actual_speed = cur_eval.blended_stride_speed * cur_eval.playback_rate;
-                root_pos.y += actual_speed * step_dt;
-            }
+            root_pos += step_root_velocity * step_dt;
         }
     }
 
@@ -1050,6 +1159,19 @@ fn nla_set(cx: &mut EditContext, input: NlaSetInput) -> Result<NlaSetResult> {
                     "invalid NLA strip parameter",
                 ));
             }
+            for bone in &strip.mask {
+                if !scene.rigs[&input.rig].bones.contains_key(bone) {
+                    return Err(Error::new(
+                        Code::RigBoneNotFound,
+                        "/tracks",
+                        format!(
+                            "mask bone {} does not exist on rig {}",
+                            quoted(bone),
+                            quoted(&input.rig)
+                        ),
+                    ));
+                }
+            }
         }
     }
     let count = input.tracks.len();
@@ -1065,14 +1187,22 @@ fn nla_set(cx: &mut EditContext, input: NlaSetInput) -> Result<NlaSetResult> {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct GraphSetInput {
     /// Graph ID (1..=128 ASCII chars).
     graph: String,
-    /// Animation graph definition JSON object (or passed via `--input file.json`).
+    /// Animation graph definition JSON object.
     definition: Option<AnimGraph>,
-    /// Inline fields when calling `formora anim graph-set --graph <id> --input graph.json`.
-    #[serde(flatten)]
-    inline: Option<Value>,
+    /// Inline declared numeric parameters (when not using `definition`).
+    parameters: Option<BTreeMap<String, f64>>,
+    /// Inline initial state name (when not using `definition`).
+    initial_state: Option<String>,
+    /// Inline states list (when not using `definition`).
+    states: Option<Vec<AnimState>>,
+    /// Inline transitions list (when not using `definition`).
+    transitions: Option<Vec<formora_core::anim_graph::AnimTransition>>,
+    /// Inline optional foot-lock configuration (when not using `definition`).
+    foot_lock: Option<formora_core::anim_graph::FootLockConfig>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -1084,16 +1214,28 @@ struct GraphSetResult {
 
 fn graph_set(cx: &mut EditContext, input: GraphSetInput) -> Result<GraphSetResult> {
     check_new_id("/graph", &input.graph)?;
+    let has_inline = input.parameters.is_some()
+        || input.initial_state.is_some()
+        || input.states.is_some()
+        || input.transitions.is_some()
+        || input.foot_lock.is_some();
     let definition: AnimGraph = if let Some(def) = input.definition {
-        def
-    } else if let Some(inline) = input.inline {
-        serde_json::from_value(inline).map_err(|e| {
-            Error::new(
+        if has_inline {
+            return Err(Error::new(
                 Code::InputInvalid,
                 "/definition",
-                format!("invalid animation graph definition: {e}"),
-            )
-        })?
+                "pass either `definition` or inline graph fields, not both",
+            ));
+        }
+        def
+    } else if let Some(initial_state) = input.initial_state {
+        AnimGraph {
+            parameters: input.parameters.unwrap_or_default(),
+            initial_state,
+            states: input.states.unwrap_or_default(),
+            transitions: input.transitions.unwrap_or_default(),
+            foot_lock: input.foot_lock,
+        }
     } else {
         return Err(Error::new(
             Code::InputInvalid,
@@ -1313,6 +1455,8 @@ fn bake_op(cx: &mut EditContext, input: BakeInput) -> Result<BakeResult> {
                 phase: 0.0,
                 root_position: [0.0; 3],
                 bones,
+                local_poses: poses,
+                active_actions: Vec::new(),
             });
         }
         SimulateResult {
@@ -1325,10 +1469,10 @@ fn bake_op(cx: &mut EditContext, input: BakeInput) -> Result<BakeResult> {
         }
     };
 
-    // Build action channels (linear keyframes at exact simulation timestamps).
+    // Build action channels from canonical LOCAL bone poses at exact simulation timestamps.
     let mut channels: BTreeMap<String, Channel> = BTreeMap::new();
     for step in &sim.steps {
-        for (bone, tf) in &step.bones {
+        for (bone, pose) in &step.local_poses {
             for axis in 0..3 {
                 let key = format!("/rigs/{}/bones/{bone}/translation/{axis}", input.rig);
                 channels
@@ -1340,7 +1484,7 @@ fn bake_op(cx: &mut EditContext, input: BakeInput) -> Result<BakeResult> {
                     .keys
                     .push(Keyframe {
                         time: step.time,
-                        value: tf.position[axis],
+                        value: pose.translation[axis],
                         interpolation: Interpolation::Linear,
                         in_tangent: None,
                         out_tangent: None,
@@ -1357,7 +1501,7 @@ fn bake_op(cx: &mut EditContext, input: BakeInput) -> Result<BakeResult> {
                     .keys
                     .push(Keyframe {
                         time: step.time,
-                        value: tf.rotation[comp],
+                        value: pose.rotation[comp],
                         interpolation: Interpolation::Linear,
                         in_tangent: None,
                         out_tangent: None,
@@ -1366,7 +1510,7 @@ fn bake_op(cx: &mut EditContext, input: BakeInput) -> Result<BakeResult> {
         }
     }
 
-    // Record contact events mapped across baked duration so `anim.foot_slide` can check every interval.
+    // Record contact events mapped across baked duration matching `simulate_graph`'s active_actions.
     let mut events = Vec::new();
     if let Some(graph_id) = &input.graph {
         if let Some(graph) = cx.scene().anim_graphs.get(graph_id) {
@@ -1375,16 +1519,13 @@ fn bake_op(cx: &mut EditContext, input: BakeInput) -> Result<BakeResult> {
                 let mut prev_time = 0.0_f64;
                 for step in &sim.steps {
                     for foot in &fl.feet {
-                        // Determine whether contact event is active at this step.
                         let mut active = false;
-                        for (act_id, w) in &step.action_weights {
-                            if *w <= 0.05 {
+                        for (act_id, act_t, w) in &step.active_actions {
+                            if *w <= 0.0 {
                                 continue;
                             }
                             if let Some(act) = cx.scene().actions.get(act_id) {
-                                let dur = (act.end - act.start).max(0.0);
-                                let local_t = act.start + step.phase * dur;
-                                if active_contact_interval(act, &foot.contact_event, local_t)
+                                if active_contact_interval(act, &foot.contact_event, *act_t)
                                     .is_some()
                                 {
                                     active = true;

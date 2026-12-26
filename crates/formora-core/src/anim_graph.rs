@@ -342,6 +342,103 @@ pub fn validate(scene: &Scene) -> scene::Result<()> {
                 return fail(format!("anim_graph {graph_id}: invalid parameter '{p}'"));
             }
         }
+        for state in &graph.states {
+            match &state.source {
+                AnimStateSource::Action { action, speed } => {
+                    if !scene.actions.contains_key(action) {
+                        return fail(format!(
+                            "anim_graph {graph_id}: state '{}' references missing action '{action}'",
+                            state.name
+                        ));
+                    }
+                    if !speed.is_finite() || *speed < 0.0 {
+                        return fail(format!(
+                            "anim_graph {graph_id}: state '{}' has invalid speed {speed}",
+                            state.name
+                        ));
+                    }
+                }
+                AnimStateSource::BlendSpace1D {
+                    parameter,
+                    samples,
+                    min_playback_rate,
+                    max_playback_rate,
+                    ..
+                } => {
+                    if !graph.parameters.contains_key(parameter) {
+                        return fail(format!(
+                            "anim_graph {graph_id}: state '{}' references unknown parameter '{parameter}'",
+                            state.name
+                        ));
+                    }
+                    if !min_playback_rate.is_finite()
+                        || !max_playback_rate.is_finite()
+                        || *min_playback_rate <= 0.0
+                        || min_playback_rate > max_playback_rate
+                    {
+                        return fail(format!(
+                            "anim_graph {graph_id}: state '{}' has invalid playback rate bounds",
+                            state.name
+                        ));
+                    }
+                    for s in samples {
+                        if !scene.actions.contains_key(&s.action) {
+                            return fail(format!(
+                                "anim_graph {graph_id}: state '{}' references missing action '{}'",
+                                state.name, s.action
+                            ));
+                        }
+                        if !s.position.is_finite() {
+                            return fail(format!(
+                                "anim_graph {graph_id}: state '{}' has non-finite sample position",
+                                state.name
+                            ));
+                        }
+                    }
+                }
+                AnimStateSource::BlendSpace2D {
+                    parameter_x,
+                    parameter_y,
+                    samples,
+                    min_playback_rate,
+                    max_playback_rate,
+                    ..
+                } => {
+                    if !graph.parameters.contains_key(parameter_x)
+                        || !graph.parameters.contains_key(parameter_y)
+                    {
+                        return fail(format!(
+                            "anim_graph {graph_id}: state '{}' references unknown parameter",
+                            state.name
+                        ));
+                    }
+                    if !min_playback_rate.is_finite()
+                        || !max_playback_rate.is_finite()
+                        || *min_playback_rate <= 0.0
+                        || min_playback_rate > max_playback_rate
+                    {
+                        return fail(format!(
+                            "anim_graph {graph_id}: state '{}' has invalid playback rate bounds",
+                            state.name
+                        ));
+                    }
+                    for s in samples {
+                        if !scene.actions.contains_key(&s.action) {
+                            return fail(format!(
+                                "anim_graph {graph_id}: state '{}' references missing action '{}'",
+                                state.name, s.action
+                            ));
+                        }
+                        if !s.position[0].is_finite() || !s.position[1].is_finite() {
+                            return fail(format!(
+                                "anim_graph {graph_id}: state '{}' has non-finite sample position",
+                                state.name
+                            ));
+                        }
+                    }
+                }
+            }
+        }
         for tr in &graph.transitions {
             if (tr.from != "*" && !names.contains(tr.from.as_str()))
                 || !names.contains(tr.to.as_str())
@@ -364,6 +461,7 @@ pub fn validate(scene: &Scene) -> scene::Result<()> {
                     || foot.ease_in < 0.0
                     || !foot.ease_out.is_finite()
                     || foot.ease_out < 0.0
+                    || foot.pole.is_some_and(|p| !p.iter().all(|v| v.is_finite()))
                 {
                     return fail(format!(
                         "anim_graph {graph_id}: invalid foot_lock entry for bone '{}'",

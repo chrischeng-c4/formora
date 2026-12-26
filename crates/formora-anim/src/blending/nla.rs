@@ -47,10 +47,10 @@ pub fn apply_additive(
     let weighted_delta = DQuat::IDENTITY.slerp(delta_aligned, w).normalize();
 
     let mut scale = current.scale;
-    for i in 0..3 {
+    for (i, s) in scale.iter_mut().enumerate() {
         if libm::fabs(reference.scale[i]) > 1e-12 {
             let ratio = strip.scale[i] / reference.scale[i];
-            scale[i] = current.scale[i] * (1.0 + (ratio - 1.0) * w);
+            *s = current.scale[i] * (1.0 + (ratio - 1.0) * w);
         }
     }
 

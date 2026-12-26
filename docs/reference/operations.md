@@ -342,8 +342,13 @@ Effect: edit. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `definition` | object | - | Animation graph definition JSON object (or passed via `--input file.json`). |
+| `definition` | object | - | Animation graph definition JSON object. |
+| `foot_lock` | object | - | Inline optional foot-lock configuration (when not using `definition`). |
 | `graph` | string | required | Graph ID (1..=128 ASCII chars). |
+| `initial_state` | string | - | Inline initial state name (when not using `definition`). |
+| `parameters` | object | - | Inline declared numeric parameters (when not using `definition`). |
+| `states` | list of objects | - | Inline states list (when not using `definition`). |
+| `transitions` | list of objects | - | Inline transitions list (when not using `definition`). |
 
 | Result | Type | Meaning |
 |---|---|---|
