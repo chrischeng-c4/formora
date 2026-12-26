@@ -87,6 +87,8 @@ Semantics:
 Semantics:
 
 - For edge bevel, `width` is the offset along each adjacent face perpendicular to the beveled edge.
+- For vertex bevel, only `segments: 1` is supported; passing `segments > 1` with a vertex selection fails with `mesh.invalid_parameter`.
+- Corner attributes (such as `uv`, colors, and normals) are preserved and interpolated onto all resulting faces, strips, and corner patches.
 - Unit cube with all 12 edges beveled (`width: 0.1, segments: 1`) produces `V=24, E=48, F=26` and exact volume `1 - 6w^2 + (16/3)w^3 = 0.9453333333333333` (within `1e-9` of `0.945333333`).
 - For `segments > 1`, intermediate profile vertices follow a deterministic quadratic rational Bézier arc controlled by `profile`, matching corner boundary patches cleanly with zero gaps.
 - Overlap detection computes the maximum safe width across all edges and corners affected by the bevel. If `width >= max_safe_width - 1e-12`:
