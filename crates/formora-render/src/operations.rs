@@ -7,6 +7,7 @@ use crate::headless::{DiagnoseRequest, diagnose_with};
 use crate::image_diff::{self, DiffImages, ImageDiff};
 use crate::material_graph::{self, CompiledMaterial, EvalContext};
 use crate::material_project::{self as project, Failure, Query, Receipt, Success};
+use crate::suite::{self, ImageCompareInput, ImageCompareResult, RenderSuiteInput, SuiteReport};
 use formora_core::error::{Code, Error};
 use formora_core::material_graph::{
     GraphFunction, GraphNode, MaterialDef, MaterialGraph, MaterialModel, MaterialOutputs,
@@ -110,6 +111,27 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             "a": "texture/four-colors.png",
             "b": "texture/four-colors.png",
             "tolerance": 2
+        })),
+        Operation::external(
+            "image.compare",
+            "Compare two PNG or linear EXR images using rmse, mean_rel, max_abs, or ssim",
+            image_compare,
+        )
+        .without_project()
+        .example(json!({
+            "a": "texture/four-colors.png",
+            "b": "texture/four-colors.png",
+            "metric": "rmse",
+            "max": 0.0
+        })),
+        Operation::external(
+            "render.suite",
+            "Run a render regression test suite manifest and report metric results",
+            render_suite,
+        )
+        .without_project()
+        .example(json!({
+            "manifest": "render_suite.json"
         })),
         Operation::external(
             "material.import",
@@ -2051,6 +2073,28 @@ fn environment_set(cx: &mut EditContext, input: EnvironmentSetInput) -> Result<E
     validate_environment(&env)?;
     cx.scene_mut().environment = Some(env.clone());
     Ok(EnvironmentOutput { environment: env })
+}
+
+// ---- image.compare & render.suite ----
+
+fn image_compare(_: &mut ExternalContext, input: ImageCompareInput) -> Result<ImageCompareResult> {
+    suite::compare_images(
+        &input.a,
+        &input.b,
+        input.metric,
+        input.max,
+        input.min,
+        input.diff.as_deref(),
+    )
+}
+
+fn render_suite(cx: &mut ExternalContext, input: RenderSuiteInput) -> Result<SuiteReport> {
+    suite::run_suite(
+        cx.registry(),
+        &input.manifest,
+        input.report.as_deref(),
+        input.update_reference,
+    )
 }
 
 #[cfg(test)]

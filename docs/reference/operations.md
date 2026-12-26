@@ -41,6 +41,7 @@
 | [`history.list`](#historylist) | query | List the steps that can be undone or done again, the newest first |
 | [`history.redo`](#historyredo) | edit | Do edits again that were undone |
 | [`history.undo`](#historyundo) | edit | Undo the last edits. Each edit and each batch is one step |
+| [`image.compare`](#imagecompare) | external | Compare two PNG or linear EXR images using rmse, mean_rel, max_abs, or ssim |
 | [`input.set_map`](#inputset_map) | edit | Define logical action and axis mappings to keyboard, mouse, and gamepad codes |
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
@@ -115,6 +116,7 @@
 | [`render.image`](#renderimage) | external | Render one view and pass of the scene to a PNG file |
 | [`render.info`](#renderinfo) | query | Report available GPU adapters, device limits, HDR format, and supported passes |
 | [`render.settings`](#rendersettings) | edit | Store real-time render settings in the project |
+| [`render.suite`](#rendersuite) | external | Run a render regression test suite manifest and report metric results |
 | [`rig.bind`](#rigbind) | edit | Bind a mesh asset to a rig with inverse-bind matrices and topology hash |
 | [`rig.bone_remove`](#rigbone_remove) | edit | Remove a bone and reparent its direct children to its parent |
 | [`rig.bone_set`](#rigbone_set) | edit | Add or update a bone (head, tail, roll, parent) on a rig |
@@ -960,6 +962,43 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run history.undo --project room.formora --input '{}'
+```
+
+### image.compare
+
+Compare two PNG or linear EXR images using rmse, mean_rel, max_abs, or ssim.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `a` | string | required | Path to the candidate image (.png or uncompressed scanline .exr). |
+| `b` | string | required | Path to the reference image (.png or uncompressed scanline .exr). |
+| `diff` | string | - | Optional path to write an RGBA8 PNG visualizing per-pixel absolute difference. |
+| `max` | number | - | Maximum allowed value for the selected metric (inclusive). |
+| `metric` | "rmse" or "mean_rel" or "max_abs" or "ssim" | `"rmse"` | Error metric used for pass/fail: rmse, mean_rel, max_abs, or ssim. |
+| `min` | number | - | Minimum allowed value for the selected metric (inclusive). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `diff` | string |  |
+| `format_a` | string |  |
+| `format_b` | string |  |
+| `height` | integer |  |
+| `max` | number |  |
+| `max_abs` | number |  |
+| `mean_rel` | number |  |
+| `metric` | "rmse" or "mean_rel" or "max_abs" or "ssim" |  |
+| `min` | number |  |
+| `passed` | boolean | True when the selected metric satisfies `max`/`min` thresholds. |
+| `rmse` | number |  |
+| `ssim` | number |  |
+| `total_pixels` | integer |  |
+| `value` | number | Measured value of `metric`. |
+| `width` | integer |  |
+
+```sh
+formora ops run image.compare --input '{"a":"texture/four-colors.png","b":"texture/four-colors.png","max":0.0,"metric":"rmse"}'
 ```
 
 ### input.set_map
@@ -3001,6 +3040,32 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run render.settings --project room.formora --input '{"exposure":-0.5,"quality":"high","shadows":true,"ssao":true}'
+```
+
+### render.suite
+
+Run a render regression test suite manifest and report metric results.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `manifest` | string | required | Path to the suite JSON manifest. |
+| `report` | string | - | Optional path to write the JSON suite report. |
+| `update_reference` | boolean | `false` | Overwrite reference images with rendered outputs instead of comparing. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cases` | list of objects |  |
+| `counts` | object |  |
+| `failed` | integer |  |
+| `passed` | boolean | True when no case failed (`failed == 0`). |
+| `reference_bytes` | integer |  |
+| `skipped` | integer |  |
+| `total` | integer |  |
+
+```sh
+formora ops run render.suite --input '{"manifest":"render_suite.json"}'
 ```
 
 ### rig.bind
