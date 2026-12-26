@@ -397,6 +397,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.particle_systems =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "fractures" => {
+                            mark!(31, "fractures");
+                            scene.fractures =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -591,6 +596,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "collections"
             | "constraints"
             | "drivers"
+            | "fractures"
             | "game"
             | "images"
             | "mesh_assets"

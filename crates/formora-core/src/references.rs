@@ -15,6 +15,7 @@ pub(crate) enum Referrer<'a> {
     Door(&'a str),
     PhysicsJoint(&'a str),
     ParticleSystem(&'a str),
+    Fracture(&'a str),
     GameEndCondition(&'a str),
     StateMachine(&'a str),
     CameraRig(&'a str),
@@ -37,6 +38,7 @@ impl fmt::Display for Referrer<'_> {
             Self::Door(id) => write!(f, "door/{id}"),
             Self::PhysicsJoint(id) => write!(f, "physics_joint/{id}"),
             Self::ParticleSystem(id) => write!(f, "particle_system/{id}"),
+            Self::Fracture(id) => write!(f, "fracture/{id}"),
             Self::GameEndCondition(id) => write!(f, "game_end_condition/{id}"),
             Self::StateMachine(id) => write!(f, "state_machine/{id}"),
             Self::CameraRig(id) => write!(f, "camera_rig/{id}"),
@@ -138,7 +140,8 @@ pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Nam
     crate::anim::visit_references(scene, &mut visit);
     crate::constraints::visit_references(scene, &mut visit);
     crate::motion::visit_references(scene, &mut visit);
-    crate::particles::visit_references(scene, visit);
+    crate::particles::visit_references(scene, &mut visit);
+    crate::fracture::visit_references(scene, visit);
 }
 
 /// [`each`] with names that can be changed.

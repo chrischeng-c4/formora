@@ -118,6 +118,12 @@ pub struct SpawnSpec {
     /// Time in seconds at which the burst fires.
     #[serde(default)]
     pub burst_time: f64,
+    /// Optional external event channel shorthand that triggers emission on each event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_event: Option<String>,
+    /// Particle count spawned per `on_event` trigger (default `1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u64>,
 }
 
 /// Emitter geometric spawn distribution.
@@ -790,6 +796,21 @@ pub fn validate_system(system: &ParticleSystem, scene: Option<&Scene>) -> Partic
                 });
             }
         }
+        if let Some(ch) = &em.spawn.on_event {
+            if ch.is_empty() || ch.len() > MAX_PARTICLE_ID_BYTES {
+                issues.push(ParticleValidationIssue {
+                    code: Code::InputInvalid.as_str().into(),
+                    path: format!("{epath}/spawn/on_event"),
+                    message: format!("spawn on_event must be 1 to {MAX_PARTICLE_ID_BYTES} bytes"),
+                });
+            }
+        } else if em.spawn.count.is_some() {
+            issues.push(ParticleValidationIssue {
+                code: Code::InputInvalid.as_str().into(),
+                path: format!("{epath}/spawn/count"),
+                message: "spawn count requires spawn.on_event".into(),
+            });
+        }
         if !em.lifetime.min.is_finite()
             || !em.lifetime.max.is_finite()
             || em.lifetime.min < 0.0
@@ -1198,6 +1219,9 @@ pub fn validate_system(system: &ParticleSystem, scene: Option<&Scene>) -> Partic
                 0
             };
         let mut est = em.spawn.burst.saturating_add(rate_est);
+        if em.spawn.on_event.is_some() {
+            est = est.saturating_add(em.spawn.count.unwrap_or(1));
+        }
         for ev in &em.events {
             match ev {
                 EventSource::Collision {
@@ -1266,7 +1290,7 @@ pub fn validate_system(system: &ParticleSystem, scene: Option<&Scene>) -> Partic
 /// Returns a human-readable error if `system` uses any feature unsupported by the GPU backend.
 pub fn gpu_unsupported_reason(system: &ParticleSystem) -> Option<(String, String)> {
     for (ei, em) in system.emitters.iter().enumerate() {
-        if !em.events.is_empty() {
+        if !em.events.is_empty() || em.spawn.on_event.is_some() {
             return Some((
                 format!("/emitters/{ei}/events"),
                 format!(

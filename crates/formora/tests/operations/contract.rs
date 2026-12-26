@@ -1905,6 +1905,40 @@ fn particle_failures(table: &mut Table) {
     );
 }
 
+fn fracture_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "mesh.primitive_plane",
+        &json!({"mesh": "open_plane", "size": [2.0, 2.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "fracture.non_manifold",
+        &ws,
+        "fracture.create",
+        &json!({"entity": "open_plane", "pieces": 4, "seed": 1}),
+    );
+    ws.call(
+        "mesh.primitive_cube",
+        &json!({"mesh": "solid_box", "size": [1.0, 1.0, 1.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "fracture.too_many_pieces",
+        &ws,
+        "fracture.create",
+        &json!({"entity": "solid_box", "pieces": 5001, "seed": 1}),
+    );
+    table.run(
+        "fracture.not_found",
+        &ws,
+        "fracture.inspect",
+        &json!({"entity": "solid_box"}),
+    );
+}
+
 fn physics_failures(table: &mut Table) {
     let room = Workspace::room();
     table.run(
@@ -2975,6 +3009,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     model_failures(&mut table);
     physics_failures(&mut table);
     particle_failures(&mut table);
+    fracture_failures(&mut table);
     sim_cache_failures(&mut table);
     game_failures(&mut table);
     io_failures(&mut table);

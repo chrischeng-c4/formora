@@ -2953,7 +2953,7 @@
    "version": "0.5",
    "title": "Mesh fracture",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Explode Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/physics/explode.html"
@@ -2962,18 +2962,24 @@
     "feature": "Chaos Destruction",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-destruction-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Deterministic Voronoi cell fracture of closed manifold convex meshes with uniform and radial distributions, watertight half-plane clipping, oriented cap polygons, content-addressed FFRC storage, exact volume conservation (< 1e-6), and Euler characteristic 2 verification.",
+   "gap": "",
    "issue": 171,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "fracture.create",
+    "fracture.inspect"
+   ],
+   "tests": [
+    "crates/formora/tests/fracture.rs::ac1_ac2_ac3_wall_50_pieces_volume_euler_manifold_and_seed_determinism",
+    "crates/formora/tests/fracture.rs::ac7_open_mesh_and_limits_and_error_codes"
+   ]
   },
   {
    "id": "fracture.damage",
    "version": "0.5",
    "title": "Connection strength, breaking under force and events",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Rigid Body Constraints",
     "url": "https://docs.blender.org/manual/en/5.2/physics/rigid_body/constraints/introduction.html"
@@ -2982,11 +2988,20 @@
     "feature": "Chaos Destruction",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-destruction-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Link strength (N*s), anchor policies (bottom, top, none, indices, bounds), linear radial impulse falloff, rigid-body contact impulse accumulation, brittle crack propagation, dynamic cluster splitting, combined FFCK checkpoint resume, VariableMesh playback, and break event forwarding to particle systems.",
+   "gap": "",
    "issue": 171,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "fracture.damage_set",
+    "fracture.apply",
+    "fracture.inspect"
+   ],
+   "tests": [
+    "crates/formora/tests/fracture.rs::ac4_impulse_below_strength_causes_zero_breaks_and_negligible_displacement",
+    "crates/formora/tests/fracture.rs::ac5_ac6_impulse_2000_breaks_wall_falls_anchors_fixed_and_triggers_particles",
+    "crates/formora/tests/fracture.rs::rigid_body_contact_impulse_breaks_fractured_wall",
+    "crates/formora/tests/fracture.rs::epic6_80_piece_wall_dust_determinism_resume_and_render"
+   ]
   },
   {
    "id": "sim.cache",

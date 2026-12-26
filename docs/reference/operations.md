@@ -33,6 +33,10 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
+| [`fracture.apply`](#fractureapply) | edit | Schedule a radial-falloff impulse (N*s) on a fractured entity at a given frame |
+| [`fracture.create`](#fracturecreate) | edit | Split a closed manifold entity mesh into convex Voronoi pieces and breakable links |
+| [`fracture.damage_set`](#fracturedamage_set) | edit | Set break strength (N*s), anchor policy, and break event channel on a fractured entity |
+| [`fracture.inspect`](#fractureinspect) | query | Inspect piece count, volumes, hash, broken links, active clusters, and displacements |
 | [`game.set_camera`](#gameset_camera) | edit | Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode |
 | [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition) |
 | [`game.set_trigger`](#gameset_trigger) | edit | Attach a box or sphere trigger volume emitting enter/exit events once per crossing |
@@ -768,6 +772,139 @@ Effect: edit. Needs `--project`.
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run door.create --project room.formora --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
 formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
+```
+
+### fracture.apply
+
+Schedule a radial-falloff impulse (N*s) on a fractured entity at a given frame.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `direction` | list of 3 numbers | - | Optional impulse direction vector (defaults to outward from `point`). |
+| `entity` | string | required | Fractured entity ID. |
+| `frame` | integer | required | 1-indexed frame at which to apply the impulse. |
+| `impulse` | number | required | Peak impulse magnitude in N·s (`>= 0`). |
+| `point` | list of 3 numbers | required | World-space application point `[x, y, z]` in metres. |
+| `radius` | number | required | Linear falloff radius in metres (`> 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `frame` | integer |  |
+| `scheduled_impulses` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+formora ops run fracture.apply --project room.formora --input '{"entity":"wall","frame":10,"impulse":2000.0,"point":[0.0,0.0,1.5],"radius":0.6}'
+```
+
+### fracture.create
+
+Split a closed manifold entity mesh into convex Voronoi pieces and breakable links.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `center` | list of 3 numbers | - | World/local center `[x, y, z]` required when `distribution` is `"radial"`. |
+| `distribution` | string | `"uniform"` | Seed distribution: `"uniform"` (default) or `"radial"`. |
+| `entity` | string | required | Target mesh entity ID. |
+| `inner_material` | string | - | Optional material ID for interior cut faces. |
+| `pieces` | integer | required | Number of Voronoi pieces (`2..=5000`). |
+| `seed` | integer | required | Required explicit deterministic seed. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `all_closed_manifold` | boolean |  |
+| `data_asset` | string |  |
+| `data_hash` | string |  |
+| `entity` | string |  |
+| `euler_all_two` | boolean |  |
+| `links` | integer |  |
+| `pieces` | integer |  |
+| `source_mesh` | string |  |
+| `source_volume` | number |  |
+| `total_volume` | number |  |
+| `volume_relative_error` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+```
+
+### fracture.damage_set
+
+Set break strength (N*s), anchor policy, and break event channel on a fractured entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `anchors` | "bottom" or "top" or "none" or list of integers or object | `"bottom"` | Anchors: `"bottom"`, `"top"`, `"none"`, `[piece_idx, ...]`, or `{"min":[...],"max":[...]}`. |
+| `emit_events` | string | - | Optional event channel emitted when links break. |
+| `entity` | string | required | Fractured entity ID. |
+| `strength` | number | required | Link bond strength in N·s (`>= 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `anchored_pieces` | integer |  |
+| `anchors` | "bottom" or "top" or "none" or list of integers or object |  |
+| `emit_events` | string |  |
+| `entity` | string |  |
+| `strength` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+formora ops run fracture.damage_set --project room.formora --input '{"anchors":"bottom","emit_events":"wall_break","entity":"wall","strength":500.0}'
+```
+
+### fracture.inspect
+
+Inspect piece count, volumes, hash, broken links, active clusters, and displacements.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cache` | string | - | Optional simulation cache ID (defaults to `"main"` when `frame` is specified). |
+| `entity` | string | required | Fractured entity ID. |
+| `frame` | integer | - | Optional 1-indexed frame to inspect inside the cache. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `active_clusters` | integer |  |
+| `anchored_max_displacement` | number |  |
+| `anchored_pieces` | integer |  |
+| `break_event_count` | integer |  |
+| `broken_links` | integer |  |
+| `cache` | string |  |
+| `data_hash` | string |  |
+| `distribution` | string |  |
+| `emit_events` | string |  |
+| `entity` | string |  |
+| `frame` | integer |  |
+| `intact_links` | integer |  |
+| `links` | integer |  |
+| `max_displacement` | number |  |
+| `piece_displacements` | list of objects |  |
+| `pieces` | integer |  |
+| `pieces_fallen_over_half_metre` | integer |  |
+| `scheduled_impulses` | integer |  |
+| `seed` | integer |  |
+| `source_mesh` | string |  |
+| `source_volume` | number |  |
+| `strength` | number |  |
+| `total_volume` | number |  |
+| `volume_relative_error` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+formora ops run fracture.inspect --project room.formora --input '{"entity":"wall"}'
 ```
 
 ### game.set_camera
@@ -4401,6 +4538,9 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `entity.exists` | An entity already has this ID. |
 | `entity.not_found` | No entity has this ID. |
 | `event.cascade_limit` | Event processing exceeded the per-tick cascade limit of 64. |
+| `fracture.non_manifold` | The mesh to fracture is not closed or has non-manifold topology. |
+| `fracture.not_found` | No fracture setup exists on this entity. |
+| `fracture.too_many_pieces` | The requested piece count exceeds the limit of 5000. |
 | `game.component_unknown` | No game component or rule has this name. |
 | `game.template_unknown` | No game template has this name. |
 | `gpu.unavailable` | No GPU compute adapter is available, or this build was compiled without GPU support. |

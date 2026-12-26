@@ -136,6 +136,7 @@ pub(crate) struct SceneUndo {
     pub constraints: BTreeMap<String, Option<Constraint>>,
     pub sim_caches: BTreeMap<String, Option<crate::sim_cache::SimCacheManifest>>,
     pub particle_systems: BTreeMap<String, Option<crate::particles::ParticleSystem>>,
+    pub fractures: BTreeMap<String, Option<crate::fracture::FractureSet>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -163,6 +164,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_constraints: Option<bool>,
     pub was_empty_sim_caches: Option<bool>,
     pub was_empty_particle_systems: Option<bool>,
+    pub was_empty_fractures: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -391,6 +393,7 @@ impl SceneUndo {
         restore_map(&mut scene.constraints, &self.constraints);
         restore_map(&mut scene.sim_caches, &self.sim_caches);
         restore_map(&mut scene.particle_systems, &self.particle_systems);
+        restore_map(&mut scene.fractures, &self.fractures);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -1116,6 +1119,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         particle_systems,
         true,
         undo.was_empty_particle_systems,
+        to_sorted_value
+    );
+    diff_map!(
+        "fractures",
+        fractures,
+        true,
+        undo.was_empty_fractures,
         to_sorted_value
     );
     if let Some(ref old_rs) = undo.render_settings {

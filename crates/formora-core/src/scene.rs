@@ -305,6 +305,12 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub particle_systems: BTreeMap<String, crate::particles::ParticleSystem>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub fractures: BTreeMap<String, crate::fracture::FractureSet>,
     #[serde(default, skip_serializing_if = "GameData::is_empty")]
     pub game: GameData,
     pub active_camera: Option<String>,
@@ -465,6 +471,7 @@ impl Default for Scene {
             physics_fields: BTreeMap::new(),
             sim_caches: BTreeMap::new(),
             particle_systems: BTreeMap::new(),
+            fractures: BTreeMap::new(),
             game: GameData::default(),
             active_camera: None,
             annotations: Vec::new(),
@@ -769,6 +776,7 @@ impl Scene {
         // A missing parent has its own message above.
         references::check(self)?;
         crate::particles::validate_scene(self)?;
+        crate::fracture::validate_scene(self)?;
         if let Some(id) = &self.active_camera {
             if !matches!(
                 self.entities.get(id).map(|e| &e.content),

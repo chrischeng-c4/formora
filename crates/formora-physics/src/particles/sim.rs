@@ -240,6 +240,13 @@ struct SimulatedOutcome {
     death: Option<SimEvent>,
 }
 
+/// Timed external event forwarded from another simulation solver (e.g. fracture breaks).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExternalParticleEvent {
+    pub position: [f64; 3],
+    pub time: f64,
+}
+
 /// Options controlling deterministic CPU particle simulation.
 #[derive(Debug, Clone)]
 pub struct ParticleSimOptions {
@@ -248,6 +255,7 @@ pub struct ParticleSimOptions {
     pub fps: f64,
     pub threads: usize,
     pub external_events: BTreeMap<String, Vec<[f64; 3]>>,
+    pub timed_external_events: BTreeMap<String, Vec<ExternalParticleEvent>>,
 }
 
 impl Default for ParticleSimOptions {
@@ -258,6 +266,7 @@ impl Default for ParticleSimOptions {
             fps: 60.0,
             threads: 1,
             external_events: BTreeMap::new(),
+            timed_external_events: BTreeMap::new(),
         }
     }
 }
@@ -476,6 +485,60 @@ pub fn evaluate_system(
                             }
                         }
                     }
+                    if let Some(events) = opts.timed_external_events.get(channel) {
+                        for ev in events {
+                            if ev.time <= target_time + 1e-12 {
+                                for _ in 0..*count {
+                                    if tasks.len() >= max_cap {
+                                        break;
+                                    }
+                                    tasks.push(SpawnTask {
+                                        seq: seq_counter,
+                                        spawn_time: ev.time,
+                                        origin_override: Some(ev.position),
+                                    });
+                                    seq_counter += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // `spawn.on_event` shorthand (equivalent to `EventSource::External`).
+        if let Some(channel) = &em.spawn.on_event {
+            let count = em.spawn.count.unwrap_or(1);
+            if let Some(positions) = opts.external_events.get(channel) {
+                for pos in positions {
+                    for _ in 0..count {
+                        if tasks.len() >= max_cap {
+                            break;
+                        }
+                        tasks.push(SpawnTask {
+                            seq: seq_counter,
+                            spawn_time: em.spawn.start_time,
+                            origin_override: Some(*pos),
+                        });
+                        seq_counter += 1;
+                    }
+                }
+            }
+            if let Some(events) = opts.timed_external_events.get(channel) {
+                for ev in events {
+                    if ev.time <= target_time + 1e-12 {
+                        for _ in 0..count {
+                            if tasks.len() >= max_cap {
+                                break;
+                            }
+                            tasks.push(SpawnTask {
+                                seq: seq_counter,
+                                spawn_time: ev.time,
+                                origin_override: Some(ev.position),
+                            });
+                            seq_counter += 1;
+                        }
+                    }
                 }
             }
         }
@@ -594,9 +657,15 @@ fn simulate_one(
         };
     }
 
-    // Initial position from emitter shape (or event origin).
+    // Initial position from emitter shape (or event origin + local shape offset).
     let mut pos = match task.origin_override {
-        Some(p) => p,
+        Some(p) => match &em.shape {
+            EmitterShape::MeshSurface { .. } => p,
+            _ => {
+                let offset = sample_shape(seed, emitter_idx, task.seq, &em.shape, mesh_sampler);
+                [p[0] + offset[0], p[1] + offset[1], p[2] + offset[2]]
+            }
+        },
         None => sample_shape(seed, emitter_idx, task.seq, &em.shape, mesh_sampler),
     };
 

@@ -270,6 +270,7 @@ fn query(cx: &mut QueryContext, input: ParticleQuery) -> Result<ParticleQueryOut
         fps: input.fps,
         threads: input.threads.clamp(1, 64),
         external_events: input.external_events,
+        timed_external_events: BTreeMap::new(),
     };
     let particles = sim::evaluate_system(system, &opts, Some(scene), Some(&evaluated));
     let count = particles.len();

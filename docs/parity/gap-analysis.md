@@ -31,12 +31,12 @@ A test keeps this table equal to the data.
 | 0.2 Modeling | 13 | 3 | 14 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
-| 0.5 Physics and effects | 15 | 0 | 12 | 27 | 5 |
+| 0.5 Physics and effects | 17 | 0 | 10 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 69 | 25 | 141 | 235 | 42 |
+| All | 71 | 25 | 139 | 235 | 42 |
 
 ## What works today
 
@@ -70,7 +70,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
 - **Physics and effects.** The crate `formora-physics` and the eight physics operations author and simulate rigid bodies with gravity and force fields
   in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
   materials (`physics.colliders`), joints without motors (`physics.joints`), ray, sweep and overlap queries
-  (`physics.queries`) and contacts and states to read (`physics.debug_record`), plus content-addressed simulation caching, baking, resume, invalidation, and export (`sim.cache`, `sim.export`), and deterministic JSON particle graphs with emitters, collision/event spawning, and an optional `wgpu` compute backend (`particle.emitter`, `particle.graph`, `particle.collision_events`, `particle.gpu`). From Rust only, the runtime also has a door hinge
+  (`physics.queries`) and contacts and states to read (`physics.debug_record`), plus content-addressed simulation caching, baking, resume, invalidation, and export (`sim.cache`, `sim.export`), deterministic JSON particle graphs with emitters, collision/event spawning, and an optional `wgpu` compute backend (`particle.emitter`, `particle.graph`, `particle.collision_events`, `particle.gpu`), and Voronoi fracture with damage strength, cluster splitting, and break events (`fracture.voronoi`, `fracture.damage`). From Rust only, the runtime also has a door hinge
   and disc sliding on a plane (`character.controller`). Skin matrices exist but there is no ragdoll physics (`character.ragdoll`).
 - **Games.** The crate `formora-game` and the game/play/input operations run a deterministic fixed-tick loop
   (`game.fixed-tick`), game variables and end conditions (`game.rules`), ordered input replay with 60-tick
@@ -115,9 +115,8 @@ retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`,
 
 ### 0.5 Physics and effects
 
-Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic capsule character controller, articulated capsule ragdolls, content-addressed simulation caching/export, and deterministic JSON particle graphs (CPU reference + optional `wgpu` compute backend) are implemented in `formora-physics`, `formora-render`, and `formora-game`. Missing are cloth and soft bodies
-(`cloth.simulation`, `cloth.pressure_wind`, `softbody.simulation`), and smoke, liquid or fracture (`gas.smoke_fire`, `liquid.flip`,
-`fracture.voronoi`, `fracture.damage`).
+Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic capsule character controller, articulated capsule ragdolls, content-addressed simulation caching/export, deterministic JSON particle graphs (CPU reference + optional `wgpu` compute backend), and Voronoi fracture/damage destruction with rigid cluster splitting and particle event coupling are implemented in `formora-mesh`, `formora-physics`, `formora-render`, and `formora-game`. Missing are cloth and soft bodies
+(`cloth.simulation`, `cloth.pressure_wind`, `softbody.simulation`), and smoke or liquid (`gas.smoke_fire`, `liquid.flip`).
 
 ### 0.6 Games and multiplayer
 

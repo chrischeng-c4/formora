@@ -1,5 +1,7 @@
 //! Rigid-body simulation baking with atomic per-frame checkpoint writes and exact resume.
+use crate::fracture::{FractureRuntime, decode_checkpoint, encode_checkpoint};
 use crate::operations::build_world_desc;
+use crate::particles::sim::ExternalParticleEvent;
 use crate::{EventKind, Settings, World};
 use formora_core::error::{Code, Error};
 use formora_core::operation::{EditContext, Result, Warning};
@@ -176,7 +178,9 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
             for (idx, id) in ids.iter().enumerate() {
                 if let Some(sys) = cx.scene().particle_systems.get(id) {
                     map.insert(id.clone(), sys.clone());
-                } else if !cx.scene().physics_bodies.contains_key(id) {
+                } else if !cx.scene().physics_bodies.contains_key(id)
+                    && !cx.scene().fractures.contains_key(id)
+                {
                     return Err(Error::new(
                         Code::ParticleNotFound,
                         format!("/ids/{idx}"),
@@ -189,8 +193,9 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
             cx.scene().particle_systems.clone()
         };
 
+    let has_fractures = !cx.scene().fractures.is_empty();
     let bake_particles_only =
-        !selected_particles.is_empty() && cx.scene().physics_bodies.is_empty();
+        !selected_particles.is_empty() && cx.scene().physics_bodies.is_empty() && !has_fractures;
 
     if !selected_particles.is_empty() && input.backend == SimBackend::Gpu {
         for sys in selected_particles.values() {
@@ -226,6 +231,7 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
 
     let mut resumed_from: Option<u32> = None;
     let mut world_opt: Option<World> = None;
+    let mut fracture_rt_opt: Option<FractureRuntime> = None;
     let mut manifest = if let Some(prev) = existing {
         if prev.input_hash == input_hash && prev.solver_version == SOLVER_VERSION {
             if let Some((&cp_frame, cp_id_str)) = prev.checkpoints.last_key_value() {
@@ -234,21 +240,65 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                 {
                     let cp_id = parse_cache_asset_id(cp_id_str, "/checkpoint")?;
                     match cx.asset(&cp_id).map_err(|e| map_corrupt("/checkpoint", e)) {
-                        Ok(bytes) => match World::restore(&bytes) {
-                            Ok(restored) => {
-                                resumed_from = Some(cp_frame);
-                                world_opt = Some(restored);
-                                prev
+                        Ok(bytes) => {
+                            if has_fractures {
+                                match decode_checkpoint(&bytes) {
+                                    Ok(fcp) => match World::restore(&fcp.world_snapshot) {
+                                        Ok(restored) => {
+                                            let rt = FractureRuntime::restore(
+                                                cx.scene(),
+                                                |id| {
+                                                    let aid = parse_cache_asset_id(
+                                                        id,
+                                                        "/fracture/data_asset",
+                                                    )?;
+                                                    cx.asset(&aid).map(|b| b.to_vec()).map_err(
+                                                        |e| map_corrupt("/fracture/data_asset", e),
+                                                    )
+                                                },
+                                                fcp,
+                                            )?;
+                                            resumed_from = Some(cp_frame);
+                                            world_opt = Some(restored);
+                                            fracture_rt_opt = Some(rt);
+                                            prev
+                                        }
+                                        Err(_) => {
+                                            cx.warn(Warning {
+                                                code: Code::SimCacheCorrupt,
+                                                path: "/checkpoint".into(),
+                                                message: format!("checkpoint at frame {cp_frame} could not be restored; restarting from frame 1"),
+                                            });
+                                            fresh_manifest(&input, &input_hash)
+                                        }
+                                    },
+                                    Err(_) => {
+                                        cx.warn(Warning {
+                                            code: Code::SimCacheCorrupt,
+                                            path: "/checkpoint".into(),
+                                            message: format!("fracture checkpoint at frame {cp_frame} could not be decoded; restarting from frame 1"),
+                                        });
+                                        fresh_manifest(&input, &input_hash)
+                                    }
+                                }
+                            } else {
+                                match World::restore(&bytes) {
+                                    Ok(restored) => {
+                                        resumed_from = Some(cp_frame);
+                                        world_opt = Some(restored);
+                                        prev
+                                    }
+                                    Err(_) => {
+                                        cx.warn(Warning {
+                                            code: Code::SimCacheCorrupt,
+                                            path: "/checkpoint".into(),
+                                            message: format!("checkpoint at frame {cp_frame} could not be restored; restarting from frame 1"),
+                                        });
+                                        fresh_manifest(&input, &input_hash)
+                                    }
+                                }
                             }
-                            Err(_) => {
-                                cx.warn(Warning {
-                                    code: Code::SimCacheCorrupt,
-                                    path: "/checkpoint".into(),
-                                    message: format!("checkpoint at frame {cp_frame} could not be restored; restarting from frame 1"),
-                                });
-                                fresh_manifest(&input, &input_hash)
-                            }
-                        },
+                        }
                         Err(_) => {
                             cx.warn(Warning {
                                 code: Code::SimCacheCorrupt,
@@ -291,6 +341,21 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         }
     };
 
+    let mut fracture_rt = match (has_fractures, fracture_rt_opt) {
+        (true, Some(rt)) => Some(rt),
+        (true, None) => Some(FractureRuntime::init(
+            cx.scene(),
+            |id| {
+                let aid = parse_cache_asset_id(id, "/fracture/data_asset")?;
+                cx.asset(&aid)
+                    .map(|b| b.to_vec())
+                    .map_err(|e| map_corrupt("/fracture/data_asset", e))
+            },
+            &mut world,
+        )?),
+        (false, _) => None,
+    };
+
     let first_step_frame = resumed_from.map_or(1, |f| f + 1);
     let mut frames_baked: u32 = 0;
     let evaluated_for_particles = if selected_particles.is_empty() {
@@ -314,8 +379,17 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
     }
     let mut frame_bytes_total: u64 = asset_sizes.values().sum();
 
+    let empty_timed_events: BTreeMap<String, Vec<ExternalParticleEvent>> = BTreeMap::new();
     for frame in first_step_frame..=input.end {
+        let mut break_events = if let Some(rt) = fracture_rt.as_mut() {
+            rt.pre_step(frame, input.fps, &mut world)?
+        } else {
+            Vec::new()
+        };
         let events = world.step().map_err(super::to_core_error)?;
+        if let Some(rt) = fracture_rt.as_mut() {
+            break_events.extend(rt.post_step(frame, input.fps, &mut world)?);
+        }
         if frame < input.start && resumed_from.is_none() {
             continue;
         }
@@ -324,6 +398,9 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         let states = world.states();
         let mut rb_map = BTreeMap::new();
         for (id, st) in states {
+            if id.starts_with("__frac_") {
+                continue;
+            }
             rb_map.insert(
                 id.to_owned(),
                 RigidBodySample {
@@ -335,9 +412,23 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                 },
             );
         }
+        if let Some(rt) = fracture_rt.as_ref() {
+            rt.write_rigid_body_samples(&mut rb_map);
+        }
         let rb_bytes = encode_channel(&ChannelData::RigidBodies(rb_map))?;
 
+        // Build variable mesh channel for fractured entities.
+        let vm_bytes = if let Some(rt) = fracture_rt.as_ref() {
+            let meshes = rt.build_variable_meshes();
+            Some(encode_channel(&ChannelData::VariableMesh(meshes))?)
+        } else {
+            None
+        };
+
         // Build particle points channel if any particle systems were selected.
+        let timed_ref = fracture_rt
+            .as_ref()
+            .map_or(&empty_timed_events, |rt| &rt.timed_events);
         let pts_bytes = if selected_particles.is_empty() {
             None
         } else {
@@ -350,15 +441,16 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                 input.backend,
                 input.threads,
                 evaluated_for_particles.as_ref(),
+                timed_ref,
             )?;
             Some(encode_channel(&ChannelData::Points(clouds))?)
         };
 
         // Build events channel (only store if non-empty to keep small caches compact).
-        let ev_bytes = if events.is_empty() {
+        let ev_bytes = if events.is_empty() && break_events.is_empty() {
             None
         } else {
-            let ev_list = events
+            let mut ev_list: Vec<SimEventSample> = events
                 .into_iter()
                 .map(|e| SimEventSample {
                     kind: match e.kind {
@@ -373,13 +465,20 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                     detail: String::new(),
                 })
                 .collect();
+            ev_list.extend(break_events);
             Some(encode_channel(&ChannelData::Events(ev_list))?)
         };
 
         // Snapshot solver state for exact resume.
-        let cp_bytes = world.snapshot().map_err(super::to_core_error)?;
+        let world_snap = world.snapshot().map_err(super::to_core_error)?;
+        let cp_bytes = if let Some(rt) = fracture_rt.as_ref() {
+            encode_checkpoint(&rt.snapshot(world_snap))?
+        } else {
+            world_snap
+        };
 
         let added_bytes = (rb_bytes.len() as u64)
+            .saturating_add(vm_bytes.as_ref().map_or(0, |b| b.len() as u64))
             .saturating_add(ev_bytes.as_ref().map_or(0, |b| b.len() as u64))
             .saturating_add(pts_bytes.as_ref().map_or(0, |b| b.len() as u64));
         let candidate_total = frame_bytes_total
@@ -410,6 +509,18 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
 
         let mut frame_channels = BTreeMap::new();
         frame_channels.insert(ChannelKind::RigidBodies.as_str().into(), rb_id_str);
+
+        if let Some(vm_data) = vm_bytes {
+            let vm_id = cx.write_asset_atomic(vm_data.clone())?;
+            let vm_id_str = vm_id.to_string();
+            if asset_sizes
+                .insert(vm_id_str.clone(), vm_data.len() as u64)
+                .is_none()
+            {
+                frame_bytes_total = frame_bytes_total.saturating_add(vm_data.len() as u64);
+            }
+            frame_channels.insert(ChannelKind::VariableMesh.as_str().into(), vm_id_str);
+        }
 
         if let Some(ev_data) = ev_bytes {
             let ev_id = cx.write_asset_atomic(ev_data.clone())?;
@@ -495,6 +606,7 @@ fn evaluate_particle_clouds(
     backend: SimBackend,
     threads: usize,
     evaluated: Option<&formora_core::evaluated::EvaluatedScene>,
+    timed_external_events: &BTreeMap<String, Vec<ExternalParticleEvent>>,
 ) -> Result<BTreeMap<String, PointCloudSample>> {
     match backend {
         SimBackend::Cpu => {
@@ -505,6 +617,7 @@ fn evaluate_particle_clouds(
                 fps,
                 threads,
                 external_events: BTreeMap::new(),
+                timed_external_events: timed_external_events.clone(),
             };
             for (id, sys) in systems {
                 let list =
@@ -582,6 +695,7 @@ fn bake_particles_only_cache(
     let mut total_bytes: u64 = asset_sizes.values().sum();
     let mut frames_baked = 0_u32;
 
+    let empty_timed: BTreeMap<String, Vec<ExternalParticleEvent>> = BTreeMap::new();
     for frame in input.start..=input.end {
         let clouds = evaluate_particle_clouds(
             cx,
@@ -592,6 +706,7 @@ fn bake_particles_only_cache(
             input.backend,
             input.threads,
             Some(&evaluated),
+            &empty_timed,
         )?;
         let pts_bytes = encode_channel(&ChannelData::Points(clouds))?;
         let candidate_total = total_bytes.saturating_add(pts_bytes.len() as u64);

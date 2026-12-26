@@ -279,6 +279,9 @@ pub fn physics_input_hash(
             canonical["particle_mesh_refs"] = json!(mesh_refs);
         }
     }
+    if !scene.fractures.is_empty() {
+        canonical["fractures"] = json!(scene.fractures);
+    }
     let bytes = serde_json::to_vec(&canonical).map_err(|e| {
         Error::new(
             Code::SimCacheCorrupt,

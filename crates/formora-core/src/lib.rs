@@ -11,6 +11,7 @@ pub(crate) mod delta;
 pub mod error;
 pub mod evaluated;
 pub mod files;
+pub mod fracture;
 pub mod game;
 pub mod image;
 mod instances;
