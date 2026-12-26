@@ -450,12 +450,6 @@ pub struct ContactSheetBytesRequest {
     pub passes: Vec<RenderPass>,
     #[serde(default)]
     pub engine: RenderEngine,
-    #[serde(default)]
-    pub cluster_lod: bool,
-    #[serde(default = "default_pixel_error")]
-    pub pixel_error: f64,
-    #[serde(default = "default_true")]
-    pub occlusion_culling: bool,
 }
 
 /// Render one view and pass into PNG bytes using the same pipeline as `render.image`.

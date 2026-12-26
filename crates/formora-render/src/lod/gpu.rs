@@ -145,14 +145,29 @@ impl HiZPyramid {
     pub fn from_depth(width: u32, height: u32, depth: &[f32]) -> Self {
         let w = width.max(1);
         let h = height.max(1);
-        debug_assert_eq!(depth.len(), (w as usize) * (h as usize));
+        let Some(expected) = (w as usize).checked_mul(h as usize) else {
+            return Self {
+                width: w,
+                height: h,
+                mips: Vec::new(),
+            };
+        };
+        if depth.len() != expected {
+            return Self {
+                width: w,
+                height: h,
+                mips: Vec::new(),
+            };
+        }
         let mut mips = vec![(w, h, depth.to_vec())];
         let mut cw = w;
         let mut ch = h;
         while cw > 1 || ch > 1 {
             let nw = (cw / 2).max(1);
             let nh = (ch / 2).max(1);
-            let prev = &mips.last().expect("at least mip 0").2;
+            let Some((_, _, prev)) = mips.last() else {
+                break;
+            };
             let mut next = vec![0.0_f32; (nw as usize) * (nh as usize)];
             let odd_x = (cw & 1) != 0;
             let odd_y = (ch & 1) != 0;
@@ -236,10 +251,16 @@ impl HiZPyramid {
         let raw_mip = libm::ceil(libm::log2(span_px)).max(0.0) as usize;
         let mip = raw_mip.min(self.mips.len() - 1);
         let (mw, mh, data) = &self.mips[mip];
-        let x0 = ((u_min * *mw as f64) as usize).min(*mw as usize - 1);
-        let x1 = ((u_max * *mw as f64) as usize).min(*mw as usize - 1);
-        let y0 = ((v_min * *mh as f64) as usize).min(*mh as usize - 1);
-        let y1 = ((v_max * *mh as f64) as usize).min(*mh as usize - 1);
+        // Map UVs to mip-0 pixel indices first, then shift right by `mip`, so odd-width/height
+        // border texels folded into the last reduced texel are never skipped.
+        let px0 = ((u_min * self.width as f64) as usize).min(self.width as usize - 1);
+        let px1 = ((u_max * self.width as f64) as usize).min(self.width as usize - 1);
+        let py0 = ((v_min * self.height as f64) as usize).min(self.height as usize - 1);
+        let py1 = ((v_max * self.height as f64) as usize).min(self.height as usize - 1);
+        let x0 = (px0 >> mip).min(*mw as usize - 1);
+        let x1 = (px1 >> mip).min(*mw as usize - 1);
+        let y0 = (py0 >> mip).min(*mh as usize - 1);
+        let y1 = (py1 >> mip).min(*mh as usize - 1);
 
         let mut max_depth = 0.0_f32;
         for py in y0..=y1 {
@@ -254,12 +275,12 @@ impl HiZPyramid {
 
 /// Clips a polygon against the near plane `clip.z >= 0` and `clip.w >= 1e-6`.
 fn clip_near(poly: &[DVec4]) -> Vec<DVec4> {
-    if poly.is_empty() {
+    let Some(&last) = poly.last() else {
         return Vec::new();
-    }
+    };
     let mut out = Vec::with_capacity(poly.len() + 1);
     let inside = |v: DVec4| v.z >= 0.0 && v.w >= 1e-6;
-    let mut prev = *poly.last().expect("non-empty");
+    let mut prev = last;
     let mut prev_in = inside(prev);
     for &curr in poly {
         let curr_in = inside(curr);
@@ -304,7 +325,9 @@ pub fn rasterize_depth_cpu(
 ) {
     let w = width as usize;
     let h = height as usize;
-    debug_assert_eq!(depth.len(), w * h);
+    if w.checked_mul(h) != Some(depth.len()) {
+        return;
+    }
     let vp = camera.view_projection;
     let fw = width as f64;
     let fh = height as f64;
@@ -2009,12 +2032,23 @@ pub fn render_cluster_lod_gpu_with_instance(
         .iter()
         .map(|i| i.lod.clusters.len() as u64)
         .sum();
+    let total_tris: u64 = scene
+        .instances
+        .iter()
+        .flat_map(|i| i.lod.clusters.iter())
+        .map(|c| u64::from(c.tri_count))
+        .sum();
+    let vertex_bytes = total_tris
+        .saturating_mul(3)
+        .saturating_mul(std::mem::size_of::<crate::core::extract::ExtractedVertex>() as u64);
+    let max_buffer = adapter.limits().max_buffer_size;
     let max_binding = u64::from(adapter.limits().max_storage_buffer_binding_size);
     let required_bytes =
         total_clusters.saturating_mul(std::mem::size_of::<GpuClusterDescriptor>() as u64);
     let max_workgroups = u64::from(adapter.limits().max_compute_workgroups_per_dimension);
-    let fits_limits =
-        required_bytes <= max_binding && total_clusters.div_ceil(64) <= max_workgroups;
+    let fits_limits = required_bytes <= max_binding
+        && vertex_bytes <= max_buffer
+        && total_clusters.div_ceil(64) <= max_workgroups;
 
     if !supports_gpu_cluster_culling(&adapter) || !fits_limits {
         let (selected, stats) =

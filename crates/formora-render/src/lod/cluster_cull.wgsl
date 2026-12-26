@@ -122,10 +122,16 @@ fn is_occluded_hiz(center: vec3<f32>, radius: f32) -> bool {
 
     let mip_w = max(u.hiz_size.x >> mip, 1u);
     let mip_h = max(u.hiz_size.y >> mip, 1u);
-    let x0 = i32(min(u32(floor(u_min * f32(mip_w))), mip_w - 1u));
-    let x1 = i32(min(u32(floor(u_max * f32(mip_w))), mip_w - 1u));
-    let y0 = i32(min(u32(floor(v_min * f32(mip_h))), mip_h - 1u));
-    let y1 = i32(min(u32(floor(v_max * f32(mip_h))), mip_h - 1u));
+    // Map UVs to mip-0 pixel indices first, then shift right by `mip`, so odd-width/height
+    // border texels folded into the last reduced texel are never skipped.
+    let px0 = min(u32(floor(u_min * fw)), u.hiz_size.x - 1u);
+    let px1 = min(u32(floor(u_max * fw)), u.hiz_size.x - 1u);
+    let py0 = min(u32(floor(v_min * fh)), u.hiz_size.y - 1u);
+    let py1 = min(u32(floor(v_max * fh)), u.hiz_size.y - 1u);
+    let x0 = i32(min(px0 >> mip, mip_w - 1u));
+    let x1 = i32(min(px1 >> mip, mip_w - 1u));
+    let y0 = i32(min(py0 >> mip, mip_h - 1u));
+    let y1 = i32(min(py1 >> mip, mip_h - 1u));
 
     var max_depth = 0.0;
     for (var py = y0; py <= y1; py = py + 1) {
