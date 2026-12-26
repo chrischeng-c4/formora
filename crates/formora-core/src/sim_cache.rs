@@ -1201,4 +1201,126 @@ mod tests {
             Code::SimCacheCorrupt
         );
     }
+
+    #[test]
+    fn regression_vertex_positions_avoids_double_transform_and_handles_primitives() {
+        use crate::scene::{Entity, Transform};
+
+        let mut asset = MeshAsset::default();
+        asset.vertices.insert("v0".into(), [0.0, 0.0, 0.0]);
+        asset.vertices.insert("v1".into(), [1.0, 0.0, 0.0]);
+        asset.vertices.insert("v2".into(), [0.0, 1.0, 0.0]);
+        asset.triangles.insert(
+            "t0".into(),
+            Triangle {
+                vertices: ["v0".into(), "v1".into(), "v2".into()],
+                uv_layers: BTreeMap::new(),
+                corner_normals: None,
+                corner_colors: None,
+                material_slot: None,
+            },
+        );
+        let mut scene = Scene::default();
+        scene
+            .mesh_assets
+            .insert("shared".into(), MeshHandle::from(asset));
+        scene.entities.insert(
+            "cloth_a".into(),
+            Entity {
+                name: "cloth_a".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [0.0, 0.0, 0.65],
+                    ..Transform::default()
+                },
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Asset {
+                        id: "shared".into(),
+                    },
+                    material: None,
+                },
+            },
+        );
+        scene.entities.insert(
+            "static_b".into(),
+            Entity {
+                name: "static_b".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [0.0, 0.0, 0.65],
+                    ..Transform::default()
+                },
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Asset {
+                        id: "shared".into(),
+                    },
+                    material: None,
+                },
+            },
+        );
+        scene.entities.insert(
+            "plane_c".into(),
+            Entity {
+                name: "plane_c".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [0.0, 0.0, 2.0],
+                    ..Transform::default()
+                },
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Plane { size: [1.0, 1.0] },
+                    material: None,
+                },
+            },
+        );
+        let registry = crate::operation::Registry::new();
+        let mut evaluated = registry.evaluate(&scene).unwrap();
+
+        let mut vp = BTreeMap::new();
+        vp.insert(
+            "cloth_a".into(),
+            vec![[0.0, 0.0, 0.65], [1.0, 0.0, 0.65], [0.0, 1.0, 0.65]],
+        );
+        vp.insert(
+            "plane_c".into(),
+            vec![
+                [-0.5, -0.5, 1.2],
+                [0.5, -0.5, 1.2],
+                [-0.5, 0.5, 1.2],
+                [0.5, 0.5, 1.2],
+            ],
+        );
+        apply_channels_to_evaluated(&mut evaluated, &[ChannelData::VertexPositions(vp)], None)
+            .unwrap();
+
+        // cloth_a must render at exact world Z = 0.65 (not double-transformed to Z = 1.30).
+        let elem_a = &evaluated.elements["cloth_a"];
+        let mesh_id_a = match &elem_a.content {
+            EntityKind::Mesh {
+                geometry: Geometry::Asset { id },
+                ..
+            } => id.clone(),
+            other => panic!("expected mesh asset for cloth_a, got {other:?}"),
+        };
+        let v0_a = evaluated.meshes[&mesh_id_a].mesh.get().unwrap().vertices["v0"];
+        let world_v0_a = elem_a.world_matrix().transform_point3(DVec3::from_array(v0_a));
+        assert!((world_v0_a.z - 0.65).abs() < 1e-12, "double transform: {world_v0_a:?}");
+
+        // static_b sharing "shared" must remain untouched (local Z = 0.0).
+        let v0_shared = evaluated.meshes["shared"].mesh.get().unwrap().vertices["v0"];
+        assert_eq!(v0_shared[2], 0.0, "shared mesh asset was clobbered");
+
+        // Primitive Plane cloth_c must have its baked world positions applied (world Z = 1.2).
+        let elem_c = &evaluated.elements["plane_c"];
+        let mesh_id_c = match &elem_c.content {
+            EntityKind::Mesh {
+                geometry: Geometry::Asset { id },
+                ..
+            } => id.clone(),
+            other => panic!("expected asset mesh after playback for plane_c, got {other:?}"),
+        };
+        let v0_c = evaluated.meshes[&mesh_id_c].mesh.get().unwrap().vertices["v0"];
+        let world_v0_c = elem_c.world_matrix().transform_point3(DVec3::from_array(v0_c));
+        assert!((world_v0_c.z - 1.2).abs() < 1e-12, "plane_c wrong world pos: {world_v0_c:?}");
+    }
 }

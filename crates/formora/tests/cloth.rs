@@ -572,3 +572,127 @@ fn ac7_missing_pin_vertex_group_fails_without_changing_revision() {
     assert_eq!(body["error"]["code"], "cloth.group_not_found");
     assert_eq!(ws.revision(), rev_before, "AC7 failed: revision changed");
 }
+
+#[test]
+fn regression_moving_rigid_collider_updates_cloth_and_inspect() {
+    let ws = Workspace::new();
+    // Dynamic ball starting high (z = 2.0) falling straight down onto a horizontal cloth sheet at z = 0.0.
+    // The ball reaches z ~ 0.77 at frame 30; if obstacles were frozen at z = 2.0, the ball never collides
+    // with the cloth and never moves in cloth.inspect.
+    ws.ok(
+        "scene.create",
+        json!({"id": "ball", "kind": "cube", "translation": [0.0, 0.0, 0.8]}),
+    );
+    ws.ok(
+        "physics.body_set",
+        json!({"entity": "ball", "kind": "dynamic"}),
+    );
+    ws.ok(
+        "physics.collider_set",
+        json!({"entity": "ball", "shape": {"type": "sphere", "radius": 0.25}}),
+    );
+
+    let sheet = build_horizontal_grid(9, 9, 1.0, 1.0);
+    ws.add_mesh_entity("net", "net_mesh", sheet, [0.0, 0.0, 0.2]);
+    ws.ok(
+        "cloth.set",
+        json!({"entity": "net", "preset": "cotton", "thickness": 0.005}),
+    );
+
+    // Combined bake of BOTH ball and cloth with zero gravity on cloth would differ,
+    // here normal gravity: ball moves down faster than cloth or hits floor; wait — set
+    // initial downward velocity on ball so it plunges straight down into the cloth!
+    ws.ok(
+        "physics.body_set",
+        json!({"entity": "ball", "kind": "dynamic", "linear_velocity": [0.0, 0.0, -4.0]}),
+    );
+    ws.ok(
+        "sim.bake",
+        json!({"cache": "combo", "ids": ["ball", "net"], "start": 1, "end": 12, "gravity": [0.0, 0.0, 0.0], "seed": 1}),
+    );
+
+    let frame_info = ws.ok(
+        "sim.frame_get",
+        json!({"cache": "combo", "frame": 12, "channel": "rigid_bodies", "entity": "ball"}),
+    );
+    let ball_z = frame_info["result"]["items"][0]["position"][2]
+        .as_f64()
+        .unwrap();
+    assert!(
+        ball_z < 0.25,
+        "ball should have fallen below z=0.25, got {ball_z}"
+    );
+
+    let inspect = ws.ok(
+        "cloth.inspect",
+        json!({"entity": "net", "cache": "combo", "frame": 12}),
+    );
+    assert_eq!(
+        inspect["result"]["penetrations"].as_u64().unwrap(),
+        0,
+        "cloth must not penetrate the moving rigid ball at frame 12 (ball_z={ball_z})"
+    );
+    let ke = inspect["result"]["kinetic_energy"].as_f64().unwrap();
+    assert!(
+        ke > 1e-6,
+        "moving rigid ball must displace zero-gravity cloth (kinetic_energy={ke})"
+    );
+}
+
+#[test]
+fn regression_sim_bake_empty_ids_narrowed_resume_and_primitive_staleness() {
+    let ws = Workspace::new();
+    ws.ok(
+        "scene.create",
+        json!({"id": "sheet", "kind": "plane", "size": [1.0, 1.0], "translation": [0.0, 0.0, 1.0]}),
+    );
+    ws.ok("cloth.set", json!({"entity": "sheet", "preset": "cotton"}));
+
+    // Empty --ids list must fail with input.invalid.
+    let (code, body) = ws.op(
+        "sim.bake",
+        json!({"cache": "empty", "ids": [], "start": 1, "end": 2}),
+    );
+    assert_eq!(code, 1, "empty ids should exit 1: {body}");
+    assert_eq!(body["error"]["code"], "input.invalid");
+
+    // Bake primitive plane cloth, then resize it -> cache must become stale.
+    ws.ok(
+        "sim.bake",
+        json!({"cache": "prim", "ids": ["sheet"], "start": 1, "end": 2, "seed": 1}),
+    );
+    let mut doc = ws.project_json();
+    doc["entities"]["sheet"]["content"]["geometry"]["size"] = json!([2.0, 2.0]);
+    doc["revision"] = json!(doc["revision"].as_u64().unwrap() + 1);
+    ws.write_project_json(&doc);
+    let status = ws.ok("sim.status", json!({"cache": "prim"}));
+    assert_eq!(
+        status["result"]["caches"][0]["stale"], true,
+        "resizing primitive cloth plane must mark cache stale"
+    );
+
+    // Narrowed --ids resume must restart cleanly instead of mixing schemas in one cache.
+    let ws2 = Workspace::new();
+    ws2.ok(
+        "scene.create",
+        json!({"id": "a", "kind": "plane", "size": [1.0, 1.0]}),
+    );
+    ws2.ok(
+        "scene.create",
+        json!({"id": "b", "kind": "plane", "size": [1.0, 1.0], "translation": [2.0, 0.0, 0.0]}),
+    );
+    ws2.ok("cloth.set", json!({"entity": "a", "preset": "cotton"}));
+    ws2.ok("cloth.set", json!({"entity": "b", "preset": "cotton"}));
+    ws2.ok(
+        "sim.bake",
+        json!({"cache": "mix", "ids": ["a", "b"], "start": 1, "end": 2, "seed": 1}),
+    );
+    let resumed = ws2.ok(
+        "sim.bake",
+        json!({"cache": "mix", "ids": ["a"], "start": 3, "end": 4, "seed": 1}),
+    );
+    assert!(
+        resumed["result"]["resumed_from"].is_null(),
+        "narrowed --ids resume must restart instead of mixing schemas: {resumed}"
+    );
+}
