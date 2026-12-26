@@ -10,6 +10,7 @@ pub mod geometry;
 pub mod glb;
 pub mod headless;
 pub mod image_diff;
+pub mod material_graph;
 pub mod material_project;
 #[cfg(feature = "render")]
 pub mod material_renderer;

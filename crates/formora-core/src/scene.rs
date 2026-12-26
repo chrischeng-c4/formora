@@ -6,6 +6,7 @@ use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::json::pointer;
+use crate::material_graph::MaterialDef;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::modifier::Modifier;
 use crate::motion::{RigData, SkinBinding};
@@ -386,7 +387,11 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub constraints: BTreeMap<String, Constraint>,
+<<<<<<< HEAD
     /// Poly and Bezier curves keyed by curve ID. Omitted when empty.
+=======
+    /// Authored material node graphs and parameter instances keyed by material ID. Omitted when empty.
+>>>>>>> 8a816fe89 (feat(material): implement JSON material node graph, WGSL compiler, and layered PBR (#148))
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -421,6 +426,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub procedural_bindings: BTreeMap<String, ProceduralBinding>,
+    /// Authored material node graphs and parameter instances keyed by material ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub material_graphs: BTreeMap<String, MaterialDef>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -511,6 +523,7 @@ impl Default for Scene {
             multires: BTreeMap::new(),
             procedural_graphs: BTreeMap::new(),
             procedural_bindings: BTreeMap::new(),
+            material_graphs: BTreeMap::new(),
         }
     }
 }
@@ -839,6 +852,7 @@ impl Scene {
         crate::curve::validate(self)?;
         crate::modifier::validate(self)?;
         crate::procedural::validate(self)?;
+        crate::material_graph::validate_scene(self)?;
         crate::anim::validate(self)
     }
 
