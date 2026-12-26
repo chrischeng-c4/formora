@@ -1028,3 +1028,101 @@ fn regression_mismatched_morph_weights_animation_rejected() {
     );
     assert_eq!(val["error"]["code"], "io.invalid_file");
 }
+
+#[test]
+fn regression_e2e_04_bone_dots_events_and_gait_defaults() {
+    let dir = TempDir::new();
+    let project = init_project(dir.path(), "e2e.formora");
+    let (code, val) = ops_run(
+        &project,
+        "rig.template",
+        &json!({"kind": "biped", "rig": "hero", "mesh": "body", "height": 1.8}),
+    );
+    assert_eq!(code, 0, "rig.template failed: {val}");
+    let (code, val) = ops_run(
+        &project,
+        "rig.bind",
+        &json!({"rig": "hero", "mesh": "body", "method": "linear"}),
+    );
+    assert_eq!(code, 0, "rig.bind failed: {val}");
+
+    // Omitting --heel-pitch-degrees / --toe-pitch-degrees uses defaults,
+    // and run (stride=2.8, duration=0.7, stance=0.4) fits within widened hips_drop_z without unreachable warning.
+    let (code, val, stderr) = run_json(&[
+        "anim",
+        "gait-generate",
+        "--project",
+        project.to_str().unwrap(),
+        "--rig",
+        "hero",
+        "--action",
+        "run",
+        "--stride",
+        "2.8",
+        "--duration",
+        "0.7",
+        "--stance",
+        "0.4",
+        "--lift",
+        "0.25",
+    ]);
+    assert_eq!(code, 0, "gait run failed: {val}\nstderr:{stderr}");
+    let warnings = val["warnings"].as_array().unwrap();
+    assert!(
+        !warnings.iter().any(|w| w["code"] == "anim.ik_unreachable"),
+        "expected zero anim.ik_unreachable warning for run stride=2.8 stance=0.4: {val}"
+    );
+
+    // Export -> import into reopened.formora must preserve rig ID "hero", bone names "foot.L"/"foot.R", and events.
+    let out_glb = dir.path().join("e2e.glb");
+    let (ecode, eval, _) = run_json(&[
+        "io",
+        "export",
+        "--project",
+        project.to_str().unwrap(),
+        "--ids",
+        "body",
+        "--actions",
+        "run",
+        "--format",
+        "glb",
+        "--output",
+        out_glb.to_str().unwrap(),
+    ]);
+    assert_eq!(ecode, 0, "export failed: {eval}");
+
+    let reopened = init_project(dir.path(), "reopened.formora");
+    let (icode, ival) = ops_run(
+        &reopened,
+        "io.import",
+        &json!({"file": out_glb.to_str().unwrap()}),
+    );
+    assert_eq!(icode, 0, "re-import failed: {ival}");
+    assert_eq!(ival["result"]["rigs"][0], "hero");
+
+    let (qcode, qval) = ops_run(
+        &reopened,
+        "rig.query",
+        &json!({"rig": "hero", "select": "bones"}),
+    );
+    assert_eq!(qcode, 0, "rig.query failed: {qval}");
+    let bones = qval["result"]["bones"].as_object().unwrap();
+    assert!(
+        bones.contains_key("foot.L") && bones.contains_key("foot.R"),
+        "expected foot.L and foot.R preserved, got keys: {:?}",
+        bones.keys().collect::<Vec<_>>()
+    );
+
+    let rdoc: Value = serde_json::from_str(
+        &std::fs::read_to_string(reopened.join("project.json")).unwrap(),
+    )
+    .unwrap();
+    let events = rdoc["actions"]["run"]["events"]
+        .as_array()
+        .expect("reopened run events");
+    assert!(
+        events.iter().any(|e| e["name"] == "contact.L")
+            && events.iter().any(|e| e["name"] == "contact.R"),
+        "expected contact.L and contact.R preserved in reopened.formora: {events:?}"
+    );
+}
