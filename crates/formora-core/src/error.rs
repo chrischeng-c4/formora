@@ -190,7 +190,7 @@ codes! {
     RenderEmptyScene "render.empty_scene" "The scene has no visible geometry to render.",
     RenderFailed "render.failed" "The renderer could not draw or save the image.",
     RenderInputInvalid "render.input_invalid" "The file to draw is absent, damaged or not supported.",
-    RenderInvalidSetting "render.invalid_setting" "A path tracer or render parameter is invalid or out of range.",
+    RenderInvalidSetting "render.invalid_setting" "A path tracer, render, or camera lens setting is invalid or out of range.",
     RenderNoAdapter "render.no_adapter" "There is no graphics adapter.",
     RenderNonFiniteSample "render.non_finite_sample" "Path tracer discarded one or more NaN or Inf path samples.",
     RenderOutputExists "render.output_exists" "The output exists and overwrite is not true.",

@@ -412,8 +412,13 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "color_view" => {
-                            mark!(32, "color_view");
+                            mark!(34, "color_view");
                             scene.color_view = map.next_value()?;
+                        }
+                        "camera_lens" => {
+                            mark!(35, "camera_lens");
+                            scene.camera_lens =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
@@ -607,6 +612,7 @@ fn is_omittable_map(field: &str) -> bool {
     matches!(
         field,
         "actions"
+            | "camera_lens"
             | "characters"
             | "collections"
             | "constraints"

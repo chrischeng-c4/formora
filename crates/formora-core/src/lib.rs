@@ -24,6 +24,7 @@ pub mod motion;
 pub mod operation;
 pub mod operations;
 pub mod physics;
+pub mod postfx;
 pub mod project;
 mod references;
 pub mod scene;

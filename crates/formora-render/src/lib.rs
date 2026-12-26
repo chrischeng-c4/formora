@@ -23,6 +23,7 @@ pub mod passes;
 pub mod pathtracer;
 #[cfg(feature = "preview")]
 pub mod pbr_renderer;
+pub mod postfx;
 #[cfg(feature = "preview")]
 pub mod preview;
 pub mod suite;
