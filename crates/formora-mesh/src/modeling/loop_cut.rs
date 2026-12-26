@@ -4,7 +4,7 @@ use super::{
     save_mesh,
 };
 use formora_core::error::{Code, Error};
-use formora_core::mesh::topology::{Edge, Face, Mesh, Vertex};
+use formora_core::mesh::topology::{Edge, Face, Mesh};
 use formora_core::operation::{EditContext, Result};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -218,8 +218,39 @@ pub fn loop_cut_op(cx: &mut EditContext, input: LoopCutInput) -> Result<Modeling
         }
     }
 
-    // Compute exact cut parameters in (0, 1) strictly ascending.
+    // Check upfront element limits before mutating.
     let cuts = input.cuts as usize;
+    let ring_len = ring_edges.len();
+    let quad_len = strip_quads.len();
+    let est_verts = ring_len.saturating_mul(cuts);
+    let est_edges = ring_len.saturating_add(quad_len).saturating_mul(cuts);
+    let est_faces = quad_len.saturating_mul(cuts);
+    let est_corners = quad_len.saturating_mul(cuts).saturating_mul(4);
+    if mesh
+        .count(formora_core::mesh::topology::Domain::Vertex)
+        .saturating_add(est_verts)
+        > formora_core::mesh::topology::MAX_VERTICES
+        || mesh
+            .count(formora_core::mesh::topology::Domain::Edge)
+            .saturating_add(est_edges)
+            > formora_core::mesh::topology::MAX_EDGES
+        || mesh
+            .count(formora_core::mesh::topology::Domain::Face)
+            .saturating_add(est_faces)
+            > formora_core::mesh::topology::MAX_FACES
+        || mesh
+            .count(formora_core::mesh::topology::Domain::Corner)
+            .saturating_add(est_corners)
+            > formora_core::mesh::topology::MAX_CORNERS
+    {
+        return Err(Error::new(
+            Code::MeshLimitExceeded,
+            "/cuts",
+            "loop cut would exceed mesh element limits",
+        ));
+    }
+
+    // Compute exact cut parameters in (0, 1) strictly ascending.
     let base_gap = 1.0 / ((cuts + 1) as f64);
     let mut ts = Vec::with_capacity(cuts);
     for i in 1..=cuts {
@@ -228,7 +259,6 @@ pub fn loop_cut_op(cx: &mut EditContext, input: LoopCutInput) -> Result<Modeling
         ts.push(shifted.clamp(1e-9, 1.0 - 1e-9));
     }
 
-    // Check face-corner limit before splitting.
     if strip_quads.is_empty() {
         return Err(Error::new(
             Code::MeshInvalidEdit,
@@ -239,92 +269,63 @@ pub fn loop_cut_op(cx: &mut EditContext, input: LoopCutInput) -> Result<Modeling
             ),
         ));
     }
-    if 4 + 2 * cuts > formora_core::mesh::topology::MAX_FACE_CORNERS {
-        return Err(Error::new(
-            Code::MeshLimitExceeded,
-            "/cuts",
-            "number of cuts would exceed maximum corners per face",
-        ));
-    }
 
-    // Split every ring edge from highest `t` down to lowest `t` so the remaining first half
-    // always covers `[0, t_prev]` and every split parameter is simply `t_prev / t_cur`.
-    let mut split_verts: Vec<Vec<Vertex>> = Vec::with_capacity(ring_edges.len());
-    for re in &ring_edges {
-        let mut verts: Vec<Option<Vertex>> = vec![None; cuts];
-        let mut remaining_end = 1.0;
-        let indices: Vec<usize> = if re.forward {
-            (0..cuts).rev().collect()
-        } else {
-            (0..cuts).collect()
-        };
-        for idx in indices {
-            let target_t = if re.forward { ts[idx] } else { 1.0 - ts[idx] };
-            let local_at = (target_t / remaining_end).clamp(1e-12, 1.0 - 1e-12);
-            let (v, _) = mesh
-                .split_edge(re.edge, local_at)
-                .map_err(|e| mesh_err("/edge", e))?;
-            verts[idx] = Some(v);
-            remaining_end = target_t;
+    // Split one loop cut at a time across the ring so every face stays a 4-corner quad
+    // even for `cuts = 1000` (never approaching MAX_FACE_CORNERS).
+    let mut cur_edges: Vec<Edge> = ring_edges.iter().map(|re| re.edge).collect();
+    let mut cur_quads: Vec<Face> = strip_quads.iter().map(|q| q.0).collect();
+    let mut t_prev = 0.0;
+
+    for &t_target in &ts {
+        let local_at = ((t_target - t_prev) / (1.0 - t_prev)).clamp(1e-12, 1.0 - 1e-12);
+        let mut cut_verts = Vec::with_capacity(ring_len);
+        for (r, re) in ring_edges.iter().enumerate() {
+            let e = cur_edges[r];
+            if re.forward {
+                // `split_edge` keeps [0, local_at] in `e` and returns tail [local_at, 1.0].
+                let (v, tail) = mesh
+                    .split_edge(e, local_at)
+                    .map_err(|err| mesh_err("/edge", err))?;
+                cut_verts.push(v);
+                cur_edges[r] = tail;
+            } else {
+                // Measure from edge_vertices[1] toward [0]: keep [0, 1 - local_at] in `e`.
+                let (v, _) = mesh
+                    .split_edge(e, 1.0 - local_at)
+                    .map_err(|err| mesh_err("/edge", err))?;
+                cut_verts.push(v);
+            }
         }
-        split_verts.push(
-            verts
-                .into_iter()
-                .map(|v| v.expect("all split slots filled"))
-                .collect(),
-        );
-    }
 
-    // Split each quad across corresponding vertex pairs.
-    for (face, idx_a, idx_b) in strip_quads {
-        for i in 0..cuts {
-            let va = split_verts[idx_a][i];
-            let vb = split_verts[idx_b][i];
-            // Find the current face containing both `va` and `vb` (after earlier splits of `face`,
-            // `vb` and `va` remain in the remaining sub-face!).
-            let ca = find_corner_in_shared_face(&mesh, face, va, vb)?;
-            let cb = face_corner_at(&mesh, mesh.corner_face(ca), vb).ok_or_else(|| {
+        for (q, &(_, idx_a, idx_b)) in strip_quads.iter().enumerate() {
+            let face = cur_quads[q];
+            let va = cut_verts[idx_a];
+            let vb = cut_verts[idx_b];
+            let ca = face_corner_at(&mesh, face, va).ok_or_else(|| {
                 Error::new(
                     Code::MeshInvalidEdit,
                     "/edge",
-                    "failed to locate opposite cut corner inside quad",
+                    "failed to locate cut corner A inside quad",
                 )
             })?;
-            mesh.split_face(ca, cb).map_err(|e| mesh_err("/edge", e))?;
+            let cb = face_corner_at(&mesh, face, vb).ok_or_else(|| {
+                Error::new(
+                    Code::MeshInvalidEdit,
+                    "/edge",
+                    "failed to locate cut corner B inside quad",
+                )
+            })?;
+            let (_, new_face) = mesh.split_face(ca, cb).map_err(|e| mesh_err("/edge", e))?;
+            // Advance `cur_quads[q]` to whichever half contains the remaining sub-edge `cur_edges[idx_a]`.
+            let rem_edge = cur_edges[idx_a];
+            let rem_faces = mesh.edge_faces(rem_edge);
+            if rem_faces.contains(&new_face) {
+                cur_quads[q] = new_face;
+            }
         }
+
+        t_prev = t_target;
     }
 
     Ok(save_mesh(cx, &input.mesh, mesh, rest, &tracker))
-}
-
-fn find_corner_in_shared_face(
-    mesh: &Mesh,
-    original_face: Face,
-    va: Vertex,
-    vb: Vertex,
-) -> Result<formora_core::mesh::topology::Corner> {
-    if let Some(ca) = face_corner_at(mesh, original_face, va) {
-        if face_corner_at(mesh, original_face, vb).is_some() {
-            return Ok(ca);
-        }
-    }
-    let faces_a: BTreeSet<Face> = mesh
-        .vertex_edges(va)
-        .into_iter()
-        .flat_map(|e| mesh.edge_faces(e))
-        .collect();
-    for e in mesh.vertex_edges(vb) {
-        for f in mesh.edge_faces(e) {
-            if faces_a.contains(&f) {
-                if let Some(ca) = face_corner_at(mesh, f, va) {
-                    return Ok(ca);
-                }
-            }
-        }
-    }
-    Err(Error::new(
-        Code::MeshInvalidEdit,
-        "/edge",
-        "could not find shared face between loop cut vertices",
-    ))
 }

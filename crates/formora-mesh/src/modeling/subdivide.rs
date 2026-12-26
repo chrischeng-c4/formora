@@ -1,7 +1,8 @@
 //! `mesh.subdivide`: planar subdivision preserving exact geometry and volume.
 use super::{
-    CreatedTracker, ElementSelector, ModelingResult, centroid3, find_mesh, mesh_err,
-    resolve_element_selector, save_mesh, scale3,
+    AttrSnapshot, CreatedTracker, ElementSelector, ModelingResult, apply_corner_attrs,
+    apply_face_attrs, blend_attr_snapshots, centroid3, find_mesh, mesh_err,
+    resolve_element_selector, save_mesh, scale3, snapshot_corner_layers, snapshot_face_layers,
 };
 use crate::uv::math::add3;
 use formora_core::error::{Code, Error};
@@ -125,13 +126,31 @@ pub fn subdivide_op(cx: &mut EditContext, input: SubdivideInput) -> Result<Model
 
     let tracker = CreatedTracker::start(&mesh);
 
-    // Snapshot original face corners & vertex lists BEFORE splitting edges.
-    let mut face_snapshots: Vec<(Face, Vec<Vertex>, Vec<Edge>)> = Vec::with_capacity(faces.len());
+    // Snapshot original face corners, edges, face layers, and corner layers BEFORE splitting edges.
+    struct FaceSnapshot {
+        face: Face,
+        verts: Vec<Vertex>,
+        edges: Vec<Edge>,
+        f_vals: AttrSnapshot,
+        c_vals: Vec<AttrSnapshot>,
+    }
+    let mut face_snapshots: Vec<FaceSnapshot> = Vec::with_capacity(faces.len());
     for &f in &faces {
         let corners: Vec<_> = mesh.face_corners(f).collect();
         let verts: Vec<Vertex> = corners.iter().map(|c| mesh.corner_vertex(*c)).collect();
         let edges: Vec<Edge> = corners.iter().map(|c| mesh.corner_edge(*c)).collect();
-        face_snapshots.push((f, verts, edges));
+        let f_vals = snapshot_face_layers(&mesh, f);
+        let c_vals: Vec<AttrSnapshot> = corners
+            .iter()
+            .map(|c| snapshot_corner_layers(&mesh, *c))
+            .collect();
+        face_snapshots.push(FaceSnapshot {
+            face: f,
+            verts,
+            edges,
+            f_vals,
+            c_vals,
+        });
     }
 
     // Split every edge in `split_edges` into `n = cuts + 1` equal segments using `Mesh::split_edge`
@@ -173,15 +192,17 @@ pub fn subdivide_op(cx: &mut EditContext, input: SubdivideInput) -> Result<Model
         out
     };
 
-    // Subdivide each selected face planarly.
-    for (orig_f, orig_verts, orig_edges) in face_snapshots {
+    // Subdivide each selected face planarly, interpolating face and corner attributes.
+    for FaceSnapshot {
+        face: orig_f,
+        verts: orig_verts,
+        edges: orig_edges,
+        f_vals,
+        c_vals,
+    } in face_snapshots
+    {
         let k = orig_verts.len();
-        let f_vals: Vec<_> = mesh
-            .layers()
-            .into_iter()
-            .filter(|l| l.domain == Domain::Face)
-            .filter_map(|l| mesh.value(&l.name, orig_f).ok().map(|v| (l.name, v)))
-            .collect();
+        let has_corner_attrs = c_vals.iter().any(|c| !c.is_empty());
 
         if k == 4 {
             // Quad bilinear grid `(n + 1) x (n + 1)`.
@@ -191,6 +212,26 @@ pub fn subdivide_op(cx: &mut EditContext, input: SubdivideInput) -> Result<Model
             let left = chain_from(orig_edges[3], orig_verts[3]); // (0,n) -> (0,0)
 
             let mut grid: Vec<Vec<Vertex>> = vec![vec![orig_verts[0]; n + 1]; n + 1];
+            let mut corner_grid: Vec<Vec<AttrSnapshot>> = if has_corner_attrs {
+                (0..=n)
+                    .map(|i| {
+                        let u = (i as f64) / (n as f64);
+                        (0..=n)
+                            .map(|j| {
+                                let v = (j as f64) / (n as f64);
+                                blend_attr_snapshots(&[
+                                    (&c_vals[0], (1.0 - u) * (1.0 - v)),
+                                    (&c_vals[1], u * (1.0 - v)),
+                                    (&c_vals[2], u * v),
+                                    (&c_vals[3], (1.0 - u) * v),
+                                ])
+                            })
+                            .collect()
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
             for i in 0..=n {
                 grid[i][0] = bottom[i];
                 grid[i][n] = top[n - i];
@@ -242,11 +283,17 @@ pub fn subdivide_op(cx: &mut EditContext, input: SubdivideInput) -> Result<Model
                             grid[i][j + 1],
                         ])
                         .map_err(|e| mesh_err("/cuts", e))?;
-                    for (name, val) in &f_vals {
-                        let _ = mesh.set_value(name, nf, val.clone());
+                    apply_face_attrs(&mut mesh, nf, &f_vals);
+                    if has_corner_attrs {
+                        let nc: Vec<_> = mesh.face_corners(nf).collect();
+                        apply_corner_attrs(&mut mesh, nc[0], &corner_grid[i][j]);
+                        apply_corner_attrs(&mut mesh, nc[1], &corner_grid[i + 1][j]);
+                        apply_corner_attrs(&mut mesh, nc[2], &corner_grid[i + 1][j + 1]);
+                        apply_corner_attrs(&mut mesh, nc[3], &corner_grid[i][j + 1]);
                     }
                 }
             }
+            corner_grid.clear();
         } else if k == 3 {
             // Triangle barycentric grid.
             let e01 = chain_from(orig_edges[0], orig_verts[0]);
@@ -257,10 +304,15 @@ pub fn subdivide_op(cx: &mut EditContext, input: SubdivideInput) -> Result<Model
             let p2 = mesh.position(orig_verts[2]);
 
             let mut rows: Vec<Vec<Vertex>> = Vec::with_capacity(n + 1);
+            let mut corner_rows: Vec<Vec<AttrSnapshot>> = Vec::with_capacity(n + 1);
             for r in 0..=n {
                 let row_len = n + 1 - r;
                 let mut row = Vec::with_capacity(row_len);
+                let mut crow = Vec::with_capacity(if has_corner_attrs { row_len } else { 0 });
                 for (c, &e01_v) in e01.iter().enumerate().take(row_len) {
+                    let w1 = (c as f64) / (n as f64);
+                    let w2 = (r as f64) / (n as f64);
+                    let w0 = (1.0 - w1 - w2).max(0.0);
                     let v = if r == 0 {
                         e01_v
                     } else if c == 0 {
@@ -268,9 +320,6 @@ pub fn subdivide_op(cx: &mut EditContext, input: SubdivideInput) -> Result<Model
                     } else if c == row_len - 1 {
                         e12[r]
                     } else {
-                        let w1 = (c as f64) / (n as f64);
-                        let w2 = (r as f64) / (n as f64);
-                        let w0 = 1.0 - w1 - w2;
                         let pos = add3(add3(scale3(p0, w0), scale3(p1, w1)), scale3(p2, w2));
                         let nv = mesh.add_vertex(pos).map_err(|e| mesh_err("/cuts", e))?;
                         mesh.blend(
@@ -285,8 +334,18 @@ pub fn subdivide_op(cx: &mut EditContext, input: SubdivideInput) -> Result<Model
                         nv
                     };
                     row.push(v);
+                    if has_corner_attrs {
+                        crow.push(blend_attr_snapshots(&[
+                            (&c_vals[0], w0),
+                            (&c_vals[1], w1),
+                            (&c_vals[2], w2),
+                        ]));
+                    }
                 }
                 rows.push(row);
+                if has_corner_attrs {
+                    corner_rows.push(crow);
+                }
             }
 
             mesh.remove_face(orig_f).map_err(|e| mesh_err("/cuts", e))?;
@@ -296,15 +355,23 @@ pub fn subdivide_op(cx: &mut EditContext, input: SubdivideInput) -> Result<Model
                     let nf = mesh
                         .add_face(&[rows[r][c], rows[r][c + 1], rows[r + 1][c]])
                         .map_err(|e| mesh_err("/cuts", e))?;
-                    for (name, val) in &f_vals {
-                        let _ = mesh.set_value(name, nf, val.clone());
+                    apply_face_attrs(&mut mesh, nf, &f_vals);
+                    if has_corner_attrs {
+                        let nc: Vec<_> = mesh.face_corners(nf).collect();
+                        apply_corner_attrs(&mut mesh, nc[0], &corner_rows[r][c]);
+                        apply_corner_attrs(&mut mesh, nc[1], &corner_rows[r][c + 1]);
+                        apply_corner_attrs(&mut mesh, nc[2], &corner_rows[r + 1][c]);
                     }
                     if c + 1 < rows[r + 1].len() {
                         let nf2 = mesh
                             .add_face(&[rows[r][c + 1], rows[r + 1][c + 1], rows[r + 1][c]])
                             .map_err(|e| mesh_err("/cuts", e))?;
-                        for (name, val) in &f_vals {
-                            let _ = mesh.set_value(name, nf2, val.clone());
+                        apply_face_attrs(&mut mesh, nf2, &f_vals);
+                        if has_corner_attrs {
+                            let nc: Vec<_> = mesh.face_corners(nf2).collect();
+                            apply_corner_attrs(&mut mesh, nc[0], &corner_rows[r][c + 1]);
+                            apply_corner_attrs(&mut mesh, nc[1], &corner_rows[r + 1][c + 1]);
+                            apply_corner_attrs(&mut mesh, nc[2], &corner_rows[r + 1][c]);
                         }
                     }
                 }
@@ -317,10 +384,28 @@ pub fn subdivide_op(cx: &mut EditContext, input: SubdivideInput) -> Result<Model
             let w = 1.0 / (k as f64);
             let sources: Vec<(Vertex, f64)> = orig_verts.iter().map(|v| (*v, w)).collect();
             mesh.blend(cv, &sources).map_err(|e| mesh_err("/cuts", e))?;
+            let center_corner_attrs = if has_corner_attrs {
+                let c_sources: Vec<(&AttrSnapshot, f64)> = c_vals.iter().map(|s| (s, w)).collect();
+                blend_attr_snapshots(&c_sources)
+            } else {
+                Vec::new()
+            };
             let mut ring = Vec::with_capacity(k * n);
+            let mut ring_corner_attrs: Vec<AttrSnapshot> =
+                Vec::with_capacity(if has_corner_attrs { k * n } else { 0 });
             for i in 0..k {
+                let j = (i + 1) % k;
                 let chain = chain_from(orig_edges[i], orig_verts[i]);
                 ring.extend_from_slice(&chain[..n]);
+                if has_corner_attrs {
+                    for s in 0..n {
+                        let t = (s as f64) / (n as f64);
+                        ring_corner_attrs.push(blend_attr_snapshots(&[
+                            (&c_vals[i], 1.0 - t),
+                            (&c_vals[j], t),
+                        ]));
+                    }
+                }
             }
             mesh.remove_face(orig_f).map_err(|e| mesh_err("/cuts", e))?;
             let len = ring.len();
@@ -329,8 +414,12 @@ pub fn subdivide_op(cx: &mut EditContext, input: SubdivideInput) -> Result<Model
                 let nf = mesh
                     .add_face(&[ring[i], ring[j], cv])
                     .map_err(|e| mesh_err("/cuts", e))?;
-                for (name, val) in &f_vals {
-                    let _ = mesh.set_value(name, nf, val.clone());
+                apply_face_attrs(&mut mesh, nf, &f_vals);
+                if has_corner_attrs {
+                    let nc: Vec<_> = mesh.face_corners(nf).collect();
+                    apply_corner_attrs(&mut mesh, nc[0], &ring_corner_attrs[i]);
+                    apply_corner_attrs(&mut mesh, nc[1], &ring_corner_attrs[j]);
+                    apply_corner_attrs(&mut mesh, nc[2], &center_corner_attrs);
                 }
             }
         }

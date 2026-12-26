@@ -1,14 +1,15 @@
 //! `mesh.bevel`: bevel selected edges or vertices with configurable width, segments, profile,
 //! and overlap clamping.
 use super::{
-    CreatedTracker, ElementSelector, ModelingResult, centroid3, check_edge_manifold,
-    check_vertex_manifold, copy_vertex_attrs, face_normal_or_fallback, find_mesh, mesh_err,
-    miter_offset_in_plane, resolve_element_selector, save_mesh, scale3,
+    AttrSnapshot, CreatedTracker, ElementSelector, ModelingResult, apply_corner_attrs,
+    apply_face_attrs, blend_attr_snapshots, centroid3, check_edge_manifold, check_vertex_manifold,
+    copy_vertex_attrs, face_normal_or_fallback, find_mesh, mesh_err, miter_offset_in_plane,
+    resolve_element_selector, save_mesh, scale3, snapshot_corner_layers, snapshot_face_layers,
 };
 use crate::queries::vertex_fan;
 use crate::uv::math::{add3, dot3, norm3, normalize3, sub3};
 use formora_core::error::{Code, Error};
-use formora_core::mesh::topology::{Domain, Edge, Face, Mesh, Value as Attr, Vertex};
+use formora_core::mesh::topology::{Edge, Face, Mesh, Vertex};
 use formora_core::operation::{EditContext, Result, Warning};
 use formora_core::scene::SelectionDomain;
 use schemars::JsonSchema;
@@ -96,6 +97,13 @@ pub fn bevel_op(cx: &mut EditContext, input: BevelInput) -> Result<ModelingResul
             )?
         }
         SelectionDomain::Vertex => {
+            if input.segments > 1 {
+                return Err(Error::new(
+                    Code::MeshInvalidParameter,
+                    "/segments",
+                    "vertex bevel supports segments=1 only",
+                ));
+            }
             let verts: Vec<Vertex> = resolved
                 .ids
                 .iter()
@@ -248,47 +256,81 @@ fn bevel_vertices(
             }
         }
     }
+    // Snapshot corner attributes per (face, vertex) before modifying topology.
+    let mut face_corner_attrs: BTreeMap<(Face, Vertex), AttrSnapshot> = BTreeMap::new();
+    let mut vert_corner_fallback: BTreeMap<Vertex, AttrSnapshot> = BTreeMap::new();
     let mut face_rewrites = Vec::with_capacity(touched_faces.len());
     for &f in &touched_faces {
         let corners: Vec<_> = mesh.face_corners(f).collect();
         let k = corners.len();
+        let mut orig_c_attrs = Vec::with_capacity(k);
+        for &c in &corners {
+            let snap = snapshot_corner_layers(mesh, c);
+            let v = mesh.corner_vertex(c);
+            face_corner_attrs.insert((f, v), snap.clone());
+            vert_corner_fallback
+                .entry(v)
+                .or_insert_with(|| snap.clone());
+            orig_c_attrs.push(snap);
+        }
         let mut new_ring = Vec::with_capacity(k * 2);
-        let f_vals = snap_face(mesh, f);
+        let mut new_c_attrs = Vec::with_capacity(k * 2);
+        let f_vals = snapshot_face_layers(mesh, f);
         for i in 0..k {
-            let prev_c = corners[(i + k - 1) % k];
+            let prev_idx = (i + k - 1) % k;
+            let next_idx = (i + 1) % k;
+            let prev_c = corners[prev_idx];
             let cur_c = corners[i];
             let v = mesh.corner_vertex(cur_c);
             if selected.contains(&v) {
                 let e_in = mesh.corner_edge(prev_c);
                 let e_out = mesh.corner_edge(cur_c);
+                let v_prev = mesh.corner_vertex(prev_c);
+                let v_next = mesh.corner_vertex(corners[next_idx]);
+                let len_in = norm3(sub3(mesh.position(v_prev), mesh.position(v))).max(1e-12);
+                let len_out = norm3(sub3(mesh.position(v_next), mesh.position(v))).max(1e-12);
+                let t_in = (eff_w / len_in).clamp(0.0, 1.0);
+                let t_out = (eff_w / len_out).clamp(0.0, 1.0);
                 new_ring.push(edge_off[&(v, e_in)]);
+                new_c_attrs.push(blend_attr_snapshots(&[
+                    (&orig_c_attrs[i], 1.0 - t_in),
+                    (&orig_c_attrs[prev_idx], t_in),
+                ]));
                 new_ring.push(edge_off[&(v, e_out)]);
+                new_c_attrs.push(blend_attr_snapshots(&[
+                    (&orig_c_attrs[i], 1.0 - t_out),
+                    (&orig_c_attrs[next_idx], t_out),
+                ]));
             } else {
                 new_ring.push(v);
+                new_c_attrs.push(orig_c_attrs[i].clone());
             }
         }
-        face_rewrites.push((f, new_ring, f_vals));
+        face_rewrites.push((f, new_ring, f_vals, new_c_attrs));
     }
 
-    // Build cap faces around each selected vertex in reverse fan order (outward CCW).
+    // Build cap faces around each selected vertex in fan order.
     let mut cap_plans = Vec::with_capacity(selected.len());
     for &v in &selected {
         if let Some(fan) = vertex_fan(mesh, v) {
             let mut ring = Vec::with_capacity(fan.faces.len());
+            let mut c_attrs = Vec::with_capacity(fan.faces.len());
             for &f in &fan.faces {
                 let corners: Vec<_> = mesh.face_corners(f).collect();
-                let k = corners.len();
                 if let Some(pos) = corners.iter().position(|c| mesh.corner_vertex(*c) == v) {
                     let e_out = mesh.corner_edge(corners[pos]);
-                    let e_in = mesh.corner_edge(corners[(pos + k - 1) % k]);
-                    let va = edge_off[&(v, e_out)];
-                    let vb = edge_off[&(v, e_in)];
-                    let _ = vb;
-                    ring.push(va);
+                    ring.push(edge_off[&(v, e_out)]);
+                    c_attrs.push(
+                        face_corner_attrs
+                            .get(&(f, v))
+                            .cloned()
+                            .or_else(|| vert_corner_fallback.get(&v).cloned())
+                            .unwrap_or_default(),
+                    );
                 }
             }
             if ring.len() >= 3 {
-                cap_plans.push((ring, fan.faces[0]));
+                cap_plans.push((ring, snapshot_face_layers(mesh, fan.faces[0]), c_attrs));
             }
         }
     }
@@ -299,20 +341,23 @@ fn bevel_vertices(
             old_edges.insert(e);
         }
     }
-    for (f, _, _) in &face_rewrites {
+    for (f, _, _, _) in &face_rewrites {
         mesh.remove_face(*f).map_err(|e| mesh_err("/select", e))?;
     }
-    for (_, ring, f_vals) in face_rewrites {
+    for (_, ring, f_vals, new_c_attrs) in face_rewrites {
         let nf = mesh.add_face(&ring).map_err(|e| mesh_err("/select", e))?;
-        for (name, val) in &f_vals {
-            let _ = mesh.set_value(name, nf, val.clone());
+        apply_face_attrs(mesh, nf, &f_vals);
+        let nc: Vec<_> = mesh.face_corners(nf).collect();
+        for (c, attrs) in nc.into_iter().zip(new_c_attrs.iter()) {
+            apply_corner_attrs(mesh, c, attrs);
         }
     }
-    for (ring, src_f) in cap_plans {
-        let f_vals = snap_face(mesh, src_f);
+    for (ring, f_vals, c_attrs) in cap_plans {
         let nf = mesh.add_face(&ring).map_err(|e| mesh_err("/select", e))?;
-        for (name, val) in &f_vals {
-            let _ = mesh.set_value(name, nf, val.clone());
+        apply_face_attrs(mesh, nf, &f_vals);
+        let nc: Vec<_> = mesh.face_corners(nf).collect();
+        for (c, attrs) in nc.into_iter().zip(c_attrs.iter()) {
+            apply_corner_attrs(mesh, c, attrs);
         }
     }
     prune_orphaned_elements(mesh, &old_edges, &selected);
@@ -337,16 +382,8 @@ fn prune_orphaned_elements(
     }
 }
 
-fn snap_face(mesh: &Mesh, f: Face) -> Vec<(String, Attr)> {
-    let mut out = Vec::new();
-    for layer in mesh.layers() {
-        if layer.domain == Domain::Face {
-            if let Ok(v) = mesh.value(&layer.name, f) {
-                out.push((layer.name, v));
-            }
-        }
-    }
-    out
+fn snap_face(mesh: &Mesh, f: Face) -> AttrSnapshot {
+    snapshot_face_layers(mesh, f)
 }
 
 /// Computes unit-width corner offset vector in face plane for corner `i` of `face`.
@@ -518,23 +555,27 @@ fn bevel_edges(
         }
     }
 
-    // Collect original face data (rewritten ring + snapshot of face attribute layers) before removal.
+    // Collect original face data (rewritten ring + face & corner attribute snapshots) before removal.
+    let mut face_corner_attrs: BTreeMap<(Face, Vertex), AttrSnapshot> = BTreeMap::new();
     let mut face_plans = Vec::with_capacity(touched_faces.len());
     for &f in &touched_faces {
         let corners: Vec<_> = mesh.face_corners(f).collect();
         let f_vals = snap_face(mesh, f);
         let mut new_ring = Vec::with_capacity(corners.len() + 2);
+        let mut new_c_attrs: Vec<AttrSnapshot> = Vec::with_capacity(corners.len() + 2);
         for c in &corners {
             let v = mesh.corner_vertex(*c);
+            let c_snap = snapshot_corner_layers(mesh, *c);
+            face_corner_attrs.insert((f, v), c_snap.clone());
             if let Some(&nv) = face_vert.get(&(f, v)) {
                 new_ring.push(nv);
+                new_c_attrs.push(c_snap);
             } else if touched_verts.contains(&v) {
                 // Non-beveled face touching a beveled vertex: replace `v` with the ordered
                 // sequence of beveled offset vertices across its corner fan span at `v`.
                 let fan = vertex_fan(mesh, v).expect("validated manifold");
                 let k = fan.faces.len();
                 let pos = fan.faces.iter().position(|ff| *ff == f).expect("in fan");
-                // Walk forward from `f` until hitting a face with a beveled edge, and backward similarly.
                 let mut prev_nv = None;
                 for step in 1..k {
                     let ff = fan.faces[(pos + k - step) % k];
@@ -554,39 +595,41 @@ fn bevel_edges(
                 match (next_nv, prev_nv) {
                     (Some(a), Some(b)) if a != b => {
                         new_ring.push(a);
+                        new_c_attrs.push(c_snap.clone());
                         new_ring.push(b);
+                        new_c_attrs.push(c_snap);
                     }
                     (Some(a), _) | (_, Some(a)) => {
                         new_ring.push(a);
+                        new_c_attrs.push(c_snap);
                     }
                     _ => {
                         new_ring.push(v);
+                        new_c_attrs.push(c_snap);
                     }
                 }
             } else {
                 new_ring.push(v);
+                new_c_attrs.push(c_snap);
             }
         }
-        // Deduplicate consecutive identical vertices that can arise when two adjacent faces merge corners.
+        // Deduplicate consecutive identical vertices while keeping parallel corner attrs aligned.
         let mut clean = Vec::with_capacity(new_ring.len());
-        for v in new_ring {
+        let mut clean_attrs = Vec::with_capacity(new_ring.len());
+        for (v, attrs) in new_ring.into_iter().zip(new_c_attrs.into_iter()) {
             if clean.last() != Some(&v) {
                 clean.push(v);
+                clean_attrs.push(attrs);
             }
         }
         if clean.len() > 1 && clean.first() == clean.last() {
             clean.pop();
+            clean_attrs.pop();
         }
-        face_plans.push((f, clean, f_vals));
+        face_plans.push((f, clean, f_vals, clean_attrs));
     }
 
     // Prepare bevel edge strips: for each beveled edge `e`, find its two directed half-edges.
-    // Half-edge `c0` in face `f0` goes `v0 -> v1` (`f0` is on the left of `v0 -> v1`),
-    // half-edge `c1` in face `f1` goes `v1 -> v0`.
-    // The strip between `f0` and `f1` connects:
-    //   end v0: f0_v0 -> f1_v0
-    //   end v1: f0_v1 -> f1_v1
-    // With outward CCW winding: `[f0_v1, f0_v0, f1_v0, f1_v1]`.
     struct EdgeStrip {
         v0: Vertex,
         v1: Vertex,
@@ -594,15 +637,16 @@ fn bevel_edges(
         b0: Vertex, // (f1, v0)
         a1: Vertex, // (f0, v1)
         b1: Vertex, // (f1, v1)
-        src_vals: Vec<(String, Attr)>,
+        src_vals: AttrSnapshot,
         arc0: Vec<Vertex>, // len = segments + 1, from a0 to b0
         arc1: Vec<Vertex>, // len = segments + 1, from a1 to b1
+        arc0_attrs: Vec<AttrSnapshot>,
+        arc1_attrs: Vec<AttrSnapshot>,
     }
 
     let mut strips: Vec<EdgeStrip> = Vec::with_capacity(beveled.len());
-    let mut edge_end_arc: BTreeMap<(Edge, Vertex), Vec<Vertex>> = BTreeMap::new();
-    // Map `(vertex, ordered_pair_of_faces_across_edge)` -> arc vertices for corner patch building.
     let mut vert_arc_by_edge: BTreeMap<(Vertex, Edge), Vec<Vertex>> = BTreeMap::new();
+    let mut vert_arc_attrs: BTreeMap<(Vertex, Edge), Vec<AttrSnapshot>> = BTreeMap::new();
 
     for &e in &beveled {
         let corners = mesh.edge_corners(e);
@@ -617,32 +661,46 @@ fn bevel_edges(
         let a1 = face_vert[&(f0, v1)];
         let b1 = face_vert[&(f1, v1)];
 
-        let build_arc =
-            |m: &mut Mesh, end_v: Vertex, va: Vertex, vb: Vertex| -> Result<Vec<Vertex>> {
-                let mut arc = Vec::with_capacity(segments + 1);
-                arc.push(va);
-                if segments > 1 {
-                    let pa = m.position(va);
-                    let pb = m.position(vb);
-                    let po = m.position(end_v);
-                    for s in 1..segments {
-                        let t = (s as f64) / (segments as f64);
-                        let pos = eval_profile_point(pa, po, pb, t, profile);
-                        let nv = m.add_vertex(pos).map_err(|err| mesh_err("/select", err))?;
-                        copy_vertex_attrs(m, nv, end_v).map_err(|err| mesh_err("/select", err))?;
-                        arc.push(nv);
-                    }
-                }
-                arc.push(vb);
-                Ok(arc)
-            };
+        let c0_f0 = face_corner_attrs[&(f0, v0)].clone();
+        let c0_f1 = face_corner_attrs[&(f1, v0)].clone();
+        let c1_f0 = face_corner_attrs[&(f0, v1)].clone();
+        let c1_f1 = face_corner_attrs[&(f1, v1)].clone();
 
-        let arc0 = build_arc(mesh, v0, a0, b0)?;
-        let arc1 = build_arc(mesh, v1, a1, b1)?;
-        edge_end_arc.insert((e, v0), arc0.clone());
-        edge_end_arc.insert((e, v1), arc1.clone());
+        let build_arc = |m: &mut Mesh,
+                         end_v: Vertex,
+                         va: Vertex,
+                         vb: Vertex,
+                         attr_a: &AttrSnapshot,
+                         attr_b: &AttrSnapshot|
+         -> Result<(Vec<Vertex>, Vec<AttrSnapshot>)> {
+            let mut arc = Vec::with_capacity(segments + 1);
+            let mut attrs = Vec::with_capacity(segments + 1);
+            arc.push(va);
+            attrs.push(attr_a.clone());
+            if segments > 1 {
+                let pa = m.position(va);
+                let pb = m.position(vb);
+                let po = m.position(end_v);
+                for s in 1..segments {
+                    let t = (s as f64) / (segments as f64);
+                    let pos = eval_profile_point(pa, po, pb, t, profile);
+                    let nv = m.add_vertex(pos).map_err(|err| mesh_err("/select", err))?;
+                    copy_vertex_attrs(m, nv, end_v).map_err(|err| mesh_err("/select", err))?;
+                    arc.push(nv);
+                    attrs.push(blend_attr_snapshots(&[(attr_a, 1.0 - t), (attr_b, t)]));
+                }
+            }
+            arc.push(vb);
+            attrs.push(attr_b.clone());
+            Ok((arc, attrs))
+        };
+
+        let (arc0, arc0_attrs) = build_arc(mesh, v0, a0, b0, &c0_f0, &c0_f1)?;
+        let (arc1, arc1_attrs) = build_arc(mesh, v1, a1, b1, &c1_f0, &c1_f1)?;
         vert_arc_by_edge.insert((v0, e), arc0.clone());
         vert_arc_by_edge.insert((v1, e), arc1.clone());
+        vert_arc_attrs.insert((v0, e), arc0_attrs.clone());
+        vert_arc_attrs.insert((v1, e), arc1_attrs.clone());
 
         strips.push(EdgeStrip {
             v0,
@@ -654,16 +712,17 @@ fn bevel_edges(
             src_vals: snap_face(mesh, f0),
             arc0,
             arc1,
+            arc0_attrs,
+            arc1_attrs,
         });
     }
-    let _ = edge_end_arc;
 
     // Collect corner patches for vertices with >= 3 beveled incident edges.
     struct CornerPatch {
-        /// Ordered outward-CCW boundary loop of arcs (each arc ordered along the loop).
         arcs: Vec<Vec<Vertex>>,
+        arc_attrs: Vec<Vec<AttrSnapshot>>,
         orig_v: Vertex,
-        src_vals: Vec<(String, Attr)>,
+        src_vals: AttrSnapshot,
     }
     let mut corner_patches: Vec<CornerPatch> = Vec::new();
     for &v in &touched_verts {
@@ -676,14 +735,12 @@ fn bevel_edges(
         if inc_beveled.len() < 3 {
             continue;
         }
-        // Order the beveled edges around `v` according to the CCW face fan.
-        // Between `fan.faces[i]` and `fan.faces[(i+1)%m]` is the edge leaving `v` in `fan.faces[(i+1)%m]`.
         let mut arcs = Vec::with_capacity(inc_beveled.len());
+        let mut arc_attrs = Vec::with_capacity(inc_beveled.len());
         let m = fan.faces.len();
         for i in 0..m {
             let f_prev = fan.faces[i];
             let f_next = fan.faces[(i + 1) % m];
-            // Shared edge between f_prev and f_next at v.
             let c_next = mesh
                 .face_corners(f_next)
                 .find(|c| mesh.corner_vertex(*c) == v)
@@ -693,31 +750,39 @@ fn bevel_edges(
                 continue;
             }
             let raw_arc = &vert_arc_by_edge[&(v, e)];
+            let raw_attrs = &vert_arc_attrs[&(v, e)];
             let target_start = face_vert[&(f_prev, v)];
-            let ordered_arc = if raw_arc[0] == target_start {
-                raw_arc.clone()
+            let (ordered_arc, ordered_attrs) = if raw_arc[0] == target_start {
+                (raw_arc.clone(), raw_attrs.clone())
             } else {
                 let mut rev = raw_arc.clone();
                 rev.reverse();
-                rev
+                let mut rev_a = raw_attrs.clone();
+                rev_a.reverse();
+                (rev, rev_a)
             };
             arcs.push(ordered_arc);
+            arc_attrs.push(ordered_attrs);
             let _ = f_next;
         }
         if arcs.len() >= 3 {
-            // Check winding against vector from center to original vertex `v`.
             let boundary_starts: Vec<[f64; 3]> = arcs.iter().map(|a| mesh.position(a[0])).collect();
             let c_pt = centroid3(&boundary_starts);
             let out_dir = sub3(mesh.position(v), c_pt);
             let raw_n = super::polygon_newell_raw(&boundary_starts);
             if dot3(raw_n, out_dir) < 0.0 {
                 arcs.reverse();
+                arc_attrs.reverse();
                 for arc in &mut arcs {
                     arc.reverse();
+                }
+                for aa in &mut arc_attrs {
+                    aa.reverse();
                 }
             }
             corner_patches.push(CornerPatch {
                 arcs,
+                arc_attrs,
                 orig_v: v,
                 src_vals: snap_face(mesh, fan.faces[0]),
             });
@@ -733,21 +798,23 @@ fn bevel_edges(
     }
 
     // Remove rewritten original faces.
-    for (f, _, _) in &face_plans {
+    for (f, _, _, _) in &face_plans {
         mesh.remove_face(*f).map_err(|e| mesh_err("/select", e))?;
     }
 
-    // Re-add shrunk/modified original faces.
-    for (_, ring, f_vals) in face_plans {
+    // Re-add shrunk/modified original faces with preserved corner attributes.
+    for (_, ring, f_vals, c_attrs) in face_plans {
         if ring.len() >= 3 {
             let nf = mesh.add_face(&ring).map_err(|e| mesh_err("/select", e))?;
-            for (name, val) in &f_vals {
-                let _ = mesh.set_value(name, nf, val.clone());
+            apply_face_attrs(mesh, nf, &f_vals);
+            let nc: Vec<_> = mesh.face_corners(nf).collect();
+            for (c, attrs) in nc.into_iter().zip(c_attrs.iter()) {
+                apply_corner_attrs(mesh, c, attrs);
             }
         }
     }
 
-    // Add bevel edge strips.
+    // Add bevel edge strips with interpolated corner attributes.
     for strip in strips {
         let _ = (strip.v0, strip.v1, strip.a0, strip.b0, strip.a1, strip.b1);
         for s in 0..segments {
@@ -758,26 +825,34 @@ fn bevel_edges(
                 strip.arc1[s + 1],
             ];
             let nf = mesh.add_face(&q).map_err(|e| mesh_err("/select", e))?;
-            for (name, val) in &strip.src_vals {
-                let _ = mesh.set_value(name, nf, val.clone());
-            }
+            apply_face_attrs(mesh, nf, &strip.src_vals);
+            let nc: Vec<_> = mesh.face_corners(nf).collect();
+            apply_corner_attrs(mesh, nc[0], &strip.arc1_attrs[s]);
+            apply_corner_attrs(mesh, nc[1], &strip.arc0_attrs[s]);
+            apply_corner_attrs(mesh, nc[2], &strip.arc0_attrs[s + 1]);
+            apply_corner_attrs(mesh, nc[3], &strip.arc1_attrs[s + 1]);
         }
     }
 
-    // Add corner patches.
+    // Add corner patches with preserved/blended corner attributes.
     for patch in corner_patches {
         if segments == 1 {
             let ring: Vec<Vertex> = patch.arcs.iter().map(|a| a[0]).collect();
+            let c_attrs: Vec<&AttrSnapshot> = patch.arc_attrs.iter().map(|a| &a[0]).collect();
             let nf = mesh.add_face(&ring).map_err(|e| mesh_err("/select", e))?;
-            for (name, val) in &patch.src_vals {
-                let _ = mesh.set_value(name, nf, val.clone());
+            apply_face_attrs(mesh, nf, &patch.src_vals);
+            let nc: Vec<_> = mesh.face_corners(nf).collect();
+            for (c, attrs) in nc.into_iter().zip(c_attrs.into_iter()) {
+                apply_corner_attrs(mesh, c, attrs);
             }
         } else {
-            // Collect full ordered boundary ring of vertices from consecutive arcs.
             let mut ring = Vec::with_capacity(patch.arcs.len() * segments);
-            for arc in &patch.arcs {
-                for &v in &arc[..segments] {
-                    ring.push(v);
+            let mut ring_attrs: Vec<&AttrSnapshot> =
+                Vec::with_capacity(patch.arcs.len() * segments);
+            for (arc, aa) in patch.arcs.iter().zip(patch.arc_attrs.iter()) {
+                for s in 0..segments {
+                    ring.push(arc[s]);
+                    ring_attrs.push(&aa[s]);
                 }
             }
             let pts: Vec<[f64; 3]> = ring.iter().map(|v| mesh.position(*v)).collect();
@@ -798,15 +873,21 @@ fn bevel_edges(
                 .add_vertex(center_pos)
                 .map_err(|e| mesh_err("/select", e))?;
             copy_vertex_attrs(mesh, cv, patch.orig_v).map_err(|e| mesh_err("/select", e))?;
+            let center_w = 1.0 / (ring_attrs.len() as f64);
+            let c_sources: Vec<(&AttrSnapshot, f64)> =
+                ring_attrs.iter().map(|a| (*a, center_w)).collect();
+            let center_attrs = blend_attr_snapshots(&c_sources);
             let m = ring.len();
             for i in 0..m {
                 let j = (i + 1) % m;
                 let nf = mesh
                     .add_face(&[ring[i], ring[j], cv])
                     .map_err(|e| mesh_err("/select", e))?;
-                for (name, val) in &patch.src_vals {
-                    let _ = mesh.set_value(name, nf, val.clone());
-                }
+                apply_face_attrs(mesh, nf, &patch.src_vals);
+                let nc: Vec<_> = mesh.face_corners(nf).collect();
+                apply_corner_attrs(mesh, nc[0], ring_attrs[i]);
+                apply_corner_attrs(mesh, nc[1], ring_attrs[j]);
+                apply_corner_attrs(mesh, nc[2], &center_attrs);
             }
         }
     }
