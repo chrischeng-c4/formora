@@ -30,6 +30,10 @@ pub struct UvIsland {
     pub bounds: [f64; 4], // [min_u, min_v, max_u, max_v]
 }
 
+fn uv_err(code: Code, path: &str, message: String, hint: &str) -> Error {
+    Error::new(code, path, message).hint(hint)
+}
+
 /// Checks whether an edge is manifold for UV operations (at most 2 face sides with opposite winding).
 fn check_manifold_and_seams(mesh: &Mesh) -> Result<Vec<bool>> {
     let has_seam = mesh
@@ -40,27 +44,29 @@ fn check_manifold_and_seams(mesh: &Mesh) -> Result<Vec<bool>> {
     for edge in mesh.edges() {
         let corners = mesh.edge_corners(edge);
         if corners.len() > 2 {
-            return Err(Error::new(
+            let msg = format!(
+                "edge {} has {} incident face sides (expected at most 2)",
+                mesh.id(edge),
+                corners.len()
+            );
+            return Err(uv_err(
                 Code::UvNonManifold,
                 "/mesh",
-                format!(
-                    "edge {} has {} incident face sides (expected at most 2)",
-                    mesh.id(edge),
-                    corners.len()
-                ),
-            )
-            .hint("repair non-manifold edges before unwrapping"));
+                msg,
+                "repair non-manifold edges before unwrapping",
+            ));
         }
         if corners.len() == 2 && mesh.corner_vertex(corners[0]) == mesh.corner_vertex(corners[1]) {
-            return Err(Error::new(
+            let msg = format!(
+                "edge {} has inconsistent face winding between adjacent faces",
+                mesh.id(edge)
+            );
+            return Err(uv_err(
                 Code::UvNonManifold,
                 "/mesh",
-                format!(
-                    "edge {} has inconsistent face winding between adjacent faces",
-                    mesh.id(edge)
-                ),
-            )
-            .hint("make adjacent face winding consistent before unwrapping"));
+                msg,
+                "make adjacent face winding consistent before unwrapping",
+            ));
         }
         if has_seam {
             is_seam[edge.index()] = matches!(mesh.value("seam", edge), Ok(Attr::Bool(true)));
@@ -153,15 +159,16 @@ pub fn build_seam_islands(mesh: &Mesh) -> Result<Vec<SeamIsland>> {
         }
 
         if boundary_edge_count == 0 {
-            return Err(Error::new(
+            let msg = format!(
+                "closed surface component starting at face {} has no seam or boundary",
+                mesh.id(island_faces[0])
+            );
+            return Err(uv_err(
                 Code::UvNeedsSeam,
                 "/mesh",
-                format!(
-                    "closed surface component starting at face {} has no seam or boundary",
-                    mesh.id(island_faces[0])
-                ),
-            )
-            .hint("mark seam edges with uv.mark_seam before running uv.unwrap"));
+                msg,
+                "mark seam edges with uv.mark_seam before running uv.unwrap",
+            ));
         }
 
         let mut triangles = Vec::new();
@@ -195,22 +202,24 @@ pub fn build_seam_islands(mesh: &Mesh) -> Result<Vec<SeamIsland>> {
 pub fn read_uv_layer(mesh: &Mesh, layer: &str, path: &str) -> Result<Vec<[f64; 2]>> {
     let found = mesh.layers().into_iter().find(|l| l.name == layer);
     let Some(info) = found else {
-        return Err(Error::new(
+        let msg = format!("mesh has no UV layer {:?}", layer);
+        return Err(uv_err(
             Code::UvLayerNotFound,
             path,
-            format!("mesh has no UV layer {:?}", layer),
-        )
-        .hint("run uv.unwrap or uv.project to create the UV layer first"));
+            msg,
+            "run uv.unwrap or uv.project to create the UV layer first",
+        ));
     };
     if info.domain != Domain::Corner
         || info.kind != formora_core::mesh::topology::AttributeType::Vec2
     {
-        return Err(Error::new(
+        let msg = format!("layer {:?} is not a corner vec2 UV layer", layer);
+        return Err(uv_err(
             Code::UvLayerNotFound,
             path,
-            format!("layer {:?} is not a corner vec2 UV layer", layer),
-        )
-        .hint("choose a corner vec2 attribute name such as \"uv\""));
+            msg,
+            "choose a corner vec2 attribute name such as \"uv\"",
+        ));
     }
     let mut uvs = vec![[0.0; 2]; mesh.places(Domain::Corner)];
     for face in mesh.faces() {
