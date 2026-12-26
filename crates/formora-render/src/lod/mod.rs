@@ -299,9 +299,12 @@ pub fn build_render_scene(
             });
             triangles.push(RenderTriangle {
                 positions: pts,
+                prev_positions: pts,
                 normals,
                 colors: [base_color; 3],
                 object_rgb: [200, 200, 200],
+                lightmap_uvs: None,
+                lightmap_index: None,
             });
         }
     }
@@ -311,6 +314,12 @@ pub fn build_render_scene(
     RenderScene {
         triangles,
         lights: Vec::new(),
+        physical_lights: Vec::new(),
+        environment: None,
+        environment_image: None,
+        triangle_surfaces: Vec::new(),
+        render_settings: None,
+        lightmaps: Vec::new(),
         bounds,
         object_ids: BTreeMap::new(),
     }

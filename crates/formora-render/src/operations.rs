@@ -956,6 +956,14 @@ fn render_image_buffer(
                     (buf, st, "cpu", None)
                 }
             }
+            RenderEngine::Path => {
+                return Err(Error::new(
+                    Code::RenderInvalidSetting,
+                    "/cluster_lod",
+                    "cluster_lod is not supported with engine=\"path\"",
+                )
+                .hint("use --engine auto, cpu, or gpu when --cluster-lod is enabled"));
+            }
         };
         return Ok((
             buffer,
@@ -1000,6 +1008,8 @@ fn render_image_buffer(
                 near: None,
                 far: None,
                 object_ids: None,
+                cluster_stats: None,
+                warnings: Vec::new(),
             },
         ));
     }
@@ -1526,6 +1536,9 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
             seed: Some(settings.seed),
             denoised: Some(input.denoise),
             discarded_samples: Some(out.discarded_samples),
+            clusters_total: None,
+            clusters_drawn: None,
+            triangles_drawn: None,
         });
     }
 
@@ -1606,6 +1619,9 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
             seed: None,
             denoised: None,
             discarded_samples: None,
+            clusters_total: None,
+            clusters_drawn: None,
+            triangles_drawn: None,
         });
     }
 
@@ -2114,7 +2130,7 @@ fn render_settings(cx: &mut EditContext, input: RenderSettingsInput) -> Result<R
             enabled: patch.enabled.unwrap_or(true),
         });
     }
-    scene.render_settings = Some(settings.clone());
+    cx.scene_mut().render_settings = Some(settings.clone());
     Ok(settings)
 }
 

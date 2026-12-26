@@ -1048,6 +1048,7 @@ pub fn rasterize_hdr_cpu(
                 world_normal: tri.normals[i],
                 color: tri.colors[i],
                 z_cam: -view_pos.z,
+                lm_uv: tri.lightmap_uvs.map(|uvs| uvs[i]).unwrap_or([0.0, 0.0]),
             }
         });
 

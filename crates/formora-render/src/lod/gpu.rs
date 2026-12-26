@@ -456,9 +456,12 @@ fn append_instance_triangles(
             });
             out.push(RenderTriangle {
                 positions: pts,
+                prev_positions: pts,
                 normals,
                 colors: [inst.color; 3],
                 object_rgb: inst.object_rgb,
+                lightmap_uvs: None,
+                lightmap_index: None,
             });
         }
     }
@@ -581,9 +584,12 @@ pub fn prepare_cluster_lod_scene(
                     }
                     static_triangles.push(RenderTriangle {
                         positions: pts,
+                        prev_positions: pts,
                         normals,
                         colors,
                         object_rgb: rgb,
+                        lightmap_uvs: None,
+                        lightmap_index: None,
                     });
                     added_any = true;
                 }
@@ -621,9 +627,12 @@ pub fn prepare_cluster_lod_scene(
             }
             static_triangles.push(RenderTriangle {
                 positions: pts,
+                prev_positions: pts,
                 normals: [flat; 3],
                 colors: [[1.0, 0.05, 0.05, 1.0]; 3],
                 object_rgb: [0, 0, 0],
+                lightmap_uvs: None,
+                lightmap_index: None,
             });
         }
     }
@@ -641,6 +650,12 @@ pub fn prepare_cluster_lod_scene(
     let static_scene = RenderScene {
         triangles: static_triangles,
         lights,
+        physical_lights: Vec::new(),
+        environment: None,
+        environment_image: None,
+        triangle_surfaces: Vec::new(),
+        render_settings: None,
+        lightmaps: Vec::new(),
         bounds,
         object_ids: object_ids.clone(),
     };
@@ -783,6 +798,12 @@ pub fn assemble_selected_scene(scene: &ClusterLodScene, selected: &[Vec<u32>]) -
     RenderScene {
         triangles,
         lights: scene.static_scene.lights.clone(),
+        physical_lights: Vec::new(),
+        environment: None,
+        environment_image: None,
+        triangle_surfaces: Vec::new(),
+        render_settings: None,
+        lightmaps: Vec::new(),
         bounds: scene.bounds,
         object_ids: scene.object_ids.clone(),
     }
@@ -1477,6 +1498,11 @@ impl GpuClusterPipeline {
             RenderPass::Normal => (3.0, true, false),
             RenderPass::ObjectId => (4.0, false, false),
             RenderPass::Wireframe => (5.0, true, false),
+            RenderPass::Albedo
+            | RenderPass::Position
+            | RenderPass::Direct
+            | RenderPass::Indirect
+            | RenderPass::Emission => (1.0, true, true),
         };
         let out_tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Cluster output"),
@@ -1584,6 +1610,11 @@ impl GpuClusterPipeline {
                 a: 1.0,
             },
             RenderPass::Normal | RenderPass::ObjectId => wgpu::Color::BLACK,
+            RenderPass::Albedo
+            | RenderPass::Position
+            | RenderPass::Direct
+            | RenderPass::Indirect
+            | RenderPass::Emission => wgpu::Color::BLACK,
         };
 
         let mut encoder = self
