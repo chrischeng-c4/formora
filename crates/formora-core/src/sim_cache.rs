@@ -238,6 +238,46 @@ pub fn physics_input_hash(
     });
     if !scene.particle_systems.is_empty() {
         canonical["particle_systems"] = json!(scene.particle_systems);
+        let mut mesh_refs = BTreeMap::new();
+        for (sys_id, sys) in &scene.particle_systems {
+            let mut emitter_refs = BTreeMap::new();
+            for (ei, em) in sys.emitters.iter().enumerate() {
+                if let crate::particles::EmitterShape::MeshSurface { entity, mesh } = &em.shape {
+                    let ent_matrix = entity.as_deref().and_then(|eid| {
+                        worlds
+                            .as_ref()
+                            .and_then(|m| m.get(eid))
+                            .map(|mat| mat.transpose().to_cols_array_2d())
+                    });
+                    let ent_asset = entity.as_deref().and_then(|eid| {
+                        scene.entities.get(eid).and_then(|ent| match &ent.content {
+                            EntityKind::Mesh {
+                                geometry: Geometry::Asset { id: mid },
+                                ..
+                            } => scene.mesh_assets.get(mid).map(|h| h.id().to_string()),
+                            _ => None,
+                        })
+                    });
+                    let mesh_asset = mesh
+                        .as_deref()
+                        .and_then(|mid| scene.mesh_assets.get(mid).map(|h| h.id().to_string()));
+                    emitter_refs.insert(
+                        ei.to_string(),
+                        json!({
+                            "entity_world_matrix": ent_matrix,
+                            "entity_mesh_asset": ent_asset,
+                            "mesh_asset": mesh_asset,
+                        }),
+                    );
+                }
+            }
+            if !emitter_refs.is_empty() {
+                mesh_refs.insert(sys_id.clone(), emitter_refs);
+            }
+        }
+        if !mesh_refs.is_empty() {
+            canonical["particle_mesh_refs"] = json!(mesh_refs);
+        }
     }
     let bytes = serde_json::to_vec(&canonical).map_err(|e| {
         Error::new(

@@ -580,6 +580,16 @@ pub fn validate_graph_value(value: &Value) -> ParticleValidationReport {
         };
     };
 
+    for key in obj.keys() {
+        if !matches!(key.as_str(), "emitters" | "max_particles" | "render") {
+            issues.push(ParticleValidationIssue {
+                code: Code::InputUnknownField.as_str().into(),
+                path: format!("/{key}"),
+                message: format!("unknown particle system field \"{key}\""),
+            });
+        }
+    }
+
     let configured_max = obj.get("max_particles").and_then(Value::as_u64);
     let effective_cap = configured_max.unwrap_or(MAX_PARTICLES).min(MAX_PARTICLES);
     if let Some(m) = configured_max {
@@ -658,13 +668,24 @@ pub fn validate_graph_value(value: &Value) -> ParticleValidationReport {
         valid_emitters.push(emitter);
     }
 
+    let render = match obj.get("render") {
+        None | Some(Value::Null) => ParticleRenderSettings::default(),
+        Some(v) => match serde_json::from_value::<ParticleRenderSettings>(v.clone()) {
+            Ok(r) => r,
+            Err(err) => {
+                issues.push(ParticleValidationIssue {
+                    code: Code::InputInvalid.as_str().into(),
+                    path: "/render".into(),
+                    message: format!("invalid render settings: {err}"),
+                });
+                ParticleRenderSettings::default()
+            }
+        },
+    };
     let system = ParticleSystem {
         emitters: valid_emitters,
         max_particles: configured_max,
-        render: obj
-            .get("render")
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
-            .unwrap_or_default(),
+        render,
     };
     let mut sub = validate_system(&system, None);
     issues.append(&mut sub.issues);
@@ -1087,7 +1108,7 @@ pub fn validate_system(system: &ParticleSystem, scene: Option<&Scene>) -> Partic
     let mut self_cycle = false;
 
     for (target_idx, em) in system.emitters.iter().enumerate() {
-        for ev in &em.events {
+        for (evi, ev) in em.events.iter().enumerate() {
             let source = match ev {
                 EventSource::Collision { source_emitter, .. }
                 | EventSource::Death { source_emitter, .. } => Some(source_emitter.as_str()),
@@ -1101,6 +1122,14 @@ pub fn validate_system(system: &ParticleSystem, scene: Option<&Scene>) -> Partic
                     if adj[src_idx].insert(target_idx) {
                         indegree[target_idx] += 1;
                     }
+                } else {
+                    issues.push(ParticleValidationIssue {
+                        code: Code::InputInvalid.as_str().into(),
+                        path: format!("/emitters/{target_idx}/events/{evi}/source_emitter"),
+                        message: format!(
+                            "event source_emitter \"{src_name}\" does not exist in system"
+                        ),
+                    });
                 }
             }
         }
@@ -1255,8 +1284,27 @@ pub fn gpu_unsupported_reason(system: &ParticleSystem) -> Option<(String, String
                 ),
             ));
         }
+        if em.spawn.burst > 0 && em.spawn.rate > 0.0 {
+            return Some((
+                format!("/emitters/{ei}/spawn"),
+                format!(
+                    "emitter \"{}\" combines burst and rate emission, which is CPU-only",
+                    em.effective_id(ei)
+                ),
+            ));
+        }
+        let mut collision_count = 0usize;
         for (mi, module) in em.modules.iter().enumerate() {
             match module {
+                ParticleModule::InitialVelocity {
+                    speed_range: Some(_),
+                    ..
+                } => {
+                    return Some((
+                        format!("/emitters/{ei}/modules/{mi}/speed_range"),
+                        "initial_velocity speed_range is not supported on the GPU backend".into(),
+                    ));
+                }
                 ParticleModule::Noise { .. } => {
                     return Some((
                         format!("/emitters/{ei}/modules/{mi}"),
@@ -1283,6 +1331,15 @@ pub fn gpu_unsupported_reason(system: &ParticleSystem) -> Option<(String, String
                         format!("/emitters/{ei}/modules/{mi}/use_scene_colliders"),
                         "scene collider collisions are not supported on the GPU backend".into(),
                     ));
+                }
+                ParticleModule::Collision { .. } => {
+                    collision_count += 1;
+                    if collision_count > 1 {
+                        return Some((
+                            format!("/emitters/{ei}/modules/{mi}"),
+                            "multiple collision modules on one emitter are not supported on the GPU backend".into(),
+                        ));
+                    }
                 }
                 _ => {}
             }

@@ -165,6 +165,13 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
     // Partition requested `ids` (if any) into particle systems vs rigid bodies.
     let selected_particles: BTreeMap<String, formora_core::particles::ParticleSystem> =
         if let Some(ids) = &input.ids {
+            if ids.is_empty() {
+                return Err(Error::new(
+                    Code::InputInvalid,
+                    "/ids",
+                    "ids array must not be empty",
+                ));
+            }
             let mut map = BTreeMap::new();
             for (idx, id) in ids.iter().enumerate() {
                 if let Some(sys) = cx.scene().particle_systems.get(id) {
@@ -179,7 +186,7 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
             }
             map
         } else {
-            BTreeMap::new()
+            cx.scene().particle_systems.clone()
         };
 
     let bake_particles_only =
@@ -286,6 +293,11 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
 
     let first_step_frame = resumed_from.map_or(1, |f| f + 1);
     let mut frames_baked: u32 = 0;
+    let evaluated_for_particles = if selected_particles.is_empty() {
+        None
+    } else {
+        Some(cx.registry().evaluate(cx.scene())?)
+    };
 
     // Keep track of unique frame asset byte sizes for accurate budget accounting.
     let mut asset_sizes: BTreeMap<String, u64> = BTreeMap::new();
@@ -329,7 +341,6 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         let pts_bytes = if selected_particles.is_empty() {
             None
         } else {
-            let evaluated = cx.registry().evaluate(cx.scene())?;
             let clouds = evaluate_particle_clouds(
                 cx,
                 &selected_particles,
@@ -338,7 +349,7 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                 input.seed,
                 input.backend,
                 input.threads,
-                Some(&evaluated),
+                evaluated_for_particles.as_ref(),
             )?;
             Some(encode_channel(&ChannelData::Points(clouds))?)
         };
@@ -537,9 +548,38 @@ fn bake_particles_only_cache(
     input_hash: String,
 ) -> Result<SimBakeOutput> {
     let evaluated = cx.registry().evaluate(cx.scene())?;
-    let mut manifest = fresh_manifest(input, &input_hash);
+    let existing = (!input.overwrite)
+        .then(|| cx.scene().sim_caches.get(&input.cache).cloned())
+        .flatten();
+    let mut resumed_from: Option<u32> = None;
+    let mut manifest = if let Some(prev) = existing {
+        if prev.input_hash == input_hash && prev.solver_version == SOLVER_VERSION {
+            resumed_from = prev
+                .frames
+                .keys()
+                .last()
+                .copied()
+                .filter(|&f| f < input.end);
+            prev
+        } else {
+            fresh_manifest(input, &input_hash)
+        }
+    } else {
+        fresh_manifest(input, &input_hash)
+    };
     let mut asset_sizes: BTreeMap<String, u64> = BTreeMap::new();
-    let mut total_bytes = 0_u64;
+    for frame_map in manifest.frames.values() {
+        for id_str in frame_map.values() {
+            if !asset_sizes.contains_key(id_str) {
+                if let Ok(id) = parse_cache_asset_id(id_str, "/assets") {
+                    if let Ok(bytes) = cx.asset(&id) {
+                        asset_sizes.insert(id_str.clone(), bytes.len() as u64);
+                    }
+                }
+            }
+        }
+    }
+    let mut total_bytes: u64 = asset_sizes.values().sum();
     let mut frames_baked = 0_u32;
 
     for frame in input.start..=input.end {
@@ -591,7 +631,7 @@ fn bake_particles_only_cache(
         cache: input.cache.clone(),
         start_frame: manifest.start_frame,
         end_frame: manifest.end_frame,
-        resumed_from: None,
+        resumed_from,
         frames_baked,
         total_bytes: manifest.total_bytes,
         seed: input.seed,
