@@ -1294,4 +1294,49 @@ mod tests {
             Some(BtStatus::Success)
         );
     }
+
+    #[test]
+    fn regression_eval_node_guards_against_excessive_depth() {
+        let mut deep = json!({"type": "wait", "ticks": 0});
+        for _ in 0..40 {
+            deep = json!({"type": "inverter", "child": deep});
+        }
+        let mut scene = Scene::default();
+        scene
+            .entities
+            .insert("bot".into(), cube([0.5, 0.5, 1.6], [0.0, 0.0, 0.0]));
+        scene.game.behavior_trees.insert(
+            "deep_bt".into(),
+            BehaviorTreeDoc {
+                entity: Some("bot".into()),
+                root: deep,
+            },
+        );
+        scene.game.components.insert(
+            "bot".into(),
+            EntityGameComponents {
+                behavior_tree: Some("deep_bt".into()),
+                ..EntityGameComponents::default()
+            },
+        );
+        let rt = Runtime::from_scene(&scene, 60, 1, 10).unwrap();
+        let mut ai = AiSystem::from_scene(&scene, None);
+        let mut entities = rt.entities().clone();
+        let vars = BTreeMap::new();
+        ai.step_tick(
+            AiTickInput {
+                tick: 0,
+                tick_rate: 60,
+                scene: &scene,
+                spatial: rt.spatial(),
+                variables: &vars,
+                noise_events: &[],
+            },
+            &mut entities,
+        );
+        assert_eq!(
+            ai.query_state("bot", 1, 1).last_status,
+            Some(BtStatus::Failure)
+        );
+    }
 }

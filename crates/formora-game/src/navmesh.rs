@@ -1047,3 +1047,113 @@ fn string_pull_funnel(portals: &[([f64; 3], [f64; 3])]) -> Vec<[f64; 3]> {
 fn path_length(waypoints: &[[f64; 3]]) -> f64 {
     normalize_f64(waypoints.windows(2).map(|w| dist3(w[0], w[1])).sum())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use formora_core::scene::{Entity, Geometry, Transform};
+
+    #[test]
+    fn regression_load_navmesh_rejects_corrupt_schema_oob_indices_and_non_finite() {
+        let base = NavMeshData {
+            schema_version: 1,
+            agent_radius: 0.3,
+            agent_height: 1.8,
+            max_slope_degrees: 45.0,
+            max_step: 0.3,
+            cell_size: 0.1,
+            cell_count: 4,
+            geometry_sha256: "0".repeat(64),
+            vertices: vec![
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [0.0, 1.0, 0.0],
+            ],
+            polygons: vec![NavPolygon {
+                vertices: vec![0, 1, 2, 3],
+                center: [0.5, 0.5, 0.0],
+                min: [0.0, 0.0, 0.0],
+                max: [1.0, 1.0, 0.0],
+                portals: vec![],
+            }],
+        };
+
+        // Bad schema_version.
+        let mut bad_ver = base.clone();
+        bad_ver.schema_version = 99;
+        let bytes = serde_json::to_vec(&bad_ver).unwrap();
+        let err = load_navmesh(&bytes).unwrap_err();
+        assert_eq!(err.code, Code::ProjectCorrupt);
+
+        // Out-of-bounds portal.neighbor.
+        let mut bad_neighbor = base.clone();
+        bad_neighbor.polygons[0].portals.push(NavPortal {
+            neighbor: 999,
+            a: [1.0, 0.0, 0.0],
+            b: [1.0, 1.0, 0.0],
+        });
+        let bytes = serde_json::to_vec(&bad_neighbor).unwrap();
+        let err = load_navmesh(&bytes).unwrap_err();
+        assert_eq!(err.code, Code::ProjectCorrupt);
+
+        // Out-of-bounds vertex index.
+        let mut bad_vert = base.clone();
+        bad_vert.polygons[0].vertices[0] = 42;
+        let bytes = serde_json::to_vec(&bad_vert).unwrap();
+        let err = load_navmesh(&bytes).unwrap_err();
+        assert_eq!(err.code, Code::ProjectCorrupt);
+
+        // Invalid parameter (cell_size <= 0).
+        let mut bad_param = base;
+        bad_param.cell_size = 0.0;
+        let bytes = serde_json::to_vec(&bad_param).unwrap();
+        let err = load_navmesh(&bytes).unwrap_err();
+        assert_eq!(err.code, Code::ProjectCorrupt);
+    }
+
+    #[test]
+    fn regression_x_sloped_ramp_merges_rows_using_column_reference() {
+        let mut scene = Scene::default();
+        // 3 m wide ramp sloped 15 deg along X (total X rise ~0.77 m; per-cell rise ~0.026 m).
+        // With max_step = 0.2 and cell_size = 0.1, slope_merge_tol = 0.4, so X-span merges
+        // ~1.5 m (~0.4 m rise > max_step 0.2 m). Y-expansion MUST compare each column `rx`
+        // against row `y1 - 1` column `rx`, NOT column `cx`.
+        let rad = 15.0_f64.to_radians();
+        let ry = -rad;
+        scene.entities.insert(
+            "ramp".into(),
+            Entity {
+                name: "Ramp".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [0.0, 0.0, 1.0],
+                    rotation: [0.0, libm::sin(ry * 0.5), 0.0, libm::cos(ry * 0.5)].into(),
+                    ..Transform::default()
+                },
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Plane { size: [3.0, 3.0] },
+                    material: None,
+                },
+            },
+        );
+        let (mesh, _) = build_navmesh(
+            &scene,
+            NavBuildParams {
+                agent_radius: 0.2,
+                agent_height: 1.8,
+                max_slope_degrees: 45.0,
+                max_step: 0.2,
+                cell_size: 0.1,
+            },
+        )
+        .unwrap();
+        // With the bug, every Y row breaks into a separate 1-cell-tall strip (>= 15 polygons).
+        // With the column-indexed ref_z fix, the ramp merges into <= 4 tall polygons.
+        assert!(
+            mesh.polygons.len() <= 4,
+            "expected X-sloped ramp to merge along Y into <= 4 polygons, got {}",
+            mesh.polygons.len()
+        );
+    }
+}
