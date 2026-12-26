@@ -7,6 +7,7 @@ mod batch;
 pub mod call;
 pub mod changes;
 pub mod constraints;
+pub mod curve;
 pub(crate) mod delta;
 pub mod error;
 pub mod evaluated;

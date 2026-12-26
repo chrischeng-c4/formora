@@ -1185,7 +1185,7 @@
    "version": "0.2",
    "title": "Curves to mesh",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Curves",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/curves/introduction.html"
@@ -1194,18 +1194,25 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No Bezier curves, tube extrusion or lathe.",
+   "today": "Poly and cubic/quadratic Bezier curves with per-point radius, tilt, closed flag, adaptive chord-error sampling, parallel-transport tube/profile sweeps with caps, and rotational spin.",
+   "gap": "",
    "issue": 142,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "curve.create",
+    "curve.to_mesh"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_generative.rs::straight_line_sweep_volume_matches_cylinder",
+    "crates/formora/tests/mesh_generative.rs::bezier_circle_sampling_radius_error",
+    "crates/formora/tests/mesh_generative.rs::square_profile_spin_360_euler_zero"
+   ]
   },
   {
    "id": "text.mesh",
    "version": "0.2",
    "title": "Text to mesh",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Text",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/texts/introduction.html"
@@ -1214,18 +1221,23 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No font loading or extrusion.",
+   "today": "Pure safe-Rust TrueType (.ttf) outline parser, hole bridging, ear-clipping triangulation, and closed manifold extrusion.",
+   "gap": "",
    "issue": 142,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "text.to_mesh"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_generative.rs::ttf_letter_o_extruded_manifold_euler_zero",
+    "crates/formora/tests/mesh_generative.rs::ttf_missing_glyph_returns_error"
+   ]
   },
   {
    "id": "volume.mesh",
    "version": "0.2",
    "title": "Implicit volumes to mesh",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Volume to Mesh Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/volume_to_mesh.html"
@@ -1234,11 +1246,17 @@
     "feature": "Geometry Scripting",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No SDF, metaballs or isosurface extraction.",
+   "today": "SDF primitives (sphere, box, capsule, torus), CSG (union, subtract, smooth_union), metaballs, pre-allocation 512^3 voxel guard, and watertight isosurface extraction.",
+   "gap": "",
    "issue": 142,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "volume.to_mesh"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_generative.rs::volume_sphere_sdf_volume_within_one_percent",
+    "crates/formora/tests/mesh_generative.rs::volume_smooth_union_one_component_euler_two",
+    "crates/formora/tests/mesh_generative.rs::volume_tiny_voxel_size_limit_exceeded"
+   ]
   },
   {
    "id": "sculpt.stroke",

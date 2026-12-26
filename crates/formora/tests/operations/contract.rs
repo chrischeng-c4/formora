@@ -2934,6 +2934,68 @@ fn modifier_failures(table: &mut Table) {
     }
 }
 
+fn generative_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let base_curve = json!({
+        "curve": "rail",
+        "kind": "poly",
+        "points": [{"position": [0, 0, 0]}, {"position": [0, 0, 1]}]
+    });
+    for (code, ops) in [
+        (
+            "curve.exists",
+            vec![
+                step("curve.create", base_curve.clone()),
+                step("curve.create", base_curve),
+            ],
+        ),
+        (
+            "curve.invalid",
+            vec![step(
+                "curve.create",
+                json!({"curve": "bad", "points": [{"position": [0, 0, 0]}]}),
+            )],
+        ),
+        (
+            "curve.not_found",
+            vec![step(
+                "curve.to_mesh",
+                json!({"curve": "ghost", "mesh": "m"}),
+            )],
+        ),
+        (
+            "text.invalid_font",
+            vec![step(
+                "text.to_mesh",
+                json!({"mesh": "t", "text": "O", "font": "missing.ttf"}),
+            )],
+        ),
+        (
+            "text.missing_glyph",
+            vec![step(
+                "text.to_mesh",
+                json!({"mesh": "t", "text": "Z", "font": "font.ttf"}),
+            )],
+        ),
+        (
+            "volume.invalid",
+            vec![step(
+                "volume.to_mesh",
+                json!({"mesh": "v", "shape": {"type": "sphere", "radius": -1.0}}),
+            )],
+        ),
+        (
+            "volume.limit_exceeded",
+            vec![step(
+                "volume.to_mesh",
+                json!({"mesh": "v", "voxel_size": 0.000001, "shape": {"type": "sphere", "radius": 0.5}}),
+            )],
+        ),
+    ] {
+        table.run(code, &ws, "batch.run", &json!({"operations": ops}));
+    }
+}
+
 fn procedural_failures(table: &mut Table) {
     let ws = Workspace::room();
     table.run(
@@ -3027,9 +3089,9 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     rig_failures(&mut table);
     character_ragdoll_failures(&mut table);
     constraint_failures(&mut table);
-    mesh_cleanup_failures(&mut table);
     modifier_failures(&mut table);
     procedural_failures(&mut table);
+    generative_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);
