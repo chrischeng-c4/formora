@@ -121,17 +121,35 @@ pub fn safe_pow(base: f64, exp: f64) -> f64 {
     libm::pow(base.max(1e-6), exp)
 }
 
+/// Replace non-finite values with `0.0` so CPU evaluation never emits JSON `null`.
+#[inline]
+fn sanitize_f64(x: f64) -> f64 {
+    if x.is_finite() { x } else { 0.0 }
+}
+
 /// Safe normalize matching WGSL helper `mg_normalize` (uses `libm::sqrt`).
 #[inline]
 fn safe_normalize_array(data: [f64; 4], dims: usize) -> [f64; 4] {
+    let mut cleaned = [0.0; 4];
     let mut len_sq = 0.0;
-    for &c in data.iter().take(dims) {
+    for (dst, &src) in cleaned.iter_mut().zip(data.iter()).take(dims) {
+        let c = sanitize_f64(src);
+        *dst = c;
         len_sq += c * c;
     }
-    let inv = 1.0 / libm::sqrt(len_sq.max(1e-12));
+    if !len_sq.is_finite() || len_sq <= 1e-12 {
+        return if dims == 3 {
+            [0.0, 0.0, 1.0, 0.0]
+        } else {
+            let mut out = [0.0; 4];
+            out[0] = 1.0;
+            out
+        };
+    }
+    let inv = 1.0 / libm::sqrt(len_sq);
     let mut out = [0.0; 4];
-    for i in 0..dims {
-        out[i] = data[i] * inv;
+    for (dst, &src) in out.iter_mut().zip(cleaned.iter()).take(dims) {
+        *dst = sanitize_f64(src * inv);
     }
     out
 }
@@ -179,36 +197,37 @@ pub fn evaluate_graph(
         id.as_ref().and_then(|nid| root_vals.get(nid).copied())
     };
 
-    let base_color =
-        get_opt(&resolved.graph.outputs.base_color).map_or([0.5, 0.5, 0.5], DynVal::as_vec3);
-    let metallic = get_opt(&resolved.graph.outputs.metallic)
-        .map_or(0.0, DynVal::as_f64)
-        .clamp(0.0, 1.0);
-    let roughness = get_opt(&resolved.graph.outputs.roughness)
-        .map_or(0.5, DynVal::as_f64)
-        .clamp(0.0, 1.0);
-    let ior = get_opt(&resolved.graph.outputs.ior)
-        .map_or(1.5, DynVal::as_f64)
-        .max(1.0);
-    let normal_raw = get_opt(&resolved.graph.outputs.normal).map_or(ctx.normal, DynVal::as_vec3);
+    let base_color = get_opt(&resolved.graph.outputs.base_color)
+        .map_or([0.5, 0.5, 0.5], DynVal::as_vec3)
+        .map(sanitize_f64);
+    let metallic =
+        sanitize_f64(get_opt(&resolved.graph.outputs.metallic).map_or(0.0, DynVal::as_f64))
+            .clamp(0.0, 1.0);
+    let roughness =
+        sanitize_f64(get_opt(&resolved.graph.outputs.roughness).map_or(0.5, DynVal::as_f64))
+            .clamp(0.0, 1.0);
+    let ior =
+        sanitize_f64(get_opt(&resolved.graph.outputs.ior).map_or(1.5, DynVal::as_f64)).max(1.0);
+    let normal_raw = get_opt(&resolved.graph.outputs.normal)
+        .map_or(ctx.normal, DynVal::as_vec3)
+        .map(sanitize_f64);
     let n_arr = safe_normalize_array([normal_raw[0], normal_raw[1], normal_raw[2], 0.0], 3);
-    let emission =
-        get_opt(&resolved.graph.outputs.emission).map_or([0.0, 0.0, 0.0], DynVal::as_vec3);
-    let opacity = get_opt(&resolved.graph.outputs.opacity)
-        .map_or(1.0, DynVal::as_f64)
+    let emission = get_opt(&resolved.graph.outputs.emission)
+        .map_or([0.0, 0.0, 0.0], DynVal::as_vec3)
+        .map(sanitize_f64);
+    let opacity =
+        sanitize_f64(get_opt(&resolved.graph.outputs.opacity).map_or(1.0, DynVal::as_f64))
+            .clamp(0.0, 1.0);
+    let coat = sanitize_f64(get_opt(&resolved.graph.outputs.coat).map_or(0.0, DynVal::as_f64))
         .clamp(0.0, 1.0);
-    let coat = get_opt(&resolved.graph.outputs.coat)
-        .map_or(0.0, DynVal::as_f64)
+    let coat_roughness =
+        sanitize_f64(get_opt(&resolved.graph.outputs.coat_roughness).map_or(0.04, DynVal::as_f64))
+            .clamp(0.0, 1.0);
+    let sheen = sanitize_f64(get_opt(&resolved.graph.outputs.sheen).map_or(0.0, DynVal::as_f64))
         .clamp(0.0, 1.0);
-    let coat_roughness = get_opt(&resolved.graph.outputs.coat_roughness)
-        .map_or(0.04, DynVal::as_f64)
-        .clamp(0.0, 1.0);
-    let sheen = get_opt(&resolved.graph.outputs.sheen)
-        .map_or(0.0, DynVal::as_f64)
-        .clamp(0.0, 1.0);
-    let transmission = get_opt(&resolved.graph.outputs.transmission)
-        .map_or(0.0, DynVal::as_f64)
-        .clamp(0.0, 1.0);
+    let transmission =
+        sanitize_f64(get_opt(&resolved.graph.outputs.transmission).map_or(0.0, DynVal::as_f64))
+            .clamp(0.0, 1.0);
 
     Ok(EvaluatedMaterial {
         base_color,
@@ -466,7 +485,13 @@ fn eval_scope(
                 ));
             }
         };
-        vals.insert(id.clone(), val);
+        vals.insert(
+            id.clone(),
+            DynVal {
+                ty: val.ty,
+                data: val.data.map(sanitize_f64),
+            },
+        );
     }
     Ok(vals)
 }

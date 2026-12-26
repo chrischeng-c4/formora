@@ -1000,6 +1000,21 @@ fn set_material(cx: &mut EditContext, input: SetMaterial) -> Result<Target> {
         roughness: input.roughness,
         metallic: input.metallic,
     };
+    let scene = cx.scene();
+    if scene.material_graphs.contains_key(&input.id) {
+        let mut trial_materials = scene.materials.clone();
+        trial_materials.insert(input.id.clone(), material.clone());
+        let mut trial_graphs = scene.material_graphs.clone();
+        trial_graphs.remove(&input.id);
+        for (other_id, other_def) in &trial_graphs {
+            if matches!(
+                other_def,
+                crate::material_graph::MaterialDef::Instance { .. }
+            ) {
+                crate::material_graph::resolve_material(&trial_materials, &trial_graphs, other_id)?;
+            }
+        }
+    }
     apply(cx, input.id, |id| Command::SetMaterial { id, material })
 }
 

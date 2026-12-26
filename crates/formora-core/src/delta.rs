@@ -235,6 +235,12 @@ impl SceneUndo {
         self.step_delta.touch_material(id);
     }
 
+    pub fn record_material_graph(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(self, scene, material_graphs, was_empty_material_graphs, id);
+        self.delta.material_graphs.insert(id.to_owned());
+        self.step_delta.material_graphs.insert(id.to_owned());
+    }
+
     pub fn record_mesh_asset(&mut self, scene: &Scene, id: &str) {
         record_map_key!(self, scene, mesh_assets, was_empty_mesh_assets, id);
         self.delta.touch_mesh_asset(id);

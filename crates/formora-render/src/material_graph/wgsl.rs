@@ -110,13 +110,15 @@ pub fn compile_resolved(id: &str, resolved: &ResolvedMaterial) -> Result<Compile
         let wgsl_fn = &fn_names[fn_name];
         let ret_ty = resolved.validated.function_return_types[fn_name];
 
+        let arg_names: BTreeMap<String, String> = func
+            .inputs
+            .keys()
+            .enumerate()
+            .map(|(idx, name)| (name.clone(), format!("arg_{idx}_{}", sanitize_ident(name))))
+            .collect();
         let mut sig_parts = vec!["in: MaterialInput".to_owned()];
         for (arg_name, &arg_ty) in &func.inputs {
-            sig_parts.push(format!(
-                "arg_{}: {}",
-                sanitize_ident(arg_name),
-                arg_ty.wgsl_name()
-            ));
+            sig_parts.push(format!("{}: {}", arg_names[arg_name], arg_ty.wgsl_name()));
         }
         writeln!(
             out,
@@ -137,6 +139,7 @@ pub fn compile_resolved(id: &str, resolved: &ResolvedMaterial) -> Result<Compile
                 scope.node_types[nid],
                 &scope.node_types,
                 &func.inputs,
+                &arg_names,
                 &var_names,
                 &fn_names,
                 &resolved.graph.functions,
@@ -147,7 +150,7 @@ pub fn compile_resolved(id: &str, resolved: &ResolvedMaterial) -> Result<Compile
             instructions += 1;
         }
         let ret_expr = if let Some(arg) = func.output.strip_prefix("arg:") {
-            format!("arg_{}", sanitize_ident(arg))
+            arg_names[arg].clone()
         } else {
             var_names[&func.output].clone()
         };
@@ -157,6 +160,7 @@ pub fn compile_resolved(id: &str, resolved: &ResolvedMaterial) -> Result<Compile
     // Emit root `evaluate_material`.
     out.push_str("fn evaluate_material(in: MaterialInput) -> MaterialOutput {\n");
     let empty_args = BTreeMap::new();
+    let empty_arg_names = BTreeMap::new();
     let mut root_vars = BTreeMap::new();
     for (idx, nid) in resolved.validated.root.order.iter().enumerate() {
         root_vars.insert(nid.clone(), format!("v{idx}"));
@@ -168,6 +172,7 @@ pub fn compile_resolved(id: &str, resolved: &ResolvedMaterial) -> Result<Compile
             resolved.validated.root.node_types[nid],
             &resolved.validated.root.node_types,
             &empty_args,
+            &empty_arg_names,
             &root_vars,
             &fn_names,
             &resolved.graph.functions,
@@ -356,6 +361,7 @@ fn emit_node_expr(
     out_ty: ValueType,
     node_types: &BTreeMap<String, ValueType>,
     fn_args: &BTreeMap<String, ValueType>,
+    arg_names: &BTreeMap<String, String>,
     var_names: &BTreeMap<String, String>,
     fn_names: &BTreeMap<String, String>,
     functions: &BTreeMap<String, formora_core::material_graph::GraphFunction>,
@@ -370,7 +376,7 @@ fn emit_node_expr(
             )
         })?;
         if let Some(arg) = target.strip_prefix("arg:") {
-            Ok((format!("arg_{}", sanitize_ident(arg)), fn_args[arg]))
+            Ok((arg_names[arg].clone(), fn_args[arg]))
         } else {
             Ok((var_names[target].clone(), node_types[target]))
         }
@@ -546,17 +552,14 @@ fn emit_node_expr(
 
 fn format_f32(v: f64) -> String {
     let f = v as f32;
-    if !f.is_finite() {
+    if !f.is_finite() || f == 0.0 {
         return "0.0".to_owned();
     }
-    let s = format!("{f:.7}");
-    let trimmed = s.trim_end_matches('0');
-    if trimmed.ends_with('.') {
-        format!("{trimmed}0")
-    } else if trimmed == "-0.0" {
-        "0.0".to_owned()
+    let s = format!("{f}");
+    if s.contains('.') || s.contains('e') || s.contains('E') {
+        s
     } else {
-        trimmed.to_owned()
+        format!("{s}.0")
     }
 }
 
