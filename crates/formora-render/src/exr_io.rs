@@ -610,12 +610,19 @@ pub fn decode_exr(bytes: &[u8], path: &Path, field: &str, max_pixels: u64) -> Re
     let table_bytes = offset_count
         .checked_mul(8)
         .ok_or_else(|| Error::new(Code::LimitExceeded, field, "EXR offset table overflow"))?;
-    if pos
+    let table_end = pos
         .checked_add(table_bytes)
-        .is_none_or(|end| end > bytes.len())
-    {
+        .filter(|&end| end <= bytes.len())
+        .ok_or_else(|| invalid(format!("{} has truncated EXR offset table", path.display())))?;
+
+    // Check minimum scanline chunk bytes before allocating the output buffer.
+    let chunk_min_bytes = 8usize
+        .checked_add(row_bytes)
+        .and_then(|c| c.checked_mul(offset_count))
+        .ok_or_else(|| Error::new(Code::LimitExceeded, field, "EXR scanline size overflow"))?;
+    if bytes.len() - table_end < chunk_min_bytes {
         return Err(invalid(format!(
-            "{} has truncated EXR offset table",
+            "{} is truncated: expected at least {chunk_min_bytes} bytes of scanline data",
             path.display()
         )));
     }
@@ -623,7 +630,7 @@ pub fn decode_exr(bytes: &[u8], path: &Path, field: &str, max_pixels: u64) -> Re
     let mut offsets = Vec::with_capacity(offset_count);
     for i in 0..offset_count {
         let o = pos + i * 8;
-        let off = u64::from_le_bytes([
+        let off_u64 = u64::from_le_bytes([
             bytes[o],
             bytes[o + 1],
             bytes[o + 2],
@@ -633,7 +640,13 @@ pub fn decode_exr(bytes: &[u8], path: &Path, field: &str, max_pixels: u64) -> Re
             bytes[o + 6],
             bytes[o + 7],
         ]);
-        offsets.push(off as usize);
+        let off = usize::try_from(off_u64).map_err(|_| {
+            invalid(format!(
+                "{} has out-of-bounds EXR scanline offset",
+                path.display()
+            ))
+        })?;
+        offsets.push(off);
     }
 
     let mut out = vec![0.0f32; (total_pixels as usize) * 4];
@@ -651,12 +664,19 @@ pub fn decode_exr(bytes: &[u8], path: &Path, field: &str, max_pixels: u64) -> Re
             )));
         }
         let y = i32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]);
-        let data_size = i32::from_le_bytes([
+        let data_size_i = i32::from_le_bytes([
             bytes[off + 4],
             bytes[off + 5],
             bytes[off + 6],
             bytes[off + 7],
-        ]) as usize;
+        ]);
+        if data_size_i < 0 {
+            return Err(invalid(format!(
+                "{} has negative EXR scanline size",
+                path.display()
+            )));
+        }
+        let data_size = data_size_i as usize;
         if y < y_min || y > y_max || data_size != row_bytes {
             return Err(invalid(format!(
                 "{} has invalid EXR scanline chunk",
@@ -761,6 +781,20 @@ fn parse_chlist(val: &[u8], path: &Path, field: &str) -> Result<Vec<ExrChannel>>
             ));
         }
         let pixel_type = i32::from_le_bytes([val[pos], val[pos + 1], val[pos + 2], val[pos + 3]]);
+        let x_sampling =
+            i32::from_le_bytes([val[pos + 8], val[pos + 9], val[pos + 10], val[pos + 11]]);
+        let y_sampling =
+            i32::from_le_bytes([val[pos + 12], val[pos + 13], val[pos + 14], val[pos + 15]]);
+        if x_sampling != 1 || y_sampling != 1 {
+            return Err(Error::new(
+                Code::ImageInvalid,
+                field,
+                format!(
+                    "{} has unsupported EXR channel sampling ({x_sampling}, {y_sampling}) for {name}",
+                    path.display()
+                ),
+            ));
+        }
         pos += 16;
         channels.push(ExrChannel { name, pixel_type });
     }
@@ -819,7 +853,12 @@ mod tests {
         chlist.extend_from_slice(&1i32.to_le_bytes());
         chlist.push(0);
         write_attr(&mut bytes, "channels", "chlist", &chlist);
-        write_attr(&mut bytes, "compression", "compression", &[EXR_COMPRESSION_NONE]);
+        write_attr(
+            &mut bytes,
+            "compression",
+            "compression",
+            &[EXR_COMPRESSION_NONE],
+        );
         let mut box2i = Vec::new();
         box2i.extend_from_slice(&0i32.to_le_bytes());
         box2i.extend_from_slice(&0i32.to_le_bytes());
@@ -842,7 +881,12 @@ mod tests {
         sub_chlist.extend_from_slice(&1i32.to_le_bytes());
         sub_chlist.push(0);
         write_attr(&mut sub_bytes, "channels", "chlist", &sub_chlist);
-        write_attr(&mut sub_bytes, "compression", "compression", &[EXR_COMPRESSION_NONE]);
+        write_attr(
+            &mut sub_bytes,
+            "compression",
+            "compression",
+            &[EXR_COMPRESSION_NONE],
+        );
         let mut tiny_box = Vec::new();
         tiny_box.extend_from_slice(&0i32.to_le_bytes());
         tiny_box.extend_from_slice(&0i32.to_le_bytes());
@@ -850,8 +894,11 @@ mod tests {
         tiny_box.extend_from_slice(&0i32.to_le_bytes());
         write_attr(&mut sub_bytes, "dataWindow", "box2i", &tiny_box);
         sub_bytes.push(0);
-        let err =
-            decode_exr(&sub_bytes, Path::new("sub.exr"), "/a", MAX_IMAGE_PIXELS).unwrap_err();
+        let err = decode_exr(&sub_bytes, Path::new("sub.exr"), "/a", MAX_IMAGE_PIXELS).unwrap_err();
         assert_eq!(err.code, Code::ImageInvalid);
+        assert!(
+            err.message.contains("channel sampling"),
+            "unexpected error: {err}"
+        );
     }
 }

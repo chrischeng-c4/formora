@@ -71,6 +71,13 @@ pub fn compute_metrics(a: &LinearImage, b: &LinearImage) -> Result<ImageMetrics>
         for c in 0..3 {
             let va = f64::from(pa[c]);
             let vb = f64::from(pb[c]);
+            if !va.is_finite() || !vb.is_finite() {
+                return Err(Error::new(
+                    Code::ImageInvalid,
+                    "",
+                    "image contains non-finite (NaN or Inf) pixel values",
+                ));
+            }
             let diff = (va - vb).abs();
             sum_sq += diff * diff;
             sum_abs += diff;
@@ -84,11 +91,7 @@ pub fn compute_metrics(a: &LinearImage, b: &LinearImage) -> Result<ImageMetrics>
     let rmse = libm::sqrt(sum_sq / sample_count);
     let mean_abs = sum_abs / sample_count;
     let mean_b = sum_b / sample_count;
-    let denom = if (mean_b + 1e-3).abs() < 1e-12 {
-        1e-3
-    } else {
-        mean_b + 1e-3
-    };
+    let denom = mean_b.abs() + 1e-3;
     let mean_rel = mean_abs / denom;
     let ssim = compute_ssim_luma(a, b);
     Ok(ImageMetrics {
@@ -167,13 +170,16 @@ fn compute_ssim_luma(a: &LinearImage, b: &LinearImage) -> f64 {
 }
 
 fn evaluate_threshold(value: f64, max: Option<f64>, min: Option<f64>) -> bool {
+    if !value.is_finite() {
+        return false;
+    }
     if let Some(m) = max {
-        if value > m {
+        if !m.is_finite() || value > m {
             return false;
         }
     }
     if let Some(m) = min {
-        if value < m {
+        if !m.is_finite() || value < m {
             return false;
         }
     }
@@ -250,6 +256,33 @@ pub fn compare_images(
     min: Option<f64>,
     diff: Option<&Path>,
 ) -> Result<ImageCompareResult> {
+    if let Some(m) = max {
+        if !m.is_finite() {
+            return Err(Error::new(
+                Code::InputInvalid,
+                "/max",
+                "max threshold must be finite",
+            ));
+        }
+    }
+    if let Some(m) = min {
+        if !m.is_finite() {
+            return Err(Error::new(
+                Code::InputInvalid,
+                "/min",
+                "min threshold must be finite",
+            ));
+        }
+    }
+    if let (Some(lo), Some(hi)) = (min, max) {
+        if lo > hi {
+            return Err(Error::new(
+                Code::InputInvalid,
+                "/min",
+                format!("min threshold ({lo}) must not exceed max threshold ({hi})"),
+            ));
+        }
+    }
     let (img_a, fmt_a) = read_image(a, "/a")?;
     let (img_b, fmt_b) = read_image(b, "/b")?;
     let metrics = compute_metrics(&img_a, &img_b)?;
