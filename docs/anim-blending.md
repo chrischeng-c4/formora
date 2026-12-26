@@ -11,7 +11,7 @@ All algorithms are original MIT implementations using `f64`, `libm`, and ordered
 - **NLA tracks**: stored in `Scene::nla_tracks` (`BTreeMap<String, Vec<NlaTrack>>`), keyed by rig ID. Omitted when empty.
 - **Animation graphs**: stored in `Scene::anim_graphs` (`BTreeMap<String, AnimGraph>`), keyed by graph ID. Omitted when empty.
 - **Units & axes**: metres, right-handed, Z up, radians in files (degrees only in explicitly named fields), `f64` authoring precision.
-- **Default locomotion forward axis**: `+Y` (`[0.0, 1.0, 0.0]`).
+- **Default locomotion forward axis**: inferred deterministically for `blend_space_1d` samples from planted-foot contact motion (`normalize_xy(foot_world(ev.from) - foot_world(ev.to))`), falling back to `-Y` when `foot.L`/`foot.R` rest vectors point toward `-Y` (Formora biped), else `+Y`.
 
 ## NLA Tracks and Strips
 

@@ -59,6 +59,153 @@ pub fn compute_world_matrices(
         .unwrap_or_else(|_| compiled.rest_world_matrices().to_vec())
 }
 
+/// Infers a rig's rest horizontal forward unit vector from `foot.L` / `foot.R` (`tail - head`),
+/// defaulting to `[0.0, -1.0]` when feet point toward `-Y` (Formora biped), else `[0.0, 1.0]`.
+pub fn infer_rig_forward(rig_data: &RigData) -> [f64; 2] {
+    let mut sum_x = 0.0_f64;
+    let mut sum_y = 0.0_f64;
+    for name in ["foot.L", "foot.R"] {
+        if let Some(bone) = rig_data.bones.get(name) {
+            sum_x += bone.tail[0] - bone.head[0];
+            sum_y += bone.tail[1] - bone.head[1];
+        }
+    }
+    let len = libm::hypot(sum_x, sum_y);
+    if len > 1e-6 {
+        [sum_x / len, sum_y / len]
+    } else {
+        [0.0, 1.0]
+    }
+}
+
+/// Infers an action's unit horizontal locomotion forward direction from planted-foot motion
+/// during contact event intervals (`normalize_xy(foot_world(ev.from) - foot_world(ev.to))`).
+/// Falls back to [`infer_rig_forward`] if no usable contact foot displacement exists.
+pub fn infer_action_forward(
+    rig_data: &RigData,
+    compiled: &Rig,
+    names: &[String],
+    name_to_idx: &BTreeMap<String, usize>,
+    action: &Action,
+    rig_id: &str,
+) -> [f64; 2] {
+    let mut sum_x = 0.0_f64;
+    let mut sum_y = 0.0_f64;
+    let mut count = 0usize;
+
+    for ev in &action.events {
+        let Some(suffix) = ev.name.strip_prefix("contact") else {
+            continue;
+        };
+        let foot_name = format!("foot{suffix}");
+        let Some(&foot_idx) = name_to_idx.get(&foot_name) else {
+            continue;
+        };
+        if ev.to <= ev.from {
+            continue;
+        }
+        let Ok(poses_from) =
+            crate::blending::nla::sample_action_bone_poses(action, rig_id, rig_data, ev.from)
+        else {
+            continue;
+        };
+        let Ok(poses_to) =
+            crate::blending::nla::sample_action_bone_poses(action, rig_id, rig_data, ev.to)
+        else {
+            continue;
+        };
+        let w_from = compute_world_matrices(rig_data, compiled, names, &poses_from);
+        let w_to = compute_world_matrices(rig_data, compiled, names, &poses_to);
+        let p_from = w_from[foot_idx].w_axis.truncate();
+        let p_to = w_to[foot_idx].w_axis.truncate();
+        let dx = p_from.x - p_to.x;
+        let dy = p_from.y - p_to.y;
+        let len = libm::hypot(dx, dy);
+        if len > 1e-4 {
+            sum_x += dx / len;
+            sum_y += dy / len;
+            count += 1;
+        }
+    }
+
+    if count > 0 {
+        let len = libm::hypot(sum_x, sum_y);
+        if len > 1e-6 {
+            return [sum_x / len, sum_y / len];
+        }
+    }
+    infer_rig_forward(rig_data)
+}
+
+/// Computes the total leg chain length for a foot lock entry.
+pub fn foot_chain_length(rig_data: &RigData, foot: &FootLockFoot) -> Option<(String, f64)> {
+    let foot_bone = rig_data.bones.get(&foot.bone)?;
+    let mut cursor = foot_bone.parent.clone();
+    let mut chain = Vec::with_capacity(foot.chain_length);
+    while chain.len() < foot.chain_length {
+        let name = cursor?;
+        let bone = rig_data.bones.get(&name)?;
+        chain.push(name);
+        cursor = bone.parent.clone();
+    }
+    if chain.len() < 2 {
+        return None;
+    }
+    let mut total = 0.0_f64;
+    for name in &chain {
+        let b = rig_data.bones.get(name)?;
+        total += (DVec3::from_array(b.tail) - DVec3::from_array(b.head)).length();
+    }
+    let top_bone = chain.last().cloned()?;
+    Some((top_bone, total))
+}
+
+/// Lowers `hips` in world `-Z` by the minimal delta needed so `dist(hip, anchor) <= 0.99 * leg_reach`
+/// whenever `d_xy < 0.98 * leg_reach`.
+pub fn compute_hips_reach_drop(
+    rig_data: &RigData,
+    compiled: &Rig,
+    names: &[String],
+    name_to_idx: &BTreeMap<String, usize>,
+    poses: &BTreeMap<String, BonePose>,
+    locked_anchors: &[(FootLockFoot, DVec3)],
+) -> Option<(String, f64)> {
+    let worlds = compute_world_matrices(rig_data, compiled, names, poses);
+    let mut max_drop = 0.0_f64;
+    let mut target_hips: Option<String> = None;
+
+    for (foot, anchor) in locked_anchors {
+        let Some((top_bone, leg_reach)) = foot_chain_length(rig_data, foot) else {
+            continue;
+        };
+        let Some(&top_idx) = name_to_idx.get(&top_bone) else {
+            continue;
+        };
+        let hip_pos = worlds[top_idx].w_axis.truncate();
+        let dx = hip_pos.x - anchor.x;
+        let dy = hip_pos.y - anchor.y;
+        let dz = hip_pos.z - anchor.z;
+        let d_xy = libm::hypot(dx, dy);
+        let d_3d = libm::sqrt(dx * dx + dy * dy + dz * dz);
+        let max_reach = 0.99 * leg_reach;
+        if d_3d > max_reach && d_xy < 0.98 * leg_reach && dz > 0.0 {
+            let dz_max = libm::sqrt((max_reach * max_reach - d_xy * d_xy).max(0.0));
+            let drop = dz - dz_max;
+            if drop > max_drop {
+                max_drop = drop;
+                let parent = rig_data.bones.get(&top_bone).and_then(|b| b.parent.clone());
+                if parent.is_some() {
+                    target_hips = parent;
+                }
+            }
+        }
+    }
+
+    target_hips
+        .map(|h| (h, max_drop))
+        .filter(|(_, d)| *d > 1e-6)
+}
+
 /// Applies `foot_lock` IK to hold `foot.bone`'s world head position at `anchor` using the
 /// parent leg chain (`chain_length` bones ending at `parent(foot.bone)`).
 /// Updates `poses` in place so the returned world pose matches the locked foot target.
@@ -107,9 +254,10 @@ pub fn apply_foot_lock_ik(
     joints.push(eff_tail);
 
     let pole = foot.pole.map(DVec3::from_array).or_else(|| {
-        // Stable forward bend plane hint (+Y locomotion) so the knee never flips across collinearity.
+        // Stable bend plane hint aligned with locomotion forward direction (falling back to rig forward).
+        let fwd = infer_rig_forward(rig_data);
         let hip = joints[0];
-        let hint = hip + DVec3::new(0.0, 1.0, 0.0);
+        let hint = hip + DVec3::new(fwd[0], fwd[1], 0.0);
         Some(hint)
     });
     let solved = if chain.len() == 2 {

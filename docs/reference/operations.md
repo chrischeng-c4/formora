@@ -479,6 +479,7 @@ Effect: query. Needs `--project`.
 | Result | Type | Meaning |
 |---|---|---|
 | `action` | string | The action evaluated, or null if only drivers ran. |
+| `bone_world_positions` | object | World-space head positions `[x, y, z]` per rig and bone when the scene contains rigs. |
 | `time` | number | Evaluation time in seconds. |
 | `values` | object | Sampled property values keyed by canonical JSON Pointer. |
 

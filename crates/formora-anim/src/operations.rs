@@ -602,15 +602,88 @@ struct SampleResult {
     time: f64,
     /// Sampled property values keyed by canonical JSON Pointer.
     values: BTreeMap<String, f64>,
+    /// World-space head positions `[x, y, z]` per rig and bone when the scene contains rigs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    bone_world_positions: BTreeMap<String, BTreeMap<String, [f64; 3]>>,
 }
 
 fn sample(cx: &mut QueryContext, input: SampleInput) -> Result<SampleResult> {
     let scene = cx.scene()?;
     let values = sample_scene(scene, input.action.as_deref(), input.time)?;
+    let mut bone_world_positions: BTreeMap<String, BTreeMap<String, [f64; 3]>> = BTreeMap::new();
+    for (rig_id, rig_data) in &scene.rigs {
+        if rig_data.bones.is_empty() {
+            continue;
+        }
+        let Ok((compiled, names)) = formora_core::motion::Rig::from_bones(&rig_data.bones) else {
+            continue;
+        };
+        let mut local_deltas = Vec::with_capacity(names.len());
+        for bone in &names {
+            let mut pose = rig_data.pose.get(bone).cloned().unwrap_or_default();
+            for axis in 0..3 {
+                if let Some(&v) =
+                    values.get(&format!("/rigs/{rig_id}/bones/{bone}/translation/{axis}"))
+                {
+                    pose.translation[axis] = v;
+                }
+                if let Some(&v) = values.get(&format!("/rigs/{rig_id}/bones/{bone}/scale/{axis}")) {
+                    pose.scale[axis] = v;
+                }
+            }
+            let has_quat = (0..4)
+                .any(|c| values.contains_key(&format!("/rigs/{rig_id}/bones/{bone}/rotation/{c}")));
+            if has_quat {
+                for comp in 0..4 {
+                    if let Some(&v) =
+                        values.get(&format!("/rigs/{rig_id}/bones/{bone}/rotation/{comp}"))
+                    {
+                        pose.rotation[comp] = v;
+                    }
+                }
+            } else {
+                let has_euler = (0..3).any(|a| {
+                    values.contains_key(&format!(
+                        "/rigs/{rig_id}/bones/{bone}/rotation_euler_degrees/{a}"
+                    ))
+                });
+                if has_euler {
+                    let mut deg = [0.0_f64; 3];
+                    for (axis, d) in deg.iter_mut().enumerate() {
+                        if let Some(&v) = values.get(&format!(
+                            "/rigs/{rig_id}/bones/{bone}/rotation_euler_degrees/{axis}"
+                        )) {
+                            *d = v;
+                        }
+                    }
+                    pose.rotation = formora_core::motion::euler_degrees_to_quat(deg).to_array();
+                }
+            }
+            let q = glam::DQuat::from_array(pose.rotation);
+            let q = if q.length_squared() > 0.0 {
+                q.normalize()
+            } else {
+                glam::DQuat::IDENTITY
+            };
+            local_deltas.push(glam::DMat4::from_scale_rotation_translation(
+                glam::DVec3::from_array(pose.scale),
+                q,
+                glam::DVec3::from_array(pose.translation),
+            ));
+        }
+        if let Ok(worlds) = compiled.posed_world_matrices_f64(&local_deltas) {
+            let mut rig_map = BTreeMap::new();
+            for (idx, bone) in names.iter().enumerate() {
+                rig_map.insert(bone.clone(), worlds[idx].w_axis.truncate().to_array());
+            }
+            bone_world_positions.insert(rig_id.clone(), rig_map);
+        }
+    }
     Ok(SampleResult {
         action: input.action,
         time: input.time,
         values,
+        bone_world_positions,
     })
 }
 

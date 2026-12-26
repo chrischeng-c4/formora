@@ -916,7 +916,7 @@ fn neg_y_biped_mixed_stance_ramp_foot_lock_and_sample_world_positions() {
     // Build walk (dur=1.0, stance=0.6, foot moves -Y -> +Y during contact = -Y body travel)
     // and run (dur=0.7, stance=0.4, foot moves -Y -> +Y during contact = -Y body travel).
     for (action, dur, stance_end, swing_deg, crouch) in [
-        ("walk", 1.0_f64, 0.6_f64, 22.0_f64, -0.05_f64),
+        ("walk", 1.0_f64, 0.5_f64, 22.0_f64, -0.05_f64),
         ("run", 0.7_f64, 0.28_f64, 34.0_f64, -0.08_f64),
     ] {
         let (code, val) = ops_run(
@@ -926,25 +926,25 @@ fn neg_y_biped_mixed_stance_ramp_foot_lock_and_sample_world_positions() {
         );
         assert_eq!(code, 0, "create {action}: {val}");
 
-        // Under right-hand rule around +X, negative angle moves hanging leg toward -Y
-        // (heel strike ahead of a -Y-facing biped), positive angle moves it toward +Y (toe-off).
+        // Positive rotation around thigh local +X places hanging leg toward -Y
+        // (heel strike ahead of a -Y-facing biped), negative angle moves it toward +Y (toe-off).
         let half = dur * 0.5;
         for (bone, keys) in [
             (
                 "thigh.L",
                 json!([
-                    {"time": 0.0, "value": -swing_deg, "interpolation": "linear"},
-                    {"time": stance_end, "value": swing_deg, "interpolation": "linear"},
-                    {"time": dur, "value": -swing_deg, "interpolation": "linear"}
+                    {"time": 0.0, "value": swing_deg, "interpolation": "linear"},
+                    {"time": stance_end, "value": -swing_deg, "interpolation": "linear"},
+                    {"time": dur, "value": swing_deg, "interpolation": "linear"}
                 ]),
             ),
             (
                 "thigh.R",
                 json!([
-                    {"time": 0.0, "value": swing_deg * 0.5, "interpolation": "linear"},
-                    {"time": half, "value": -swing_deg, "interpolation": "linear"},
-                    {"time": (half + stance_end).min(dur), "value": swing_deg, "interpolation": "linear"},
-                    {"time": dur, "value": swing_deg * 0.5, "interpolation": "linear"}
+                    {"time": 0.0, "value": -swing_deg * 0.5, "interpolation": "linear"},
+                    {"time": half, "value": swing_deg, "interpolation": "linear"},
+                    {"time": (half + stance_end).min(dur), "value": -swing_deg, "interpolation": "linear"},
+                    {"time": dur, "value": -swing_deg * 0.5, "interpolation": "linear"}
                 ]),
             ),
             (

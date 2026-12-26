@@ -8,7 +8,7 @@ pub mod state_machine;
 use self::blend_space::{evaluate_1d, evaluate_2d, validate_1d, validate_2d};
 use self::foot_lock::{
     FootLockState, FootSlideResult, active_contact_interval, apply_foot_lock_ik,
-    compute_world_matrices, measure_foot_slide,
+    compute_hips_reach_drop, compute_world_matrices, infer_action_forward, measure_foot_slide,
 };
 use self::nla::{blend_pose, sample_action_bone_poses};
 use self::state_machine::{Condition, eval_condition, parse_condition};
@@ -611,13 +611,47 @@ fn evaluate_state(
             }
 
             let actual_speed = blended_speed * playback_rate;
+            let mut fwd_x = 0.0_f64;
+            let mut fwd_y = 0.0_f64;
+            if let Ok((compiled, names)) = Rig::from_bones(&rig_data.bones) {
+                let name_to_idx: BTreeMap<String, usize> = names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| (n.clone(), i))
+                    .collect();
+                for &(idx, w) in &weights {
+                    let s = &samples[idx];
+                    if let Some(act) = scene.actions.get(&s.action) {
+                        let fwd = infer_action_forward(
+                            rig_data,
+                            &compiled,
+                            &names,
+                            &name_to_idx,
+                            act,
+                            rig_id,
+                        );
+                        fwd_x += w * fwd[0];
+                        fwd_y += w * fwd[1];
+                    }
+                }
+            }
+            let fwd_len = libm::hypot(fwd_x, fwd_y);
+            let root_velocity = if fwd_len > 1e-6 {
+                [
+                    fwd_x / fwd_len * actual_speed,
+                    fwd_y / fwd_len * actual_speed,
+                    0.0,
+                ]
+            } else {
+                [0.0, actual_speed, 0.0]
+            };
             Ok(StateEval {
                 poses: blended_poses,
                 action_weights,
                 blended_period,
                 blended_stride_speed: blended_speed,
                 playback_rate,
-                root_velocity: [0.0, actual_speed, 0.0],
+                root_velocity,
                 active_actions,
             })
         }
@@ -924,23 +958,23 @@ pub fn simulate_graph(
         if let Some(fl) = &graph.foot_lock {
             if fl.enabled {
                 let worlds_before = compute_world_matrices(rig_data, &compiled, &names, &poses);
+                let mut active_locks: Vec<(formora_core::anim_graph::FootLockFoot, DVec3)> =
+                    Vec::new();
+                let mut releasing_locks: Vec<(formora_core::anim_graph::FootLockFoot, DVec3, f64)> =
+                    Vec::new();
+
                 for foot in &fl.feet {
-                    // Find dominant active action with this contact event.
-                    let mut best_contact: Option<(f64, f64, f64)> = None;
-                    for (act_id, act_t, w) in &active_actions {
-                        if let Some(act) = scene.actions.get(act_id) {
-                            if let Some((t_in, t_rem)) =
-                                active_contact_interval(act, &foot.contact_event, *act_t)
-                            {
-                                if best_contact.is_none_or(|(_, _, bw)| *w > bw) {
-                                    best_contact = Some((t_in, t_rem, *w));
-                                }
-                            }
-                        }
-                    }
+                    // Use weighted contact identically to bake_op (`sum_w >= 0.5`).
+                    let in_contact_weight: f64 = active_actions
+                        .iter()
+                        .filter_map(|(act_id, act_t, w)| {
+                            let act = scene.actions.get(act_id)?;
+                            active_contact_interval(act, &foot.contact_event, *act_t).map(|_| *w)
+                        })
+                        .sum();
 
                     let fstate = foot_states.entry(foot.bone.clone()).or_default();
-                    if best_contact.is_some() {
+                    if in_contact_weight >= 0.5 {
                         if !fstate.locked {
                             fstate.locked = true;
                             fstate.elapsed_in_contact = 0.0;
@@ -952,17 +986,7 @@ pub fn simulate_graph(
                             fstate.elapsed_in_contact += dt;
                         }
                         if let Some(anchor) = fstate.anchor {
-                            // Hold full IK lock across the contact interval so real FK foot stays pinned.
-                            apply_foot_lock_ik(
-                                rig_data,
-                                &compiled,
-                                &names,
-                                &name_to_idx,
-                                &mut poses,
-                                foot,
-                                anchor,
-                                1.0,
-                            );
+                            active_locks.push((foot.clone(), anchor));
                         }
                     } else if fstate.locked {
                         // Smoothly ease out over `ease_out` seconds after leaving contact.
@@ -971,16 +995,7 @@ pub fn simulate_graph(
                             if let Some(anchor) = fstate.anchor {
                                 let w =
                                     (1.0 - fstate.release_elapsed / foot.ease_out).clamp(0.0, 1.0);
-                                apply_foot_lock_ik(
-                                    rig_data,
-                                    &compiled,
-                                    &names,
-                                    &name_to_idx,
-                                    &mut poses,
-                                    foot,
-                                    anchor,
-                                    w,
-                                );
+                                releasing_locks.push((foot.clone(), anchor, w));
                             }
                         } else {
                             fstate.locked = false;
@@ -989,6 +1004,79 @@ pub fn simulate_graph(
                             fstate.release_elapsed = 0.0;
                         }
                     }
+                }
+
+                // Minimally lower `hips` in world -Z if any locked anchor exceeds 0.99 * leg_reach
+                // (while horizontal distance remains < 0.98 * leg_reach).
+                if !active_locks.is_empty() {
+                    if let Some((hips_name, drop_z)) = compute_hips_reach_drop(
+                        rig_data,
+                        &compiled,
+                        &names,
+                        &name_to_idx,
+                        &poses,
+                        &active_locks,
+                    ) {
+                        if let Some(&hips_idx) = name_to_idx.get(&hips_name) {
+                            let worlds_now =
+                                compute_world_matrices(rig_data, &compiled, &names, &poses);
+                            let world_to_local = worlds_now[hips_idx].inverse();
+                            let local_drop =
+                                world_to_local.transform_vector3(DVec3::new(0.0, 0.0, -drop_z));
+                            if let Some(hp) = poses.get_mut(&hips_name) {
+                                hp.translation[0] += local_drop.x;
+                                hp.translation[1] += local_drop.y;
+                                hp.translation[2] += local_drop.z;
+                            }
+                        }
+                    }
+                }
+
+                let vel_xy = libm::hypot(step_root_velocity.x, step_root_velocity.y);
+                let step_fwd = if vel_xy > 1e-6 {
+                    [step_root_velocity.x / vel_xy, step_root_velocity.y / vel_xy]
+                } else {
+                    foot_lock::infer_rig_forward(rig_data)
+                };
+                for (foot, anchor) in &active_locks {
+                    let mut foot_eff = foot.clone();
+                    if foot_eff.pole.is_none() {
+                        foot_eff.pole = Some([
+                            anchor.x + step_fwd[0] * 10.0,
+                            anchor.y + step_fwd[1] * 10.0,
+                            anchor.z + 0.5,
+                        ]);
+                    }
+                    apply_foot_lock_ik(
+                        rig_data,
+                        &compiled,
+                        &names,
+                        &name_to_idx,
+                        &mut poses,
+                        &foot_eff,
+                        *anchor,
+                        1.0,
+                    );
+                }
+                for (foot, anchor, w) in &releasing_locks {
+                    let mut foot_eff = foot.clone();
+                    if foot_eff.pole.is_none() {
+                        foot_eff.pole = Some([
+                            anchor.x + step_fwd[0] * 10.0,
+                            anchor.y + step_fwd[1] * 10.0,
+                            anchor.z + 0.5,
+                        ]);
+                    }
+                    apply_foot_lock_ik(
+                        rig_data,
+                        &compiled,
+                        &names,
+                        &name_to_idx,
+                        &mut poses,
+                        &foot_eff,
+                        *anchor,
+                        *w,
+                    );
                 }
             }
         }
@@ -1519,20 +1607,16 @@ fn bake_op(cx: &mut EditContext, input: BakeInput) -> Result<BakeResult> {
                 let mut prev_time = 0.0_f64;
                 for step in &sim.steps {
                     for foot in &fl.feet {
-                        let mut active = false;
-                        for (act_id, act_t, w) in &step.active_actions {
-                            if *w <= 0.0 {
-                                continue;
-                            }
-                            if let Some(act) = cx.scene().actions.get(act_id) {
-                                if active_contact_interval(act, &foot.contact_event, *act_t)
-                                    .is_some()
-                                {
-                                    active = true;
-                                    break;
-                                }
-                            }
-                        }
+                        let in_contact_weight: f64 = step
+                            .active_actions
+                            .iter()
+                            .filter_map(|(act_id, act_t, w)| {
+                                let act = cx.scene().actions.get(act_id)?;
+                                active_contact_interval(act, &foot.contact_event, *act_t)
+                                    .map(|_| *w)
+                            })
+                            .sum();
+                        let active = in_contact_weight >= 0.5;
                         if active {
                             cur_start
                                 .entry(foot.contact_event.clone())
