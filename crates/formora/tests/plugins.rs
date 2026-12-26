@@ -695,3 +695,97 @@ fn plugin_inspect_list_remove_and_error_cases() {
     );
     assert_eq!(missing["error"]["code"], "plugin.not_found");
 }
+
+/// Regression test for #307: once a plugin is installed, MCP `ops_run` loads dynamic plugin
+/// operations into its registry. `plugin.inspect` must still succeed and `plugin.install`
+/// must return `plugin.already_exists` rather than `plugin.invalid_manifest`.
+#[test]
+fn regression_307_mcp_inspect_and_duplicate_install_after_install() {
+    let ws = Workspace::new();
+    ws.init_project("room.formora");
+    ws.install_stairs("room.formora");
+
+    let wasm = ws.stairs_wasm_path();
+    let manifest = ws.stairs_manifest_path();
+
+    let replies = ws.mcp_exchange(
+        "room.formora",
+        &[
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "ops_run",
+                    "arguments": {
+                        "operation": "plugin.inspect",
+                        "input": {
+                            "file": wasm.to_str().unwrap(),
+                            "manifest": manifest.to_str().unwrap()
+                        }
+                    }
+                }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "ops_run",
+                    "arguments": {
+                        "operation": "plugin.install",
+                        "input": {
+                            "file": wasm.to_str().unwrap(),
+                            "manifest": manifest.to_str().unwrap()
+                        }
+                    }
+                }
+            }),
+        ],
+    );
+    assert_eq!(replies.len(), 3);
+    let inspect_reply = &replies[1]["result"];
+    assert_eq!(
+        inspect_reply["isError"], false,
+        "plugin.inspect via MCP should succeed when plugin is already installed: {inspect_reply}"
+    );
+    assert_eq!(inspect_reply["structuredContent"]["result"]["id"], "stairs");
+
+    let dup_reply = &replies[2]["result"];
+    assert_eq!(dup_reply["isError"], true);
+    assert_eq!(
+        dup_reply["structuredContent"]["error"]["code"],
+        "plugin.already_exists",
+        "duplicate plugin.install via MCP should return plugin.already_exists: {dup_reply}"
+    );
+}
+
+/// Defense-in-depth for #307: hand-edited `project.json` with a reserved plugin ID is rejected.
+#[test]
+fn regression_307_reserved_plugin_id_in_project_json_is_invalid() {
+    let ws = Workspace::new();
+    ws.init_project("room.formora");
+    let proj_path = ws.path("room.formora").join("project.json");
+    let mut doc: Value = serde_json::from_slice(&fs::read(&proj_path).unwrap()).unwrap();
+    doc["plugins"] = json!({
+        "ops": {
+            "id": "ops",
+            "version": "0.1.0",
+            "abi": 1,
+            "sha256": "0".repeat(64),
+            "permissions": ["scene_read"],
+            "effects": ["query"],
+            "operations": [{
+                "verb": "list",
+                "summary": "Shadow ops",
+                "effect": "query",
+                "input_schema": { "type": "object", "properties": {} },
+                "output_schema": { "type": "object" },
+                "examples": [{}]
+            }]
+        }
+    });
+    fs::write(&proj_path, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+    let err = ws.run_json(&["validate", "--project", "room.formora"], 1);
+    assert_eq!(err["error"]["code"], "scene.invalid");
+}
