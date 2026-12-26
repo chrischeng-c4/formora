@@ -76,7 +76,7 @@ Output faces are wound counterclockwise outward. Signed distance in the narrow b
 
 ## `sculpt.mask`
 
-Writes the vertex `f64` attribute layer `sculpt_mask` (values in `[0.0, 1.0]`).
+Writes the vertex `f64` attribute layer `sculpt_mask` (values in `[0.0, 1.0]`). The layer is persisted in native `FORMESH\0` assets and omitted when projecting to legacy `MeshAsset` documents (for example during `scene.inspect`).
 
 - `mesh`: Mesh asset ID (required).
 - `mode`: `set` (default), `clear`, or `invert`.
