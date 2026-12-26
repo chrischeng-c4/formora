@@ -190,9 +190,7 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
         if !valid_id(id) {
             return fail(format!("invalid audio bus ID: {id}"));
         }
-        if !bus.gain_db.is_finite()
-            || !(MIN_BUS_GAIN_DB..=MAX_BUS_GAIN_DB).contains(&bus.gain_db)
-        {
+        if !bus.gain_db.is_finite() || !(MIN_BUS_GAIN_DB..=MAX_BUS_GAIN_DB).contains(&bus.gain_db) {
             return fail(format!("invalid audio bus gain_db for {id}"));
         }
         if let Some(parent) = &bus.parent {

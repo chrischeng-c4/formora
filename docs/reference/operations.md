@@ -17,6 +17,11 @@
 | [`anim.query`](#animquery) | query | List animation actions, channels, keyframes and drivers with paging |
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
+| [`audio.import`](#audioimport) | edit | Validate and import a WAV sound file into content-addressed project assets |
+| [`audio.measure`](#audiomeasure) | query | Measure per-channel peak dBFS, RMS dBFS, and dominant Hz over a WAV window |
+| [`audio.render`](#audiorender) | external | Run headless play and mix triggered audio events into a 48 kHz stereo WAV |
+| [`audio.set_bus`](#audioset_bus) | edit | Configure an audio mixing bus parent and gain in dB |
+| [`audio.set_event`](#audioset_event) | edit | Bind a game event name to a sound asset, bus, attenuation, and voice limit |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
 | [`character.simulate`](#charactersimulate) | query | Simulate kinematic capsule movement over N frames without modifying the project |
@@ -371,6 +376,157 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run annotation.add --project room.formora --input '{"position":[1,0,1.2],"text":"The window goes here"}'
+```
+
+### audio.import
+
+Validate and import a WAV sound file into content-addressed project assets.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a local WAV file (PCM16, PCM24, or IEEE float32; mono or stereo; <= 256 MiB). |
+| `id` | string | required | Sound asset ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `channels` | integer |  |
+| `duration_seconds` | number |  |
+| `frames` | integer |  |
+| `id` | string |  |
+| `sample_rate` | integer |  |
+| `size_bytes` | integer |  |
+
+```sh
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+```
+
+### audio.measure
+
+Measure per-channel peak dBFS, RMS dBFS, and dominant Hz over a WAV window.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `duration` | number | - | Window duration in seconds (defaults to remainder of file). |
+| `file` | string | required | Path to the WAV file to measure. |
+| `start` | number | `0.0` | Window start offset in seconds (default `0.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channel_metrics` | list of objects |  |
+| `channels` | integer |  |
+| `dominant_hz` | number |  |
+| `duration_seconds` | number |  |
+| `file` | string |  |
+| `frames` | integer |  |
+| `peak_dbfs` | number |  |
+| `rms_dbfs` | number |  |
+| `sample_rate` | integer |  |
+| `start_seconds` | number |  |
+
+```sh
+formora ops run audio.measure --input '{"duration":0.05,"file":"audio/beep.wav","start":0.0}'
+```
+
+### audio.render
+
+Run headless play and mix triggered audio events into a 48 kHz stereo WAV.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `format` | "pcm16" or "float32" | `"pcm16"` | Output WAV sample format: `pcm16` (default) or `float32`. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `listener` | string | - | Optional listener entity ID (defaults to active_camera, or origin facing +X). |
+| `output` | string | required | Output WAV file path (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Allow overwriting an existing WAV file. Defaults to false. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | required | Number of fixed ticks to simulate and render (0..=1,000,000). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channels` | integer |  |
+| `clipped_samples` | integer |  |
+| `completed_ticks` | integer |  |
+| `duration_seconds` | number |  |
+| `events_triggered` | integer |  |
+| `format` | "pcm16" or "float32" |  |
+| `frames` | integer |  |
+| `output` | string |  |
+| `peak_dbfs` | number |  |
+| `rms_dbfs` | number |  |
+| `sample_rate` | integer |  |
+| `sha256` | string |  |
+| `voices_stolen` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run audio.render --project room.formora --input '{"output":"mix.wav","seed":7,"ticks":6}'
+```
+
+### audio.set_bus
+
+Configure an audio mixing bus parent and gain in dB.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `gain_db` | number | `0.0` | Gain adjustment in decibels (`-120.0..=24.0`). Defaults to `0.0`. |
+| `id` | string | required | Bus ID (e.g. `"sfx"` or `"master"`). |
+| `parent` | string | - | Optional parent bus ID (defaults to `"master"` for non-master buses). |
+| `remove` | boolean | `false` | Remove the bus definition when true. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `gain_db` | number |  |
+| `id` | string |  |
+| `parent` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run audio.set_bus --project room.formora --input '{"gain_db":-6.0,"id":"sfx","parent":"master"}'
+```
+
+### audio.set_event
+
+Bind a game event name to a sound asset, bus, attenuation, and voice limit.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `attenuation` | "inverse" or "linear" or "none" | `"inverse"` | Distance attenuation mode: `inverse` (default), `linear`, or `none`. |
+| `bus` | string | `"master"` | Target mixing bus ID. Defaults to `"master"`. |
+| `gain_db` | number | `0.0` | Per-event gain adjustment in dB (`-120.0..=24.0`). Defaults to `0.0`. |
+| `max_distance` | number | `100.0` | Maximum distance in metres for linear attenuation (`> 0`). Defaults to `100.0`. |
+| `max_voices` | integer | `8` | Maximum concurrent voices for this event (`1..=256`). Defaults to `8`. |
+| `on` | string | required | Game event name to bind (e.g. `"door.opened"`). |
+| `ref_distance` | number | `1.0` | Reference distance in metres (`> 0`). Defaults to `1.0`. |
+| `remove` | boolean | `false` | Remove the event binding when true. |
+| `sound` | string | - | Imported sound asset ID (required unless `remove: true`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `attenuation` | "inverse" or "linear" or "none" |  |
+| `bus` | string |  |
+| `gain_db` | number |  |
+| `max_distance` | number |  |
+| `max_voices` | integer |  |
+| `on` | string |  |
+| `ref_distance` | number |  |
+| `removed` | boolean |  |
+| `sound` | string |  |
+
+```sh
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+formora ops run audio.set_event --project room.formora --input '{"attenuation":"inverse","bus":"sfx","max_voices":8,"on":"door.opened","sound":"beep"}'
 ```
 
 ### batch.run
@@ -4439,6 +4595,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
+| `audio.bus_cycle` | Audio bus parent relationships form a cycle or reparent master. |
+| `audio.clipped` | Audio samples exceeded 0 dBFS and were clamped when written as pcm16. |
+| `audio.too_large` | The audio file exceeds the 256 MiB limit. |
+| `audio.truncated` | The WAV file or chunk is truncated or incomplete. |
+| `audio.unknown_sound` | No audio sound asset has this ID. |
+| `audio.unsupported_format` | The WAV format, bit depth, channel count, or sample rate is not supported. |
 | `camera.not_found` | No camera entity has this ID. |
 | `camera.target_not_found` | The camera target entity does not exist. |
 | `character.invalid_capsule` | The character capsule dimensions or movement parameters are invalid. |

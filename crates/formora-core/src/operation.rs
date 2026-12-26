@@ -135,7 +135,7 @@ pub struct CreateContext<'a> {
     dry_run: bool,
 }
 
-impl<'a> CreateContext<'a> {
+impl CreateContext<'_> {
     /// True when the caller asked for `--dry-run`.
     pub fn is_dry_run(&self) -> bool {
         self.dry_run
@@ -526,9 +526,11 @@ impl Operation {
     pub fn effect(&self) -> Effect {
         match self.run {
             Run::Query(_) => Effect::Query,
-            Run::Edit(_) | Run::Create(_) | Run::CreateWithAssets(_) | Run::Travel(_) | Run::Batch => {
-                Effect::Edit
-            }
+            Run::Edit(_)
+            | Run::Create(_)
+            | Run::CreateWithAssets(_)
+            | Run::Travel(_)
+            | Run::Batch => Effect::Edit,
             Run::External(_) => Effect::External,
         }
     }
@@ -955,7 +957,11 @@ impl Registry {
                 edited = true;
                 result
             }
-            Run::Batch | Run::Create(_) | Run::CreateWithAssets(_) | Run::Travel(_) | Run::External(_) => {
+            Run::Batch
+            | Run::Create(_)
+            | Run::CreateWithAssets(_)
+            | Run::Travel(_)
+            | Run::External(_) => {
                 unreachable!("not a step")
             }
         };

@@ -63,15 +63,7 @@ fn run_op(project: &Path, op: &str, input: &Value, expected_exit: i32) -> Value 
     let proj_s = project.to_string_lossy();
     let input_s = input.to_string();
     run_json(
-        &[
-            "ops",
-            "run",
-            op,
-            "--project",
-            &proj_s,
-            "--input",
-            &input_s,
-        ],
+        &["ops", "run", op, "--project", &proj_s, "--input", &input_s],
         expected_exit,
     )
 }
@@ -229,7 +221,8 @@ fn ac1_inverse_attenuation_2m_is_6db_below_1m() {
 
     let mut rms = Vec::new();
     for (label, dist) in [("d1", 1.0), ("d2", 2.0)] {
-        let proj = init_named_scene_with_listener(&dir, &format!("{label}.formora"), [dist, 0.0, 0.0]);
+        let proj =
+            init_named_scene_with_listener(&dir, &format!("{label}.formora"), [dist, 0.0, 0.0]);
         run_op(
             &proj,
             "audio.import",
@@ -379,8 +372,14 @@ fn ac2_equal_power_panning_ahead_and_right() {
     let rch = m_right["result"]["channel_metrics"].as_array().unwrap();
     let rl_peak = rch[0]["peak_dbfs"].as_f64().unwrap();
     let rr_peak = rch[1]["peak_dbfs"].as_f64().unwrap();
-    assert!(rl_peak < -60.0, "expected left channel < -60 dBFS, got {rl_peak}");
-    assert!(rr_peak > -1.0, "expected right channel near 0 dBFS, got {rr_peak}");
+    assert!(
+        rl_peak < -60.0,
+        "expected left channel < -60 dBFS, got {rl_peak}"
+    );
+    assert!(
+        rr_peak > -1.0,
+        "expected right channel near 0 dBFS, got {rr_peak}"
+    );
 }
 
 // AC #3: Bus gain -6 dB lowers RMS by 6.00 dB (+- 0.05 dB).
@@ -394,7 +393,8 @@ fn ac3_bus_gain_minus_6db_lowers_rms_by_6db() {
 
     let mut rms = Vec::new();
     for (label, gain_db) in [("g0", 0.0), ("g6", -6.0)] {
-        let proj = init_named_scene_with_listener(&dir, &format!("{label}.formora"), [1.0, 0.0, 0.0]);
+        let proj =
+            init_named_scene_with_listener(&dir, &format!("{label}.formora"), [1.0, 0.0, 0.0]);
         run_op(
             &proj,
             "audio.import",
@@ -643,7 +643,10 @@ fn ac7_error_codes_truncated_cycle_unsupported_unknown_too_large() {
         &json!({"id": "ogg", "file": ogg.to_string_lossy()}),
         1,
     );
-    assert_eq!(e_fmt["error"]["code"], "audio.unsupported_format", "{e_fmt}");
+    assert_eq!(
+        e_fmt["error"]["code"], "audio.unsupported_format",
+        "{e_fmt}"
+    );
 
     // Unknown sound
     let e_unk = run_op(
@@ -765,8 +768,14 @@ fn linear_attenuation_voice_stealing_and_clipping_warning() {
         &json!({"ticks": 30, "seed": 1, "input_log": two_events.to_string_lossy(), "format": "pcm16", "output": clip_out.to_string_lossy()}),
         0,
     );
-    assert!(r_clip["result"]["voices_stolen"].as_u64().unwrap() >= 1, "{r_clip}");
-    assert!(r_clip["result"]["clipped_samples"].as_u64().unwrap() > 0, "{r_clip}");
+    assert!(
+        r_clip["result"]["voices_stolen"].as_u64().unwrap() >= 1,
+        "{r_clip}"
+    );
+    assert!(
+        r_clip["result"]["clipped_samples"].as_u64().unwrap() > 0,
+        "{r_clip}"
+    );
     let warnings = r_clip["warnings"].as_array().unwrap();
     assert!(
         warnings.iter().any(|w| w["code"] == "audio.clipped"),
