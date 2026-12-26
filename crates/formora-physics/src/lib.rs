@@ -7,6 +7,7 @@ mod check;
 mod data;
 mod error;
 mod fields;
+pub mod gas;
 mod joints;
 pub mod operations;
 mod query;

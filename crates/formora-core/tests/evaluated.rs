@@ -452,6 +452,7 @@ fn volume_holds_previous_world_placement() {
     let volume = Volume {
         world: identity,
         previous_world: Some(identity),
+        data: None,
     };
     assert_eq!(volume.previous_world, Some(identity));
 }

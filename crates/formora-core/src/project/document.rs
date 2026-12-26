@@ -241,14 +241,14 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
             ) -> std::result::Result<Self::Value, A::Error> {
                 let mut scene = Scene::default();
                 let mut version: Option<RawVersion> = None;
-                let mut seen: u32 = 0;
+                let mut seen: u64 = 0;
 
                 macro_rules! mark {
                     ($bit:expr, $key:expr) => {
-                        if seen & (1 << $bit) != 0 {
+                        if seen & (1_u64 << $bit) != 0 {
                             return Err(de::Error::custom(format!("duplicate JSON key: {}", $key)));
                         }
-                        seen |= 1 << $bit;
+                        seen |= 1_u64 << $bit;
                     };
                 }
 
@@ -390,6 +390,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                         "sim_caches" => {
                             mark!(29, "sim_caches");
                             scene.sim_caches =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "gas_domains" => {
+                            mark!(30, "gas_domains");
+                            scene.gas_domains =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         other => {
@@ -587,6 +592,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "constraints"
             | "drivers"
             | "game"
+            | "gas_domains"
             | "images"
             | "mesh_assets"
             | "mesh_selections"

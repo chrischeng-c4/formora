@@ -1807,6 +1807,54 @@ fn sim_cache_failures(table: &mut Table) {
     );
 }
 
+fn fluid_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "fluid.invalid_bounds",
+        &ws,
+        "gas.domain_set",
+        &json!({
+            "id": "bad",
+            "bounds": [[1.0, 0.0, 0.0], [1.0, 2.0, 2.0]],
+            "voxel_size": 0.25
+        }),
+    );
+    table.run(
+        "fluid.domain_too_large",
+        &ws,
+        "gas.domain_set",
+        &json!({
+            "id": "huge",
+            "bounds": [[0.0, 0.0, 0.0], [1000.0, 1000.0, 1000.0]],
+            "voxel_size": 1.0
+        }),
+    );
+    ws.call(
+        "gas.domain_set",
+        &json!({
+            "id": "boom",
+            "bounds": [[-1.0, -1.0, 0.0], [1.0, 1.0, 2.0]],
+            "voxel_size": 0.5,
+            "inflows": [{
+                "shape": {"type": "sphere", "radius": 0.5},
+                "position": [0.0, 0.0, 1.0],
+                "density": 1.0,
+                "temperature": 600.0,
+                "fuel": 0.0,
+                "velocity": [1e8, 0.0, 0.0]
+            }]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "fluid.unstable",
+        &ws,
+        "sim.bake",
+        &json!({"cache": "boom_cache", "ids": ["boom"], "start": 1, "end": 1, "seed": 1}),
+    );
+}
+
 fn physics_failures(table: &mut Table) {
     let room = Workspace::room();
     table.run(
@@ -2877,6 +2925,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     model_failures(&mut table);
     physics_failures(&mut table);
     sim_cache_failures(&mut table);
+    fluid_failures(&mut table);
     game_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);

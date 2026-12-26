@@ -38,7 +38,7 @@ Authored gas domains are stored in `Scene::gas_domains: BTreeMap<String, GasDoma
 | `dissipation` | `0.0` | Exponential density decay rate per second (`>= 0`). |
 | `temperature_cooling` | `0.0` | Exponential cooling rate toward `ambient_temperature` per second (`>= 0`). |
 | `buoyancy_alpha` | `0.25` | Smoke weight downward coefficient (m/s² per unit density). |
-| `buoyancy_beta` | `0.02` | Thermal lift upward coefficient (m/s² per kelvin above ambient). |
+| `buoyancy_beta` | `0.035` | Thermal lift upward coefficient (m/s² per kelvin above ambient, ≈ `g / T_ambient`). |
 | `vorticity` | `0.5` | Vorticity confinement strength (`>= 0`). |
 | `combustion_rate` | `1.5` | Fuel burn rate per second when `temperature >= ignition_temperature`. |
 | `ignition_temperature` | `450.0` | Ignition threshold in kelvin. |

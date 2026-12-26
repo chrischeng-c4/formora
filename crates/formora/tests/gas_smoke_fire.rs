@@ -322,7 +322,10 @@ fn obstacle_collider_enforces_zero_density_inside() {
                 let val = grid.values[i + nx * (j + ny * k)];
                 if x.abs() < 0.45 && y.abs() < 0.45 && (z - 1.5).abs() < 0.22 {
                     inside_checked += 1;
-                    assert_eq!(val, 0.0, "voxel inside obstacle at ({x},{y},{z}) has density {val}");
+                    assert_eq!(
+                        val, 0.0,
+                        "voxel inside obstacle at ({x},{y},{z}) has density {val}"
+                    );
                 } else if val > 0.01 {
                     nonzero_outside += 1;
                 }
@@ -330,7 +333,10 @@ fn obstacle_collider_enforces_zero_density_inside() {
         }
     }
     assert!(inside_checked > 0, "expected voxels inside blocker");
-    assert!(nonzero_outside > 0, "expected smoke density outside blocker");
+    assert!(
+        nonzero_outside > 0,
+        "expected smoke density outside blocker"
+    );
 }
 
 /// Criterion 5: Same seed with 1 thread vs 8 threads produces identical cache SHA-256 hashes.

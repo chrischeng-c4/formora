@@ -33,10 +33,12 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
+| [`fluid.inspect`](#fluidinspect) | query | Inspect density totals, centroid, bounds, max speed, and residual divergence for a baked gas frame |
 | [`game.set_camera`](#gameset_camera) | edit | Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode |
 | [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition) |
 | [`game.set_trigger`](#gameset_trigger) | edit | Attach a box or sphere trigger volume emitting enter/exit events once per crossing |
 | [`game.template`](#gametemplate) | edit | Create a new project from a built-in playable game template (robot_course) |
+| [`gas.domain_set`](#gasdomain_set) | edit | Create, update, or remove a gas (smoke and fire) simulation domain |
 | [`history.list`](#historylist) | query | List the steps that can be undone or done again, the newest first |
 | [`history.redo`](#historyredo) | edit | Do edits again that were undone |
 | [`history.undo`](#historyundo) | edit | Undo the last edits. Each edit and each batch is one step |
@@ -767,6 +769,40 @@ formora ops run door.create --project room.formora --input '{"closed_rotation":[
 formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
 ```
 
+### fluid.inspect
+
+Inspect density totals, centroid, bounds, max speed, and residual divergence for a baked gas frame.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `allow_stale` | boolean | `false` | Allow inspecting a stale cache. |
+| `cache` | string | `"main"` | Simulation cache identifier (default `"main"`). |
+| `domain` | string | required | Gas domain identifier to inspect. |
+| `frame` | integer | required | Baked frame number to inspect (1-indexed). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bounds` | list of 2 list of 3 numbers |  |
+| `cache` | string |  |
+| `centroid` | list of 3 numbers |  |
+| `dims` | list of 3 integers |  |
+| `domain` | string |  |
+| `frame` | integer |  |
+| `max_density` | number |  |
+| `max_divergence` | number |  |
+| `max_speed` | number |  |
+| `min_density` | number |  |
+| `total_density` | number |  |
+| `voxel_size` | number |  |
+
+```sh
+formora ops run gas.domain_set --project room.formora --input '{"bounds":[[-1.0,-1.0,0.0],[1.0,1.0,2.0]],"id":"smoke","inflows":[{"density":1.0,"fuel":0.0,"position":[0.0,0.0,0.5],"shape":{"radius":0.3,"type":"sphere"},"temperature":600.0}],"voxel_size":0.25}'
+formora ops run sim.bake --project room.formora --input '{"cache":"main","end":2,"ids":["smoke"],"seed":3,"start":1}'
+formora ops run fluid.inspect --project room.formora --input '{"cache":"main","domain":"smoke","frame":2}'
+```
+
 ### game.set_camera
 
 Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode.
@@ -883,6 +919,48 @@ Effect: edit. Makes the folder that `--project` names.
 
 ```sh
 formora ops run game.template --project room.formora --input '{"name":"robot_course"}'
+```
+
+### gas.domain_set
+
+Create, update, or remove a gas (smoke and fire) simulation domain.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `ambient_temperature` | number | `293.15` | Ambient temperature in kelvin (default `293.15`). |
+| `boundaries` | object | `{"max_x":"closed","max_y":"closed","max_z":"closed","min_x":"closed","min_y":"closed","min_z":"closed"}` | Per-face boundary flags (`open` or `closed`, default all `closed`). |
+| `bounds` | list of 2 list of 3 numbers | - | Axis-aligned bounding box `[[min_x, min_y, min_z], [max_x, max_y, max_z]]` in metres. |
+| `buoyancy_alpha` | number | `0.25` | Downward smoke weight coefficient in m/s² per unit density (default `0.25`). |
+| `buoyancy_beta` | number | `0.035` | Upward thermal lift coefficient in m/s² per kelvin above ambient (default `0.035`, ≈ `g / T_ambient`). |
+| `burn_flame_gain` | number | `2.0` | Flame intensity generated per unit fuel burned (default `2.0`). |
+| `burn_smoke_gain` | number | `1.0` | Smoke density generated per unit fuel burned (default `1.0`). |
+| `burn_temperature_gain` | number | `900.0` | Temperature increase in kelvin per unit fuel burned (default `900.0`). |
+| `combustion_rate` | number | `1.5` | Fuel burn rate per second above `ignition_temperature` (default `1.5`). |
+| `dissipation` | number | `0.0` | Exponential density decay rate per second (default `0.0`). |
+| `flame_decay` | number | `2.0` | Exponential flame decay rate per second (default `2.0`). |
+| `id` | string | required | Domain identifier. |
+| `ignition_temperature` | number | `450.0` | Ignition temperature threshold in kelvin (default `450.0`). |
+| `inflows` | list of objects | `[]` | Continuous inflow sources applied every frame. |
+| `initial` | list of objects | `[]` | One-time initial regions seeded before frame 1. |
+| `max_pressure_iterations` | integer | `500` | Maximum Jacobi-PCG iterations per projection step (default `500`). |
+| `pressure_tolerance` | number | `0.0005` | Target maximum residual divergence in `1/s` (default `0.0005`, must be `< 0.001`). |
+| `remove` | boolean | `false` | Remove this domain instead of creating or updating it. |
+| `temperature_cooling` | number | `0.0` | Exponential cooling rate toward `ambient_temperature` per second (default `0.0`). |
+| `vorticity` | number | `0.5` | Vorticity confinement strength (default `0.5`). |
+| `voxel_size` | number | - | Cubic cell edge length in metres (`> 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cell_count` | integer |  |
+| `dims` | list of 3 integers |  |
+| `id` | string |  |
+| `removed` | boolean |  |
+| `voxel_size` | number |  |
+
+```sh
+formora ops run gas.domain_set --project room.formora --input '{"bounds":[[-1.0,-1.0,0.0],[1.0,1.0,2.0]],"id":"smoke","inflows":[{"density":1.0,"fuel":0.0,"position":[0.0,0.0,0.5],"shape":{"radius":0.3,"type":"sphere"},"temperature":600.0}],"voxel_size":0.25}'
 ```
 
 ### history.list
@@ -3842,11 +3920,13 @@ Effect: edit. Needs `--project`.
 | `end` | integer | required | Last frame to bake (inclusive, up to 100,000). |
 | `fps` | number | `60.0` | Simulation frame rate in Hz (default `60.0`). |
 | `gravity` | list of 3 numbers | `[0.0,0.0,-9.81]` | Gravity vector in m/s² (default `[0, 0, -9.81]`). |
+| `ids` | list of strings | - | Optional gas domain IDs to bake (when provided and matching `gas_domains`, runs the gas solver). |
 | `max_bytes` | integer | `4294967296` | Maximum cache size in bytes (default 4 GiB). |
 | `overwrite` | boolean | `false` | Replace any existing cache and start from frame 1. |
 | `seed` | integer | `0` | Explicit simulation seed. |
 | `start` | integer | `1` | First frame to bake (1-indexed, default `1`). |
 | `substeps` | integer | `1` | Solver substeps per frame (1 to 32, default `1`). |
+| `threads` | integer | - | Worker threads for deterministic gas simulation (1 to 64, default `1`). Excluded from `input_hash` so `1` vs `8` thread caches compare identically. |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -4307,6 +4387,9 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `entity.exists` | An entity already has this ID. |
 | `entity.not_found` | No entity has this ID. |
 | `event.cascade_limit` | Event processing exceeded the per-tick cascade limit of 64. |
+| `fluid.domain_too_large` | A fluid domain exceeds the axis or total cell limit. |
+| `fluid.invalid_bounds` | A fluid domain has invalid bounds where min >= max or coordinates are not finite. |
+| `fluid.unstable` | The fluid solver diverged or produced non-finite values. |
 | `game.component_unknown` | No game component or rule has this name. |
 | `game.template_unknown` | No game template has this name. |
 | `history.empty` | There are not that many steps to undo or redo. |
