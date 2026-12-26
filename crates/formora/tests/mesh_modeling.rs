@@ -976,7 +976,10 @@ fn inset_then_extrude_region_then_bevel_stays_manifold_euler_2() {
     );
     let (m_ext, _) = ws.mesh_and_sha("seat");
     let v_ext = validate(&m_ext, 100);
-    assert!(v_ext.passed(), "validation failed after inset+extrude: {v_ext:?}");
+    assert!(
+        v_ext.passed(),
+        "validation failed after inset+extrude: {v_ext:?}"
+    );
     for e in m_ext.edges() {
         assert_eq!(
             m_ext.edge_corners(e).len(),
@@ -994,5 +997,8 @@ fn inset_then_extrude_region_then_bevel_stays_manifold_euler_2() {
     assert_eq!(bev["result"]["euler_characteristic"], 2);
     let (m_bev, _) = ws.mesh_and_sha("seat");
     let v_bev = validate(&m_bev, 100);
-    assert!(v_bev.passed(), "validation failed after inset+extrude+bevel: {v_bev:?}");
+    assert!(
+        v_bev.passed(),
+        "validation failed after inset+extrude+bevel: {v_bev:?}"
+    );
 }
