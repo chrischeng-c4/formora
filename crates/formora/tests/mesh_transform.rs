@@ -563,3 +563,232 @@ fn ac7_singular_scale_local_space_returns_error_and_preserves_revision() {
     assert_eq!(err2["error"]["code"], "transform.singular");
     assert_eq!(p.revision(), rev_before);
 }
+
+#[test]
+fn review_mesh_transform_rotated_entity_local_vs_world_space() {
+    let p = TempProject::new("space_rot");
+    p.run_ok(
+        "mesh.create",
+        json!({
+            "mesh": "tri",
+            "positions": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            "faces": [[0, 1, 2]]
+        }),
+    );
+    // Entity rotated +90 deg around Z: mesh-local +X maps to world +Y, world +X maps to mesh-local -Y.
+    p.run_ok(
+        "scene.create",
+        json!({
+            "id": "ent",
+            "kind": "mesh",
+            "mesh": "tri",
+            "rotation_euler_degrees": [0.0, 0.0, 90.0]
+        }),
+    );
+
+    // Move v0 by +1 along LOCAL +X => local v0 becomes (1, 0, 0).
+    p.run_ok(
+        "mesh.transform",
+        json!({
+            "mesh": "tri",
+            "entity": "ent",
+            "select": {"domain": "vertex", "where": {"ids": ["v0"]}},
+            "translation": [1.0, 0.0, 0.0],
+            "space": "local"
+        }),
+    );
+    let v0_local = p.vertex_positions("tri")[0].1;
+    assert!(
+        dist(v0_local, [1.0, 0.0, 0.0]) < 1e-12,
+        "local +X should stay (1,0,0) in mesh local space, got {v0_local:?}"
+    );
+
+    // Move v0 by +1 along WORLD +X => since entity is rotated +90 deg Z, local delta is (0, -1, 0).
+    p.run_ok(
+        "mesh.transform",
+        json!({
+            "mesh": "tri",
+            "entity": "ent",
+            "select": {"domain": "vertex", "where": {"ids": ["v0"]}},
+            "translation": [1.0, 0.0, 0.0],
+            "space": "world"
+        }),
+    );
+    let v0_after_world = p.vertex_positions("tri")[0].1;
+    assert!(
+        dist(v0_after_world, [1.0, -1.0, 0.0]) < 1e-12,
+        "world +X on +90Z entity should shift local by (0,-1,0) to (1,-1,0), got {v0_after_world:?}"
+    );
+}
+
+#[test]
+fn review_apply_transform_partial_translation_preserves_world_vertices() {
+    let p = TempProject::new("apply_partial");
+    p.run_ok("mesh.primitive_cube", json!({"mesh": "box", "size": [1, 2, 3]}));
+    p.run_ok(
+        "scene.create",
+        json!({
+            "id": "chair",
+            "kind": "mesh",
+            "mesh": "box",
+            "translation": [2.0, -1.0, 0.5],
+            "rotation_euler_degrees": [0.0, 0.0, 90.0],
+            "scale": [2.0, 0.5, 1.5]
+        }),
+    );
+    let before = p.world_vertices("chair");
+    p.run_ok(
+        "object.apply_transform",
+        json!({"entity": "chair", "channels": ["translation"]}),
+    );
+    let after = p.world_vertices("chair");
+    assert_eq!(before.len(), after.len());
+    for (a, b) in before.iter().zip(after.iter()) {
+        assert!(
+            dist(*a, *b) < 1e-9,
+            "partial apply_transform drifted world vertex: before={a:?} after={b:?} err={}",
+            dist(*a, *b)
+        );
+    }
+}
+
+#[test]
+fn review_mesh_snap_edge_face_tiebreak_and_entity_target() {
+    let p = TempProject::new("snap_more");
+    // Target triangle in XY plane with edges from (0,0,0) to (2,0,0) and (0,2,0).
+    p.run_ok(
+        "mesh.create",
+        json!({
+            "mesh": "tgt",
+            "positions": [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0]],
+            "faces": [[0, 1, 2]]
+        }),
+    );
+    // Equidistant vertex tie-break: v0 at (-1,0,0) and v1 at (1,0,0); source at (0,0,0) picks v0.
+    p.run_ok(
+        "mesh.create",
+        json!({
+            "mesh": "tie_tgt",
+            "positions": [[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 5.0, 0.0]],
+            "faces": [[0, 1, 2]]
+        }),
+    );
+    p.run_ok(
+        "mesh.create",
+        json!({
+            "mesh": "src_tie",
+            "positions": [[0.0, 0.0, 0.0], [0.5, 0.2, 0.0], [0.3, 0.3, 0.8]],
+            "faces": [[0, 1, 2]]
+        }),
+    );
+    p.run_ok(
+        "mesh.snap",
+        json!({
+            "mesh": "src_tie",
+            "select": {"domain": "vertex", "where": {"ids": ["v0"]}},
+            "target": "tie_tgt",
+            "to": "vertex"
+        }),
+    );
+    assert!(dist(p.vertex_positions("src_tie")[0].1, [-1.0, 0.0, 0.0]) < 1e-12);
+
+    // Edge snap: (0.5, -0.2, 0.0) -> (0.5, 0.0, 0.0) on tgt edge.
+    p.run_ok(
+        "mesh.snap",
+        json!({
+            "mesh": "src_tie",
+            "select": {"domain": "vertex", "where": {"ids": ["v1"]}},
+            "target": "tgt",
+            "to": "edge"
+        }),
+    );
+    assert!(dist(p.vertex_positions("src_tie")[1].1, [0.5, 0.0, 0.0]) < 1e-12);
+
+    // Face snap: (0.3, 0.3, 0.8) -> (0.3, 0.3, 0.0) on tgt face.
+    p.run_ok(
+        "mesh.snap",
+        json!({
+            "mesh": "src_tie",
+            "select": {"domain": "vertex", "where": {"ids": ["v2"]}},
+            "target": "tgt",
+            "to": "face"
+        }),
+    );
+    assert!(dist(p.vertex_positions("src_tie")[2].1, [0.3, 0.3, 0.0]) < 1e-12);
+
+    // Entity-transformed target snap: translate tgt_ent by (0,0,5).
+    p.run_ok(
+        "scene.create",
+        json!({
+            "id": "tgt_ent",
+            "kind": "mesh",
+            "mesh": "tgt",
+            "translation": [0.0, 0.0, 5.0]
+        }),
+    );
+    p.run_ok(
+        "mesh.create",
+        json!({
+            "mesh": "src_ent_mesh",
+            "positions": [[0.3, 0.3, 4.7], [1.0, 0.0, 4.7], [0.0, 1.0, 4.7]],
+            "faces": [[0, 1, 2]]
+        }),
+    );
+    p.run_ok(
+        "mesh.snap",
+        json!({
+            "mesh": "src_ent_mesh",
+            "select": {"domain": "vertex", "where": {"ids": ["v0"]}},
+            "target": "tgt_ent",
+            "to": "face"
+        }),
+    );
+    assert!(
+        dist(p.vertex_positions("src_ent_mesh")[0].1, [0.3, 0.3, 5.0]) < 1e-12,
+        "entity target snap ignored target translation: {:?}",
+        p.vertex_positions("src_ent_mesh")[0].1
+    );
+
+    // Out-of-range produces mesh.snap_out_of_range summary warning.
+    let res = p.run_ok(
+        "mesh.snap",
+        json!({
+            "mesh": "src_ent_mesh",
+            "select": {"domain": "vertex", "where": {"ids": ["v1", "v2"]}},
+            "target": "tgt",
+            "to": "vertex",
+            "max_distance": 0.1
+        }),
+    );
+    let warnings = res["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "expected 1 summary warning, got {warnings:?}");
+    assert_eq!(warnings[0]["code"], "mesh.snap_out_of_range");
+}
+
+#[test]
+fn review_validation_rejects_silent_ignore_combinations() {
+    let p = TempProject::new("validate_combos");
+    p.run_ok("mesh.primitive_cube", json!({"mesh": "box", "size": [1, 1, 1]}));
+    p.run_ok(
+        "scene.create",
+        json!({"id": "c", "kind": "mesh", "mesh": "box"}),
+    );
+
+    let err1 = p.run_err(
+        "scene.set_transform",
+        json!({"id": "c", "translation": [1, 0, 0], "pivot_point": [0, 0, 0]}),
+    );
+    assert_eq!(err1["error"]["code"], "input.invalid");
+
+    let err2 = p.run_err(
+        "mesh.transform",
+        json!({
+            "mesh": "box",
+            "select": {"domain": "face", "where": {"all": []}},
+            "scale": [0.5, 0.5, 0.5],
+            "pivot": "individual",
+            "proportional": {"radius": 1.0, "falloff": "linear"}
+        }),
+    );
+    assert_eq!(err2["error"]["code"], "input.invalid");
+}
