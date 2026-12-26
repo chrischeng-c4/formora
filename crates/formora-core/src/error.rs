@@ -199,6 +199,10 @@ codes! {
     UsdUnsupportedFormat "usd.unsupported_format" "The output does not end in .usda.",
     UsdValueOutOfRange "usd.value_out_of_range" "A number is too large for a USD float.",
     UsdWriteFailed "usd.write_failed" "The file system refused the write.",
+    UvIslandNotFound "uv.island_not_found" "No UV island has this index on the mesh.",
+    UvLayerNotFound "uv.layer_not_found" "The mesh has no corner Vec2 UV layer with this name.",
+    UvNeedsSeam "uv.needs_seam" "A closed surface component has no seam or boundary loop to cut it open.",
+    UvNonManifold "uv.non_manifold" "An edge has more than two incident face sides or inconsistent winding.",
 }
 
 impl Code {

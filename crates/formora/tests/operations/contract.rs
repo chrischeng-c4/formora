@@ -1268,6 +1268,44 @@ fn scene_failures(table: &mut Table) {
             )],
         ),
         (
+            "uv.island_not_found",
+            vec![
+                step("mesh.primitive_plane", json!({"mesh": "pl"})),
+                step("uv.transform", json!({"mesh": "pl", "island": 99})),
+            ],
+        ),
+        (
+            "uv.layer_not_found",
+            vec![
+                step("mesh.primitive_plane", json!({"mesh": "pl2"})),
+                step("uv.check", json!({"mesh": "pl2", "layer": "missing"})),
+            ],
+        ),
+        (
+            "uv.needs_seam",
+            vec![
+                step(
+                    "mesh.primitive_ico_sphere",
+                    json!({"mesh": "ball", "level": 1}),
+                ),
+                step("uv.unwrap", json!({"mesh": "ball"})),
+            ],
+        ),
+        (
+            "uv.non_manifold",
+            vec![
+                step(
+                    "mesh.create",
+                    json!({
+                        "mesh": "nm",
+                        "positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1]],
+                        "faces": [[0, 1, 2], [0, 1, 3], [0, 1, 4]]
+                    }),
+                ),
+                step("uv.unwrap", json!({"mesh": "nm"})),
+            ],
+        ),
+        (
             "collection.exists",
             vec![collection.clone(), collection.clone()],
         ),

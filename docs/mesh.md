@@ -368,3 +368,4 @@ An edge from a vertex to itself is `mesh.invalid_edit`. A message of `from_faces
 All of these codes live in `crates/formora-core/src/error.rs` and appear in [the operation reference](reference/operations.md).
 
 For conditional selection and persistent named selections on a `Mesh`, see [Selection](selection.md).
+For UV seams, unwrapping, projection, packing, and quality checks, see [UV Mapping](uv.md).
