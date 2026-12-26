@@ -137,6 +137,7 @@ pub struct EditContext<'a> {
     assets: &'a mut NewAssets,
     registry: &'a Registry,
     warnings: &'a mut Vec<Warning>,
+    defer_writes: bool,
 }
 
 impl<'a> EditContext<'a> {
@@ -166,6 +167,53 @@ impl<'a> EditContext<'a> {
         let id = AssetId::of(&bytes);
         self.assets.insert(id, bytes.into());
         Ok(id)
+    }
+
+    /// Writes a content-addressed asset immediately to `assets/` on disk (for incremental bakers).
+    /// Returns the asset ID without waiting for the operation to finish.
+    /// In `--dry-run`, inside `batch.run`, or without a saved project folder, buffers in memory only.
+    pub fn write_asset_atomic(&mut self, bytes: Vec<u8>) -> Result<AssetId> {
+        assets::check_size(&bytes)?;
+        let id = AssetId::of(&bytes);
+        let arc: Arc<[u8]> = bytes.into();
+        if !self.defer_writes {
+            if let Some(folder) = self.folder {
+                let mut batch = NewAssets::new();
+                batch.insert(id, Arc::clone(&arc));
+                assets::write(folder.path(), &batch).map_err(|error| {
+                    Error::new(
+                        Code::ProjectIo,
+                        format!("/assets/{id}"),
+                        format!("cannot write asset: {error}"),
+                    )
+                })?;
+            }
+        }
+        self.assets.insert(id, arc);
+        Ok(id)
+    }
+
+    /// Atomically flushes the current scene document to `project.json` on disk (for incremental
+    /// bakers that must preserve completed frames across interrupts or budget limits).
+    /// In `--dry-run`, inside `batch.run`, or without a saved project folder, this is a no-op.
+    pub fn flush_scene(&mut self) -> Result<()> {
+        if self.defer_writes {
+            return Ok(());
+        }
+        let Some(folder) = self.folder else {
+            return Ok(());
+        };
+        let bytes = document::to_bytes(&document::of(self.scene))?;
+        let path = folder.document_path();
+        crate::project::write_bytes_atomic(&path, &bytes)
+            .and_then(|()| crate::project::sync_folder_now(folder.path()))
+            .map_err(|error| {
+                Error::new(
+                    Code::ProjectIo,
+                    "",
+                    format!("cannot flush project.json: {error}"),
+                )
+            })
     }
 
     /// Applies a [`crate::scene::Command`] incrementally, recording only touched keys for
@@ -598,6 +646,7 @@ pub struct Registry {
     aliases: BTreeMap<String, String>,
     /// In the order in which they run.
     pub(crate) evaluators: BTreeMap<(Stage, &'static str), Evaluate>,
+    particle_gpu_runner: Option<crate::particles::ParticleGpuRunner>,
 }
 
 /// Lowercase words joined by `_`.
@@ -619,6 +668,16 @@ fn searchable(text: &str) -> String {
 impl Registry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Register the optional `wgpu` compute runner for `sim.bake --backend gpu`.
+    pub fn set_particle_gpu_runner(&mut self, runner: crate::particles::ParticleGpuRunner) {
+        self.particle_gpu_runner = Some(runner);
+    }
+
+    /// Return the registered GPU compute runner for particle systems, if available.
+    pub fn particle_gpu_runner(&self) -> Option<crate::particles::ParticleGpuRunner> {
+        self.particle_gpu_runner
     }
 
     /// Cheap, so that a start with hundreds of operations stays fast. [`Registry::audit`]
@@ -780,8 +839,14 @@ impl Registry {
                 (result, Some(scene))
             }
             _ => {
-                let (result, mut scene) =
-                    self.apply(operation, input, project, &mut assets, &mut warnings)?;
+                let (result, mut scene) = self.apply(
+                    operation,
+                    input,
+                    project,
+                    &mut assets,
+                    &mut warnings,
+                    dry_run,
+                )?;
                 if let (Some(after), Some(project)) = (&mut scene, project) {
                     after.revision = next_revision(project.scene.revision)?;
                 }
@@ -805,6 +870,7 @@ impl Registry {
         project: Option<Project>,
         assets: &mut NewAssets,
         warnings: &mut Vec<Warning>,
+        dry_run: bool,
     ) -> Result<(Value, Option<Scene>)> {
         let mut scene = None;
         let result = match &operation.run {
@@ -814,7 +880,7 @@ impl Registry {
                     assets,
                     registry: self,
                     warnings,
-                    dry_run: false,
+                    dry_run,
                 },
                 input,
             )?,
@@ -838,6 +904,7 @@ impl Registry {
                     assets,
                     registry: self,
                     warnings,
+                    defer_writes: dry_run,
                 };
                 let result = run(context, input)?;
                 delta::validate(&after, &undo.step_delta).map_err(scene_invalid)?;
@@ -863,6 +930,7 @@ impl Registry {
         folder: Option<&Folder>,
         assets: &mut NewAssets,
         warnings: &mut Vec<Warning>,
+        defer_writes: bool,
     ) -> Result<(Value, bool)> {
         undo.step_delta.clear();
         let mut edited = false;
@@ -892,6 +960,7 @@ impl Registry {
                     assets,
                     registry: self,
                     warnings,
+                    defer_writes,
                 };
                 let result = run(context, input)?;
                 delta::validate(scene, &undo.step_delta).map_err(scene_invalid)?;

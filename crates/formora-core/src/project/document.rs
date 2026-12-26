@@ -38,7 +38,7 @@ pub(crate) fn of(scene: &Scene) -> Value {
 }
 
 /// The one form of a document as text.
-pub(super) fn to_bytes(document: &Value) -> Result<Vec<u8>> {
+pub(crate) fn to_bytes(document: &Value) -> Result<Vec<u8>> {
     // Neither JSON values nor a Vec can fail.
     let mut bytes = serde_json::to_vec_pretty(document).expect("a JSON value serializes");
     bytes.push(b'\n');
@@ -387,6 +387,21 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.constraints =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "sim_caches" => {
+                            mark!(29, "sim_caches");
+                            scene.sim_caches =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "particle_systems" => {
+                            mark!(30, "particle_systems");
+                            scene.particle_systems =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "fractures" => {
+                            mark!(31, "fractures");
+                            scene.fractures =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -581,10 +596,12 @@ fn is_omittable_map(field: &str) -> bool {
             | "collections"
             | "constraints"
             | "drivers"
+            | "fractures"
             | "game"
             | "images"
             | "mesh_assets"
             | "mesh_selections"
+            | "particle_systems"
             | "physics_bodies"
             | "physics_colliders"
             | "physics_fields"
@@ -592,6 +609,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "ragdolls"
             | "rigs"
             | "shape_keys"
+            | "sim_caches"
             | "skin_bindings"
     )
 }

@@ -117,6 +117,18 @@ pub struct Contact {
     pub normal: [f64; 3],
 }
 
+/// Active contact point together with the normal impulse (`N·s`) solved during the last step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContactImpulse {
+    pub a: String,
+    pub b: String,
+    pub point: [f64; 3],
+    /// From `a` to `b`.
+    pub normal: [f64; 3],
+    /// Magnitude of the normal impulse applied during the last step in `N·s`.
+    pub impulse: f64,
+}
+
 impl std::fmt::Debug for World {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("World")
@@ -1045,6 +1057,59 @@ impl World {
             })
         });
         contacts
+    }
+
+    /// Active contact impulses (`N·s`) from the last step, sorted deterministically.
+    pub fn contact_impulses(&self) -> Vec<ContactImpulse> {
+        let state = &self.state;
+        let mut out = Vec::new();
+        for pair in state.narrow.contact_pairs() {
+            let (first, second) = (key(pair.collider1), key(pair.collider2));
+            let present = |k| state.broad.tree.contains(k);
+            if !pair.has_any_active_contact || !present(first) || !present(second) {
+                continue;
+            }
+            let (Some(a), Some(b)) = (state.owners.get(&first), state.owners.get(&second)) else {
+                continue;
+            };
+            for manifold in &pair.manifolds {
+                for cp in &manifold.points {
+                    let imp = cp.data.impulse.abs();
+                    if !imp.is_finite() || imp <= 0.0 {
+                        continue;
+                    }
+                    let mut normal = manifold.data.normal;
+                    let col1_pos = state.colliders.get(pair.collider1).map(|c| c.position());
+                    let world_pt = match col1_pos {
+                        Some(iso) => iso.transform_point(&cp.local_p1).coords,
+                        None => cp.local_p1.coords,
+                    };
+                    let (a, b) = if a < b {
+                        (a, b)
+                    } else {
+                        normal = -normal;
+                        (b, a)
+                    };
+                    out.push(ContactImpulse {
+                        a: a.clone(),
+                        b: b.clone(),
+                        point: world_pt.into(),
+                        normal: normal.into(),
+                        impulse: imp,
+                    });
+                }
+            }
+        }
+        out.sort_by(|x, y| {
+            let points = x.point.iter().zip(&y.point);
+            x.a.cmp(&y.a).then_with(|| x.b.cmp(&y.b)).then_with(|| {
+                points
+                    .map(|(p, q)| p.total_cmp(q))
+                    .find(|order| order.is_ne())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+        });
+        out
     }
 }
 

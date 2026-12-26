@@ -2862,7 +2862,7 @@
    "version": "0.5",
    "title": "Particle emitters and lifetime",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Particle Emission",
     "url": "https://docs.blender.org/manual/en/5.2/physics/particles/emitter/emission.html"
@@ -2871,18 +2871,26 @@
     "feature": "Niagara Overview",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/overview-of-niagara-effects-for-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime/weather.rs has local emitter profiles and a procedural patina.",
-   "gap": "Only the outline of emitter parameters. No particle simulation.",
+   "today": "formora-physics provides deterministic counter-based rate and burst particle emitters with point, box, sphere-surface/volume, and mesh_surface shapes, lifetime ranges, and sim.bake points cache integration.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "particle.system_set",
+    "particle.query",
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::ac1_rate_100_per_sec_life_10_frame_120_has_200_particles",
+    "crates/formora/tests/particles.rs::ac2_burst_500_life_1_to_3_empty_after_frame_180",
+    "crates/formora/tests/particles.rs::ac4_sphere_surface_10000_points_exact_radius_and_centered_mean"
+   ]
   },
   {
    "id": "particle.graph",
    "version": "0.5",
    "title": "JSON particle graph and module composition",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Simulation Nodes",
     "url": "https://docs.blender.org/manual/en/5.2/physics/simulation_nodes.html"
@@ -2891,18 +2899,26 @@
     "feature": "Niagara Key Concepts",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/key-concepts-in-niagara-effects-for-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No node graph.",
+   "today": "formora-core stores particle_systems JSON graphs with 9 modules (initial_velocity, gravity, drag, force_field, noise, collision, size_over_life, color_over_life, kill), 1M limit enforcement, unknown-module detection, cycle detection, and thread-count-independent counter RNG.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "particle.system_set",
+    "particle.validate",
+    "particle.query"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::ac3_gravity_only_matches_analytical_height_at_frame_60",
+    "crates/formora/tests/particles.rs::ac5_threads_identical_hash_and_different_seeds_differ",
+    "crates/formora/tests/particles.rs::ac8_event_cycle_and_errors_and_validate_exit_code_2"
+   ]
   },
   {
    "id": "particle.collision_events",
    "version": "0.5",
    "title": "Particle collision and event spawning",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Newtonian Particle Physics",
     "url": "https://docs.blender.org/manual/en/5.2/physics/particles/emitter/physics/newtonian.html"
@@ -2911,28 +2927,42 @@
     "feature": "Niagara Events",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/events-and-event-handlers-in-niagara-effects-for-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Particles collide with ground/arbitrary planes and 0.5-01 scene colliders, and emit child particles from collision, death, and external event channels with deterministic topological ordering and cycle rejection.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "particle.system_set",
+    "particle.validate",
+    "particle.query"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::ac6_ground_collision_300_frames_no_particle_below_zero",
+    "crates/formora/tests/particles.rs::ac8_event_cycle_and_errors_and_validate_exit_code_2",
+    "crates/formora/tests/particles.rs::events_spawn_children_and_modules_work_deterministically"
+   ]
   },
   {
    "id": "particle.gpu",
    "version": "0.5",
    "title": "GPU particle backend",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "GPU Sprite Effect",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/how-to-create-a-gpu-sprite-effect-in-niagara-for-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Optional acceleration. The CPU result is the reference.",
+   "today": "formora-render provides a wgpu compute shader (validated unconditionally by naga) mirroring the 32-bit counter RNG and Verlet integrator, wired into sim.bake --backend gpu with particle.gpu_unsupported and gpu.unavailable error handling.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::gpu_unsupported_module_returns_error",
+    "crates/formora/tests/particles.rs::gpu_backend_returns_unavailable_without_render_feature",
+    "crates/formora-render/src/particles_gpu.rs::wgsl_compute_shader_validates_with_naga"
+   ]
   },
   {
    "id": "gas.smoke_fire",
@@ -2979,7 +3009,7 @@
    "version": "0.5",
    "title": "Mesh fracture",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Explode Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/physics/explode.html"
@@ -2988,18 +3018,24 @@
     "feature": "Chaos Destruction",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-destruction-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Deterministic Voronoi cell fracture of closed manifold convex meshes with uniform and radial distributions, watertight half-plane clipping, oriented cap polygons, content-addressed FFRC storage, exact volume conservation (< 1e-6), and Euler characteristic 2 verification.",
+   "gap": "",
    "issue": 171,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "fracture.create",
+    "fracture.inspect"
+   ],
+   "tests": [
+    "crates/formora/tests/fracture.rs::ac1_ac2_ac3_wall_50_pieces_volume_euler_manifold_and_seed_determinism",
+    "crates/formora/tests/fracture.rs::ac7_open_mesh_and_limits_and_error_codes"
+   ]
   },
   {
    "id": "fracture.damage",
    "version": "0.5",
    "title": "Connection strength, breaking under force and events",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Rigid Body Constraints",
     "url": "https://docs.blender.org/manual/en/5.2/physics/rigid_body/constraints/introduction.html"
@@ -3008,18 +3044,27 @@
     "feature": "Chaos Destruction",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-destruction-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Link strength (N*s), anchor policies (bottom, top, none, indices, bounds), linear radial impulse falloff, rigid-body contact impulse accumulation, brittle crack propagation, dynamic cluster splitting, combined FFCK checkpoint resume, VariableMesh playback, and break event forwarding to particle systems.",
+   "gap": "",
    "issue": 171,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "fracture.damage_set",
+    "fracture.apply",
+    "fracture.inspect"
+   ],
+   "tests": [
+    "crates/formora/tests/fracture.rs::ac4_impulse_below_strength_causes_zero_breaks_and_negligible_displacement",
+    "crates/formora/tests/fracture.rs::ac5_ac6_impulse_2000_breaks_wall_falls_anchors_fixed_and_triggers_particles",
+    "crates/formora/tests/fracture.rs::rigid_body_contact_impulse_breaks_fractured_wall",
+    "crates/formora/tests/fracture.rs::epic6_80_piece_wall_dust_determinism_resume_and_render"
+   ]
   },
   {
    "id": "sim.cache",
    "version": "0.5",
    "title": "Simulation cache, baking, resume and invalidation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Baking Physics Simulations",
     "url": "https://docs.blender.org/manual/en/5.2/physics/baking.html"
@@ -3028,28 +3073,50 @@
     "feature": "Geometry Cache",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-geometry-cache-track-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "formora-core provides versioned little-endian FSMC binary channel formats (rigid bodies, vertex positions, variable meshes, points, voxels, events), manifest schema, staleness hashing, and EvaluatedScene playback. formora-physics provides sim.bake (with atomic per-frame checkpoint writes, max_bytes budget, and bit-identical resume), sim.status, sim.frame_get, sim.compare (exit 2 on mismatch), and sim.free. render.image accepts --cache and --frame.",
+   "gap": "",
    "issue": 172,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sim.bake",
+    "sim.status",
+    "sim.frame_get",
+    "sim.compare",
+    "sim.free",
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora-core/src/sim_cache.rs::roundtrip_all_channel_kinds",
+    "crates/formora-core/src/sim_cache.rs::truncated_and_corrupt_channels_never_panic",
+    "crates/formora-core/src/sim_cache.rs::forged_huge_count_rejected_before_allocation",
+    "crates/formora/tests/sim_cache.rs::bake_twice_identical_compare_exit_zero",
+    "crates/formora/tests/sim_cache.rs::interrupt_and_resume_is_bit_identical",
+    "crates/formora/tests/sim_cache.rs::reopen_preserves_frame_get_hash",
+    "crates/formora/tests/sim_cache.rs::mass_change_marks_cache_stale",
+    "crates/formora/tests/sim_cache.rs::truncated_cache_asset_returns_corrupt",
+    "crates/formora/tests/sim_cache.rs::max_bytes_exceeded_keeps_project_valid",
+    "crates/formora/tests/sim_cache.rs::render_cached_frame_and_free"
+   ]
   },
   {
    "id": "sim.export",
    "version": "0.5",
    "title": "Export of cached frames (OBJ, PLY, raw voxels)",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Fluid Cache",
     "url": "https://docs.blender.org/manual/en/5.2/physics/fluid/type/domain/cache.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "Nothing exists. Alembic and USD belong to 0.9.",
+   "today": "sim.export writes cached simulation frames as OBJ (rigid-body geometry), ASCII PLY (points/body centers), or raw little-endian voxel channel files.",
+   "gap": "",
    "issue": 172,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sim.export"
+   ],
+   "tests": [
+    "crates/formora/tests/sim_cache.rs::export_unit_cube_obj_has_unit_volume"
+   ]
   },
   {
    "id": "hair.dynamics",

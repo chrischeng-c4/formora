@@ -1730,6 +1730,229 @@ fn model_failures(table: &mut Table) {
 }
 
 /// The physics codes that operations return.
+fn sim_cache_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "physics.body_set",
+        &json!({"entity": "floor", "kind": "static"}),
+        &[],
+        0,
+    );
+    ws.call(
+        "physics.collider_set",
+        &json!({"entity": "floor", "shape": {"type": "box", "half_extents": [5.0, 5.0, 0.5]}}),
+        &[],
+        0,
+    );
+    table.run(
+        "sim.cache_not_found",
+        &ws,
+        "sim.status",
+        &json!({"cache": "missing"}),
+    );
+    table.run(
+        "sim.cache_budget_exceeded",
+        &ws,
+        "sim.bake",
+        &json!({"cache": "tiny", "start": 1, "end": 5, "max_bytes": 16}),
+    );
+    ws.call(
+        "sim.bake",
+        &json!({"cache": "main", "start": 1, "end": 2, "seed": 1}),
+        &[],
+        0,
+    );
+    table.run(
+        "sim.frame_missing",
+        &ws,
+        "sim.frame_get",
+        &json!({"cache": "main", "frame": 99}),
+    );
+    // Corrupt asset hash check (missing asset file).
+    let bad_hash = "0".repeat(64);
+    let corrupt_ws = Workspace::room();
+    corrupt_ws.call(
+        "physics.body_set",
+        &json!({"entity": "floor", "kind": "static"}),
+        &[],
+        0,
+    );
+    corrupt_ws.call(
+        "sim.bake",
+        &json!({"cache": "main", "start": 1, "end": 1, "seed": 1}),
+        &[],
+        0,
+    );
+    let cdoc_rel = format!("{}/project.json", crate::ROOM);
+    let mut cdoc: serde_json::Value = serde_json::from_slice(&corrupt_ws.read(&cdoc_rel)).unwrap();
+    cdoc["sim_caches"]["main"]["frames"]["1"]["rigid_bodies"] = serde_json::Value::String(bad_hash);
+    corrupt_ws.write(&cdoc_rel, serde_json::to_vec_pretty(&cdoc).unwrap());
+    table.run(
+        "sim.cache_corrupt",
+        &corrupt_ws,
+        "sim.frame_get",
+        &json!({"cache": "main", "frame": 1}),
+    );
+    // Stale cache check after changing a body parameter.
+    let stale_ws = Workspace::room();
+    stale_ws.call(
+        "physics.body_set",
+        &json!({"entity": "floor", "kind": "static"}),
+        &[],
+        0,
+    );
+    stale_ws.call(
+        "sim.bake",
+        &json!({"cache": "main", "start": 1, "end": 1, "seed": 1}),
+        &[],
+        0,
+    );
+    stale_ws.call(
+        "physics.body_set",
+        &json!({"entity": "floor", "kind": "static", "ccd": true}),
+        &[],
+        0,
+    );
+    table.run(
+        "sim.cache_stale",
+        &stale_ws,
+        "sim.frame_get",
+        &json!({"cache": "main", "frame": 1}),
+    );
+}
+
+fn particle_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "particle.not_found",
+        &ws,
+        "particle.query",
+        &json!({"system": "missing", "frame": 1}),
+    );
+    table.run(
+        "particle.limit_exceeded",
+        &ws,
+        "particle.system_set",
+        &json!({
+            "id": "too_big",
+            "emitters": [{
+                "spawn": { "burst": 1_500_000 },
+                "lifetime": 1.0,
+                "modules": []
+            }]
+        }),
+    );
+    table.run(
+        "particle.unknown_module",
+        &ws,
+        "particle.system_set",
+        &json!({
+            "id": "bad_mod",
+            "emitters": [{
+                "spawn": { "burst": 10 },
+                "lifetime": 1.0,
+                "modules": [{ "type": "nonexistent_mod" }]
+            }]
+        }),
+    );
+    table.run(
+        "particle.graph_cycle",
+        &ws,
+        "particle.system_set",
+        &json!({
+            "id": "cyclic",
+            "emitters": [
+                {
+                    "id": "a",
+                    "spawn": { "burst": 1 },
+                    "events": [{ "type": "death", "source_emitter": "b", "count": 1 }],
+                    "lifetime": 1.0,
+                    "modules": []
+                },
+                {
+                    "id": "b",
+                    "spawn": { "burst": 1 },
+                    "events": [{ "type": "collision", "source_emitter": "a", "count": 1 }],
+                    "lifetime": 1.0,
+                    "modules": []
+                }
+            ]
+        }),
+    );
+    ws.call(
+        "particle.system_set",
+        &json!({
+            "id": "cpu_only",
+            "emitters": [{
+                "spawn": { "burst": 10 },
+                "lifetime": 1.0,
+                "modules": [{ "type": "noise", "strength": 1.0 }]
+            }]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "particle.gpu_unsupported",
+        &ws,
+        "sim.bake",
+        &json!({"cache": "g_bad", "ids": ["cpu_only"], "start": 1, "end": 2, "backend": "gpu"}),
+    );
+    ws.call(
+        "particle.system_set",
+        &json!({
+            "id": "gpu_ok",
+            "emitters": [{
+                "spawn": { "burst": 10 },
+                "lifetime": 1.0,
+                "modules": [{ "type": "gravity" }]
+            }]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "gpu.unavailable",
+        &ws,
+        "sim.bake",
+        &json!({"cache": "g_unavail", "ids": ["gpu_ok"], "start": 1, "end": 2, "backend": "gpu"}),
+    );
+}
+
+fn fracture_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "mesh.primitive_plane",
+        &json!({"mesh": "open_plane", "size": [2.0, 2.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "fracture.non_manifold",
+        &ws,
+        "fracture.create",
+        &json!({"entity": "open_plane", "pieces": 4, "seed": 1}),
+    );
+    ws.call(
+        "mesh.primitive_cube",
+        &json!({"mesh": "solid_box", "size": [1.0, 1.0, 1.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "fracture.too_many_pieces",
+        &ws,
+        "fracture.create",
+        &json!({"entity": "solid_box", "pieces": 5001, "seed": 1}),
+    );
+    table.run(
+        "fracture.not_found",
+        &ws,
+        "fracture.inspect",
+        &json!({"entity": "solid_box"}),
+    );
+}
+
 fn physics_failures(table: &mut Table) {
     let room = Workspace::room();
     table.run(
@@ -2861,6 +3084,9 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     material_failures(&mut table);
     model_failures(&mut table);
     physics_failures(&mut table);
+    particle_failures(&mut table);
+    fracture_failures(&mut table);
+    sim_cache_failures(&mut table);
     game_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);

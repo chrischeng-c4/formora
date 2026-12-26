@@ -8,6 +8,7 @@ pub mod boolean;
 pub mod check;
 pub mod cleanup;
 pub mod feedback;
+pub mod fracture;
 pub mod modeling;
 pub mod operations;
 pub mod paint;

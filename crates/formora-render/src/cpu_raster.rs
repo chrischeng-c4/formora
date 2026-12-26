@@ -143,10 +143,21 @@ pub struct RenderLight {
     pub intensity: f32,
 }
 
+/// A particle drawn as a camera-facing point quad or billboard disc.
+#[derive(Clone, Copy, Debug)]
+pub struct RenderParticle {
+    pub position: DVec3,
+    pub radius: f64,
+    pub color: [f32; 4],
+    pub object_rgb: [u8; 3],
+    pub is_disc: bool,
+}
+
 /// Everything extracted from an [`EvaluatedScene`] for headless rendering.
 #[derive(Debug)]
 pub struct RenderScene {
     pub triangles: Vec<RenderTriangle>,
+    pub particles: Vec<RenderParticle>,
     pub lights: Vec<RenderLight>,
     pub bounds: [DVec3; 2],
     pub object_ids: BTreeMap<String, String>,
@@ -197,7 +208,11 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
         }
     }
 
-    if total_triangles == 0 {
+    let has_particles = evaluated
+        .particles
+        .values()
+        .any(|p| !p.positions.is_empty());
+    if total_triangles == 0 && !has_particles {
         return Err(Error::new(
             Code::RenderEmptyScene,
             "",
@@ -218,6 +233,7 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
     }
 
     let mut triangles = Vec::with_capacity(total_triangles);
+    let mut particles = Vec::new();
     let mut lights = Vec::new();
     let mut object_ids = BTreeMap::new();
     let mut next_id: u32 = 1;
@@ -332,6 +348,79 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
         }
     }
 
+    // Particles from EvaluatedScene (point, camera-facing billboard disc, or mesh instances).
+    for (id, cloud) in &evaluated.particles {
+        if cloud.positions.is_empty() {
+            continue;
+        }
+        let rgb = id_to_rgb(next_id);
+        next_id = next_id.saturating_add(1);
+        let mode = cloud
+            .render_mode
+            .unwrap_or(formora_core::particles::ParticleRenderMode::Billboard);
+        let mesh_tris = if mode == formora_core::particles::ParticleRenderMode::Mesh {
+            cloud.mesh_asset.as_deref().and_then(|mid| {
+                surfaces
+                    .triangles(&Geometry::Asset { id: mid.to_owned() })
+                    .ok()
+            })
+        } else {
+            None
+        };
+        for (idx, pos) in cloud.positions.iter().enumerate() {
+            let p = DVec3::from_array(*pos);
+            if !p.is_finite() {
+                continue;
+            }
+            let r = cloud
+                .radii
+                .as_ref()
+                .and_then(|rs| rs.get(idx).copied())
+                .unwrap_or(formora_core::particles::DEFAULT_PARTICLE_SIZE)
+                .max(0.005);
+            let color = cloud
+                .colors
+                .as_ref()
+                .and_then(|cs| cs.get(idx).copied())
+                .unwrap_or([0.9, 0.85, 0.75, 1.0]);
+            include_point(p - DVec3::splat(r));
+            include_point(p + DVec3::splat(r));
+            if let Some(tris) = &mesh_tris {
+                let xform = DMat4::from_scale_rotation_translation(
+                    DVec3::splat(r),
+                    glam::DQuat::IDENTITY,
+                    p,
+                );
+                for tri in tris.iter() {
+                    if triangles.len() >= MAX_RENDER_TRIANGLES {
+                        break;
+                    }
+                    let pts = tri.points.map(|pt| xform.transform_point3(pt));
+                    let cross = (pts[1] - pts[0]).cross(pts[2] - pts[0]);
+                    let Some(flat) = (cross.length_squared() > 0.0).then(|| cross.normalize())
+                    else {
+                        continue;
+                    };
+                    triangles.push(RenderTriangle {
+                        positions: pts,
+                        normals: [flat; 3],
+                        colors: [color; 3],
+                        object_rgb: rgb,
+                    });
+                }
+            } else {
+                particles.push(RenderParticle {
+                    position: p,
+                    radius: r,
+                    color,
+                    object_rgb: rgb,
+                    is_disc: mode == formora_core::particles::ParticleRenderMode::Billboard,
+                });
+            }
+        }
+        object_ids.insert(rgb_hex(rgb), id.clone());
+    }
+
     let Some((min_b, max_b)) = bounds else {
         return Err(Error::new(
             Code::RenderEmptyScene,
@@ -343,6 +432,7 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
 
     Ok(RenderScene {
         triangles,
+        particles,
         lights,
         bounds: [min_b, max_b],
         object_ids,
@@ -749,6 +839,63 @@ fn is_top_left(ax: f64, ay: f64, bx: f64, by: f64) -> bool {
     dy < 0.0 || (dy == 0.0 && bx > ax)
 }
 
+fn expand_particles_for_camera(
+    particles: &[RenderParticle],
+    camera: &RenderCamera,
+) -> Vec<RenderTriangle> {
+    if particles.is_empty() {
+        return Vec::new();
+    }
+    let v = camera.view;
+    let right_raw = DVec3::new(v.x_axis.x, v.y_axis.x, v.z_axis.x);
+    let up_raw = DVec3::new(v.x_axis.y, v.y_axis.y, v.z_axis.y);
+    let back_raw = DVec3::new(v.x_axis.z, v.y_axis.z, v.z_axis.z);
+    let right = right_raw / libm::sqrt(right_raw.length_squared()).max(1e-12);
+    let up = up_raw / libm::sqrt(up_raw.length_squared()).max(1e-12);
+    let normal = back_raw / libm::sqrt(back_raw.length_squared()).max(1e-12);
+
+    const DISC_SIDES: usize = 8;
+    let mut out = Vec::with_capacity(particles.len() * 4);
+    for p in particles {
+        if out.len() >= MAX_RENDER_TRIANGLES {
+            break;
+        }
+        let r = p.radius;
+        if p.is_disc {
+            for s in 0..DISC_SIDES {
+                let a0 = (s as f64) * std::f64::consts::TAU / (DISC_SIDES as f64);
+                let a1 = ((s + 1) as f64) * std::f64::consts::TAU / (DISC_SIDES as f64);
+                let p1 = p.position + (right * libm::cos(a0) + up * libm::sin(a0)) * r;
+                let p2 = p.position + (right * libm::cos(a1) + up * libm::sin(a1)) * r;
+                out.push(RenderTriangle {
+                    positions: [p.position, p1, p2],
+                    normals: [normal; 3],
+                    colors: [p.color; 3],
+                    object_rgb: p.object_rgb,
+                });
+            }
+        } else {
+            let bl = p.position - right * r - up * r;
+            let br = p.position + right * r - up * r;
+            let tr = p.position + right * r + up * r;
+            let tl = p.position - right * r + up * r;
+            out.push(RenderTriangle {
+                positions: [bl, br, tr],
+                normals: [normal; 3],
+                colors: [p.color; 3],
+                object_rgb: p.object_rgb,
+            });
+            out.push(RenderTriangle {
+                positions: [bl, tr, tl],
+                normals: [normal; 3],
+                colors: [p.color; 3],
+                object_rgb: p.object_rgb,
+            });
+        }
+    }
+    out
+}
+
 /// Rasterize `scene` from `camera` on the CPU for any [`RenderPass`].
 pub fn rasterize_cpu(
     scene: &RenderScene,
@@ -768,7 +915,9 @@ pub fn rasterize_cpu(
     let raw_dir = DVec3::new(0.4, -0.6, 0.7);
     let fixed_light = raw_dir / libm::sqrt(raw_dir.length_squared());
 
-    for tri in &scene.triangles {
+    // Expand camera-facing billboard discs and point quads alongside static triangles.
+    let expanded_particles = expand_particles_for_camera(&scene.particles, camera);
+    for tri in scene.triangles.iter().chain(expanded_particles.iter()) {
         let cv = [0, 1, 2].map(|i| {
             let pos = tri.positions[i];
             let p4 = DVec4::new(pos.x, pos.y, pos.z, 1.0);
@@ -1524,6 +1673,7 @@ mod tests {
         };
         let scene = RenderScene {
             triangles: vec![tri],
+            particles: vec![],
             lights: vec![],
             bounds: [DVec3::new(0.0, 0.0, 0.0), DVec3::new(1.0, 0.0, 1.0)],
             object_ids: BTreeMap::new(),

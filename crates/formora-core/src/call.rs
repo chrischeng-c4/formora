@@ -190,6 +190,7 @@ impl Registry {
                 folder,
                 &mut assets,
                 &mut warnings,
+                options.dry_run,
             )
             .and_then(|(result, edited)| {
                 if edited {

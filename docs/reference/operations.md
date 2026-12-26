@@ -33,6 +33,10 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
+| [`fracture.apply`](#fractureapply) | edit | Schedule a radial-falloff impulse (N*s) on a fractured entity at a given frame |
+| [`fracture.create`](#fracturecreate) | edit | Split a closed manifold entity mesh into convex Voronoi pieces and breakable links |
+| [`fracture.damage_set`](#fracturedamage_set) | edit | Set break strength (N*s), anchor policy, and break event channel on a fractured entity |
+| [`fracture.inspect`](#fractureinspect) | query | Inspect piece count, volumes, hash, broken links, active clusters, and displacements |
 | [`game.set_camera`](#gameset_camera) | edit | Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode |
 | [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition) |
 | [`game.set_trigger`](#gameset_trigger) | edit | Attach a box or sphere trigger volume emitting enter/exit events once per crossing |
@@ -103,6 +107,9 @@
 | [`paint.vertex_color`](#paintvertex_color) | edit | Fill or brush linear RGBA colors onto a mesh corner Vec4 layer |
 | [`paint.weight`](#paintweight) | edit | Set or blend vertex group weights by fill, explicit map, 3D gradient, or strokes |
 | [`paint.weight_normalize`](#paintweight_normalize) | edit | Cap vertex group influences per vertex and normalize positive sums to 1.0 |
+| [`particle.query`](#particlequery) | query | Query particle count, bounds, mean velocity, and paged samples at a frame and seed |
+| [`particle.system_set`](#particlesystem_set) | edit | Create, replace, or remove a particle system JSON graph |
+| [`particle.validate`](#particlevalidate) | query | Validate a particle system graph and report issues and estimated max particles |
 | [`physics.body_set`](#physicsbody_set) | edit | Set or remove a rigid body on an entity |
 | [`physics.collider_set`](#physicscollider_set) | edit | Set or remove a collider shape, layers and material on an entity body |
 | [`physics.field_set`](#physicsfield_set) | edit | Create, update or remove a uniform, point, vortex, turbulence or drag force field |
@@ -158,6 +165,12 @@
 | [`shapekey.query`](#shapekeyquery) | query | List shape keys on a mesh or query blended vertex positions at an optional action/time |
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
+| [`sim.bake`](#simbake) | edit | Bake simulation frames into content-addressed cache assets with checkpoints |
+| [`sim.compare`](#simcompare) | query | Compare two simulation caches within a tolerance (exit 2 on mismatch) |
+| [`sim.export`](#simexport) | external | Export a cached simulation frame as OBJ, PLY, or raw voxel bytes |
+| [`sim.frame_get`](#simframe_get) | query | Read a cached simulation frame channel summary, hash, and paginated items |
+| [`sim.free`](#simfree) | edit | Remove a simulation cache reference from the project |
+| [`sim.status`](#simstatus) | query | List simulation caches with frame ranges, byte sizes, seed, and staleness |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
@@ -770,6 +783,139 @@ Effect: edit. Needs `--project`.
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run door.create --project room.formora --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
 formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
+```
+
+### fracture.apply
+
+Schedule a radial-falloff impulse (N*s) on a fractured entity at a given frame.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `direction` | list of 3 numbers | - | Optional impulse direction vector (defaults to outward from `point`). |
+| `entity` | string | required | Fractured entity ID. |
+| `frame` | integer | required | 1-indexed frame at which to apply the impulse. |
+| `impulse` | number | required | Peak impulse magnitude in N·s (`>= 0`). |
+| `point` | list of 3 numbers | required | World-space application point `[x, y, z]` in metres. |
+| `radius` | number | required | Linear falloff radius in metres (`> 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `frame` | integer |  |
+| `scheduled_impulses` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+formora ops run fracture.apply --project room.formora --input '{"entity":"wall","frame":10,"impulse":2000.0,"point":[0.0,0.0,1.5],"radius":0.6}'
+```
+
+### fracture.create
+
+Split a closed manifold entity mesh into convex Voronoi pieces and breakable links.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `center` | list of 3 numbers | - | World/local center `[x, y, z]` required when `distribution` is `"radial"`. |
+| `distribution` | string | `"uniform"` | Seed distribution: `"uniform"` (default) or `"radial"`. |
+| `entity` | string | required | Target mesh entity ID. |
+| `inner_material` | string | - | Optional material ID for interior cut faces. |
+| `pieces` | integer | required | Number of Voronoi pieces (`2..=5000`). |
+| `seed` | integer | required | Required explicit deterministic seed. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `all_closed_manifold` | boolean |  |
+| `data_asset` | string |  |
+| `data_hash` | string |  |
+| `entity` | string |  |
+| `euler_all_two` | boolean |  |
+| `links` | integer |  |
+| `pieces` | integer |  |
+| `source_mesh` | string |  |
+| `source_volume` | number |  |
+| `total_volume` | number |  |
+| `volume_relative_error` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+```
+
+### fracture.damage_set
+
+Set break strength (N*s), anchor policy, and break event channel on a fractured entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `anchors` | "bottom" or "top" or "none" or list of integers or object | `"bottom"` | Anchors: `"bottom"`, `"top"`, `"none"`, `[piece_idx, ...]`, or `{"min":[...],"max":[...]}`. |
+| `emit_events` | string | - | Optional event channel emitted when links break. |
+| `entity` | string | required | Fractured entity ID. |
+| `strength` | number | required | Link bond strength in N·s (`>= 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `anchored_pieces` | integer |  |
+| `anchors` | "bottom" or "top" or "none" or list of integers or object |  |
+| `emit_events` | string |  |
+| `entity` | string |  |
+| `strength` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+formora ops run fracture.damage_set --project room.formora --input '{"anchors":"bottom","emit_events":"wall_break","entity":"wall","strength":500.0}'
+```
+
+### fracture.inspect
+
+Inspect piece count, volumes, hash, broken links, active clusters, and displacements.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cache` | string | - | Optional simulation cache ID (defaults to `"main"` when `frame` is specified). |
+| `entity` | string | required | Fractured entity ID. |
+| `frame` | integer | - | Optional 1-indexed frame to inspect inside the cache. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `active_clusters` | integer |  |
+| `anchored_max_displacement` | number |  |
+| `anchored_pieces` | integer |  |
+| `break_event_count` | integer |  |
+| `broken_links` | integer |  |
+| `cache` | string |  |
+| `data_hash` | string |  |
+| `distribution` | string |  |
+| `emit_events` | string |  |
+| `entity` | string |  |
+| `frame` | integer |  |
+| `intact_links` | integer |  |
+| `links` | integer |  |
+| `max_displacement` | number |  |
+| `piece_displacements` | list of objects |  |
+| `pieces` | integer |  |
+| `pieces_fallen_over_half_metre` | integer |  |
+| `scheduled_impulses` | integer |  |
+| `seed` | integer |  |
+| `source_mesh` | string |  |
+| `source_volume` | number |  |
+| `strength` | number |  |
+| `total_volume` | number |  |
+| `volume_relative_error` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+formora ops run fracture.inspect --project room.formora --input '{"entity":"wall"}'
 ```
 
 ### game.set_camera
@@ -2686,6 +2832,94 @@ formora ops run paint.weight --project room.formora --input '{"group":"bend","me
 formora ops run paint.weight_normalize --project room.formora --input '{"max_influences":4,"mesh":"seat"}'
 ```
 
+### particle.query
+
+Query particle count, bounds, mean velocity, and paged samples at a frame and seed.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `external_events` | object | `{}` | Optional external event channels mapping channel name to world-space trigger positions. |
+| `fps` | number | `60.0` | Frame rate in Hz (default `60.0`). |
+| `frame` | integer | required | Frame number to evaluate (0-indexed; time = frame / fps). |
+| `limit` | integer | `100` | Maximum number of samples returned (default `100`). |
+| `offset` | integer | `0` | Pagination offset into the active particles list (default `0`). |
+| `seed` | integer | `0` | Explicit RNG seed (default `0`). |
+| `system` | string | required | Particle system ID to evaluate. |
+| `threads` | integer | `1` | Worker thread count (`1..=64`, default `1`). Output is thread-count-independent. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bounds` | list of 2 list of 3 numbers |  |
+| `count` | integer |  |
+| `frame` | integer |  |
+| `limit` | integer |  |
+| `mean_position` | list of 3 numbers |  |
+| `mean_velocity` | list of 3 numbers |  |
+| `offset` | integer |  |
+| `samples` | list of objects |  |
+| `seed` | integer |  |
+| `system` | string |  |
+| `time_seconds` | number |  |
+| `total` | integer |  |
+
+```sh
+formora ops run particle.system_set --project room.formora --input '{"emitters":[{"lifetime":[1.0,3.0],"modules":[{"type":"gravity"}],"shape":{"radius":0.5,"type":"sphere"},"spawn":{"burst":100}}],"id":"dust"}'
+formora ops run particle.query --project room.formora --input '{"frame":10,"seed":7,"system":"dust"}'
+```
+
+### particle.system_set
+
+Create, replace, or remove a particle system JSON graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `emitters` | any JSON | - | Emitters in this particle system (omit when `remove` is true). |
+| `id` | string | required | Particle system identifier. |
+| `max_particles` | integer | - | Optional cap on particles per system (at most 1,000,000). |
+| `remove` | boolean | `false` | Set true to delete the particle system. |
+| `render` | any JSON | - | Optional render settings (`mode`: point \| billboard \| mesh, optional `mesh_asset`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `emitter_count` | integer |  |
+| `estimated_max_particles` | integer |  |
+| `gpu_supported` | boolean |  |
+| `id` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run particle.system_set --project room.formora --input '{"emitters":[{"lifetime":[1.0,3.0],"modules":[{"type":"gravity"},{"coefficient":1.5,"type":"drag"}],"shape":{"radius":0.5,"type":"sphere"},"spawn":{"burst":500}}],"id":"dust"}'
+```
+
+### particle.validate
+
+Validate a particle system graph and report issues and estimated max particles.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `graph` | any JSON | - | Optional inline particle graph JSON to validate without storing it. |
+| `system` | string | - | Stored particle system ID to validate. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `emitter_count` | integer |  |
+| `estimated_max_particles` | integer |  |
+| `gpu_supported` | boolean |  |
+| `issues` | list of objects |  |
+| `max_particles` | integer |  |
+| `passed` | boolean |  |
+
+```sh
+formora ops run particle.system_set --project room.formora --input '{"emitters":[{"lifetime":[1.0,3.0],"modules":[{"type":"gravity"}],"shape":{"radius":0.5,"type":"sphere"},"spawn":{"burst":100}}],"id":"dust"}'
+formora ops run particle.validate --project room.formora --input '{"system":"dust"}'
+```
+
 ### physics.body_set
 
 Set or remove a rigid body on an entity.
@@ -3342,7 +3576,10 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `allow_stale` | boolean | `false` | Allow rendering from a stale simulation cache. |
+| `cache` | string | - | Optional simulation cache ID to evaluate at `frame`. |
 | `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
+| `frame` | integer | - | Simulation frame number to render from `cache` (requires `cache`). |
 | `height` | integer | `1024` | Pixels, from 16 to 8192. |
 | `output` | string | required | The PNG file to write. |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
@@ -4159,6 +4396,187 @@ formora ops run shapekey.create --project room.formora --input '{"key":"smile","
 formora ops run shapekey.set --project room.formora --input '{"key":"smile","mesh":"body","value":0.5}'
 ```
 
+### sim.bake
+
+Bake simulation frames into content-addressed cache assets with checkpoints.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `backend` | "cpu" or "gpu" | `"cpu"` | Execution backend for particle baking (`cpu` or `gpu`). |
+| `cache` | string | `"main"` | Cache identifier (default `"main"`). |
+| `end` | integer | required | Last frame to bake (inclusive, up to 100,000). |
+| `fps` | number | `60.0` | Simulation frame rate in Hz (default `60.0`). |
+| `gravity` | list of 3 numbers | `[0.0,0.0,-9.81]` | Gravity vector in m/s² (default `[0, 0, -9.81]`). |
+| `ids` | list of strings | - | Optional IDs of particle systems (and/or rigid bodies) to bake. |
+| `max_bytes` | integer | `4294967296` | Maximum cache size in bytes (default 4 GiB). |
+| `overwrite` | boolean | `false` | Replace any existing cache and start from frame 1. |
+| `seed` | integer | `0` | Explicit simulation seed. |
+| `start` | integer | `1` | First frame to bake (1-indexed, default `1`). |
+| `substeps` | integer | `1` | Solver substeps per frame (1 to 32, default `1`). |
+| `threads` | integer | `1` | Worker threads for deterministic CPU particle baking (`1..=64`, default `1`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cache` | string |  |
+| `end_frame` | integer |  |
+| `frames_baked` | integer |  |
+| `input_hash` | string |  |
+| `resumed_from` | integer |  |
+| `seed` | integer |  |
+| `solver_version` | string |  |
+| `start_frame` | integer |  |
+| `total_bytes` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube","translation":[0.0,0.0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"box","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"box","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run sim.bake --project room.formora --input '{"cache":"main","end":5,"seed":42,"start":1}'
+```
+
+### sim.compare
+
+Compare two simulation caches within a tolerance (exit 2 on mismatch).
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `a` | string | required | First cache identifier. |
+| `b` | string | required | Second cache identifier. |
+| `channel` | string | - | Optional channel name to compare; compares all channels when omitted. |
+| `tolerance` | number | `0.0` | Maximum allowed absolute difference per component (default `0.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `a` | string |  |
+| `b` | string |  |
+| `differences` | list of objects |  |
+| `frame_count` | integer |  |
+| `max_error` | number | Maximum finite numeric error; omitted when a frame/channel/entity was missing on one side. |
+| `passed` | boolean |  |
+| `tolerance` | number |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube","translation":[0.0,0.0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"box","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"box","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run sim.bake --project room.formora --input '{"cache":"a","end":5,"seed":42,"start":1}'
+formora ops run sim.bake --project room.formora --input '{"cache":"b","end":5,"seed":42,"start":1}'
+formora ops run sim.compare --project room.formora --input '{"a":"a","b":"b","tolerance":0.0}'
+```
+
+### sim.export
+
+Export a cached simulation frame as OBJ, PLY, or raw voxel bytes.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `allow_stale` | boolean | `false` | Allow exporting a stale cache. |
+| `cache` | string | `"main"` | Cache identifier (default `"main"`). |
+| `entity` | string | - | Optional entity filter. |
+| `format` | "obj" or "ply" or "voxel" | required | Export format: `obj`, `ply`, or `voxel`. |
+| `frame` | integer | required | Frame number to export. |
+| `output` | string | required | Output file or directory path. |
+| `overwrite` | boolean | `false` | Replace existing output files. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cache` | string |  |
+| `files` | list of strings |  |
+| `format` | "obj" or "ply" or "voxel" |  |
+| `frame` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube","translation":[0.0,0.0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"box","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"box","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run sim.bake --project room.formora --input '{"cache":"main","end":5,"seed":42,"start":1}'
+formora ops run sim.export --project room.formora --input '{"cache":"main","entity":"box","format":"obj","frame":1,"output":"box.obj"}'
+```
+
+### sim.frame_get
+
+Read a cached simulation frame channel summary, hash, and paginated items.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `allow_stale` | boolean | `false` | Allow reading from a stale cache. |
+| `cache` | string | `"main"` | Cache identifier (default `"main"`). |
+| `channel` | string | `"rigid_bodies"` | Channel name (default `"rigid_bodies"`). |
+| `entity` | string | - | Optional entity or channel item ID filter. |
+| `frame` | integer | required | Frame number to inspect (1-indexed). |
+| `limit` | integer | `100` | Maximum number of items to return (default `100`). |
+| `offset` | integer | `0` | Pagination offset into the items list (default `0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cache` | string |  |
+| `channel` | string |  |
+| `frame` | integer |  |
+| `hash` | string |  |
+| `items` | list of any JSON |  |
+| `limit` | integer |  |
+| `offset` | integer |  |
+| `stale` | boolean |  |
+| `summary` | any JSON |  |
+| `total` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube","translation":[0.0,0.0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"box","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"box","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run sim.bake --project room.formora --input '{"cache":"main","end":5,"seed":42,"start":1}'
+formora ops run sim.frame_get --project room.formora --input '{"cache":"main","frame":1}'
+```
+
+### sim.free
+
+Remove a simulation cache reference from the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cache` | string | `"main"` | Cache identifier to remove (default `"main"`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cache` | string |  |
+| `freed_bytes` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube","translation":[0.0,0.0,2.0]}'
+formora ops run physics.body_set --project room.formora --input '{"entity":"box","kind":"dynamic"}'
+formora ops run physics.collider_set --project room.formora --input '{"entity":"box","shape":{"half_extents":[0.5,0.5,0.5],"type":"box"}}'
+formora ops run sim.bake --project room.formora --input '{"cache":"main","end":5,"seed":42,"start":1}'
+formora ops run sim.free --project room.formora --input '{"cache":"main"}'
+```
+
+### sim.status
+
+List simulation caches with frame ranges, byte sizes, seed, and staleness.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cache` | string | - | Optional cache ID filter. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `caches` | list of objects |  |
+
+```sh
+formora ops run sim.status --project room.formora --input '{}'
+```
+
 ### state_machine.set
 
 Create or replace a JSON state machine document and optionally bind it to an entity.
@@ -4458,8 +4876,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `entity.exists` | An entity already has this ID. |
 | `entity.not_found` | No entity has this ID. |
 | `event.cascade_limit` | Event processing exceeded the per-tick cascade limit of 64. |
+| `fracture.non_manifold` | The mesh to fracture is not closed or has non-manifold topology. |
+| `fracture.not_found` | No fracture setup exists on this entity. |
+| `fracture.too_many_pieces` | The requested piece count exceeds the limit of 5000. |
 | `game.component_unknown` | No game component or rule has this name. |
 | `game.template_unknown` | No game template has this name. |
+| `gpu.unavailable` | No GPU compute adapter is available, or this build was compiled without GPU support. |
 | `history.empty` | There are not that many steps to undo or redo. |
 | `history.unavailable` | The requested revision is not in the project history. |
 | `image.invalid` | The image file cannot be read or is not a valid PNG. |
@@ -4551,6 +4973,11 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `paint.image_not_found` | No image with this ID exists in the project. |
 | `paint.invalid_value` | A paint color, weight, radius, strength, dimension, or stroke value is invalid or out of range. |
 | `paint.limit_exceeded` | An image dimension or paint limit was exceeded. |
+| `particle.gpu_unsupported` | The particle system uses a module, shape, collider, or event not supported on the GPU backend. |
+| `particle.graph_cycle` | Particle emitter event links form a cycle. |
+| `particle.limit_exceeded` | A particle system exceeded the 1,000,000 particle limit or emitter/module count limit. |
+| `particle.not_found` | No particle system has this ID. |
+| `particle.unknown_module` | A particle emitter references an unknown simulation module. |
 | `physics.body_exists` | A rigid body already has this ID. |
 | `physics.body_not_found` | No rigid body has this ID. |
 | `physics.dynamic_trimesh` | A dynamic body cannot have a trimesh collider. |
@@ -4621,6 +5048,11 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `shapekey.value_out_of_range` | A shape key value is outside its permitted range. |
 | `shapekey.vertex_count_mismatch` | The target mesh topology or vertex count does not match the basis mesh. |
 | `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
+| `sim.cache_budget_exceeded` | The simulation cache exceeded its byte budget. |
+| `sim.cache_corrupt` | A simulation cache file is missing, truncated, or damaged. |
+| `sim.cache_not_found` | No simulation cache has this ID. |
+| `sim.cache_stale` | The scene or simulation parameters changed after the cache was baked. |
+| `sim.frame_missing` | The requested frame is not present in the simulation cache. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
 | `transform.singular` | The transform matrix is singular and cannot be inverted. |
