@@ -797,3 +797,97 @@ fn matrix_shapekey_cli_lifecycle() {
         String::from_utf8_lossy(&out.stdout)
     );
 }
+
+#[test]
+fn matrix_uv_cli_lifecycle() {
+    let ws = Workspace::new();
+    let project = ws.init_project("uv-e2e.formora");
+    let p = project.to_str().unwrap();
+
+    // Create a unit cube and run mark-seam -> unwrap -> pack -> check (exit 0).
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "mesh.primitive_cube",
+        "--project",
+        p,
+        "--input",
+        r#"{"mesh":"cube","size":[1.0,1.0,1.0]}"#,
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+
+    let out = ws.run_str(&[
+        "uv",
+        "mark-seam",
+        "--project",
+        p,
+        "--mesh",
+        "cube",
+        "--select",
+        "hard_edges",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(json_out(&out)["result"]["total_seams"], 12);
+
+    let out = ws.run_str(&[
+        "uv",
+        "unwrap",
+        "--project",
+        p,
+        "--mesh",
+        "cube",
+        "--method",
+        "lscm",
+        "--layer",
+        "uv",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+
+    let out = ws.run_str(&[
+        "uv",
+        "pack",
+        "--project",
+        p,
+        "--mesh",
+        "cube",
+        "--margin",
+        "0.01",
+        "--rotate",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+
+    let out = ws.run_str(&["uv", "check", "--project", p, "--mesh", "cube"]);
+    assert_eq!(out.status.code(), Some(0));
+    let check = json_out(&out);
+    assert_eq!(check["ok"], true);
+    assert_eq!(check["result"]["passed"], true);
+    assert_eq!(check["result"]["overlap_pairs"], 0);
+
+    // Overlapping fixture triggers CLI exit code 2 (ok: true, result.passed: false).
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "mesh.create",
+        "--project",
+        p,
+        "--input",
+        r#"{"mesh":"ov","positions":[[0,0,0],[1,0,0],[0,1,0],[2,0,0],[3,0,0],[2,1,0]],"faces":[[0,1,2],[3,4,5]]}"#,
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    let out = ws.run_str(&[
+        "ops",
+        "run",
+        "mesh.attribute_set",
+        "--project",
+        p,
+        "--input",
+        r#"{"mesh":"ov","name":"uv","domain":"corner","type":"vec2","values":{"c0":[0.1,0.1],"c1":[0.6,0.1],"c2":[0.1,0.6],"c3":[0.2,0.2],"c4":[0.7,0.2],"c5":[0.2,0.7]}}"#,
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    let out = ws.run_str(&["uv", "check", "--project", p, "--mesh", "ov"]);
+    assert_eq!(out.status.code(), Some(2));
+    let ov = json_out(&out);
+    assert_eq!(ov["ok"], true);
+    assert_eq!(ov["result"]["passed"], false);
+    assert_eq!(ov["result"]["overlap_pairs"], 1);
+}

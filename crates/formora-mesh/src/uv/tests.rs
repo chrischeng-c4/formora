@@ -737,3 +737,47 @@ fn coverage_edge_cases_unwrap_pack_transform_and_islands() {
     let suvs = unwrap_island(&synth, UnwrapMethod::Slim).unwrap();
     assert_eq!(suvs.len(), 4);
 }
+
+#[test]
+fn review_370_check_non_finite_and_thin_sliver_overlap() {
+    // Non-finite UV values must never emit NaN/Inf (which serialize to JSON null).
+    let mesh = Mesh::from_faces(
+        &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        &[[0, 1, 2]],
+    )
+    .unwrap();
+    let huge_uvs = vec![[1e308, 0.0], [-1e308, 0.0], [0.0, 1e308]];
+    let report = check_uvs(&mesh, "huge", "uv", &huge_uvs);
+    assert!(report.coverage.is_finite());
+    assert!(report.area_distortion.is_finite());
+    assert!(report.angle_distortion_degrees.is_finite());
+    assert!(report.density_mean.is_finite());
+    assert!(report.density_max.is_finite());
+    assert!(report.island_stats[0].uv_area.is_finite());
+    assert!(report.island_stats[0].density.is_finite());
+
+    // Thin tall slivers overlapping by 5e-13 in u with height 10.0 have area 2.5e-12 > 1e-12.
+    let two = Mesh::from_faces(
+        &[
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [3.0, 0.0, 0.0],
+            [2.0, 1.0, 0.0],
+        ],
+        &[[0, 1, 2], [3, 4, 5]],
+    )
+    .unwrap();
+    let sliver_uvs = vec![
+        [0.0, 0.0],
+        [0.5 + 5e-13, 0.0],
+        [0.5 + 5e-13, 10.0],
+        [0.5, 0.0],
+        [1.0, 0.0],
+        [0.5, 10.0],
+    ];
+    let rep = check_uvs(&two, "sliver", "uv", &sliver_uvs);
+    assert_eq!(rep.overlap_pairs, 1, "thin sliver overlap must be detected");
+    assert!(rep.overlap_area > 1e-12);
+}

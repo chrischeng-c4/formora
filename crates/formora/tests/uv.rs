@@ -739,3 +739,85 @@ fn error_cases_non_manifold_missing_layer_bad_island_and_degenerate_faces() {
     assert_eq!(code, 1, "{err}");
     assert_eq!(err["error"]["code"], "input.invalid");
 }
+
+#[test]
+fn review_370_regression_tests() {
+    let ws = Workspace::new();
+    let project = ws.init_project("r370.formora");
+
+    // Bug #1: 9 disjoint unit squares with margin 0.5 leaves zero room for islands -> input.invalid.
+    let mut positions = Vec::new();
+    let mut faces = Vec::new();
+    for i in 0..9usize {
+        let base = (i * 4) as u32;
+        let x0 = (i as f64) * 2.0;
+        positions.extend_from_slice(&[
+            [x0, 0.0, 0.0],
+            [x0 + 1.0, 0.0, 0.0],
+            [x0 + 1.0, 1.0, 0.0],
+            [x0, 1.0, 0.0],
+        ]);
+        faces.push(vec![base, base + 1, base + 2, base + 3]);
+    }
+    let (code, res) = ws.ops_run(
+        &project,
+        "mesh.create",
+        json!({"mesh": "nine", "positions": positions, "faces": faces}),
+    );
+    assert_eq!(code, 0, "{res}");
+    let (code, res) = ws.ops_run(
+        &project,
+        "uv.project",
+        json!({"mesh": "nine", "method": "smart"}),
+    );
+    assert_eq!(code, 0, "{res}");
+    let (code, err) = ws.ops_run(&project, "uv.pack", json!({"mesh": "nine", "margin": 0.5}));
+    assert_eq!(code, 1, "expected margin 0.5 on 9 squares to fail: {err}");
+    assert_eq!(err["error"]["code"], "input.invalid");
+
+    // Bug #2: uv.transform overflow rejects non-finite transformed coordinates.
+    let (code, res) = ws.ops_run(
+        &project,
+        "mesh.primitive_plane",
+        json!({"mesh": "pl", "size": [1.0, 1.0]}),
+    );
+    assert_eq!(code, 0, "{res}");
+    let (code, err) = ws.ops_run(
+        &project,
+        "uv.transform",
+        json!({"mesh": "pl", "scale": [1e308, 1e308], "offset": [1e308, 0.0]}),
+    );
+    assert_eq!(code, 1, "expected overflow transform to fail: {err}");
+    assert_eq!(err["error"]["code"], "input.invalid");
+
+    // Bug #3a: uv.project --method box on a flat 2x2 grid reports true island count (1, not 4).
+    let (code, res) = ws.ops_run(
+        &project,
+        "mesh.primitive_plane",
+        json!({"mesh": "grid", "size": [2.0, 2.0], "cuts": [1, 1]}),
+    );
+    assert_eq!(code, 0, "{res}");
+    let (code, proj) = ws.ops_run(
+        &project,
+        "uv.project",
+        json!({"mesh": "grid", "method": "box"}),
+    );
+    assert_eq!(code, 0, "{proj}");
+    let (code, check) = ws.ops_run(&project, "uv.check", json!({"mesh": "grid"}));
+    assert_eq!(code, 0, "{check}");
+    assert_eq!(
+        proj["result"]["islands"], check["result"]["islands"],
+        "uv.project islands ({}) must match uv.check islands ({})",
+        proj["result"]["islands"], check["result"]["islands"]
+    );
+    assert_eq!(proj["result"]["islands"], 1);
+
+    // Bug #3b: uv.project --method planar rejects invalid margin upfront.
+    let (code, err) = ws.ops_run(
+        &project,
+        "uv.project",
+        json!({"mesh": "grid", "method": "planar", "margin": -5.0}),
+    );
+    assert_eq!(code, 1, "expected invalid margin to fail: {err}");
+    assert_eq!(err["error"]["code"], "input.invalid");
+}
