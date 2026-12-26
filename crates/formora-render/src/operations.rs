@@ -1157,8 +1157,15 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
                 exr_io::write_multilayer_exr(&input.output, &ml)?;
             }
         } else {
-            let rgba8 =
-                crate::passes::color::linear_rgba_to_display_rgba8(&out.image.data, &color_view);
+            let rgba_lin;
+            let src = if primary_pass == RenderPass::Color {
+                &out.image.data[..]
+            } else {
+                let ml = build_path_multilayer_exr(&out, &[primary_pass]);
+                rgba_lin = layer_to_linear_rgba(&ml.layers[0], input.width, input.height)?;
+                &rgba_lin[..]
+            };
+            let rgba8 = crate::passes::color::linear_rgba_to_display_rgba8(src, &color_view);
             write_rgba8_png(&input.output, "/output", input.width, input.height, &rgba8)?;
         }
         return Ok(Image {

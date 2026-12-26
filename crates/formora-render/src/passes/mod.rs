@@ -18,7 +18,16 @@ pub fn validate_passes_for_engine(passes: &[RenderPass], engine: RenderEngine) -
             "passes must list at least one render pass",
         ));
     }
+    let mut seen = std::collections::BTreeSet::new();
     for &pass in passes {
+        if !seen.insert(pass.as_str()) {
+            return Err(Error::new(
+                Code::InputInvalid,
+                "/passes",
+                format!("duplicate pass \"{}\"", pass.as_str()),
+            )
+            .hint("list each render pass at most once"));
+        }
         let supported = match engine {
             RenderEngine::Path => !matches!(pass, RenderPass::Unlit | RenderPass::Wireframe),
             RenderEngine::Cpu | RenderEngine::Gpu | RenderEngine::Auto => !matches!(
@@ -290,6 +299,26 @@ pub fn rasterize_aovs_cpu(
     let raw_dir = DVec3::new(0.4, -0.6, 0.7);
     let fixed_light = raw_dir / libm::sqrt(raw_dir.length_squared());
 
+    let use_physical_lighting =
+        need_color && (!scene.physical_lights.is_empty() || scene.environment.is_some());
+    let physical_shadows = if use_physical_lighting {
+        crate::lighting::shadows::build_shadow_maps(
+            &scene.physical_lights,
+            &scene.triangles,
+            scene.bounds,
+        )
+    } else {
+        Vec::new()
+    };
+    let physical_env_sh = if use_physical_lighting {
+        scene.environment.as_ref().map(|env| {
+            crate::lighting::build_environment_map(env, scene.environment_image.as_ref())
+                .build_sh_irradiance()
+        })
+    } else {
+        None
+    };
+
     for tri in &scene.triangles {
         let numeric_id = rgb_to_idx.get(&tri.object_rgb).copied().unwrap_or(0) as f32;
         let cv = [0, 1, 2].map(|i| {
@@ -338,10 +367,10 @@ pub fn rasterize_aovs_cpu(
             let abs_area = area.abs();
             let inv_area = 1.0 / abs_area;
 
-            let min_x = sx[0].min(sx[1]).min(sx[2]).floor().max(0.0) as i32;
-            let max_x = sx[0].max(sx[1]).max(sx[2]).ceil().min(w_f - 1.0) as i32;
-            let min_y = sy[0].min(sy[1]).min(sy[2]).floor().max(0.0) as i32;
-            let max_y = sy[0].max(sy[1]).max(sy[2]).ceil().min(h_f - 1.0) as i32;
+            let min_x = libm::floor(sx[0].min(sx[1]).min(sx[2])).max(0.0) as i32;
+            let max_x = libm::ceil(sx[0].max(sx[1]).max(sx[2])).min(w_f - 1.0) as i32;
+            let min_y = libm::floor(sy[0].min(sy[1]).min(sy[2])).max(0.0) as i32;
+            let max_y = libm::ceil(sy[0].max(sy[1]).max(sy[2])).min(h_f - 1.0) as i32;
             if min_x > max_x || min_y > max_y {
                 continue;
             }
@@ -398,33 +427,74 @@ pub fn rasterize_aovs_cpu(
                         let raw_n =
                             v0.world_normal * c0 + v1.world_normal * c1 + v2.world_normal * c2;
                         let n_len = libm::sqrt(raw_n.length_squared());
-                        let n = if n_len > 1e-12 {
+                        let mut n = if n_len > 1e-12 {
                             raw_n / n_len
                         } else {
                             DVec3::Z
                         };
+                        if orient < 0.0 {
+                            n = -n;
+                        }
                         if need_normal {
                             nrm_x[idx] = n.x as f32;
                             nrm_y[idx] = n.y as f32;
                             nrm_z[idx] = n.z as f32;
                         }
                         if need_color {
-                            let ndl = n.dot(fixed_light).abs().max(0.15);
-                            let r = (c0 * f64::from(v0.color[0])
-                                + c1 * f64::from(v1.color[0])
-                                + c2 * f64::from(v2.color[0]))
-                                * ndl;
-                            let g = (c0 * f64::from(v0.color[1])
-                                + c1 * f64::from(v1.color[1])
-                                + c2 * f64::from(v2.color[1]))
-                                * ndl;
-                            let b = (c0 * f64::from(v0.color[2])
-                                + c1 * f64::from(v1.color[2])
-                                + c2 * f64::from(v2.color[2]))
-                                * ndl;
-                            color_r[idx] = r as f32;
-                            color_g[idx] = g as f32;
-                            color_b[idx] = b as f32;
+                            let base = [
+                                (c0 * f64::from(v0.color[0])
+                                    + c1 * f64::from(v1.color[0])
+                                    + c2 * f64::from(v2.color[0]))
+                                    as f32,
+                                (c0 * f64::from(v0.color[1])
+                                    + c1 * f64::from(v1.color[1])
+                                    + c2 * f64::from(v2.color[1]))
+                                    as f32,
+                                (c0 * f64::from(v0.color[2])
+                                    + c1 * f64::from(v1.color[2])
+                                    + c2 * f64::from(v2.color[2]))
+                                    as f32,
+                            ];
+                            let rgb = if use_physical_lighting {
+                                let world_pos =
+                                    v0.world_pos * c0 + v1.world_pos * c1 + v2.world_pos * c2;
+                                let albedo = [
+                                    f64::from(base[0].clamp(0.0, 1.0)),
+                                    f64::from(base[1].clamp(0.0, 1.0)),
+                                    f64::from(base[2].clamp(0.0, 1.0)),
+                                ];
+                                crate::lighting::shade_surface_linear(
+                                    world_pos,
+                                    n,
+                                    albedo,
+                                    &scene.physical_lights,
+                                    &physical_shadows,
+                                    physical_env_sh.as_ref(),
+                                )
+                            } else if scene.lights.is_empty() {
+                                let ndl = n.dot(fixed_light).max(0.0) as f32;
+                                let shade = 0.25 + 0.75 * ndl;
+                                [base[0] * shade, base[1] * shade, base[2] * shade]
+                            } else {
+                                let world_pos =
+                                    v0.world_pos * c0 + v1.world_pos * c1 + v2.world_pos * c2;
+                                let mut acc = [base[0] * 0.18, base[1] * 0.18, base[2] * 0.18];
+                                for light in &scene.lights {
+                                    let to_l = light.position - world_pos;
+                                    let dist_sq = to_l.length_squared();
+                                    let dist = libm::sqrt(dist_sq).max(1e-6);
+                                    let l_dir = to_l / dist;
+                                    let ndl = n.dot(l_dir).max(0.0) as f32;
+                                    let atten = light.intensity / (1.0 + 0.02 * (dist_sq as f32));
+                                    for c in 0..3 {
+                                        acc[c] += base[c] * ndl * light.color[c] * atten;
+                                    }
+                                }
+                                acc
+                            };
+                            color_r[idx] = rgb[0];
+                            color_g[idx] = rgb[1];
+                            color_b[idx] = rgb[2];
                             color_a[idx] = 1.0;
                         }
                     }
