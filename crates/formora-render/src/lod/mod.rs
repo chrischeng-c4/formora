@@ -402,3 +402,76 @@ pub fn compare_cut_vs_full(
         mean_normal_angle_degrees: mean_deg,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use formora_core::lod::{LodCluster, LodGroup, LodTriangle, LodVertex, NO_INDEX};
+    use formora_core::project::AssetId;
+
+    #[test]
+    fn review_rotated_world_aabb_does_not_collapse() {
+        let lod = LodData {
+            cluster_triangles: 32,
+            source_mesh_asset: AssetId::of(b"cube"),
+            bounds: [[-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]],
+            flags: 0,
+            level_count: 1,
+            vertices: vec![
+                LodVertex {
+                    position: [-1.0, -1.0, 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                    uv: [0.0, 0.0],
+                },
+                LodVertex {
+                    position: [1.0, -1.0, 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                    uv: [1.0, 0.0],
+                },
+                LodVertex {
+                    position: [1.0, 1.0, 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                    uv: [1.0, 1.0],
+                },
+            ],
+            groups: Vec::<LodGroup>::new(),
+            clusters: vec![LodCluster {
+                level: 0,
+                self_group: NO_INDEX,
+                parent_group: NO_INDEX,
+                self_error: 0.0,
+                self_sphere: LodSphere {
+                    center: [0.0, 0.0, 0.0],
+                    radius: 1.8,
+                },
+                parent_error: f64::INFINITY,
+                parent_sphere: LodSphere {
+                    center: [0.0, 0.0, 0.0],
+                    radius: 1.8,
+                },
+                tri_offset: 0,
+                tri_count: 1,
+            }],
+            triangles: vec![LodTriangle {
+                v: [0, 1, 2],
+                material_slot: NO_INDEX,
+            }],
+        };
+
+        let world = DMat4::from_rotation_z(std::f64::consts::FRAC_PI_4);
+        let scene = build_render_scene(&lod, &[0], world, [1.0, 1.0, 1.0, 1.0]);
+        let expected = std::f64::consts::SQRT_2;
+        assert!(
+            (scene.bounds[1].x - expected).abs() < 1e-9
+                && (scene.bounds[0].x + expected).abs() < 1e-9,
+            "rotated AABB X bounds collapsed: {:?}",
+            scene.bounds
+        );
+        assert!(
+            (scene.bounds[1].y - expected).abs() < 1e-9
+                && (scene.bounds[0].y + expected).abs() < 1e-9,
+            "rotated AABB Y bounds collapsed: {:?}",
+            scene.bounds
+        );
+    }
+}
