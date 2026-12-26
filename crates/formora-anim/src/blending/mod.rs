@@ -7,7 +7,7 @@ pub mod state_machine;
 
 use self::blend_space::{evaluate_1d, evaluate_2d, validate_1d, validate_2d};
 use self::foot_lock::{
-    FootLockState, FootSlideResult, active_contact_interval, apply_foot_lock_ik,
+    FootLockState, FootSlideResult, apply_foot_lock_ik, blended_contact_active,
     compute_hips_reach_drop, compute_world_matrices, infer_action_forward, measure_foot_slide,
 };
 use self::nla::{blend_pose, sample_action_bone_poses};
@@ -964,17 +964,12 @@ pub fn simulate_graph(
                     Vec::new();
 
                 for foot in &fl.feet {
-                    // Use weighted contact identically to bake_op (`sum_w >= 0.5`).
-                    let in_contact_weight: f64 = active_actions
-                        .iter()
-                        .filter_map(|(act_id, act_t, w)| {
-                            let act = scene.actions.get(act_id)?;
-                            active_contact_interval(act, &foot.contact_event, *act_t).map(|_| *w)
-                        })
-                        .sum();
+                    // Use blended normalized contact window identically to bake_op.
+                    let in_contact =
+                        blended_contact_active(scene, &active_actions, &foot.contact_event);
 
                     let fstate = foot_states.entry(foot.bone.clone()).or_default();
-                    if in_contact_weight >= 0.5 {
+                    if in_contact {
                         if !fstate.locked {
                             fstate.locked = true;
                             fstate.elapsed_in_contact = 0.0;
@@ -1607,16 +1602,11 @@ fn bake_op(cx: &mut EditContext, input: BakeInput) -> Result<BakeResult> {
                 let mut prev_time = 0.0_f64;
                 for step in &sim.steps {
                     for foot in &fl.feet {
-                        let in_contact_weight: f64 = step
-                            .active_actions
-                            .iter()
-                            .filter_map(|(act_id, act_t, w)| {
-                                let act = cx.scene().actions.get(act_id)?;
-                                active_contact_interval(act, &foot.contact_event, *act_t)
-                                    .map(|_| *w)
-                            })
-                            .sum();
-                        let active = in_contact_weight >= 0.5;
+                        let active = blended_contact_active(
+                            cx.scene(),
+                            &step.active_actions,
+                            &foot.contact_event,
+                        );
                         if active {
                             cur_start
                                 .entry(foot.contact_event.clone())

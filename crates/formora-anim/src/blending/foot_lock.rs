@@ -20,6 +20,73 @@ pub struct FootLockState {
     pub release_elapsed: f64,
 }
 
+/// Checks whether `event_name` is active using a linearly blended normalized contact window
+/// across weighted actions (`(action_id, action_time, weight)`).
+///
+/// For actions with different stance fractions (e.g. walk `[0, 0.6]` and run `[0, 0.4]`),
+/// blending `[from/dur, to/dur]` smoothly avoids the discontinuous stance jump at weight `0.5`
+/// that would otherwise over-extend the leg on a speed ramp.
+pub fn blended_contact_active(
+    scene: &Scene,
+    active_actions: &[(String, f64, f64)],
+    event_name: &str,
+) -> bool {
+    let mut weight_sum = 0.0_f64;
+    let mut norm_t_sum = 0.0_f64;
+    let mut norm_from_sum = 0.0_f64;
+    let mut norm_to_sum = 0.0_f64;
+    let mut found_any = false;
+
+    for (act_id, act_t, w) in active_actions {
+        if *w <= 0.0 {
+            continue;
+        }
+        let Some(act) = scene.actions.get(act_id) else {
+            continue;
+        };
+        let dur = act.end - act.start;
+        if dur <= 1e-12 {
+            continue;
+        }
+        let norm_t = (*act_t - act.start) / dur;
+        // Pick the closest interval for this event name on this action (handles multiple cycles).
+        let best_ev = act
+            .events
+            .iter()
+            .filter(|ev| ev.name == event_name)
+            .min_by(|a, b| {
+                let da =
+                    if norm_t >= (a.from - act.start) / dur && norm_t <= (a.to - act.start) / dur {
+                        0.0
+                    } else {
+                        libm::fabs(norm_t - 0.5 * ((a.from + a.to) - 2.0 * act.start) / dur)
+                    };
+                let db =
+                    if norm_t >= (b.from - act.start) / dur && norm_t <= (b.to - act.start) / dur {
+                        0.0
+                    } else {
+                        libm::fabs(norm_t - 0.5 * ((b.from + b.to) - 2.0 * act.start) / dur)
+                    };
+                da.total_cmp(&db)
+            });
+        if let Some(ev) = best_ev {
+            found_any = true;
+            weight_sum += *w;
+            norm_t_sum += *w * norm_t;
+            norm_from_sum += *w * ((ev.from - act.start) / dur);
+            norm_to_sum += *w * ((ev.to - act.start) / dur);
+        }
+    }
+
+    if !found_any || weight_sum <= 1e-12 {
+        return false;
+    }
+    let avg_t = norm_t_sum / weight_sum;
+    let avg_from = norm_from_sum / weight_sum;
+    let avg_to = norm_to_sum / weight_sum;
+    weight_sum >= 0.5 && avg_t >= avg_from && avg_t <= avg_to
+}
+
 /// Checks whether `event_name` is active on `action` at `action_time` (seconds).
 /// Returns `Some((elapsed_since_from, remaining_until_to))` when inside an interval.
 pub fn active_contact_interval(
