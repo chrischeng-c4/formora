@@ -12,6 +12,7 @@ pub(crate) enum Referrer<'a> {
     Mesh(&'a str),
     Collection(&'a str),
     Constraint(&'a str),
+    Modifier(&'a str),
     Door(&'a str),
     PhysicsJoint(&'a str),
     GameEndCondition(&'a str),
@@ -33,6 +34,7 @@ impl fmt::Display for Referrer<'_> {
             Self::Mesh(id) => write!(f, "mesh/{id}"),
             Self::Collection(id) => write!(f, "collection/{id}"),
             Self::Constraint(id) => write!(f, "constraint/{id}"),
+            Self::Modifier(id) => write!(f, "modifier/{id}"),
             Self::Door(id) => write!(f, "door/{id}"),
             Self::PhysicsJoint(id) => write!(f, "physics_joint/{id}"),
             Self::GameEndCondition(id) => write!(f, "game_end_condition/{id}"),
@@ -135,6 +137,7 @@ pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Nam
     references!(scene, visit, iter, members);
     crate::anim::visit_references(scene, &mut visit);
     crate::constraints::visit_references(scene, &mut visit);
+    crate::modifier::visit_references(scene, &mut visit);
     crate::motion::visit_references(scene, visit);
 }
 
