@@ -860,6 +860,10 @@ fn review_351_corrupt_mesh_asset_propagates_and_duplicate_zero_offset_rejected()
     ] {
         let (_, err) = ws.err(op, &p, &input);
         assert_eq!(err["error"]["code"], "project.corrupt", "{op}: {err}");
-        assert_eq!(err["error"]["path"], format!("/assets/{body_sha}"), "{op}: {err}");
+        assert_eq!(
+            err["error"]["path"],
+            format!("/assets/{body_sha}"),
+            "{op}: {err}"
+        );
     }
 }
