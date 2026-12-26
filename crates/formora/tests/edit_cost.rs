@@ -11,8 +11,10 @@ use formora::scene::{Command as SceneCommand, Entity, EntityKind, Geometry, Scen
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs;
+#[cfg(unix)]
 use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -151,6 +153,7 @@ fn oracle_call(
 }
 
 /// Creates a valid project with `entity_count` entities and `mesh_count` stored mesh assets.
+#[cfg(unix)]
 fn make_large_project(entity_count: usize, mesh_count: usize) -> TempProject {
     let temp = TempProject::new();
     temp.call("project.init", json!({})).unwrap();
@@ -268,6 +271,7 @@ sys.stdout.write(json.dumps(out))
     )
 }
 
+#[cfg(unix)]
 fn make_batch_payload(steps: usize, entity_count: usize) -> Vec<u8> {
     let ops: Vec<Value> = (0..steps)
         .map(|i| {
