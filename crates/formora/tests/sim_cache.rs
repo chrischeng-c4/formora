@@ -470,7 +470,10 @@ fn compare_different_frame_ranges_omits_non_finite_errors_and_export_missing_ent
     assert_eq!(code, 2, "expected exit code 2: {body}");
     assert_eq!(body["result"]["passed"], false);
     assert!(
-        !body["result"].as_object().unwrap().contains_key("max_error"),
+        !body["result"]
+            .as_object()
+            .unwrap()
+            .contains_key("max_error"),
         "max_error must be omitted (not null) when non-finite: {body}"
     );
     let first_diff = &body["result"]["differences"][0];
