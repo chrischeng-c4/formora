@@ -426,12 +426,25 @@ fn value(root: &Value, schema: &Value, path: &str, text: &str) -> Result<Value> 
 
 /// The schema itself, or the variants that it permits.
 fn collect_forms<'a>(root: &'a Value, schema: &'a Value, forms: &mut Vec<&'a Value>) {
+    collect_forms_depth(root, schema, forms, 0);
+}
+
+fn collect_forms_depth<'a>(
+    root: &'a Value,
+    schema: &'a Value,
+    forms: &mut Vec<&'a Value>,
+    depth: usize,
+) {
     let schema = resolve(root, schema);
-    match schema["anyOf"].as_array().or(schema["oneOf"].as_array()) {
-        // One level is enough: an optional value, or a value with several forms.
-        Some(variants) => forms.extend(variants.iter().map(|variant| resolve(root, variant))),
-        None => forms.push(schema),
+    if depth < 4 {
+        if let Some(variants) = schema["anyOf"].as_array().or(schema["oneOf"].as_array()) {
+            for variant in variants {
+                collect_forms_depth(root, variant, forms, depth + 1);
+            }
+            return;
+        }
     }
+    forms.push(schema);
 }
 
 // ---- help ----

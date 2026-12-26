@@ -1630,7 +1630,7 @@ Effect: edit. Needs `--project`.
 | `grid_size` | number | - | Grid spacing in metres for `to: "grid"` (default `0.1` m). |
 | `max_distance` | number | - | Maximum allowed snap distance in metres. Vertices farther away remain unchanged with a warning. |
 | `mesh` | string | required | Source mesh asset ID. |
-| `select` | string or object | - | Selection of vertices, edges, or faces (`"all"`, saved name, or inline `{ domain, where }`). |
+| `select` | string or object | `"all"` | Selection of vertices, edges, or faces (`"all"`, saved name, or inline `{ domain, where }`). |
 | `target` | string | - | Target mesh asset ID or mesh entity ID (required for `vertex`, `edge`, `face`). |
 | `to` | "grid" or "vertex" or "edge" or "face" | required | Target snap mode: `grid`, `vertex`, `edge`, or `face`. |
 
@@ -1663,8 +1663,8 @@ Effect: edit. Needs `--project`.
 | `rotation` | list of 4 numbers | - | Unit quaternion `[x, y, z, w]` rotation in the chosen coordinate space. |
 | `rotation_euler_degrees` | list of 3 numbers | - | Euler rotation in degrees (XYZ order) in the chosen coordinate space. |
 | `scale` | list of 3 numbers | - | Scale factors `[x, y, z]` in the chosen coordinate space. |
-| `select` | string or object | - | Selection of vertices, edges, or faces (`"all"`, saved name, or inline `{ domain, where }`). |
-| `space` | "world" or "local" or "parent" or "normal" or object | - | Coordinate space: `world`, `local`, `parent`, `normal`, or custom basis `{ x, y, z }`. |
+| `select` | string or object | `"all"` | Selection of vertices, edges, or faces (`"all"`, saved name, or inline `{ domain, where }`). |
+| `space` | "world" or "local" or "parent" or "normal" or object | `"world"` | Coordinate space: `world`, `local`, `parent`, `normal`, or custom basis `{ x, y, z }`. |
 | `translation` | list of 3 numbers | - | Translation in metres in the chosen coordinate space. |
 
 | Result | Type | Meaning |

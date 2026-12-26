@@ -95,20 +95,20 @@ pub(crate) fn register(registry: &mut Registry) -> std::result::Result<(), Regis
     Ok(())
 }
 
+fn default_select_all() -> SelectorInput {
+    SelectorInput::Name("all".to_owned())
+}
+
 /// Resolves a `SelectorInput` for transform/snap operations, treating `"all"` as all live
 /// vertices when no saved selection named `"all"` exists.
 fn resolve_transform_selection(
     cx: &mut EditContext,
     mesh_id: &str,
     mesh: &Mesh,
-    select: Option<&SelectorInput>,
+    select: &SelectorInput,
 ) -> Result<(Vec<Vertex>, Vec<Face>, SelectionDomain)> {
     match select {
-        None => {
-            let verts: Vec<Vertex> = mesh.vertices().collect();
-            Ok((verts, Vec::new(), SelectionDomain::Vertex))
-        }
-        Some(SelectorInput::Name(name))
+        SelectorInput::Name(name)
             if name == "all"
                 && !cx
                     .scene()
@@ -119,7 +119,7 @@ fn resolve_transform_selection(
             let verts: Vec<Vertex> = mesh.vertices().collect();
             Ok((verts, Vec::new(), SelectionDomain::Vertex))
         }
-        Some(sel) => {
+        sel => {
             let resolved = resolve_selector(cx.scene(), mesh_id, mesh, sel, None, "/select")?;
             let mut vset = BTreeSet::new();
             let mut faces = Vec::new();
@@ -208,6 +208,10 @@ fn check_finite3(path: &str, v: [f64; 3], name: &str) -> Result<DVec3> {
 
 // ---- mesh.transform ----
 
+fn default_space_world() -> TransformSpace {
+    TransformSpace::Named(NamedSpace::World)
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MeshTransformInput {
@@ -216,7 +220,8 @@ struct MeshTransformInput {
     /// Optional entity ID referencing this mesh, used for `local` and `parent` spaces.
     entity: Option<String>,
     /// Selection of vertices, edges, or faces (`"all"`, saved name, or inline `{ domain, where }`).
-    select: Option<SelectorInput>,
+    #[serde(default = "default_select_all")]
+    select: SelectorInput,
     /// Translation in metres in the chosen coordinate space.
     translation: Option<[f64; 3]>,
     /// Unit quaternion `[x, y, z, w]` rotation in the chosen coordinate space.
@@ -226,7 +231,8 @@ struct MeshTransformInput {
     /// Scale factors `[x, y, z]` in the chosen coordinate space.
     scale: Option<[f64; 3]>,
     /// Coordinate space: `world`, `local`, `parent`, `normal`, or custom basis `{ x, y, z }`.
-    space: Option<TransformSpace>,
+    #[serde(default = "default_space_world")]
+    space: TransformSpace,
     /// Pivot mode: `origin`, `median`, `bounds_center`, `individual`, `active`, or `point`.
     pivot: Option<PivotMode>,
     /// Explicit pivot coordinates (mesh local space, metres) when `pivot` is `point`.
@@ -323,7 +329,7 @@ fn transform_op(cx: &mut EditContext, input: MeshTransformInput) -> Result<MeshT
     };
     let (mut mesh, rest) = cx.scene().mesh_handle_to_topology(&handle)?;
     let (selected_verts, selected_faces, sel_domain) =
-        resolve_transform_selection(cx, &input.mesh, &mesh, input.select.as_ref())?;
+        resolve_transform_selection(cx, &input.mesh, &mesh, &input.select)?;
 
     if selected_verts.is_empty() {
         cx.warn(Warning {
@@ -342,9 +348,7 @@ fn transform_op(cx: &mut EditContext, input: MeshTransformInput) -> Result<MeshT
         });
     }
 
-    let space = input
-        .space
-        .unwrap_or(TransformSpace::Named(NamedSpace::World));
+    let space = input.space;
     let basis = resolve_space_basis(
         cx.scene(),
         &input.mesh,
@@ -877,7 +881,8 @@ struct MeshSnapInput {
     /// Source mesh asset ID.
     mesh: String,
     /// Selection of vertices, edges, or faces (`"all"`, saved name, or inline `{ domain, where }`).
-    select: Option<SelectorInput>,
+    #[serde(default = "default_select_all")]
+    select: SelectorInput,
     /// Target snap mode: `grid`, `vertex`, `edge`, or `face`.
     to: SnapTarget,
     /// Target mesh asset ID or mesh entity ID (required for `vertex`, `edge`, `face`).
@@ -936,7 +941,7 @@ fn snap_op(cx: &mut EditContext, input: MeshSnapInput) -> Result<MeshSnapOutput>
     };
     let (mut mesh, rest) = cx.scene().mesh_handle_to_topology(&handle)?;
     let (selected_verts, _, _) =
-        resolve_transform_selection(cx, &input.mesh, &mesh, input.select.as_ref())?;
+        resolve_transform_selection(cx, &input.mesh, &mesh, &input.select)?;
     if selected_verts.is_empty() {
         cx.warn(Warning {
             code: Code::MeshSelectionEmpty,
