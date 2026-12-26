@@ -359,8 +359,8 @@ pub(crate) fn validate(scene: &Scene) -> crate::scene::Result<()> {
 
 /// Validates a single stored plugin record.
 pub(crate) fn validate_record(id: &str, record: &PluginRecord) -> crate::scene::Result<()> {
-    if id != record.id || !valid_plugin_id(id) {
-        return fail(format!("invalid plugin id: {id}"));
+    if id != record.id || !valid_plugin_id(id) || RESERVED_DOMAINS.contains(&id) {
+        return fail(format!("invalid or reserved plugin id: {id}"));
     }
     if !valid_version(&record.version) {
         return fail(format!("invalid plugin version for {id}"));

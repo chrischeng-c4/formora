@@ -807,9 +807,11 @@ impl Registry {
         self.operations.values()
     }
 
-    /// True when any registered operation or alias uses `domain`.
+    /// True when any built-in (non-dynamic) operation or alias uses `domain`.
     pub fn has_domain(&self, domain: &str) -> bool {
-        self.operations.values().any(|op| op.domain() == domain)
+        self.operations
+            .values()
+            .any(|op| !op.is_dynamic() && op.domain() == domain)
             || self.aliases.contains_key(domain)
     }
 

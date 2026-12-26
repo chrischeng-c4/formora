@@ -754,8 +754,7 @@ fn regression_307_mcp_inspect_and_duplicate_install_after_install() {
     let dup_reply = &replies[2]["result"];
     assert_eq!(dup_reply["isError"], true);
     assert_eq!(
-        dup_reply["structuredContent"]["error"]["code"],
-        "plugin.already_exists",
+        dup_reply["structuredContent"]["error"]["code"], "plugin.already_exists",
         "duplicate plugin.install via MCP should return plugin.already_exists: {dup_reply}"
     );
 }
@@ -786,6 +785,6 @@ fn regression_307_reserved_plugin_id_in_project_json_is_invalid() {
         }
     });
     fs::write(&proj_path, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
-    let err = ws.run_json(&["validate", "--project", "room.formora"], 1);
+    let err = ws.run_json(&["plugin", "list", "--project", "room.formora"], 1);
     assert_eq!(err["error"]["code"], "scene.invalid");
 }
