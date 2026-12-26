@@ -615,3 +615,25 @@ pub(crate) fn attach_folders(scene: &mut Scene, folder: &Arc<Path>) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_displacements_rejects_oversized_vertex_count_before_allocating() {
+        let mut bytes = Vec::with_capacity(MULTIRES_HEADER_BYTES);
+        bytes.extend_from_slice(MULTIRES_MAGIC);
+        bytes.extend_from_slice(&MULTIRES_VERSION.to_le_bytes());
+        bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        let err = decode_displacements(&bytes, "assets/test").unwrap_err();
+        assert_eq!(err.code, Code::ProjectCorrupt);
+    }
+
+    #[test]
+    fn encode_displacements_rejects_oversized_vertex_count() {
+        let err = encode_displacements(u32::MAX, &[]).unwrap_err();
+        assert_eq!(err.code, Code::SculptLimitExceeded);
+    }
+}
