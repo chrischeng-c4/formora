@@ -9,6 +9,7 @@ mod error;
 mod fields;
 mod joints;
 pub mod operations;
+pub mod particles;
 mod query;
 mod snapshot;
 mod tree;

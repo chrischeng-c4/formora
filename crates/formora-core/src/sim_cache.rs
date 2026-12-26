@@ -226,7 +226,7 @@ pub fn physics_input_hash(
             }),
         );
     }
-    let canonical = json!({
+    let mut canonical = json!({
         "solver_version": solver_version,
         "fps": fps,
         "substeps": substeps,
@@ -236,6 +236,9 @@ pub fn physics_input_hash(
         "joints": scene.physics_joints,
         "fields": scene.physics_fields,
     });
+    if !scene.particle_systems.is_empty() {
+        canonical["particle_systems"] = json!(scene.particle_systems);
+    }
     let bytes = serde_json::to_vec(&canonical).map_err(|e| {
         Error::new(
             Code::SimCacheCorrupt,
@@ -943,6 +946,11 @@ pub fn apply_channels_to_evaluated(
                             previous_positions: prev_points
                                 .and_then(|m| m.get(id))
                                 .map(|c| c.positions.clone()),
+                            velocities: cloud.velocities.clone(),
+                            radii: cloud.radii.clone(),
+                            colors: None,
+                            render_mode: None,
+                            mesh_asset: None,
                         },
                     );
                 }

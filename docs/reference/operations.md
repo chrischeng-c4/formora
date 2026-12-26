@@ -92,6 +92,9 @@
 | [`paint.vertex_color`](#paintvertex_color) | edit | Fill or brush linear RGBA colors onto a mesh corner Vec4 layer |
 | [`paint.weight`](#paintweight) | edit | Set or blend vertex group weights by fill, explicit map, 3D gradient, or strokes |
 | [`paint.weight_normalize`](#paintweight_normalize) | edit | Cap vertex group influences per vertex and normalize positive sums to 1.0 |
+| [`particle.query`](#particlequery) | query | Query particle count, bounds, mean velocity, and paged samples at a frame and seed |
+| [`particle.system_set`](#particlesystem_set) | edit | Create, replace, or remove a particle system JSON graph |
+| [`particle.validate`](#particlevalidate) | query | Validate a particle system graph and report issues and estimated max particles |
 | [`physics.body_set`](#physicsbody_set) | edit | Set or remove a rigid body on an entity |
 | [`physics.collider_set`](#physicscollider_set) | edit | Set or remove a collider shape, layers and material on an entity body |
 | [`physics.field_set`](#physicsfield_set) | edit | Create, update or remove a uniform, point, vortex, turbulence or drag force field |
@@ -2357,6 +2360,94 @@ formora ops run paint.weight --project room.formora --input '{"group":"bend","me
 formora ops run paint.weight_normalize --project room.formora --input '{"max_influences":4,"mesh":"seat"}'
 ```
 
+### particle.query
+
+Query particle count, bounds, mean velocity, and paged samples at a frame and seed.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `external_events` | object | `{}` | Optional external event channels mapping channel name to world-space trigger positions. |
+| `fps` | number | `60.0` | Frame rate in Hz (default `60.0`). |
+| `frame` | integer | required | Frame number to evaluate (0-indexed; time = frame / fps). |
+| `limit` | integer | `100` | Maximum number of samples returned (default `100`). |
+| `offset` | integer | `0` | Pagination offset into the active particles list (default `0`). |
+| `seed` | integer | `0` | Explicit RNG seed (default `0`). |
+| `system` | string | required | Particle system ID to evaluate. |
+| `threads` | integer | `1` | Worker thread count (`1..=64`, default `1`). Output is thread-count-independent. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bounds` | list of 2 list of 3 numbers |  |
+| `count` | integer |  |
+| `frame` | integer |  |
+| `limit` | integer |  |
+| `mean_position` | list of 3 numbers |  |
+| `mean_velocity` | list of 3 numbers |  |
+| `offset` | integer |  |
+| `samples` | list of objects |  |
+| `seed` | integer |  |
+| `system` | string |  |
+| `time_seconds` | number |  |
+| `total` | integer |  |
+
+```sh
+formora ops run particle.system_set --project room.formora --input '{"emitters":[{"lifetime":[1.0,3.0],"modules":[{"type":"gravity"}],"shape":{"radius":0.5,"type":"sphere"},"spawn":{"burst":100}}],"id":"dust"}'
+formora ops run particle.query --project room.formora --input '{"frame":10,"seed":7,"system":"dust"}'
+```
+
+### particle.system_set
+
+Create, replace, or remove a particle system JSON graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `emitters` | any JSON | - | Emitters in this particle system (omit when `remove` is true). |
+| `id` | string | required | Particle system identifier. |
+| `max_particles` | integer | - | Optional cap on particles per system (at most 1,000,000). |
+| `remove` | boolean | `false` | Set true to delete the particle system. |
+| `render` | any JSON | - | Optional render settings (`mode`: point \| billboard \| mesh, optional `mesh_asset`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `emitter_count` | integer |  |
+| `estimated_max_particles` | integer |  |
+| `gpu_supported` | boolean |  |
+| `id` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run particle.system_set --project room.formora --input '{"emitters":[{"lifetime":[1.0,3.0],"modules":[{"type":"gravity"},{"coefficient":1.5,"type":"drag"}],"shape":{"radius":0.5,"type":"sphere"},"spawn":{"burst":500}}],"id":"dust"}'
+```
+
+### particle.validate
+
+Validate a particle system graph and report issues and estimated max particles.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `graph` | any JSON | - | Optional inline particle graph JSON to validate without storing it. |
+| `system` | string | - | Stored particle system ID to validate. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `emitter_count` | integer |  |
+| `estimated_max_particles` | integer |  |
+| `gpu_supported` | boolean |  |
+| `issues` | list of objects |  |
+| `max_particles` | integer |  |
+| `passed` | boolean |  |
+
+```sh
+formora ops run particle.system_set --project room.formora --input '{"emitters":[{"lifetime":[1.0,3.0],"modules":[{"type":"gravity"}],"shape":{"radius":0.5,"type":"sphere"},"spawn":{"burst":100}}],"id":"dust"}'
+formora ops run particle.validate --project room.formora --input '{"system":"dust"}'
+```
+
 ### physics.body_set
 
 Set or remove a rigid body on an entity.
@@ -3838,15 +3929,18 @@ Effect: edit. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `backend` | "cpu" or "gpu" | `"cpu"` | Execution backend for particle baking (`cpu` or `gpu`). |
 | `cache` | string | `"main"` | Cache identifier (default `"main"`). |
 | `end` | integer | required | Last frame to bake (inclusive, up to 100,000). |
 | `fps` | number | `60.0` | Simulation frame rate in Hz (default `60.0`). |
 | `gravity` | list of 3 numbers | `[0.0,0.0,-9.81]` | Gravity vector in m/s² (default `[0, 0, -9.81]`). |
+| `ids` | list of strings | - | Optional IDs of particle systems (and/or rigid bodies) to bake. |
 | `max_bytes` | integer | `4294967296` | Maximum cache size in bytes (default 4 GiB). |
 | `overwrite` | boolean | `false` | Replace any existing cache and start from frame 1. |
 | `seed` | integer | `0` | Explicit simulation seed. |
 | `start` | integer | `1` | First frame to bake (1-indexed, default `1`). |
 | `substeps` | integer | `1` | Solver substeps per frame (1 to 32, default `1`). |
+| `threads` | integer | `1` | Worker threads for deterministic CPU particle baking (`1..=64`, default `1`). |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -4309,6 +4403,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `event.cascade_limit` | Event processing exceeded the per-tick cascade limit of 64. |
 | `game.component_unknown` | No game component or rule has this name. |
 | `game.template_unknown` | No game template has this name. |
+| `gpu.unavailable` | No GPU compute adapter is available, or this build was compiled without GPU support. |
 | `history.empty` | There are not that many steps to undo or redo. |
 | `history.unavailable` | The requested revision is not in the project history. |
 | `image.invalid` | The image file cannot be read or is not a valid PNG. |
@@ -4397,6 +4492,11 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `paint.image_not_found` | No image with this ID exists in the project. |
 | `paint.invalid_value` | A paint color, weight, radius, strength, dimension, or stroke value is invalid or out of range. |
 | `paint.limit_exceeded` | An image dimension or paint limit was exceeded. |
+| `particle.gpu_unsupported` | The particle system uses a module, shape, collider, or event not supported on the GPU backend. |
+| `particle.graph_cycle` | Particle emitter event links form a cycle. |
+| `particle.limit_exceeded` | A particle system exceeded the 1,000,000 particle limit or emitter/module count limit. |
+| `particle.not_found` | No particle system has this ID. |
+| `particle.unknown_module` | A particle emitter references an unknown simulation module. |
 | `physics.body_exists` | A rigid body already has this ID. |
 | `physics.body_not_found` | No rigid body has this ID. |
 | `physics.dynamic_trimesh` | A dynamic body cannot have a trimesh collider. |

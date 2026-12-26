@@ -776,6 +776,23 @@ fn load_cached_evaluated_scene(
     };
     let mut evaluated = cx.registry().evaluate(scene)?;
     apply_channels_to_evaluated(&mut evaluated, &channels, prev_channels.as_deref())?;
+    for (id, cloud) in &mut evaluated.particles {
+        if let Some(sys) = scene.particle_systems.get(id) {
+            cloud.render_mode = Some(sys.render.mode);
+            cloud.mesh_asset = sys.render.mesh_asset.clone();
+            if cloud.colors.is_none() {
+                if let Some(first) = sys.emitters.first() {
+                    let c = [
+                        first.color[0] as f32,
+                        first.color[1] as f32,
+                        first.color[2] as f32,
+                        first.color[3] as f32,
+                    ];
+                    cloud.colors = Some(vec![c; cloud.positions.len()]);
+                }
+            }
+        }
+    }
     Ok(evaluated)
 }
 

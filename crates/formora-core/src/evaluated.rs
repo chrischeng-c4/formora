@@ -112,6 +112,16 @@ pub struct Volume {
 pub struct Particles {
     pub positions: Vec<[f64; 3]>,
     pub previous_positions: Option<Vec<[f64; 3]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub velocities: Option<Vec<[f64; 3]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radii: Option<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors: Option<Vec<[f32; 4]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_mode: Option<crate::particles::ParticleRenderMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_asset: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]

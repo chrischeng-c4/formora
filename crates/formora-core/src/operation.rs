@@ -646,6 +646,7 @@ pub struct Registry {
     aliases: BTreeMap<String, String>,
     /// In the order in which they run.
     pub(crate) evaluators: BTreeMap<(Stage, &'static str), Evaluate>,
+    particle_gpu_runner: Option<crate::particles::ParticleGpuRunner>,
 }
 
 /// Lowercase words joined by `_`.
@@ -667,6 +668,16 @@ fn searchable(text: &str) -> String {
 impl Registry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Register the optional `wgpu` compute runner for `sim.bake --backend gpu`.
+    pub fn set_particle_gpu_runner(&mut self, runner: crate::particles::ParticleGpuRunner) {
+        self.particle_gpu_runner = Some(runner);
+    }
+
+    /// Return the registered GPU compute runner for particle systems, if available.
+    pub fn particle_gpu_runner(&self) -> Option<crate::particles::ParticleGpuRunner> {
+        self.particle_gpu_runner
     }
 
     /// Cheap, so that a start with hundreds of operations stays fast. [`Registry::audit`]

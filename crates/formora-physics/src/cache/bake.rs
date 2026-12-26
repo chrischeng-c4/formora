@@ -5,8 +5,8 @@ use formora_core::error::{Code, Error};
 use formora_core::operation::{EditContext, Result, Warning};
 use formora_core::physics::{DEFAULT_FPS, DEFAULT_GRAVITY, MAX_SIMULATE_FRAMES};
 use formora_core::sim_cache::{
-    ChannelData, ChannelKind, DEFAULT_MAX_BYTES, MANIFEST_VERSION, RigidBodySample,
-    SimCacheManifest, SimEventSample, check_cache_id, encode_channel, map_corrupt,
+    ChannelData, ChannelKind, DEFAULT_MAX_BYTES, MANIFEST_VERSION, PointCloudSample,
+    RigidBodySample, SimCacheManifest, SimEventSample, check_cache_id, encode_channel, map_corrupt,
     parse_cache_asset_id, physics_input_hash,
 };
 use schemars::JsonSchema;
@@ -32,6 +32,18 @@ fn default_gravity() -> [f64; 3] {
 }
 fn default_max_bytes() -> u64 {
     DEFAULT_MAX_BYTES
+}
+fn default_threads() -> usize {
+    1
+}
+
+/// Execution backend for `sim.bake`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SimBackend {
+    #[default]
+    Cpu,
+    Gpu,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -63,6 +75,15 @@ pub struct SimBake {
     /// Replace any existing cache and start from frame 1.
     #[serde(default)]
     pub overwrite: bool,
+    /// Optional IDs of particle systems (and/or rigid bodies) to bake.
+    #[serde(default)]
+    pub ids: Option<Vec<String>>,
+    /// Execution backend for particle baking (`cpu` or `gpu`).
+    #[serde(default)]
+    pub backend: SimBackend,
+    /// Worker threads for deterministic CPU particle baking (`1..=64`, default `1`).
+    #[serde(default = "default_threads")]
+    pub threads: usize,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -133,6 +154,50 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
             "gravity components must be finite",
         ));
     }
+    if !(1..=64).contains(&input.threads) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/threads",
+            "threads must be in 1..=64",
+        ));
+    }
+
+    // Partition requested `ids` (if any) into particle systems vs rigid bodies.
+    let selected_particles: BTreeMap<String, formora_core::particles::ParticleSystem> =
+        if let Some(ids) = &input.ids {
+            let mut map = BTreeMap::new();
+            for (idx, id) in ids.iter().enumerate() {
+                if let Some(sys) = cx.scene().particle_systems.get(id) {
+                    map.insert(id.clone(), sys.clone());
+                } else if !cx.scene().physics_bodies.contains_key(id) {
+                    return Err(Error::new(
+                        Code::ParticleNotFound,
+                        format!("/ids/{idx}"),
+                        format!("no particle system or rigid body named \"{id}\""),
+                    ));
+                }
+            }
+            map
+        } else {
+            BTreeMap::new()
+        };
+
+    let bake_particles_only =
+        !selected_particles.is_empty() && cx.scene().physics_bodies.is_empty();
+
+    if !selected_particles.is_empty() && input.backend == SimBackend::Gpu {
+        for sys in selected_particles.values() {
+            formora_core::particles::check_gpu_supported(sys)?;
+        }
+        if cx.registry().particle_gpu_runner().is_none() {
+            return Err(Error::new(
+                Code::GpuUnavailable,
+                "/backend",
+                "this build does not include the GPU compute backend (compile with --features render)",
+            )
+            .hint("re-run with --backend cpu"));
+        }
+    }
 
     let input_hash = physics_input_hash(
         cx.scene(),
@@ -142,6 +207,10 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         input.seed,
         SOLVER_VERSION,
     )?;
+
+    if bake_particles_only {
+        return bake_particles_only_cache(cx, &input, &selected_particles, input_hash);
+    }
 
     // Check for resumable checkpoint.
     let existing = (!input.overwrite)
@@ -256,6 +325,24 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         }
         let rb_bytes = encode_channel(&ChannelData::RigidBodies(rb_map))?;
 
+        // Build particle points channel if any particle systems were selected.
+        let pts_bytes = if selected_particles.is_empty() {
+            None
+        } else {
+            let evaluated = cx.registry().evaluate(cx.scene())?;
+            let clouds = evaluate_particle_clouds(
+                cx,
+                &selected_particles,
+                frame,
+                input.fps,
+                input.seed,
+                input.backend,
+                input.threads,
+                Some(&evaluated),
+            )?;
+            Some(encode_channel(&ChannelData::Points(clouds))?)
+        };
+
         // Build events channel (only store if non-empty to keep small caches compact).
         let ev_bytes = if events.is_empty() {
             None
@@ -281,8 +368,9 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         // Snapshot solver state for exact resume.
         let cp_bytes = world.snapshot().map_err(super::to_core_error)?;
 
-        let added_bytes =
-            (rb_bytes.len() as u64).saturating_add(ev_bytes.as_ref().map_or(0, |b| b.len() as u64));
+        let added_bytes = (rb_bytes.len() as u64)
+            .saturating_add(ev_bytes.as_ref().map_or(0, |b| b.len() as u64))
+            .saturating_add(pts_bytes.as_ref().map_or(0, |b| b.len() as u64));
         let candidate_total = frame_bytes_total
             .saturating_add(added_bytes)
             .saturating_add(cp_bytes.len() as u64);
@@ -322,6 +410,18 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                 frame_bytes_total = frame_bytes_total.saturating_add(ev_data.len() as u64);
             }
             frame_channels.insert(ChannelKind::Events.as_str().into(), ev_id_str);
+        }
+
+        if let Some(pts_data) = pts_bytes {
+            let pts_id = cx.write_asset_atomic(pts_data.clone())?;
+            let pts_id_str = pts_id.to_string();
+            if asset_sizes
+                .insert(pts_id_str.clone(), pts_data.len() as u64)
+                .is_none()
+            {
+                frame_bytes_total = frame_bytes_total.saturating_add(pts_data.len() as u64);
+            }
+            frame_channels.insert(ChannelKind::Points.as_str().into(), pts_id_str);
         }
 
         let cp_id = cx.write_asset_atomic(cp_bytes.clone())?;
@@ -372,4 +472,130 @@ fn fresh_manifest(input: &SimBake, input_hash: &str) -> SimCacheManifest {
         frames: BTreeMap::new(),
         checkpoints: BTreeMap::new(),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_particle_clouds(
+    cx: &EditContext,
+    systems: &BTreeMap<String, formora_core::particles::ParticleSystem>,
+    frame: u32,
+    fps: f64,
+    seed: u64,
+    backend: SimBackend,
+    threads: usize,
+    evaluated: Option<&formora_core::evaluated::EvaluatedScene>,
+) -> Result<BTreeMap<String, PointCloudSample>> {
+    match backend {
+        SimBackend::Cpu => {
+            let mut clouds = BTreeMap::new();
+            let opts = crate::particles::sim::ParticleSimOptions {
+                seed,
+                frame,
+                fps,
+                threads,
+                external_events: BTreeMap::new(),
+            };
+            for (id, sys) in systems {
+                let list =
+                    crate::particles::sim::evaluate_system(sys, &opts, Some(cx.scene()), evaluated);
+                let mut positions = Vec::with_capacity(list.len());
+                let mut velocities = Vec::with_capacity(list.len());
+                let mut radii = Vec::with_capacity(list.len());
+                for p in list {
+                    positions.push(p.position);
+                    velocities.push(p.velocity);
+                    radii.push(p.size);
+                }
+                clouds.insert(
+                    id.clone(),
+                    PointCloudSample {
+                        positions,
+                        velocities: Some(velocities),
+                        radii: Some(radii),
+                    },
+                );
+            }
+            Ok(clouds)
+        }
+        SimBackend::Gpu => {
+            let runner = cx.registry().particle_gpu_runner().ok_or_else(|| {
+                Error::new(
+                    Code::GpuUnavailable,
+                    "/backend",
+                    "this build does not include the GPU compute backend (compile with --features render)",
+                )
+            })?;
+            crate::particles::gpu::run_gpu_systems_frame(systems, frame, fps, seed, runner)
+        }
+    }
+}
+
+fn bake_particles_only_cache(
+    cx: &mut EditContext,
+    input: &SimBake,
+    systems: &BTreeMap<String, formora_core::particles::ParticleSystem>,
+    input_hash: String,
+) -> Result<SimBakeOutput> {
+    let evaluated = cx.registry().evaluate(cx.scene())?;
+    let mut manifest = fresh_manifest(input, &input_hash);
+    let mut asset_sizes: BTreeMap<String, u64> = BTreeMap::new();
+    let mut total_bytes = 0_u64;
+    let mut frames_baked = 0_u32;
+
+    for frame in input.start..=input.end {
+        let clouds = evaluate_particle_clouds(
+            cx,
+            systems,
+            frame,
+            input.fps,
+            input.seed,
+            input.backend,
+            input.threads,
+            Some(&evaluated),
+        )?;
+        let pts_bytes = encode_channel(&ChannelData::Points(clouds))?;
+        let candidate_total = total_bytes.saturating_add(pts_bytes.len() as u64);
+        if candidate_total > input.max_bytes {
+            return Err(Error::new(
+                Code::SimCacheBudgetExceeded,
+                "/max_bytes",
+                format!(
+                    "baking frame {frame} requires {candidate_total} bytes, exceeding max_bytes ({})",
+                    input.max_bytes
+                ),
+            ));
+        }
+        let pts_id = cx.write_asset_atomic(pts_bytes.clone())?;
+        let pts_id_str = pts_id.to_string();
+        if asset_sizes
+            .insert(pts_id_str.clone(), pts_bytes.len() as u64)
+            .is_none()
+        {
+            total_bytes = total_bytes.saturating_add(pts_bytes.len() as u64);
+        }
+        let mut frame_channels = BTreeMap::new();
+        frame_channels.insert(ChannelKind::Points.as_str().into(), pts_id_str);
+        manifest.frames.insert(frame, frame_channels);
+        manifest.start_frame = *manifest.frames.keys().next().unwrap_or(&input.start);
+        manifest.end_frame = *manifest.frames.keys().last().unwrap_or(&frame);
+        manifest.total_bytes = total_bytes;
+
+        cx.scene_mut()
+            .sim_caches
+            .insert(input.cache.clone(), manifest.clone());
+        cx.flush_scene()?;
+        frames_baked += 1;
+    }
+
+    Ok(SimBakeOutput {
+        cache: input.cache.clone(),
+        start_frame: manifest.start_frame,
+        end_frame: manifest.end_frame,
+        resumed_from: None,
+        frames_baked,
+        total_bytes: manifest.total_bytes,
+        seed: input.seed,
+        input_hash,
+        solver_version: SOLVER_VERSION.into(),
+    })
 }

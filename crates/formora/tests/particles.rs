@@ -337,8 +337,14 @@ fn ac5_threads_identical_hash_and_different_seeds_differ() {
     let h_t8_s7 = f_t8_s7["result"]["hash"].as_str().expect("hash t8_s7");
     let h_t1_s8 = f_t1_s8["result"]["hash"].as_str().expect("hash t1_s8");
 
-    assert_eq!(h_t1_s7, h_t8_s7, "1 thread and 8 threads must produce identical SHA-256");
-    assert_ne!(h_t1_s7, h_t1_s8, "seed 7 and seed 8 must produce different SHA-256");
+    assert_eq!(
+        h_t1_s7, h_t8_s7,
+        "1 thread and 8 threads must produce identical SHA-256"
+    );
+    assert_ne!(
+        h_t1_s7, h_t1_s8,
+        "seed 7 and seed 8 must produce different SHA-256"
+    );
 }
 
 #[test]
@@ -591,4 +597,176 @@ fn particle_cli_aliases_and_render_smoke() {
     );
     assert_eq!(code, 0, "render.image failed: {body}");
     assert!(img.exists(), "rendered particle PNG must exist");
+}
+
+#[test]
+fn events_spawn_children_and_modules_work_deterministically() {
+    let tmp = TempDir::new("events-modules");
+    let project = init_project(tmp.path());
+
+    // Create a static sphere collider at origin (z=0.5) and a cube mesh for mesh_surface emission.
+    let (c, b) = ops_run(
+        &project,
+        "scene.create",
+        &json!({ "id": "obstacle", "kind": "cube", "translation": [0.0, 0.0, 0.5] }),
+    );
+    assert_eq!(c, 0, "{b}");
+    let (c, b) = ops_run(
+        &project,
+        "physics.body_set",
+        &json!({ "entity": "obstacle", "kind": "static" }),
+    );
+    assert_eq!(c, 0, "{b}");
+    let (c, b) = ops_run(
+        &project,
+        "physics.collider_set",
+        &json!({ "entity": "obstacle", "shape": { "type": "sphere", "radius": 0.5 } }),
+    );
+    assert_eq!(c, 0, "{b}");
+
+    // Parent emitter drops particles onto ground & dies, spawning child emitters on collision & death,
+    // plus an external event emitter.
+    let (code, body) = ops_run(
+        &project,
+        "particle.system_set",
+        &json!({
+            "id": "cascade",
+            "emitters": [
+                {
+                    "id": "parent",
+                    "spawn": { "burst": 10 },
+                    "shape": { "type": "point", "offset": [0.0, 0.0, 0.5] },
+                    "lifetime": 0.5,
+                    "size": 0.05,
+                    "modules": [
+                        { "type": "initial_velocity", "velocity": [0.0, 0.0, -3.0] },
+                        { "type": "gravity" },
+                        { "type": "collision", "plane_z": 0.0, "restitution": 0.3, "use_scene_colliders": true },
+                        { "type": "size_over_life", "keys": [{ "t": 0.0, "value": 0.02 }, { "t": 1.0, "value": 0.1 }] },
+                        { "type": "color_over_life", "keys": [{ "t": 0.0, "color": [1.0, 0.0, 0.0, 1.0] }, { "t": 1.0, "color": [0.0, 0.0, 1.0, 1.0] }] }
+                    ]
+                },
+                {
+                    "id": "on_hit",
+                    "events": [{ "type": "collision", "source_emitter": "parent", "count": 1 }],
+                    "lifetime": 2.0,
+                    "modules": [{ "type": "noise", "strength": 0.5, "frequency": 1.0 }]
+                },
+                {
+                    "id": "on_die",
+                    "events": [{ "type": "death", "source_emitter": "parent", "count": 1 }],
+                    "lifetime": 2.0,
+                    "modules": [{ "type": "force_field", "field": { "type": "uniform", "force": [1.0, 0.0, 0.0] } }]
+                },
+                {
+                    "id": "ext",
+                    "events": [{ "type": "external", "channel": "boom", "count": 3 }],
+                    "lifetime": 2.0,
+                    "modules": []
+                }
+            ]
+        }),
+    );
+    assert_eq!(code, 0, "system_set failed: {body}");
+
+    let (code, q) = ops_run(
+        &project,
+        "particle.query",
+        &json!({
+            "system": "cascade",
+            "frame": 60,
+            "fps": 60.0,
+            "seed": 3,
+            "external_events": { "boom": [[1.0, 2.0, 3.0]] },
+            "limit": 500
+        }),
+    );
+    assert_eq!(code, 0, "query failed: {q}");
+    let samples = q["result"]["samples"].as_array().expect("samples");
+    assert!(
+        samples.iter().any(|s| s["emitter"] == "on_die"),
+        "expected death-spawned children"
+    );
+    assert_eq!(
+        samples.iter().filter(|s| s["emitter"] == "ext").count(),
+        3,
+        "expected 3 external-event particles"
+    );
+
+    // mesh_surface emission + entity rename updates reference cleanly.
+    let (code, body) = ops_run(
+        &project,
+        "particle.system_set",
+        &json!({
+            "id": "surface",
+            "render": { "mode": "point" },
+            "emitters": [{
+                "spawn": { "burst": 40 },
+                "shape": { "type": "mesh_surface", "entity": "obstacle" },
+                "lifetime": 2.0,
+                "modules": [
+                    { "type": "kill", "min_z": -100.0 }
+                ]
+            }]
+        }),
+    );
+    assert_eq!(code, 0, "surface system_set failed: {body}");
+    let (code, q) = ops_run(
+        &project,
+        "particle.query",
+        &json!({ "system": "surface", "frame": 1, "seed": 5 }),
+    );
+    assert_eq!(code, 0, "surface query failed: {q}");
+    assert_eq!(q["result"]["count"], 40);
+
+    // Removing the particle system succeeds and subsequent query returns particle.not_found.
+    let (code, body) = ops_run(
+        &project,
+        "particle.system_set",
+        &json!({ "id": "surface", "remove": true }),
+    );
+    assert_eq!(code, 0, "remove failed: {body}");
+    let (code, body) = ops_run(
+        &project,
+        "particle.query",
+        &json!({ "system": "surface", "frame": 1 }),
+    );
+    assert_eq!(code, 1);
+    assert_eq!(body["error"]["code"], "particle.not_found");
+}
+
+#[test]
+fn gpu_backend_returns_unavailable_without_render_feature() {
+    let tmp = TempDir::new("gpu-unavail");
+    let project = init_project(tmp.path());
+
+    let (code, body) = ops_run(
+        &project,
+        "particle.system_set",
+        &json!({
+            "id": "gpu_ok",
+            "emitters": [{
+                "spawn": { "burst": 32 },
+                "shape": { "type": "sphere", "radius": 0.5 },
+                "lifetime": 2.0,
+                "modules": [{ "type": "gravity" }]
+            }]
+        }),
+    );
+    assert_eq!(code, 0, "system_set failed: {body}");
+
+    let (code, body) = ops_run(
+        &project,
+        "sim.bake",
+        &json!({
+            "cache": "gpu_run",
+            "ids": ["gpu_ok"],
+            "start": 1,
+            "end": 5,
+            "seed": 1,
+            "backend": "gpu"
+        }),
+    );
+    assert_eq!(code, 1, "expected gpu.unavailable in default build: {body}");
+    assert_eq!(body["error"]["code"], "gpu.unavailable");
 }

@@ -112,6 +112,7 @@ fn apply_id_renames(
             }
             anim::rename_entity_targets(scene, renames);
             crate::constraints::rename_entity_targets(scene, renames);
+            crate::particles::rename_entity_targets(scene, renames);
         }
         KindOf::Meshes => {
             move_keys(&mut scene.mesh_assets, renames);
@@ -126,6 +127,7 @@ fn apply_id_renames(
                 }
             });
             anim::rename_mesh_targets(scene, renames);
+            crate::particles::rename_mesh_targets(scene, renames);
         }
         KindOf::Materials => {
             move_keys(&mut scene.materials, renames);

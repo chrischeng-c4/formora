@@ -14,6 +14,7 @@ pub mod material_project;
 #[cfg(feature = "render")]
 pub mod material_renderer;
 pub mod operations;
+pub mod particles_gpu;
 #[cfg(feature = "preview")]
 pub mod pbr_renderer;
 #[cfg(feature = "preview")]

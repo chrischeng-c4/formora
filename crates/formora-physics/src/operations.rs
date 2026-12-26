@@ -152,6 +152,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     }
     crate::character::register(registry)?;
     crate::cache::register(registry)?;
+    crate::particles::register(registry)?;
     Ok(())
 }
 

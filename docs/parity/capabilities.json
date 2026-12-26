@@ -2806,7 +2806,7 @@
    "version": "0.5",
    "title": "Particle emitters and lifetime",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Particle Emission",
     "url": "https://docs.blender.org/manual/en/5.2/physics/particles/emitter/emission.html"
@@ -2815,18 +2815,26 @@
     "feature": "Niagara Overview",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/overview-of-niagara-effects-for-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime/weather.rs has local emitter profiles and a procedural patina.",
-   "gap": "Only the outline of emitter parameters. No particle simulation.",
+   "today": "formora-physics provides deterministic counter-based rate and burst particle emitters with point, box, sphere-surface/volume, and mesh_surface shapes, lifetime ranges, and sim.bake points cache integration.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "particle.system_set",
+    "particle.query",
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::ac1_rate_100_per_sec_life_10_frame_120_has_200_particles",
+    "crates/formora/tests/particles.rs::ac2_burst_500_life_1_to_3_empty_after_frame_180",
+    "crates/formora/tests/particles.rs::ac4_sphere_surface_10000_points_exact_radius_and_centered_mean"
+   ]
   },
   {
    "id": "particle.graph",
    "version": "0.5",
    "title": "JSON particle graph and module composition",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Simulation Nodes",
     "url": "https://docs.blender.org/manual/en/5.2/physics/simulation_nodes.html"
@@ -2835,18 +2843,26 @@
     "feature": "Niagara Key Concepts",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/key-concepts-in-niagara-effects-for-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No node graph.",
+   "today": "formora-core stores particle_systems JSON graphs with 9 modules (initial_velocity, gravity, drag, force_field, noise, collision, size_over_life, color_over_life, kill), 1M limit enforcement, unknown-module detection, cycle detection, and thread-count-independent counter RNG.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "particle.system_set",
+    "particle.validate",
+    "particle.query"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::ac3_gravity_only_matches_analytical_height_at_frame_60",
+    "crates/formora/tests/particles.rs::ac5_threads_identical_hash_and_different_seeds_differ",
+    "crates/formora/tests/particles.rs::ac8_event_cycle_and_errors_and_validate_exit_code_2"
+   ]
   },
   {
    "id": "particle.collision_events",
    "version": "0.5",
    "title": "Particle collision and event spawning",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Newtonian Particle Physics",
     "url": "https://docs.blender.org/manual/en/5.2/physics/particles/emitter/physics/newtonian.html"
@@ -2855,28 +2871,42 @@
     "feature": "Niagara Events",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/events-and-event-handlers-in-niagara-effects-for-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Particles collide with ground/arbitrary planes and 0.5-01 scene colliders, and emit child particles from collision, death, and external event channels with deterministic topological ordering and cycle rejection.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "particle.system_set",
+    "particle.validate",
+    "particle.query"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::ac6_ground_collision_300_frames_no_particle_below_zero",
+    "crates/formora/tests/particles.rs::ac8_event_cycle_and_errors_and_validate_exit_code_2",
+    "crates/formora/tests/particles.rs::events_spawn_children_and_modules_work_deterministically"
+   ]
   },
   {
    "id": "particle.gpu",
    "version": "0.5",
    "title": "GPU particle backend",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "GPU Sprite Effect",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/how-to-create-a-gpu-sprite-effect-in-niagara-for-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Optional acceleration. The CPU result is the reference.",
+   "today": "formora-render provides a wgpu compute shader (validated unconditionally by naga) mirroring the 32-bit counter RNG and Verlet integrator, wired into sim.bake --backend gpu with particle.gpu_unsupported and gpu.unavailable error handling.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::gpu_unsupported_module_returns_error",
+    "crates/formora/tests/particles.rs::gpu_backend_returns_unavailable_without_render_feature",
+    "crates/formora-render/src/particles_gpu.rs::wgsl_compute_shader_validates_with_naga"
+   ]
   },
   {
    "id": "gas.smoke_fire",

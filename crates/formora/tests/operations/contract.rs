@@ -1807,6 +1807,104 @@ fn sim_cache_failures(table: &mut Table) {
     );
 }
 
+fn particle_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "particle.not_found",
+        &ws,
+        "particle.query",
+        &json!({"system": "missing", "frame": 1}),
+    );
+    table.run(
+        "particle.limit_exceeded",
+        &ws,
+        "particle.system_set",
+        &json!({
+            "id": "too_big",
+            "emitters": [{
+                "spawn": { "burst": 1_500_000 },
+                "lifetime": 1.0,
+                "modules": []
+            }]
+        }),
+    );
+    table.run(
+        "particle.unknown_module",
+        &ws,
+        "particle.system_set",
+        &json!({
+            "id": "bad_mod",
+            "emitters": [{
+                "spawn": { "burst": 10 },
+                "lifetime": 1.0,
+                "modules": [{ "type": "nonexistent_mod" }]
+            }]
+        }),
+    );
+    table.run(
+        "particle.graph_cycle",
+        &ws,
+        "particle.system_set",
+        &json!({
+            "id": "cyclic",
+            "emitters": [
+                {
+                    "id": "a",
+                    "spawn": { "burst": 1 },
+                    "events": [{ "type": "death", "source_emitter": "b", "count": 1 }],
+                    "lifetime": 1.0,
+                    "modules": []
+                },
+                {
+                    "id": "b",
+                    "spawn": { "burst": 1 },
+                    "events": [{ "type": "collision", "source_emitter": "a", "count": 1 }],
+                    "lifetime": 1.0,
+                    "modules": []
+                }
+            ]
+        }),
+    );
+    ws.call(
+        "particle.system_set",
+        &json!({
+            "id": "cpu_only",
+            "emitters": [{
+                "spawn": { "burst": 10 },
+                "lifetime": 1.0,
+                "modules": [{ "type": "noise", "strength": 1.0 }]
+            }]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "particle.gpu_unsupported",
+        &ws,
+        "sim.bake",
+        &json!({"cache": "g_bad", "ids": ["cpu_only"], "start": 1, "end": 2, "backend": "gpu"}),
+    );
+    ws.call(
+        "particle.system_set",
+        &json!({
+            "id": "gpu_ok",
+            "emitters": [{
+                "spawn": { "burst": 10 },
+                "lifetime": 1.0,
+                "modules": [{ "type": "gravity" }]
+            }]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "gpu.unavailable",
+        &ws,
+        "sim.bake",
+        &json!({"cache": "g_unavail", "ids": ["gpu_ok"], "start": 1, "end": 2, "backend": "gpu"}),
+    );
+}
+
 fn physics_failures(table: &mut Table) {
     let room = Workspace::room();
     table.run(
@@ -2876,6 +2974,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     material_failures(&mut table);
     model_failures(&mut table);
     physics_failures(&mut table);
+    particle_failures(&mut table);
     sim_cache_failures(&mut table);
     game_failures(&mut table);
     io_failures(&mut table);
