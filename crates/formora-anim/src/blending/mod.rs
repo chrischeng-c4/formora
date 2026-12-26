@@ -1015,9 +1015,17 @@ pub fn simulate_graph(
                         if let Some(&hips_idx) = name_to_idx.get(&hips_name) {
                             let worlds_now =
                                 compute_world_matrices(rig_data, &compiled, &names, &poses);
-                            let world_to_local = worlds_now[hips_idx].inverse();
-                            let local_drop =
-                                world_to_local.transform_vector3(DVec3::new(0.0, 0.0, -drop_z));
+                            let pre_frame = rig_data
+                                .bones
+                                .get(&hips_name)
+                                .and_then(|b| b.parent.as_deref())
+                                .and_then(|p| name_to_idx.get(p))
+                                .map_or(compiled.rest_local_matrices()[hips_idx], |&p_idx| {
+                                    worlds_now[p_idx] * compiled.rest_local_matrices()[hips_idx]
+                                });
+                            let local_drop = pre_frame
+                                .inverse()
+                                .transform_vector3(DVec3::new(0.0, 0.0, -drop_z));
                             if let Some(hp) = poses.get_mut(&hips_name) {
                                 hp.translation[0] += local_drop.x;
                                 hp.translation[1] += local_drop.y;

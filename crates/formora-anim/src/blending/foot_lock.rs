@@ -20,22 +20,26 @@ pub struct FootLockState {
     pub release_elapsed: f64,
 }
 
-/// Checks whether `event_name` is active using a linearly blended normalized contact window
+/// Checks whether `event_name` is active using a linearly blended normalized cyclic contact window
 /// across weighted actions (`(action_id, action_time, weight)`).
 ///
-/// For actions with different stance fractions (e.g. walk `[0, 0.6]` and run `[0, 0.4]`),
-/// blending `[from/dur, to/dur]` smoothly avoids the discontinuous stance jump at weight `0.5`
-/// that would otherwise over-extend the leg on a speed ramp.
+/// Merges wrap-around pairs touching `act.end` and `act.start` (e.g. `contact.R` `[0.5, 1.0]` +
+/// `[0.0, 0.1]` -> `start = 0.5, len = 0.6`), blends `norm_start` on the unit circle, and blends
+/// `norm_len = sum(w_i * norm_len_i)`. Falls back to `in_contact_weight >= 0.5` only if an action
+/// has multiple non-wrapping disjoint intervals in a single cycle.
 pub fn blended_contact_active(
     scene: &Scene,
     active_actions: &[(String, f64, f64)],
     event_name: &str,
 ) -> bool {
     let mut weight_sum = 0.0_f64;
-    let mut norm_t_sum = 0.0_f64;
-    let mut norm_from_sum = 0.0_f64;
-    let mut norm_to_sum = 0.0_f64;
-    let mut found_any = false;
+    let mut u_cos = 0.0_f64;
+    let mut u_sin = 0.0_f64;
+    let mut start_cos = 0.0_f64;
+    let mut start_sin = 0.0_f64;
+    let mut len_sum = 0.0_f64;
+    let mut fallback_needed = false;
+    let mut fallback_in_contact = 0.0_f64;
 
     for (act_id, act_t, w) in active_actions {
         if *w <= 0.0 {
@@ -48,43 +52,68 @@ pub fn blended_contact_active(
         if dur <= 1e-12 {
             continue;
         }
-        let norm_t = (*act_t - act.start) / dur;
-        // Pick the closest interval for this event name on this action (handles multiple cycles).
-        let best_ev = act
+        let u = ((*act_t - act.start) / dur).rem_euclid(1.0);
+        let tau = 2.0 * std::f64::consts::PI;
+        let matching: Vec<(f64, f64)> = act
             .events
             .iter()
             .filter(|ev| ev.name == event_name)
-            .min_by(|a, b| {
-                let da =
-                    if norm_t >= (a.from - act.start) / dur && norm_t <= (a.to - act.start) / dur {
-                        0.0
-                    } else {
-                        libm::fabs(norm_t - 0.5 * ((a.from + a.to) - 2.0 * act.start) / dur)
-                    };
-                let db =
-                    if norm_t >= (b.from - act.start) / dur && norm_t <= (b.to - act.start) / dur {
-                        0.0
-                    } else {
-                        libm::fabs(norm_t - 0.5 * ((b.from + b.to) - 2.0 * act.start) / dur)
-                    };
-                da.total_cmp(&db)
-            });
-        if let Some(ev) = best_ev {
-            found_any = true;
-            weight_sum += *w;
-            norm_t_sum += *w * norm_t;
-            norm_from_sum += *w * ((ev.from - act.start) / dur);
-            norm_to_sum += *w * ((ev.to - act.start) / dur);
+            .map(|ev| {
+                let f = ((ev.from - act.start) / dur).clamp(0.0, 1.0);
+                let t = ((ev.to - act.start) / dur).clamp(0.0, 1.0);
+                (f, t)
+            })
+            .collect();
+
+        if matching.iter().any(|&(f, t)| u >= f && u <= t) {
+            fallback_in_contact += *w;
         }
+
+        let cyclic_window = match matching.as_slice() {
+            [] => Some((0.0, 0.0)),
+            &[(f, t)] => Some((f, (t - f).max(0.0))),
+            &[(f0, t0), (f1, t1)] => {
+                // Merge wrap-around pair touching 0.0 and 1.0.
+                let (lo, hi) = if f0 <= f1 {
+                    ((f0, t0), (f1, t1))
+                } else {
+                    ((f1, t1), (f0, t0))
+                };
+                if lo.0 <= 1e-6 && hi.1 >= 1.0 - 1e-6 {
+                    Some((hi.0, ((1.0 - hi.0) + lo.1).clamp(0.0, 1.0)))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+
+        let Some((norm_start, norm_len)) = cyclic_window else {
+            fallback_needed = true;
+            continue;
+        };
+
+        weight_sum += *w;
+        u_cos += *w * libm::cos(u * tau);
+        u_sin += *w * libm::sin(u * tau);
+        if norm_len > 0.0 {
+            start_cos += *w * libm::cos(norm_start * tau);
+            start_sin += *w * libm::sin(norm_start * tau);
+        }
+        len_sum += *w * norm_len;
     }
 
-    if !found_any || weight_sum <= 1e-12 {
+    if fallback_needed {
+        return fallback_in_contact >= 0.5;
+    }
+    if weight_sum <= 1e-12 || len_sum <= 1e-12 {
         return false;
     }
-    let avg_t = norm_t_sum / weight_sum;
-    let avg_from = norm_from_sum / weight_sum;
-    let avg_to = norm_to_sum / weight_sum;
-    weight_sum >= 0.5 && avg_t >= avg_from && avg_t <= avg_to
+    let tau = 2.0 * std::f64::consts::PI;
+    let avg_u = libm::atan2(u_sin, u_cos).rem_euclid(tau) / tau;
+    let avg_start = libm::atan2(start_sin, start_cos).rem_euclid(tau) / tau;
+    let blended_len = len_sum / weight_sum;
+    (avg_u - avg_start).rem_euclid(1.0) <= blended_len
 }
 
 /// Checks whether `event_name` is active on `action` at `action_time` (seconds).
@@ -255,7 +284,7 @@ pub fn compute_hips_reach_drop(
         let d_xy = libm::hypot(dx, dy);
         let d_3d = libm::sqrt(dx * dx + dy * dy + dz * dz);
         let max_reach = 0.99 * leg_reach;
-        if d_3d > max_reach && d_xy < 0.98 * leg_reach && dz > 0.0 {
+        if d_3d > max_reach && d_xy < 0.995 * leg_reach && dz > 0.0 {
             let dz_max = libm::sqrt((max_reach * max_reach - d_xy * d_xy).max(0.0));
             let drop = dz - dz_max;
             if drop > max_drop {
