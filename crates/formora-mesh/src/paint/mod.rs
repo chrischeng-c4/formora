@@ -17,7 +17,7 @@ use formora_core::image::{
 };
 use formora_core::mesh::MeshHandle;
 use formora_core::mesh::topology::{
-    AttributeType, Corner, Domain, Mesh, Value as Attr, Vertex, ensure_vertex_group,
+    AssetRest, AttributeType, Corner, Domain, Mesh, Value as Attr, Vertex, ensure_vertex_group,
     set_vertex_group_weight, vertex_group_weight, vertex_groups,
 };
 use formora_core::operation::{
@@ -218,11 +218,23 @@ pub struct WeightGradient {
     pub mode: GradientMode,
 }
 
-fn find_mesh<'a>(scene: &'a formora_core::scene::Scene, id: &str) -> Result<&'a MeshHandle> {
-    scene
+fn load_mesh(scene: &formora_core::scene::Scene, id: &str) -> Result<(Mesh, Option<AssetRest>)> {
+    let handle = scene
         .mesh_assets
         .get(id)
-        .ok_or_else(|| unknown_mesh("/mesh", id))
+        .ok_or_else(|| unknown_mesh("/mesh", id))?;
+    Ok(handle.topology()?.clone())
+}
+
+fn stage_image(
+    cx: &mut EditContext,
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+) -> Result<(ImageHandle, String)> {
+    let handle = ImageHandle::from_rgba8(width, height, pixels)?;
+    let asset = cx.add_asset(handle.png_bytes()?.to_vec())?.to_string();
+    Ok((handle, asset))
 }
 
 fn find_image<'a>(scene: &'a formora_core::scene::Scene, id: &str) -> Result<&'a ImageAsset> {
@@ -457,7 +469,7 @@ fn vertex_color_op(cx: &mut EditContext, input: VertexColorInput) -> Result<Vert
         validate_color_strokes(strokes)?;
     }
 
-    let (mut mesh, rest) = find_mesh(cx.scene(), &input.mesh)?.topology()?.clone();
+    let (mut mesh, rest) = load_mesh(cx.scene(), &input.mesh)?;
     ensure_color_layer(&mut mesh, &input.layer, "/layer")?;
     let corners = resolve_target_corners(cx.scene(), &input.mesh, &mesh, input.select.as_ref())?;
     let mut modified_set = BTreeSet::new();
@@ -570,7 +582,7 @@ fn weight_op(cx: &mut EditContext, input: WeightInput) -> Result<WeightResult> {
         validate_weight_strokes(strokes)?;
     }
 
-    let (mut mesh, rest) = find_mesh(cx.scene(), &input.mesh)?.topology()?.clone();
+    let (mut mesh, rest) = load_mesh(cx.scene(), &input.mesh)?;
     let layer = ensure_vertex_group(&mut mesh, &input.group)
         .map_err(|e| Error::new(e.code.as_code(), "/group", e.message))?;
     let targets = resolve_target_vertices(cx.scene(), &input.mesh, &mesh, input.select.as_ref())?;
@@ -690,7 +702,7 @@ fn weight_normalize_op(
         ));
     }
 
-    let (mut mesh, rest) = find_mesh(cx.scene(), &input.mesh)?.topology()?.clone();
+    let (mut mesh, rest) = load_mesh(cx.scene(), &input.mesh)?;
     let target_groups: Vec<String> = match input.groups {
         Some(list) => {
             let mut set = BTreeSet::new();
@@ -803,8 +815,7 @@ fn image_create_op(cx: &mut EditContext, input: ImageCreateInput) -> Result<Imag
     for _ in 0..total_pixels {
         pixels.extend_from_slice(&pixel);
     }
-    let handle = ImageHandle::from_rgba8(input.width, input.height, &pixels)?;
-    let asset = cx.add_asset(handle.png_bytes()?.to_vec())?.to_string();
+    let (handle, asset) = stage_image(cx, input.width, input.height, &pixels)?;
     cx.scene_mut().images.insert(
         input.image.clone(),
         ImageAsset {
@@ -885,7 +896,7 @@ fn texture_op(cx: &mut EditContext, input: TextureInput) -> Result<TextureResult
         validate_color_strokes(strokes)?;
     }
 
-    let (mesh, _) = find_mesh(cx.scene(), &input.mesh)?.topology()?.clone();
+    let (mesh, _) = load_mesh(cx.scene(), &input.mesh)?;
     let existing = find_image(cx.scene(), &input.image)?.clone();
     let uvs = read_uv_layer(&mesh, &input.layer, "/layer")?;
     let png_bytes = cx.asset(&existing.asset.id())?;
@@ -903,8 +914,7 @@ fn texture_op(cx: &mut EditContext, input: TextureInput) -> Result<TextureResult
         input.strokes.as_deref().unwrap_or(&[]),
         input.bleed,
     );
-    let handle = ImageHandle::from_rgba8(width, height, &pixels)?;
-    let asset = cx.add_asset(handle.png_bytes()?.to_vec())?.to_string();
+    let (handle, asset) = stage_image(cx, width, height, &pixels)?;
     cx.scene_mut().images.insert(
         input.image.clone(),
         ImageAsset {
