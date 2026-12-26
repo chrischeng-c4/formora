@@ -532,7 +532,7 @@ pub(crate) fn import_skins_morphs_anims(
                     let mut per_axis: [Vec<Keyframe>; 3] = [Vec::new(), Vec::new(), Vec::new()];
                     for ki in 0..n_keys {
                         let t = ch.times[ki];
-                        let (val3, in_d, out_d) = extract_vec3_key(ch, ki);
+                        let (val3, in_d, out_d) = extract_vec3_key(ch, ki)?;
                         let (val3, in_d, out_d) = if let Some((l_rest, p_off)) = rest_inv {
                             let node_trs = &io.nodes[ch.target_node];
                             let (tt, tr, ts) = if is_trans {
@@ -611,7 +611,7 @@ pub(crate) fn import_skins_morphs_anims(
                     let mut prev_q: Option<DQuat> = None;
                     for ki in 0..n_keys {
                         let t = ch.times[ki];
-                        let (val4, in_d, out_d) = extract_vec4_key(ch, ki);
+                        let (val4, in_d, out_d) = extract_vec4_key(ch, ki)?;
                         let mut q = if let Some((l_rest, p_off)) = rest_inv {
                             let node_trs = &io.nodes[ch.target_node];
                             let l_total = p_off
@@ -689,6 +689,27 @@ pub(crate) fn import_skins_morphs_anims(
                         continue;
                     }
                     let n_keys = ch.times.len();
+                    let mult = if ch.interpolation == IoAnimInterp::CubicSpline {
+                        3usize
+                    } else {
+                        1usize
+                    };
+                    let expected = n_keys
+                        .checked_mul(mult)
+                        .and_then(|n| n.checked_mul(tc))
+                        .ok_or_else(|| {
+                            Error::new(Code::IoInvalidFile, "/file", "morph weights count overflow")
+                        })?;
+                    if ch.values.len() != expected {
+                        return Err(Error::new(
+                            Code::IoInvalidFile,
+                            "/file",
+                            format!(
+                                "morph weights animation has {} values, expected {expected}",
+                                ch.values.len()
+                            ),
+                        ));
+                    }
                     let interp = match ch.interpolation {
                         IoAnimInterp::Linear => Interpolation::Linear,
                         IoAnimInterp::Step => Interpolation::Constant,
@@ -698,7 +719,7 @@ pub(crate) fn import_skins_morphs_anims(
                         let mut keys = Vec::with_capacity(n_keys);
                         for ki in 0..n_keys {
                             let t = ch.times[ki];
-                            let (val, in_d, out_d) = extract_scalar_key(ch, ki, ti, tc);
+                            let (val, in_d, out_d) = extract_scalar_key(ch, ki, ti, tc)?;
                             let h_prev = if ki > 0 { t - ch.times[ki - 1] } else { 0.0 };
                             let h_next = if ki + 1 < n_keys {
                                 ch.times[ki + 1] - t
@@ -748,71 +769,97 @@ pub(crate) fn import_skins_morphs_anims(
     Ok((imported_rigs, imported_actions, imported_shape_keys))
 }
 
-fn extract_vec3_key(
-    ch: &IoAnimChannel,
-    ki: usize,
-) -> ([f64; 3], Option<[f64; 3]>, Option<[f64; 3]>) {
-    if ch.interpolation == IoAnimInterp::CubicSpline {
-        let base = ki * 9;
-        let a = [ch.values[base], ch.values[base + 1], ch.values[base + 2]];
-        let v = [
-            ch.values[base + 3],
-            ch.values[base + 4],
-            ch.values[base + 5],
-        ];
-        let b = [
-            ch.values[base + 6],
-            ch.values[base + 7],
-            ch.values[base + 8],
-        ];
-        (v, Some(a), Some(b))
-    } else {
-        let base = ki * 3;
-        (
-            [ch.values[base], ch.values[base + 1], ch.values[base + 2]],
-            None,
-            None,
+fn val_at(values: &[f64], idx: usize) -> Result<f64, Error> {
+    values.get(idx).copied().ok_or_else(|| {
+        Error::new(
+            Code::IoInvalidFile,
+            "/file",
+            format!(
+                "animation value index {idx} out of bounds (len {})",
+                values.len()
+            ),
         )
-    }
+    })
 }
 
-fn extract_vec4_key(
-    ch: &IoAnimChannel,
-    ki: usize,
-) -> ([f64; 4], Option<[f64; 4]>, Option<[f64; 4]>) {
+type Vec3Key = ([f64; 3], Option<[f64; 3]>, Option<[f64; 3]>);
+type Vec4Key = ([f64; 4], Option<[f64; 4]>, Option<[f64; 4]>);
+
+fn extract_vec3_key(ch: &IoAnimChannel, ki: usize) -> Result<Vec3Key, Error> {
     if ch.interpolation == IoAnimInterp::CubicSpline {
-        let base = ki * 12;
+        let base = ki
+            .checked_mul(9)
+            .ok_or_else(|| Error::new(Code::IoInvalidFile, "/file", "keyframe offset overflow"))?;
         let a = [
-            ch.values[base],
-            ch.values[base + 1],
-            ch.values[base + 2],
-            ch.values[base + 3],
+            val_at(&ch.values, base)?,
+            val_at(&ch.values, base + 1)?,
+            val_at(&ch.values, base + 2)?,
         ];
         let v = [
-            ch.values[base + 4],
-            ch.values[base + 5],
-            ch.values[base + 6],
-            ch.values[base + 7],
+            val_at(&ch.values, base + 3)?,
+            val_at(&ch.values, base + 4)?,
+            val_at(&ch.values, base + 5)?,
         ];
         let b = [
-            ch.values[base + 8],
-            ch.values[base + 9],
-            ch.values[base + 10],
-            ch.values[base + 11],
+            val_at(&ch.values, base + 6)?,
+            val_at(&ch.values, base + 7)?,
+            val_at(&ch.values, base + 8)?,
         ];
-        (v, Some(a), Some(b))
+        Ok((v, Some(a), Some(b)))
     } else {
-        let base = ki * 4;
-        (
+        let base = ki
+            .checked_mul(3)
+            .ok_or_else(|| Error::new(Code::IoInvalidFile, "/file", "keyframe offset overflow"))?;
+        Ok((
             [
-                ch.values[base],
-                ch.values[base + 1],
-                ch.values[base + 2],
-                ch.values[base + 3],
+                val_at(&ch.values, base)?,
+                val_at(&ch.values, base + 1)?,
+                val_at(&ch.values, base + 2)?,
             ],
             None,
             None,
-        )
+        ))
+    }
+}
+
+fn extract_vec4_key(ch: &IoAnimChannel, ki: usize) -> Result<Vec4Key, Error> {
+    if ch.interpolation == IoAnimInterp::CubicSpline {
+        let base = ki
+            .checked_mul(12)
+            .ok_or_else(|| Error::new(Code::IoInvalidFile, "/file", "keyframe offset overflow"))?;
+        let a = [
+            val_at(&ch.values, base)?,
+            val_at(&ch.values, base + 1)?,
+            val_at(&ch.values, base + 2)?,
+            val_at(&ch.values, base + 3)?,
+        ];
+        let v = [
+            val_at(&ch.values, base + 4)?,
+            val_at(&ch.values, base + 5)?,
+            val_at(&ch.values, base + 6)?,
+            val_at(&ch.values, base + 7)?,
+        ];
+        let b = [
+            val_at(&ch.values, base + 8)?,
+            val_at(&ch.values, base + 9)?,
+            val_at(&ch.values, base + 10)?,
+            val_at(&ch.values, base + 11)?,
+        ];
+        Ok((v, Some(a), Some(b)))
+    } else {
+        let base = ki
+            .checked_mul(4)
+            .ok_or_else(|| Error::new(Code::IoInvalidFile, "/file", "keyframe offset overflow"))?;
+        Ok((
+            [
+                val_at(&ch.values, base)?,
+                val_at(&ch.values, base + 1)?,
+                val_at(&ch.values, base + 2)?,
+                val_at(&ch.values, base + 3)?,
+            ],
+            None,
+            None,
+        ))
     }
 }
 
@@ -821,18 +868,293 @@ fn extract_scalar_key(
     ki: usize,
     target_idx: usize,
     target_count: usize,
-) -> (f64, Option<f64>, Option<f64>) {
+) -> Result<(f64, Option<f64>, Option<f64>), Error> {
     if ch.interpolation == IoAnimInterp::CubicSpline {
-        let base = ki * 3 * target_count;
-        (
-            ch.values[base + target_count + target_idx],
-            Some(ch.values[base + target_idx]),
-            Some(ch.values[base + 2 * target_count + target_idx]),
-        )
+        let base = ki
+            .checked_mul(3)
+            .and_then(|n| n.checked_mul(target_count))
+            .ok_or_else(|| Error::new(Code::IoInvalidFile, "/file", "keyframe offset overflow"))?;
+        Ok((
+            val_at(&ch.values, base + target_count + target_idx)?,
+            Some(val_at(&ch.values, base + target_idx)?),
+            Some(val_at(&ch.values, base + 2 * target_count + target_idx)?),
+        ))
     } else {
-        let base = ki * target_count;
-        (ch.values[base + target_idx], None, None)
+        let base = ki
+            .checked_mul(target_count)
+            .ok_or_else(|| Error::new(Code::IoInvalidFile, "/file", "keyframe offset overflow"))?;
+        Ok((val_at(&ch.values, base + target_idx)?, None, None))
     }
+}
+
+// ---- Minimal deterministic driver expression evaluator for export baking ----
+
+struct DriverParser<'a> {
+    src: &'a [u8],
+    pos: usize,
+    vars: &'a BTreeMap<String, f64>,
+    depth: usize,
+}
+
+impl DriverParser<'_> {
+    fn skip_ws(&mut self) {
+        while self.pos < self.src.len() && self.src[self.pos].is_ascii_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn parse_add(&mut self) -> Result<f64, Error> {
+        let mut lhs = self.parse_mul()?;
+        loop {
+            self.skip_ws();
+            match self.src.get(self.pos).copied() {
+                Some(b'+') => {
+                    self.pos += 1;
+                    lhs += self.parse_mul()?;
+                }
+                Some(b'-') => {
+                    self.pos += 1;
+                    lhs -= self.parse_mul()?;
+                }
+                _ => break,
+            }
+        }
+        Ok(lhs)
+    }
+
+    fn parse_mul(&mut self) -> Result<f64, Error> {
+        let mut lhs = self.parse_unary()?;
+        loop {
+            self.skip_ws();
+            match self.src.get(self.pos).copied() {
+                Some(b'*') => {
+                    self.pos += 1;
+                    lhs *= self.parse_unary()?;
+                }
+                Some(b'/') => {
+                    self.pos += 1;
+                    let rhs = self.parse_unary()?;
+                    if rhs == 0.0 || !rhs.is_finite() {
+                        return Err(Error::new(
+                            Code::AnimValueNotFinite,
+                            "/drivers",
+                            "driver division by zero during export bake",
+                        ));
+                    }
+                    lhs /= rhs;
+                }
+                _ => break,
+            }
+        }
+        Ok(lhs)
+    }
+
+    fn parse_unary(&mut self) -> Result<f64, Error> {
+        self.skip_ws();
+        match self.src.get(self.pos).copied() {
+            Some(b'+') => {
+                self.pos += 1;
+                self.parse_unary()
+            }
+            Some(b'-') => {
+                self.pos += 1;
+                Ok(-self.parse_unary()?)
+            }
+            _ => self.parse_primary(),
+        }
+    }
+
+    fn parse_primary(&mut self) -> Result<f64, Error> {
+        self.depth += 1;
+        if self.depth > 32 {
+            return Err(Error::new(
+                Code::AnimExpressionInvalid,
+                "/drivers",
+                "driver expression nesting exceeds limit",
+            ));
+        }
+        self.skip_ws();
+        let val = match self.src.get(self.pos).copied() {
+            Some(b'(') => {
+                self.pos += 1;
+                let v = self.parse_add()?;
+                self.skip_ws();
+                if self.src.get(self.pos).copied() != Some(b')') {
+                    return Err(Error::new(
+                        Code::AnimExpressionInvalid,
+                        "/drivers",
+                        "missing ')' in driver expression",
+                    ));
+                }
+                self.pos += 1;
+                v
+            }
+            Some(b) if b.is_ascii_digit() || b == b'.' => {
+                let start = self.pos;
+                while let Some(&c) = self.src.get(self.pos) {
+                    if c.is_ascii_digit()
+                        || c == b'.'
+                        || c == b'e'
+                        || c == b'E'
+                        || ((c == b'+' || c == b'-')
+                            && self.pos > start
+                            && matches!(self.src[self.pos - 1], b'e' | b'E'))
+                    {
+                        self.pos += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let s = std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| {
+                    Error::new(Code::AnimExpressionInvalid, "/drivers", "invalid number")
+                })?;
+                s.parse::<f64>().map_err(|_| {
+                    Error::new(Code::AnimExpressionInvalid, "/drivers", "invalid number")
+                })?
+            }
+            Some(b) if b.is_ascii_alphabetic() || b == b'_' => {
+                let start = self.pos;
+                while let Some(&c) = self.src.get(self.pos) {
+                    if c.is_ascii_alphanumeric() || c == b'_' {
+                        self.pos += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let ident = std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| {
+                    Error::new(Code::AnimExpressionInvalid, "/drivers", "invalid ident")
+                })?;
+                self.skip_ws();
+                if self.src.get(self.pos).copied() == Some(b'(') {
+                    self.pos += 1;
+                    let mut args = Vec::new();
+                    self.skip_ws();
+                    if self.src.get(self.pos).copied() != Some(b')') {
+                        loop {
+                            args.push(self.parse_add()?);
+                            self.skip_ws();
+                            match self.src.get(self.pos).copied() {
+                                Some(b',') => self.pos += 1,
+                                Some(b')') => break,
+                                _ => {
+                                    return Err(Error::new(
+                                        Code::AnimExpressionInvalid,
+                                        "/drivers",
+                                        "expected ',' or ')' in driver call",
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    self.pos += 1;
+                    match (ident, args.as_slice()) {
+                        ("min", [a, b]) => a.min(*b),
+                        ("max", [a, b]) => a.max(*b),
+                        ("abs", [x]) => libm::fabs(*x),
+                        ("clamp", [x, lo, hi]) => x.clamp(*lo, *hi),
+                        ("sin", [x]) => libm::sin(*x),
+                        ("cos", [x]) => libm::cos(*x),
+                        _ => {
+                            return Err(Error::new(
+                                Code::AnimExpressionInvalid,
+                                "/drivers",
+                                format!("unsupported driver function {ident}"),
+                            ));
+                        }
+                    }
+                } else {
+                    self.vars.get(ident).copied().ok_or_else(|| {
+                        Error::new(
+                            Code::AnimExpressionInvalid,
+                            "/drivers",
+                            format!("unknown driver variable {ident}"),
+                        )
+                    })?
+                }
+            }
+            _ => {
+                return Err(Error::new(
+                    Code::AnimExpressionInvalid,
+                    "/drivers",
+                    "unexpected token in driver expression",
+                ));
+            }
+        };
+        self.depth -= 1;
+        Ok(val)
+    }
+}
+
+fn eval_drivers_at_time(
+    scene: &Scene,
+    action: &Action,
+    time: f64,
+) -> Result<BTreeMap<String, f64>, Error> {
+    let mut values: BTreeMap<String, f64> = BTreeMap::new();
+    for (ptr, ch) in &action.channels {
+        values.insert(ptr.clone(), sample_scalar_channel(ch, time));
+    }
+    if scene.drivers.is_empty() {
+        return Ok(values);
+    }
+    // Simple deterministic iterative topological resolution (sorted BTreeMap order).
+    let mut pending: Vec<&String> = scene.drivers.keys().collect();
+    for _ in 0..=scene.drivers.len() {
+        if pending.is_empty() {
+            break;
+        }
+        let mut next_pending = Vec::new();
+        let mut progress = false;
+        for target_ptr in pending {
+            let drv = &scene.drivers[target_ptr];
+            let ready = drv
+                .variables
+                .values()
+                .all(|dep| !scene.drivers.contains_key(dep) || values.contains_key(dep));
+            if !ready {
+                next_pending.push(target_ptr);
+                continue;
+            }
+            let mut env = BTreeMap::new();
+            for (vname, src_ptr) in &drv.variables {
+                let v = values
+                    .get(src_ptr)
+                    .copied()
+                    .or_else(|| {
+                        parse_target(src_ptr).and_then(|pt| {
+                            formora_core::anim::read_target_value(scene, "/drivers", &pt).ok()
+                        })
+                    })
+                    .unwrap_or(0.0);
+                env.insert(vname.clone(), v);
+            }
+            let mut p = DriverParser {
+                src: drv.expression.as_bytes(),
+                pos: 0,
+                vars: &env,
+                depth: 0,
+            };
+            let result = p.parse_add()?;
+            if !result.is_finite() {
+                return Err(Error::new(
+                    Code::AnimValueNotFinite,
+                    "/drivers",
+                    "driver evaluation produced non-finite value",
+                ));
+            }
+            values.insert(target_ptr.clone(), norm_f64(result));
+            progress = true;
+        }
+        if !progress && !next_pending.is_empty() {
+            return Err(Error::new(
+                Code::AnimDriverCycle,
+                "/drivers",
+                "drivers form a cycle during export bake",
+            ));
+        }
+        pending = next_pending;
+    }
+    Ok(values)
 }
 
 /// Export skin weights (top 8 influences per vertex), morph targets, rigs, and requested actions
@@ -1008,12 +1330,18 @@ pub(crate) fn export_skins_morphs_anims(
                 .collect()
         };
 
-        // Group channels by (node, path) deterministically.
+        // Precompute action + driver evaluations at every sample timestamp.
+        let evaluated_samples: Vec<BTreeMap<String, f64>> = times
+            .iter()
+            .map(|&t| eval_drivers_at_time(scene, action, t))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        // Group channels (and driver targets) by (node, path) deterministically.
         let mut bone_groups: BTreeMap<(String, String), BTreeSet<&str>> = BTreeMap::new();
         let mut entity_groups: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
         let mut morph_groups: BTreeMap<String, Vec<(usize, String)>> = BTreeMap::new();
 
-        for ptr in action.channels.keys() {
+        for ptr in action.channels.keys().chain(scene.drivers.keys()) {
             match parse_target(ptr) {
                 Some(PropertyTarget::RigBoneTranslation { rig, bone, .. }) => {
                     if bone_node_map.contains_key(&(rig.clone(), bone.clone())) {
@@ -1077,45 +1405,35 @@ pub(crate) fn export_skins_morphs_anims(
             let mut s_vals = Vec::with_capacity(times.len() * 3);
             let mut prev_q: Option<DQuat> = None;
 
-            for &t in &times {
+            for vals in &evaluated_samples {
                 let mut pose_t = DVec3::from_array(rest_pose.translation);
                 for a in 0..3 {
-                    if let Some(ch) = action.channels.get(&format!("{base}/translation/{a}")) {
-                        pose_t[a] = sample_scalar_channel(ch, t);
+                    if let Some(&v) = vals.get(&format!("{base}/translation/{a}")) {
+                        pose_t[a] = v;
                     }
                 }
                 let mut pose_s = DVec3::from_array(rest_pose.scale);
                 for a in 0..3 {
-                    if let Some(ch) = action.channels.get(&format!("{base}/scale/{a}")) {
-                        pose_s[a] = sample_scalar_channel(ch, t);
+                    if let Some(&v) = vals.get(&format!("{base}/scale/{a}")) {
+                        pose_s[a] = v;
                     }
                 }
-                let pose_r = if action
-                    .channels
-                    .contains_key(&format!("{base}/rotation_euler_degrees/0"))
-                    || action
-                        .channels
-                        .contains_key(&format!("{base}/rotation_euler_degrees/1"))
-                    || action
-                        .channels
-                        .contains_key(&format!("{base}/rotation_euler_degrees/2"))
+                let pose_r = if (0..3)
+                    .any(|a| vals.contains_key(&format!("{base}/rotation_euler_degrees/{a}")))
                 {
                     baked_any = true;
                     let mut deg = [0.0_f64; 3];
                     for (a, d) in deg.iter_mut().enumerate() {
-                        if let Some(ch) = action
-                            .channels
-                            .get(&format!("{base}/rotation_euler_degrees/{a}"))
-                        {
-                            *d = sample_scalar_channel(ch, t);
+                        if let Some(&v) = vals.get(&format!("{base}/rotation_euler_degrees/{a}")) {
+                            *d = v;
                         }
                     }
                     formora_core::motion::euler_degrees_to_quat(deg)
                 } else {
                     let mut q = rest_pose.rotation;
                     for (c, qc) in q.iter_mut().enumerate() {
-                        if let Some(ch) = action.channels.get(&format!("{base}/rotation/{c}")) {
-                            *qc = sample_scalar_channel(ch, t);
+                        if let Some(&v) = vals.get(&format!("{base}/rotation/{c}")) {
+                            *qc = v;
                         }
                     }
                     DQuat::from_array(q).normalize()
@@ -1172,45 +1490,36 @@ pub(crate) fn export_skins_morphs_anims(
             let mut s_vals = Vec::with_capacity(times.len() * 3);
             let mut prev_q: Option<DQuat> = None;
 
-            for &t in &times {
+            for vals in &evaluated_samples {
                 let mut tr = entity.transform.translation;
                 for (a, v) in tr.iter_mut().enumerate() {
-                    if let Some(ch) = action.channels.get(&format!("{base}/translation/{a}")) {
-                        *v = sample_scalar_channel(ch, t);
+                    if let Some(&sv) = vals.get(&format!("{base}/translation/{a}")) {
+                        *v = sv;
                     }
                 }
                 let mut sc = entity.transform.scale;
                 for (a, v) in sc.iter_mut().enumerate() {
-                    if let Some(ch) = action.channels.get(&format!("{base}/scale/{a}")) {
-                        *v = sample_scalar_channel(ch, t);
+                    if let Some(&sv) = vals.get(&format!("{base}/scale/{a}")) {
+                        *v = sv;
                     }
                 }
                 let mut q = entity.transform.rotation.quaternion().normalize();
-                if (0..4).any(|c| {
-                    action
-                        .channels
-                        .contains_key(&format!("{base}/rotation/{c}"))
-                }) {
+                if (0..4).any(|c| vals.contains_key(&format!("{base}/rotation/{c}"))) {
                     let mut qa = q.to_array();
                     for (c, qc) in qa.iter_mut().enumerate() {
-                        if let Some(ch) = action.channels.get(&format!("{base}/rotation/{c}")) {
-                            *qc = sample_scalar_channel(ch, t);
+                        if let Some(&sv) = vals.get(&format!("{base}/rotation/{c}")) {
+                            *qc = sv;
                         }
                     }
                     q = DQuat::from_array(qa).normalize();
-                } else if (0..3).any(|a| {
-                    action
-                        .channels
-                        .contains_key(&format!("{base}/rotation_euler_degrees/{a}"))
-                }) {
+                } else if (0..3)
+                    .any(|a| vals.contains_key(&format!("{base}/rotation_euler_degrees/{a}")))
+                {
                     baked_any = true;
                     let mut deg = [0.0_f64; 3];
                     for (a, d) in deg.iter_mut().enumerate() {
-                        if let Some(ch) = action
-                            .channels
-                            .get(&format!("{base}/rotation_euler_degrees/{a}"))
-                        {
-                            *d = sample_scalar_channel(ch, t);
+                        if let Some(&sv) = vals.get(&format!("{base}/rotation_euler_degrees/{a}")) {
+                            *d = sv;
                         }
                     }
                     q = formora_core::motion::euler_degrees_to_quat(deg);
@@ -1262,20 +1571,16 @@ pub(crate) fn export_skins_morphs_anims(
                 continue;
             };
             let mut w_vals = Vec::with_capacity(times.len() * mnames.len());
-            for &t in &times {
+            for vals in &evaluated_samples {
                 for kname in mnames {
                     let ptr = format!("/shape_keys/{mesh_id}/keys/{kname}/value");
-                    let v = action
-                        .channels
-                        .get(&ptr)
-                        .map(|ch| sample_scalar_channel(ch, t))
-                        .unwrap_or_else(|| {
-                            scene
-                                .shape_keys
-                                .get(&mesh_id)
-                                .and_then(|m| m.keys.get(kname))
-                                .map_or(0.0, |sk| sk.value)
-                        });
+                    let v = vals.get(&ptr).copied().unwrap_or_else(|| {
+                        scene
+                            .shape_keys
+                            .get(&mesh_id)
+                            .and_then(|m| m.keys.get(kname))
+                            .map_or(0.0, |sk| sk.value)
+                    });
                     w_vals.push(norm_f64(v));
                 }
             }

@@ -427,7 +427,7 @@ fn gait_generate_op(cx: &mut EditContext, input: GaitGenerateInput) -> Result<Ga
         for si in 0..=input.samples {
             let t = input.duration * (si as f64 / input.samples as f64);
             let (thigh_q, shin_q, foot_q) = if si == input.samples {
-                first_pose.expect("sample 0 computed")
+                first_pose.ok_or_else(|| gait_invalid("", "missing initial gait pose sample"))?
             } else {
                 let cycle = (si as f64 / input.samples as f64) as f32;
                 let sample = gait

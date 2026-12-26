@@ -502,6 +502,9 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
             let prim_skin: Option<Vec<Vec<(u16, f64)>>> = match (&prim_j0, &prim_w0) {
                 (Some(j0), Some(w0)) => {
                     any_skin = true;
+                    if skin_weights.len() < positions.len() {
+                        skin_weights.resize(positions.len(), Vec::new());
+                    }
                     let mut rows = Vec::with_capacity(count);
                     for vi in 0..count {
                         let mut inf = Vec::with_capacity(8);
@@ -939,19 +942,33 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                     IoAnimPath::Weights => {
                         let vals = out_acc.scalars_f64("animation.weights")?;
                         let mult = if interpolation == IoAnimInterp::CubicSpline {
-                            3
+                            3usize
                         } else {
-                            1
+                            1usize
                         };
-                        let denom = times.len().saturating_mul(mult);
-                        if denom == 0 || vals.len() % denom != 0 {
+                        let mesh_idx = scene.nodes[target_node].mesh.ok_or_else(|| {
+                            invalid(format!(
+                                "animation {ai} channel {ci} weights target node {target_node} has no mesh"
+                            ))
+                        })?;
+                        let target_count = scene.meshes[mesh_idx].morph_targets.len();
+                        let expected = times
+                            .len()
+                            .checked_mul(mult)
+                            .and_then(|n| n.checked_mul(target_count))
+                            .ok_or_else(|| {
+                                invalid(format!(
+                                    "animation {ai} sampler {sampler_idx} weights count overflow"
+                                ))
+                            })?;
+                        if target_count == 0 || vals.len() != expected {
                             return Err(invalid(format!(
-                                "animation {ai} sampler {sampler_idx} weights count {} not divisible by {denom}",
-                                vals.len()
+                                "animation {ai} sampler {sampler_idx} weights count {} != expected {expected} ({} keys x {mult} x {target_count} targets)",
+                                vals.len(),
+                                times.len()
                             )));
                         }
-                        let stride = vals.len() / denom;
-                        (vals, stride)
+                        (vals, target_count)
                     }
                 };
                 channels.push(IoAnimChannel {
