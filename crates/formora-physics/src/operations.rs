@@ -156,6 +156,8 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     crate::cache::register(registry)?;
     crate::particles::register(registry)?;
     crate::fracture::register(registry)?;
+    crate::gas::ops::register(registry)?;
+    crate::liquid::ops::register(registry)?;
     Ok(())
 }
 

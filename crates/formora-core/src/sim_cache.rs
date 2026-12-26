@@ -1,7 +1,9 @@
 //! Versioned little-endian simulation cache channels, manifest schema, staleness detection,
 //! and `EvaluatedScene` cache playback evaluator. See `docs/sim-cache.md`.
 use crate::error::{Code, Error};
-use crate::evaluated::{EvaluatedMesh, EvaluatedScene, Particles, Volume, rows};
+use crate::evaluated::{
+    EvaluatedMesh, EvaluatedScene, EvaluatedVolumeData, Particles, Volume, rows,
+};
 use crate::mesh::{MeshAsset, MeshHandle, Triangle};
 use crate::operation::Result;
 use crate::physics::PhysicsShape;
@@ -172,6 +174,18 @@ pub struct SimCacheManifest {
     /// Map of `frame -> solver checkpoint SHA-256 asset ID`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub checkpoints: BTreeMap<u32, String>,
+    /// Gas domain IDs baked into this cache (empty for rigid-body caches).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gas_domains: Vec<String>,
+    /// Per-frame solver diagnostics for gas domains: `frame -> domain_id -> stats`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub gas_stats: BTreeMap<u32, BTreeMap<String, crate::gas::GasFrameStats>>,
+    /// Liquid domain IDs baked into this cache (empty for non-liquid caches).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub liquid_domains: Vec<String>,
+    /// Per-frame solver diagnostics for liquid domains: `frame -> domain_id -> stats`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub liquid_stats: BTreeMap<u32, BTreeMap<String, crate::liquid::LiquidFrameStats>>,
 }
 
 /// Computes a canonical SHA-256 hex digest over every physics input that determines the cache.
@@ -356,16 +370,151 @@ pub fn physics_input_hash(
     Ok(hex_sha256(&bytes))
 }
 
-/// Returns true if `manifest` no longer matches the authored scene's physics inputs.
+/// Computes a canonical SHA-256 hex digest over gas domains and static/kinematic obstacle inputs.
+/// Intentionally excludes thread count so `1` vs `8` thread bakes share identical `input_hash`.
+pub fn gas_input_hash(
+    scene: &Scene,
+    domain_ids: &[String],
+    fps: f64,
+    substeps: u32,
+    gravity: [f64; 3],
+    seed: u64,
+    solver_version: &str,
+) -> Result<String> {
+    let worlds = world_matrices_validated(scene).ok();
+    let mut domains = BTreeMap::new();
+    for id in domain_ids {
+        if let Some(d) = scene.gas_domains.get(id) {
+            domains.insert(id.clone(), d);
+        }
+    }
+    let mut obstacles = BTreeMap::new();
+    for (id, body) in &scene.physics_bodies {
+        if body.kind == crate::physics::PhysicsBodyKind::Dynamic || !body.enabled {
+            continue;
+        }
+        let matrix = worlds
+            .as_ref()
+            .and_then(|map| map.get(id))
+            .map(|m| m.transpose().to_cols_array_2d());
+        let collider = scene.physics_colliders.get(id);
+        obstacles.insert(
+            id.clone(),
+            json!({
+                "kind": body.kind,
+                "collider": collider,
+                "world_matrix": matrix,
+            }),
+        );
+    }
+    let canonical = json!({
+        "solver_version": solver_version,
+        "fps": fps,
+        "substeps": substeps,
+        "gravity": gravity,
+        "seed": seed,
+        "gas_domains": domains,
+        "obstacles": obstacles,
+    });
+    let bytes = serde_json::to_vec(&canonical).map_err(|e| {
+        Error::new(
+            Code::SimCacheCorrupt,
+            "/input_hash",
+            format!("cannot serialize gas inputs: {e}"),
+        )
+    })?;
+    Ok(hex_sha256(&bytes))
+}
+
+/// Computes a canonical SHA-256 hex digest over liquid domains and static/kinematic obstacle inputs.
+/// Intentionally excludes thread count so `1` vs `8` thread bakes share identical `input_hash`.
+pub fn liquid_input_hash(
+    scene: &Scene,
+    domain_ids: &[String],
+    fps: f64,
+    substeps: u32,
+    gravity: [f64; 3],
+    seed: u64,
+    solver_version: &str,
+) -> Result<String> {
+    let worlds = world_matrices_validated(scene).ok();
+    let mut domains = BTreeMap::new();
+    for id in domain_ids {
+        if let Some(d) = scene.liquid_domains.get(id) {
+            domains.insert(id.clone(), d);
+        }
+    }
+    let mut obstacles = BTreeMap::new();
+    for (id, body) in &scene.physics_bodies {
+        if body.kind == crate::physics::PhysicsBodyKind::Dynamic || !body.enabled {
+            continue;
+        }
+        let matrix = worlds
+            .as_ref()
+            .and_then(|map| map.get(id))
+            .map(|m| m.transpose().to_cols_array_2d());
+        let collider = scene.physics_colliders.get(id);
+        obstacles.insert(
+            id.clone(),
+            json!({
+                "kind": body.kind,
+                "collider": collider,
+                "world_matrix": matrix,
+            }),
+        );
+    }
+    let canonical = json!({
+        "solver_version": solver_version,
+        "fps": fps,
+        "substeps": substeps,
+        "gravity": gravity,
+        "seed": seed,
+        "liquid_domains": domains,
+        "obstacles": obstacles,
+    });
+    let bytes = serde_json::to_vec(&canonical).map_err(|e| {
+        Error::new(
+            Code::SimCacheCorrupt,
+            "/input_hash",
+            format!("cannot serialize liquid inputs: {e}"),
+        )
+    })?;
+    Ok(hex_sha256(&bytes))
+}
+
+/// Returns true if `manifest` no longer matches the authored scene's simulation inputs.
 pub fn is_manifest_stale(scene: &Scene, manifest: &SimCacheManifest) -> bool {
-    match physics_input_hash(
-        scene,
-        manifest.fps,
-        manifest.substeps,
-        manifest.gravity,
-        manifest.seed,
-        &manifest.solver_version,
-    ) {
+    let hash_res = if !manifest.gas_domains.is_empty() {
+        gas_input_hash(
+            scene,
+            &manifest.gas_domains,
+            manifest.fps,
+            manifest.substeps,
+            manifest.gravity,
+            manifest.seed,
+            &manifest.solver_version,
+        )
+    } else if !manifest.liquid_domains.is_empty() {
+        liquid_input_hash(
+            scene,
+            &manifest.liquid_domains,
+            manifest.fps,
+            manifest.substeps,
+            manifest.gravity,
+            manifest.seed,
+            &manifest.solver_version,
+        )
+    } else {
+        physics_input_hash(
+            scene,
+            manifest.fps,
+            manifest.substeps,
+            manifest.gravity,
+            manifest.seed,
+            &manifest.solver_version,
+        )
+    };
+    match hash_res {
         Ok(current) => current != manifest.input_hash,
         Err(_) => true,
     }
@@ -1071,19 +1220,36 @@ pub fn apply_channels_to_evaluated(
             }
             ChannelData::VariableMesh(targets) => {
                 for (entity_id, sample) in targets {
-                    let Some(mesh_id) =
-                        evaluated
-                            .elements
-                            .get(entity_id)
-                            .and_then(|e| match &e.content {
-                                EntityKind::Mesh {
-                                    geometry: Geometry::Asset { id },
-                                    ..
-                                } => Some(id.clone()),
-                                _ => None,
-                            })
-                    else {
-                        continue;
+                    let mesh_id = if let Some(elem) = evaluated.elements.get(entity_id) {
+                        match &elem.content {
+                            EntityKind::Mesh {
+                                geometry: Geometry::Asset { id },
+                                ..
+                            } => id.clone(),
+                            _ => continue,
+                        }
+                    } else {
+                        let synthesized_mesh_id = format!("__sim_variable_mesh_{entity_id}");
+                        let identity = rows(DMat4::IDENTITY);
+                        evaluated.elements.insert(
+                            entity_id.clone(),
+                            crate::evaluated::Element {
+                                entity: entity_id.clone(),
+                                name: std::sync::Arc::from(entity_id.as_str()),
+                                parent: None,
+                                local: identity,
+                                world: identity,
+                                previous_world: None,
+                                visible: true,
+                                content: EntityKind::Mesh {
+                                    geometry: Geometry::Asset {
+                                        id: synthesized_mesh_id.clone(),
+                                    },
+                                    material: None,
+                                },
+                            },
+                        );
+                        synthesized_mesh_id
                     };
                     let mut vertices = BTreeMap::new();
                     for (idx, pos) in sample.positions.iter().enumerate() {
@@ -1137,15 +1303,50 @@ pub fn apply_channels_to_evaluated(
                 }
             }
             ChannelData::Voxels(grids) => {
+                let prev_density_for = |id: &str| -> Option<Vec<f32>> {
+                    previous?.iter().find_map(|c| match c {
+                        ChannelData::Voxels(m) => m
+                            .get(id)
+                            .filter(|g| g.channel == "density")
+                            .map(|g| g.values.clone()),
+                        _ => None,
+                    })
+                };
                 for (id, grid) in grids {
                     let world = DMat4::from_translation(DVec3::from_array(grid.origin));
-                    evaluated.volumes.insert(
-                        id.clone(),
-                        Volume {
+                    let entry = evaluated
+                        .volumes
+                        .entry(id.clone())
+                        .or_insert_with(|| Volume {
                             world: rows(world),
                             previous_world: None,
-                        },
-                    );
+                            data: Some(EvaluatedVolumeData {
+                                dims: grid.dims,
+                                voxel_size: grid.voxel_size,
+                                origin: grid.origin,
+                                density: None,
+                                temperature: None,
+                                flame: None,
+                                previous_density: None,
+                            }),
+                        });
+                    entry.world = rows(world);
+                    if let Some(data) = entry.data.as_mut() {
+                        data.dims = grid.dims;
+                        data.voxel_size = grid.voxel_size;
+                        data.origin = grid.origin;
+                        match grid.channel.as_str() {
+                            "density" => {
+                                data.density = Some(grid.values.clone());
+                                if data.previous_density.is_none() {
+                                    data.previous_density = prev_density_for(id);
+                                }
+                            }
+                            "temperature" => data.temperature = Some(grid.values.clone()),
+                            "flame" => data.flame = Some(grid.values.clone()),
+                            _ => {}
+                        }
+                    }
                 }
             }
             ChannelData::Events(_) => {}

@@ -76,28 +76,6 @@ pub fn run(cx: &mut ExternalContext, input: SimExport) -> Result<SimExportOutput
     let mut files = Vec::new();
     match input.format {
         ExportFormat::Obj => {
-            let rb_id_str = frame_map
-                .get(ChannelKind::RigidBodies.as_str())
-                .ok_or_else(|| {
-                    Error::new(
-                        Code::SimFrameMissing,
-                        "/frame",
-                        "frame has no rigid_bodies channel to export as OBJ",
-                    )
-                })?;
-            let rb_id = parse_cache_asset_id(rb_id_str, "/frame/rigid_bodies")?;
-            let raw = cx
-                .asset(&rb_id)
-                .map_err(|e| map_corrupt("/frame/rigid_bodies", e))?;
-            let ChannelData::RigidBodies(bodies) = decode_channel(&raw, "/frame/rigid_bodies")?
-            else {
-                return Err(Error::new(
-                    Code::SimCacheCorrupt,
-                    "/frame/rigid_bodies",
-                    "unexpected channel kind",
-                ));
-            };
-            let evaluated = cx.registry().evaluate(scene)?;
             let treat_as_dir = input.output.is_dir()
                 || input
                     .output
@@ -112,54 +90,121 @@ pub fn run(cx: &mut ExternalContext, input: SimExport) -> Result<SimExportOutput
                     )
                 })?;
             }
-            for (entity_id, sample) in &bodies {
-                if let Some(filter) = &input.entity {
-                    if entity_id != filter {
-                        continue;
+            if let Some(vm_id_str) = frame_map.get(ChannelKind::VariableMesh.as_str()) {
+                let vm_id = parse_cache_asset_id(vm_id_str, "/frame/variable_mesh")?;
+                let raw = cx
+                    .asset(&vm_id)
+                    .map_err(|e| map_corrupt("/frame/variable_mesh", e))?;
+                let ChannelData::VariableMesh(meshes) =
+                    decode_channel(&raw, "/frame/variable_mesh")?
+                else {
+                    return Err(Error::new(
+                        Code::SimCacheCorrupt,
+                        "/frame/variable_mesh",
+                        "unexpected channel kind",
+                    ));
+                };
+                for (entity_id, sample) in &meshes {
+                    if let Some(filter) = &input.entity {
+                        if entity_id != filter {
+                            continue;
+                        }
+                    }
+                    let mut text = String::new();
+                    let _ = writeln!(
+                        text,
+                        "# Formora sim.export cache={} frame={} entity={}",
+                        input.cache, input.frame, entity_id
+                    );
+                    for p in &sample.positions {
+                        let _ = writeln!(text, "v {:.17} {:.17} {:.17}", p[0], p[1], p[2]);
+                    }
+                    for t in &sample.triangles {
+                        let _ = writeln!(text, "f {} {} {}", t[0] + 1, t[1] + 1, t[2] + 1);
+                    }
+                    let out_path = if treat_as_dir {
+                        input.output.join(format!("{entity_id}.obj"))
+                    } else {
+                        input.output.clone()
+                    };
+                    write_file(&out_path, text.as_bytes(), input.overwrite)?;
+                    files.push(out_path);
+                    if !treat_as_dir {
+                        break;
                     }
                 }
-                let Some(element) = evaluated.elements.get(entity_id) else {
-                    continue;
+            } else {
+                let rb_id_str = frame_map
+                    .get(ChannelKind::RigidBodies.as_str())
+                    .ok_or_else(|| {
+                        Error::new(
+                            Code::SimFrameMissing,
+                            "/frame",
+                            "frame has no rigid_bodies or variable_mesh channel to export as OBJ",
+                        )
+                    })?;
+                let rb_id = parse_cache_asset_id(rb_id_str, "/frame/rigid_bodies")?;
+                let raw = cx
+                    .asset(&rb_id)
+                    .map_err(|e| map_corrupt("/frame/rigid_bodies", e))?;
+                let ChannelData::RigidBodies(bodies) = decode_channel(&raw, "/frame/rigid_bodies")?
+                else {
+                    return Err(Error::new(
+                        Code::SimCacheCorrupt,
+                        "/frame/rigid_bodies",
+                        "unexpected channel kind",
+                    ));
                 };
-                let EntityKind::Mesh { geometry, .. } = &element.content else {
-                    continue;
-                };
-                let (verts, tris) = extract_geometry(scene, geometry)?;
-                let (scale, _, _) = element.world_matrix().to_scale_rotation_translation();
-                let rot = DQuat::from_xyzw(
-                    sample.rotation[0],
-                    sample.rotation[1],
-                    sample.rotation[2],
-                    sample.rotation[3],
-                )
-                .normalize();
-                let xform = DMat4::from_scale_rotation_translation(
-                    scale,
-                    rot,
-                    DVec3::from_array(sample.position),
-                );
-                let mut text = String::new();
-                let _ = writeln!(
-                    text,
-                    "# Formora sim.export cache={} frame={} entity={}",
-                    input.cache, input.frame, entity_id
-                );
-                for v in &verts {
-                    let p = xform.transform_point3(DVec3::from_array(*v));
-                    let _ = writeln!(text, "v {:.17} {:.17} {:.17}", p.x, p.y, p.z);
-                }
-                for t in &tris {
-                    let _ = writeln!(text, "f {} {} {}", t[0] + 1, t[1] + 1, t[2] + 1);
-                }
-                let out_path = if treat_as_dir {
-                    input.output.join(format!("{entity_id}.obj"))
-                } else {
-                    input.output.clone()
-                };
-                write_file(&out_path, text.as_bytes(), input.overwrite)?;
-                files.push(out_path);
-                if !treat_as_dir {
-                    break;
+                let evaluated = cx.registry().evaluate(scene)?;
+                for (entity_id, sample) in &bodies {
+                    if let Some(filter) = &input.entity {
+                        if entity_id != filter {
+                            continue;
+                        }
+                    }
+                    let Some(element) = evaluated.elements.get(entity_id) else {
+                        continue;
+                    };
+                    let EntityKind::Mesh { geometry, .. } = &element.content else {
+                        continue;
+                    };
+                    let (verts, tris) = extract_geometry(scene, geometry)?;
+                    let (scale, _, _) = element.world_matrix().to_scale_rotation_translation();
+                    let rot = DQuat::from_xyzw(
+                        sample.rotation[0],
+                        sample.rotation[1],
+                        sample.rotation[2],
+                        sample.rotation[3],
+                    )
+                    .normalize();
+                    let xform = DMat4::from_scale_rotation_translation(
+                        scale,
+                        rot,
+                        DVec3::from_array(sample.position),
+                    );
+                    let mut text = String::new();
+                    let _ = writeln!(
+                        text,
+                        "# Formora sim.export cache={} frame={} entity={}",
+                        input.cache, input.frame, entity_id
+                    );
+                    for v in &verts {
+                        let p = xform.transform_point3(DVec3::from_array(*v));
+                        let _ = writeln!(text, "v {:.17} {:.17} {:.17}", p.x, p.y, p.z);
+                    }
+                    for t in &tris {
+                        let _ = writeln!(text, "f {} {} {}", t[0] + 1, t[1] + 1, t[2] + 1);
+                    }
+                    let out_path = if treat_as_dir {
+                        input.output.join(format!("{entity_id}.obj"))
+                    } else {
+                        input.output.clone()
+                    };
+                    write_file(&out_path, text.as_bytes(), input.overwrite)?;
+                    files.push(out_path);
+                    if !treat_as_dir {
+                        break;
+                    }
                 }
             }
             if files.is_empty() {

@@ -153,12 +153,24 @@ pub struct RenderParticle {
     pub is_disc: bool,
 }
 
+/// A voxel volume extracted from an [`EvaluatedScene`] for CPU raymarching.
+#[derive(Clone, Debug)]
+pub struct RenderVolume {
+    pub origin: DVec3,
+    pub voxel_size: f64,
+    pub dims: [u32; 3],
+    pub density: Option<Vec<f32>>,
+    pub temperature: Option<Vec<f32>>,
+    pub flame: Option<Vec<f32>>,
+}
+
 /// Everything extracted from an [`EvaluatedScene`] for headless rendering.
 #[derive(Debug)]
 pub struct RenderScene {
     pub triangles: Vec<RenderTriangle>,
     pub particles: Vec<RenderParticle>,
     pub lights: Vec<RenderLight>,
+    pub volumes: Vec<RenderVolume>,
     pub bounds: [DVec3; 2],
     pub object_ids: BTreeMap<String, String>,
 }
@@ -208,11 +220,27 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
         }
     }
 
+    let mut volumes = Vec::new();
+    for vol in evaluated.volumes.values() {
+        if let Some(data) = &vol.data {
+            if data.density.is_some() || data.flame.is_some() || data.temperature.is_some() {
+                volumes.push(RenderVolume {
+                    origin: DVec3::from_array(data.origin),
+                    voxel_size: data.voxel_size,
+                    dims: data.dims,
+                    density: data.density.clone(),
+                    temperature: data.temperature.clone(),
+                    flame: data.flame.clone(),
+                });
+            }
+        }
+    }
+
     let has_particles = evaluated
         .particles
         .values()
         .any(|p| !p.positions.is_empty());
-    if total_triangles == 0 && !has_particles {
+    if total_triangles == 0 && !has_particles && volumes.is_empty() {
         return Err(Error::new(
             Code::RenderEmptyScene,
             "",
@@ -421,6 +449,16 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
         object_ids.insert(rgb_hex(rgb), id.clone());
     }
 
+    for vol in &volumes {
+        let extent = DVec3::new(
+            vol.dims[0] as f64 * vol.voxel_size,
+            vol.dims[1] as f64 * vol.voxel_size,
+            vol.dims[2] as f64 * vol.voxel_size,
+        );
+        include_point(vol.origin);
+        include_point(vol.origin + extent);
+    }
+
     let Some((min_b, max_b)) = bounds else {
         return Err(Error::new(
             Code::RenderEmptyScene,
@@ -434,6 +472,7 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
         triangles,
         particles,
         lights,
+        volumes,
         bounds: [min_b, max_b],
         object_ids,
     })
@@ -1197,7 +1236,249 @@ pub fn rasterize_cpu(
         }
     }
 
+    if !scene.volumes.is_empty() && matches!(pass, RenderPass::Color | RenderPass::Unlit) {
+        composite_volumes(&mut buffer, &depth_buf, scene, camera, width, height);
+    }
+
     buffer
+}
+
+fn srgb_u8_to_linear(v: u8) -> f32 {
+    let s = (v as f32) / 255.0;
+    if s <= 0.04045 {
+        s / 12.92
+    } else {
+        libm::pow(((s as f64) + 0.055) / 1.055, 2.4) as f32
+    }
+}
+
+fn sample_volume_grid(field: &[f32], dims: [u32; 3], gx: f64, gy: f64, gz: f64) -> f64 {
+    let sx = dims[0] as usize;
+    let sy = dims[1] as usize;
+    let sz = dims[2] as usize;
+    if sx == 0 || sy == 0 || sz == 0 || field.len() != sx * sy * sz {
+        return 0.0;
+    }
+    let fx = gx - 0.5;
+    let fy = gy - 0.5;
+    let fz = gz - 0.5;
+    if fx < -0.5
+        || fy < -0.5
+        || fz < -0.5
+        || fx > sx as f64 - 0.5
+        || fy > sy as f64 - 0.5
+        || fz > sz as f64 - 0.5
+    {
+        return 0.0;
+    }
+    let fx = fx.clamp(0.0, (sx - 1) as f64);
+    let fy = fy.clamp(0.0, (sy - 1) as f64);
+    let fz = fz.clamp(0.0, (sz - 1) as f64);
+    let i0 = (libm::floor(fx) as usize).min(sx - 1);
+    let j0 = (libm::floor(fy) as usize).min(sy - 1);
+    let k0 = (libm::floor(fz) as usize).min(sz - 1);
+    let i1 = (i0 + 1).min(sx - 1);
+    let j1 = (j0 + 1).min(sy - 1);
+    let k1 = (k0 + 1).min(sz - 1);
+    let tx = (fx - i0 as f64).clamp(0.0, 1.0);
+    let ty = (fy - j0 as f64).clamp(0.0, 1.0);
+    let tz = (fz - k0 as f64).clamp(0.0, 1.0);
+
+    let at = |i: usize, j: usize, k: usize| f64::from(field[i + sx * (j + sy * k)]);
+    let c00 = at(i0, j0, k0) + (at(i1, j0, k0) - at(i0, j0, k0)) * tx;
+    let c10 = at(i0, j1, k0) + (at(i1, j1, k0) - at(i0, j1, k0)) * tx;
+    let c01 = at(i0, j0, k1) + (at(i1, j0, k1) - at(i0, j0, k1)) * tx;
+    let c11 = at(i0, j1, k1) + (at(i1, j1, k1) - at(i0, j1, k1)) * tx;
+    let c0 = c00 + (c10 - c00) * ty;
+    let c1 = c01 + (c11 - c01) * ty;
+    c0 + (c1 - c0) * tz
+}
+
+fn blackbody_emission(temperature_k: f64, flame: f64) -> [f64; 3] {
+    // Smooth blackbody-inspired ramp starting around 650 K plus explicit flame intensity.
+    let temp_term = ((temperature_k - 650.0) / 1400.0).clamp(0.0, 1.5);
+    let strength = (flame * 1.4 + temp_term * 0.9).max(0.0);
+    if strength <= 1e-6 {
+        return [0.0, 0.0, 0.0];
+    }
+    let heat = (temp_term.max(flame * 0.65)).clamp(0.0, 1.0);
+    let r = strength * (1.2 + 0.6 * heat);
+    let g = strength * (0.25 + 0.85 * heat * heat);
+    let b = strength * (0.04 + 0.45 * heat * heat * heat);
+    [r, g, b]
+}
+
+fn ray_aabb(ro: DVec3, rd: DVec3, bmin: DVec3, bmax: DVec3) -> Option<(f64, f64)> {
+    let mut tmin = f64::NEG_INFINITY;
+    let mut tmax = f64::INFINITY;
+    let o = ro.to_array();
+    let d = rd.to_array();
+    let lo = bmin.to_array();
+    let hi = bmax.to_array();
+    for a in 0..3 {
+        if d[a].abs() < 1e-12 {
+            if o[a] < lo[a] || o[a] > hi[a] {
+                return None;
+            }
+        } else {
+            let inv = 1.0 / d[a];
+            let mut t0 = (lo[a] - o[a]) * inv;
+            let mut t1 = (hi[a] - o[a]) * inv;
+            if t0 > t1 {
+                std::mem::swap(&mut t0, &mut t1);
+            }
+            if t0 > tmin {
+                tmin = t0;
+            }
+            if t1 < tmax {
+                tmax = t1;
+            }
+            if tmax < tmin {
+                return None;
+            }
+        }
+    }
+    Some((tmin, tmax))
+}
+
+fn composite_volumes(
+    buffer: &mut RasterBuffer,
+    depth_buf: &[f32],
+    scene: &RenderScene,
+    camera: &RenderCamera,
+    width: u32,
+    height: u32,
+) {
+    let RasterBuffer::Rgba8 { data, .. } = buffer else {
+        return;
+    };
+    let inv_vp = camera.view_projection.inverse();
+    if !inv_vp.is_finite() {
+        return;
+    }
+    let w_f = width as f64;
+    let h_f = height as f64;
+    let smoke_albedo = [0.78_f64, 0.80_f64, 0.84_f64];
+    let density_sigma = 2.5_f64;
+
+    for py_i in 0..(height as usize) {
+        let ndc_y = 1.0 - 2.0 * ((py_i as f64 + 0.5) / h_f);
+        for px_i in 0..(width as usize) {
+            let ndc_x = 2.0 * ((px_i as f64 + 0.5) / w_f) - 1.0;
+            let p_near_h = inv_vp * DVec4::new(ndc_x, ndc_y, 0.0, 1.0);
+            let p_far_h = inv_vp * DVec4::new(ndc_x, ndc_y, 1.0, 1.0);
+            if p_near_h.w.abs() < 1e-12 || p_far_h.w.abs() < 1e-12 {
+                continue;
+            }
+            let p_near = p_near_h.truncate() / p_near_h.w;
+            let p_far = p_far_h.truncate() / p_far_h.w;
+            let seg = p_far - p_near;
+            let seg_len = libm::sqrt(seg.length_squared());
+            if seg_len < 1e-12 {
+                continue;
+            }
+            let rd = seg / seg_len;
+            let ro = p_near;
+
+            let idx = py_i * (width as usize) + px_i;
+            let z_ndc = f64::from(depth_buf[idx]);
+            let t_opaque = if z_ndc < 1.0 {
+                let p_hit_h = inv_vp * DVec4::new(ndc_x, ndc_y, z_ndc, 1.0);
+                if p_hit_h.w.abs() > 1e-12 {
+                    let p_hit = p_hit_h.truncate() / p_hit_h.w;
+                    libm::sqrt((p_hit - ro).length_squared()).min(seg_len)
+                } else {
+                    seg_len
+                }
+            } else {
+                seg_len
+            };
+
+            let mut accum = [0.0_f64; 3];
+            let mut trans = 1.0_f64;
+            let mut hit_any = false;
+
+            for vol in &scene.volumes {
+                if trans < 0.005 {
+                    break;
+                }
+                let bmin = vol.origin;
+                let bmax = vol.origin
+                    + DVec3::new(
+                        vol.dims[0] as f64 * vol.voxel_size,
+                        vol.dims[1] as f64 * vol.voxel_size,
+                        vol.dims[2] as f64 * vol.voxel_size,
+                    );
+                let Some((t0, t1)) = ray_aabb(ro, rd, bmin, bmax) else {
+                    continue;
+                };
+                let t_start = t0.max(0.0);
+                let t_end = t1.min(t_opaque);
+                if t_end <= t_start {
+                    continue;
+                }
+                hit_any = true;
+                let base_step = (vol.voxel_size * 0.5).max(1e-4);
+                let span = t_end - t_start;
+                let max_steps = 512usize;
+                let steps = (libm::ceil(span / base_step) as usize).clamp(1, max_steps);
+                let ds = span / (steps as f64);
+                let inv_dx = 1.0 / vol.voxel_size;
+
+                for s in 0..steps {
+                    if trans < 0.005 {
+                        break;
+                    }
+                    let t = t_start + (s as f64 + 0.5) * ds;
+                    let p = ro + rd * t;
+                    let gx = (p.x - vol.origin.x) * inv_dx;
+                    let gy = (p.y - vol.origin.y) * inv_dx;
+                    let gz = (p.z - vol.origin.z) * inv_dx;
+
+                    let dens = vol
+                        .density
+                        .as_deref()
+                        .map_or(0.0, |f| sample_volume_grid(f, vol.dims, gx, gy, gz))
+                        .max(0.0);
+                    let temp = vol
+                        .temperature
+                        .as_deref()
+                        .map_or(0.0, |f| sample_volume_grid(f, vol.dims, gx, gy, gz));
+                    let flame = vol
+                        .flame
+                        .as_deref()
+                        .map_or(0.0, |f| sample_volume_grid(f, vol.dims, gx, gy, gz))
+                        .max(0.0);
+
+                    let emit = blackbody_emission(temp, flame);
+                    let step_trans = if dens > 1e-6 {
+                        libm::exp(-dens * density_sigma * ds)
+                    } else {
+                        1.0
+                    };
+                    let alpha = 1.0 - step_trans;
+                    for c in 0..3 {
+                        accum[c] += trans * (smoke_albedo[c] * alpha + emit[c] * ds);
+                    }
+                    trans *= step_trans;
+                }
+            }
+
+            if hit_any && (trans < 0.9999 || accum[0] > 1e-5 || accum[1] > 1e-5 || accum[2] > 1e-5)
+            {
+                let off = idx * 4;
+                let bg = [
+                    f64::from(srgb_u8_to_linear(data[off])),
+                    f64::from(srgb_u8_to_linear(data[off + 1])),
+                    f64::from(srgb_u8_to_linear(data[off + 2])),
+                ];
+                data[off] = linear_to_srgb_u8((accum[0] + trans * bg[0]) as f32);
+                data[off + 1] = linear_to_srgb_u8((accum[1] + trans * bg[1]) as f32);
+                data[off + 2] = linear_to_srgb_u8((accum[2] + trans * bg[2]) as f32);
+                data[off + 3] = 255;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1675,6 +1956,7 @@ mod tests {
             triangles: vec![tri],
             particles: vec![],
             lights: vec![],
+            volumes: vec![],
             bounds: [DVec3::new(0.0, 0.0, 0.0), DVec3::new(1.0, 0.0, 1.0)],
             object_ids: BTreeMap::new(),
         };

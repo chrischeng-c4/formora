@@ -245,10 +245,10 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
 
                 macro_rules! mark {
                     ($bit:expr, $key:expr) => {
-                        if seen & (1 << $bit) != 0 {
+                        if seen & (1_u64 << $bit) != 0 {
                             return Err(de::Error::custom(format!("duplicate JSON key: {}", $key)));
                         }
-                        seen |= 1 << $bit;
+                        seen |= 1_u64 << $bit;
                     };
                 }
 
@@ -409,6 +409,16 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                         "softbodies" => {
                             mark!(33, "softbodies");
                             scene.softbodies =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "gas_domains" => {
+                            mark!(34, "gas_domains");
+                            scene.gas_domains =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "liquid_domains" => {
+                            mark!(35, "liquid_domains");
+                            scene.liquid_domains =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         other => {
@@ -608,7 +618,9 @@ fn is_omittable_map(field: &str) -> bool {
             | "drivers"
             | "fractures"
             | "game"
+            | "gas_domains"
             | "images"
+            | "liquid_domains"
             | "mesh_assets"
             | "mesh_selections"
             | "particle_systems"
