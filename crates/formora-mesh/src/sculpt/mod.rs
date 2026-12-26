@@ -165,20 +165,19 @@ fn stroke_op(cx: &mut EditContext, input: StrokeInput) -> Result<StrokeResult> {
             .collect()
     };
 
-    let mut any_moved = false;
+    let mut moved_ids: BTreeSet<String> = BTreeSet::new();
     let mut topology_changed = false;
 
     for (i, spec) in input.strokes.iter().enumerate() {
         let path = format!("/strokes/{i}");
         if spec.brush == Brush::Grab {
-            let moved = apply_grab(
+            moved_ids.extend(apply_grab(
                 &mut mesh,
                 &spec.points,
                 spec.radius,
                 spec.strength,
                 &spec.symmetry,
-            )?;
-            any_moved |= moved;
+            )?);
             continue;
         }
         let dabs = expand_dabs(&spec.points, spec.radius, spec.spacing, &path)?;
@@ -189,7 +188,7 @@ fn stroke_op(cx: &mut EditContext, input: StrokeInput) -> Result<StrokeResult> {
                         dyntopo::refine(&mut mesh, c, spec.radius, dyn_spec.detail_size)?;
                 }
             }
-            let moved = apply_dab(
+            moved_ids.extend(apply_dab(
                 &mut mesh,
                 spec.brush,
                 dab.position,
@@ -197,8 +196,7 @@ fn stroke_op(cx: &mut EditContext, input: StrokeInput) -> Result<StrokeResult> {
                 spec.strength,
                 dab.pressure,
                 &spec.symmetry,
-            )?;
-            any_moved |= moved;
+            )?);
             if let Some(dyn_spec) = spec.dyntopo {
                 for (c, _) in mirrored_dabs(dab.position, &spec.symmetry) {
                     topology_changed |=
@@ -208,8 +206,9 @@ fn stroke_op(cx: &mut EditContext, input: StrokeInput) -> Result<StrokeResult> {
         }
     }
 
+    let any_moved = !moved_ids.is_empty();
     let vertices_moved = if has_dyntopo {
-        usize::from(any_moved)
+        moved_ids.len()
     } else {
         mesh.vertices()
             .zip(before_positions.iter())
@@ -435,7 +434,7 @@ fn mask_op(cx: &mut EditContext, input: MaskInput) -> Result<MaskResult> {
     let (mut mesh, rest) = handle.topology()?.clone();
     ensure_mask_layer(&mut mesh)?;
 
-    let mut affected = 0usize;
+    let mut affected: BTreeSet<String> = BTreeSet::new();
     if let Some(stroke) = &input.stroke {
         if stroke.points.is_empty() {
             return Err(Error::new(
@@ -502,7 +501,7 @@ fn mask_op(cx: &mut EditContext, input: MaskInput) -> Result<MaskResult> {
                     if next.to_bits() != cur.to_bits() {
                         mesh.set_value(SCULPT_MASK_LAYER, v, Attr::F64(next))
                             .map_err(|e| Error::new(e.code.as_code(), "/mesh", e.message))?;
-                        affected += 1;
+                        affected.insert(mesh.id(v));
                     }
                 }
             }
@@ -555,7 +554,7 @@ fn mask_op(cx: &mut EditContext, input: MaskInput) -> Result<MaskResult> {
             if next.to_bits() != cur.to_bits() {
                 mesh.set_value(SCULPT_MASK_LAYER, v, Attr::F64(next))
                     .map_err(|e| Error::new(e.code.as_code(), "/mesh", e.message))?;
-                affected += 1;
+                affected.insert(mesh.id(v));
             }
         }
     }
@@ -568,7 +567,7 @@ fn mask_op(cx: &mut EditContext, input: MaskInput) -> Result<MaskResult> {
     Ok(MaskResult {
         mesh: input.mesh,
         asset,
-        vertices_affected: affected,
+        vertices_affected: affected.len(),
     })
 }
 

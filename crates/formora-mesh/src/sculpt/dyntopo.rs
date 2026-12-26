@@ -29,7 +29,7 @@ fn edge_midpoint(mesh: &Mesh, e: Edge) -> [f64; 3] {
     scale(add(mesh.position(a), mesh.position(b)), 0.5)
 }
 
-/// Ensures every face touching the brush sphere has exactly 3 corners via `split_face`.
+/// Ensures every face touching the brush sphere (by vertex or edge midpoint) has 3 corners.
 fn triangulate_brush_region(mesh: &mut Mesh, center: [f64; 3], radius: f64) -> Result<bool, Error> {
     let faces_to_split: Vec<Face> = mesh
         .faces()
@@ -38,9 +38,10 @@ fn triangulate_brush_region(mesh: &mut Mesh, center: [f64; 3], radius: f64) -> R
             if corners.len() <= 3 {
                 return false;
             }
-            corners
-                .iter()
-                .any(|&c| distance(mesh.position(mesh.corner_vertex(c)), center) < radius)
+            corners.iter().any(|&c| {
+                distance(mesh.position(mesh.corner_vertex(c)), center) < radius
+                    || distance(edge_midpoint(mesh, mesh.corner_edge(c)), center) < radius
+            })
         })
         .collect();
     let mut changed = false;
@@ -90,21 +91,27 @@ fn split_edge_manifold(mesh: &mut Mesh, e: Edge) -> Result<bool, Error> {
         if !mesh.contains(f) {
             continue;
         }
-        loop {
-            let corners: Vec<_> = mesh.face_corners(f).collect();
-            if corners.len() <= 3 {
-                break;
+        let mut queue = vec![f];
+        while let Some(cur) = queue.pop() {
+            if !mesh.contains(cur) {
+                continue;
             }
-            let Some(pos) = corners.iter().position(|&c| mesh.corner_vertex(c) == v_new) else {
-                break;
-            };
+            let corners: Vec<_> = mesh.face_corners(cur).collect();
+            if corners.len() <= 3 {
+                continue;
+            }
+            let pos = corners
+                .iter()
+                .position(|&c| mesh.corner_vertex(c) == v_new)
+                .unwrap_or(0);
             let c_new = corners[pos];
             let c_opp = corners[(pos + 2) % corners.len()];
             if mesh.corner_vertex(c_new) == mesh.corner_vertex(c_opp) {
-                break;
+                continue;
             }
-            if mesh.split_face(c_new, c_opp).is_err() {
-                break;
+            if let Ok((_new_edge, new_face)) = mesh.split_face(c_new, c_opp) {
+                queue.push(cur);
+                queue.push(new_face);
             }
         }
     }
@@ -294,7 +301,7 @@ fn flip_edges_pass(mesh: &mut Mesh, center: [f64; 3], radius: f64) -> bool {
         };
         let q_corners: Vec<_> = mesh.face_corners(quad).collect();
         if q_corners.len() != 4 {
-            // Unexpected; restore skipped.
+            flipped = true;
             continue;
         }
         let ca = q_corners
@@ -308,7 +315,24 @@ fn flip_edges_pass(mesh: &mut Mesh, center: [f64; 3], radius: f64) -> bool {
         if let (Some(ca), Some(cb)) = (ca, cb) {
             if mesh.split_face(ca, cb).is_ok() {
                 flipped = true;
+                continue;
             }
+        }
+        // Restore original diagonal if flipped split failed; mark changed if restore also fails.
+        let cu = q_corners
+            .iter()
+            .copied()
+            .find(|&c| mesh.corner_vertex(c) == u);
+        let cv = q_corners
+            .iter()
+            .copied()
+            .find(|&c| mesh.corner_vertex(c) == v);
+        if let (Some(cu), Some(cv)) = (cu, cv) {
+            if mesh.split_face(cu, cv).is_err() {
+                flipped = true;
+            }
+        } else {
+            flipped = true;
         }
     }
     flipped
@@ -397,12 +421,15 @@ pub fn refine(
             if !can_collapse_manifold(mesh, e, new_pos) {
                 continue;
             }
+            let old_u_pos = mesh.position(u);
             if mesh.set_position(u, new_pos).is_err() {
                 continue;
             }
             if mesh.join_vertices(u, v).is_ok() {
                 pass_changed = true;
                 any_changed = true;
+            } else {
+                let _ = mesh.set_position(u, old_u_pos);
             }
         }
 
