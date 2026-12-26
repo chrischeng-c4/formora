@@ -804,4 +804,54 @@ mod tests {
         let decoded = decode_exr(&bytes, Path::new("t.exr"), "/a", MAX_IMAGE_PIXELS).unwrap();
         assert_eq!(decoded, img);
     }
+
+    #[test]
+    fn decode_exr_rejects_truncated_large_dimensions_and_subsampling() {
+        // Craft a minimal valid header claiming 8192x8192 with no scanline payload.
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&EXR_MAGIC);
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        let mut chlist = Vec::new();
+        chlist.extend_from_slice(b"R\0");
+        chlist.extend_from_slice(&EXR_PIXEL_FLOAT.to_le_bytes());
+        chlist.extend_from_slice(&[0, 0, 0, 0]);
+        chlist.extend_from_slice(&1i32.to_le_bytes());
+        chlist.extend_from_slice(&1i32.to_le_bytes());
+        chlist.push(0);
+        write_attr(&mut bytes, "channels", "chlist", &chlist);
+        write_attr(&mut bytes, "compression", "compression", &[EXR_COMPRESSION_NONE]);
+        let mut box2i = Vec::new();
+        box2i.extend_from_slice(&0i32.to_le_bytes());
+        box2i.extend_from_slice(&0i32.to_le_bytes());
+        box2i.extend_from_slice(&8191i32.to_le_bytes());
+        box2i.extend_from_slice(&8191i32.to_le_bytes());
+        write_attr(&mut bytes, "dataWindow", "box2i", &box2i);
+        bytes.push(0);
+        let err = decode_exr(&bytes, Path::new("bomb.exr"), "/a", MAX_IMAGE_PIXELS).unwrap_err();
+        assert_eq!(err.code, Code::ImageInvalid);
+
+        // Craft a 1x1 EXR with xSampling = 2 (unsupported subsampling).
+        let mut sub_bytes = Vec::new();
+        sub_bytes.extend_from_slice(&EXR_MAGIC);
+        sub_bytes.extend_from_slice(&2u32.to_le_bytes());
+        let mut sub_chlist = Vec::new();
+        sub_chlist.extend_from_slice(b"R\0");
+        sub_chlist.extend_from_slice(&EXR_PIXEL_FLOAT.to_le_bytes());
+        sub_chlist.extend_from_slice(&[0, 0, 0, 0]);
+        sub_chlist.extend_from_slice(&2i32.to_le_bytes());
+        sub_chlist.extend_from_slice(&1i32.to_le_bytes());
+        sub_chlist.push(0);
+        write_attr(&mut sub_bytes, "channels", "chlist", &sub_chlist);
+        write_attr(&mut sub_bytes, "compression", "compression", &[EXR_COMPRESSION_NONE]);
+        let mut tiny_box = Vec::new();
+        tiny_box.extend_from_slice(&0i32.to_le_bytes());
+        tiny_box.extend_from_slice(&0i32.to_le_bytes());
+        tiny_box.extend_from_slice(&0i32.to_le_bytes());
+        tiny_box.extend_from_slice(&0i32.to_le_bytes());
+        write_attr(&mut sub_bytes, "dataWindow", "box2i", &tiny_box);
+        sub_bytes.push(0);
+        let err =
+            decode_exr(&sub_bytes, Path::new("sub.exr"), "/a", MAX_IMAGE_PIXELS).unwrap_err();
+        assert_eq!(err.code, Code::ImageInvalid);
+    }
 }

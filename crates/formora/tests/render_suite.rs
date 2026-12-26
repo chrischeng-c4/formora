@@ -279,10 +279,83 @@ fn render_suite_skips_gpu_cases_without_adapter() {
 #[test]
 fn render_suite_repo_manifest_passes_within_budget() {
     let manifest = repo_root().join("tests/render/suite.json");
+    let manifest_dir = manifest.parent().unwrap();
+    let manifest_json: Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+    for case in manifest_json["cases"].as_array().unwrap() {
+        let rel = case["reference"].as_str().unwrap();
+        let ref_path = manifest_dir.join(rel);
+        assert!(
+            ref_path.is_file(),
+            "manifest case {:?} reference missing on disk: {}",
+            case["name"],
+            ref_path.display()
+        );
+    }
     let (code, body) = run_cli(&["render", "suite", "--manifest", manifest.to_str().unwrap()]);
     assert_eq!(code, 0, "body={body}");
     let res = &body["result"];
     assert_eq!(res["passed"], true);
     assert!(res["counts"]["passed"].as_u64().unwrap() >= 4);
     assert!(res["reference_bytes"].as_u64().unwrap() <= 5 * 1024 * 1024);
+}
+
+/// Review #109 regression: NaN/Inf EXR pixels and invalid thresholds must be rejected, not pass.
+#[test]
+fn image_compare_rejects_non_finite_pixels_and_bad_thresholds() {
+    let dir = temp_dir("review109-nonfinite");
+    let valid = dir.join("valid.exr");
+    let nan_img = dir.join("nan.exr");
+    let inf_img = dir.join("inf.exr");
+    uniform_exr(&valid, 16, 16, [0.5, 0.5, 0.5]);
+    uniform_exr(&nan_img, 16, 16, [f32::NAN, 0.5, 0.5]);
+    uniform_exr(&inf_img, 16, 16, [f32::INFINITY, 0.5, 0.5]);
+
+    let (code, body) = run_cli(&[
+        "image",
+        "compare",
+        "--a",
+        nan_img.to_str().unwrap(),
+        "--b",
+        valid.to_str().unwrap(),
+        "--metric",
+        "max_abs",
+        "--max",
+        "0.0",
+    ]);
+    assert_eq!(code, 1, "NaN EXR must fail with exit 1: body={body}");
+    assert_eq!(body["error"]["code"], "image.invalid");
+
+    let (code, body) = run_cli(&[
+        "image",
+        "compare",
+        "--a",
+        inf_img.to_str().unwrap(),
+        "--b",
+        valid.to_str().unwrap(),
+        "--metric",
+        "rmse",
+        "--max",
+        "0.1",
+    ]);
+    assert_eq!(code, 1, "Inf EXR must fail with exit 1: body={body}");
+    assert_eq!(body["error"]["code"], "image.invalid");
+
+    let (code, body) = run_cli(&[
+        "image",
+        "compare",
+        "--a",
+        valid.to_str().unwrap(),
+        "--b",
+        valid.to_str().unwrap(),
+        "--metric",
+        "rmse",
+        "--min",
+        "0.5",
+        "--max",
+        "0.1",
+    ]);
+    assert_eq!(code, 1, "min > max must fail with exit 1: body={body}");
+    assert_eq!(body["error"]["code"], "input.invalid");
+    let _ = std::fs::remove_dir_all(&dir);
 }
