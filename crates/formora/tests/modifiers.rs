@@ -786,3 +786,254 @@ fn modifier_limits_and_error_codes() {
         "modifier.limit_exceeded",
     );
 }
+
+// ---- Review #90 regression tests ----
+
+#[test]
+fn review_weld_and_displace_large_coords_no_overflow_panic() {
+    let ws = Workspace::init();
+    ws.op_ok(
+        "mesh.create",
+        &json!({
+            "mesh": "huge",
+            "positions": [
+                [1.0e18, 0.0, 0.0],
+                [1.0e18 + 10.0, 0.0, 0.0],
+                [1.0e18, 10.0, 0.0]
+            ],
+            "faces": [[0, 1, 2]]
+        }),
+    );
+    ws.op_ok(
+        "scene.create",
+        &json!({"id": "huge", "kind": "mesh", "mesh": "huge"}),
+    );
+    ws.op_ok(
+        "modifier.add",
+        &json!({"entity": "huge", "type": "weld", "params": {"distance": 1.0e-5}}),
+    );
+    let eval_w = ws.op_ok("modifier.evaluate", &json!({"entity": "huge"}));
+    assert_eq!(eval_w["vertices"], 3);
+
+    ws.op_ok(
+        "modifier.add",
+        &json!({
+            "entity": "huge",
+            "type": "displace",
+            "params": {"mode": "noise", "strength": 1.0, "frequency": 1.0e20, "seed": 7}
+        }),
+    );
+    let eval_d = ws.op_ok("modifier.evaluate", &json!({"entity": "huge"}));
+    assert_eq!(eval_d["vertices"], 3);
+    let min_z = eval_d["bounds"]["min"][2].as_f64().unwrap();
+    assert!(min_z.is_finite(), "min_z must be finite, got {min_z}");
+}
+
+#[test]
+fn review_apply_preserves_shared_asset_and_long_primitive_id() {
+    let ws = Workspace::init();
+    create_cube(&ws, "shared", [2.0, 2.0, 2.0], [0.0, 0.0, 0.0]);
+    ws.op_ok(
+        "scene.create",
+        &json!({"id": "other", "kind": "mesh", "mesh": "shared"}),
+    );
+    let shared_hash_before = ws.base_asset_hash("shared");
+
+    ws.op_ok(
+        "modifier.add",
+        &json!({"entity": "shared", "type": "subdivision", "params": {"levels": 1}}),
+    );
+    let applied = ws.op_ok("modifier.apply", &json!({"entity": "shared"}));
+    let new_mesh_id = applied["mesh"].as_str().unwrap().to_owned();
+    assert_ne!(new_mesh_id, "shared", "apply must not overwrite shared mesh asset");
+    assert_eq!(ws.base_asset_hash("shared"), shared_hash_before);
+    assert_eq!(ws.load_mesh("shared").count(Domain::Vertex), 8);
+    assert_eq!(ws.load_mesh(&new_mesh_id).count(Domain::Vertex), 26);
+
+    // Long primitive entity ID (126 bytes) must get a valid <= 128-byte unique mesh ID on apply.
+    let long_id = "p".repeat(126);
+    ws.op_ok(
+        "scene.create",
+        &json!({"id": long_id, "kind": "cube", "size": [1.0, 1.0, 1.0]}),
+    );
+    ws.op_ok(
+        "modifier.add",
+        &json!({"entity": long_id, "type": "subdivision", "params": {"levels": 1}}),
+    );
+    let applied_long = ws.op_ok("modifier.apply", &json!({"entity": long_id}));
+    let long_mesh = applied_long["mesh"].as_str().unwrap();
+    assert!(long_mesh.len() <= 128, "mesh id too long: {}", long_mesh.len());
+    assert_eq!(ws.load_mesh(long_mesh).count(Domain::Vertex), 26);
+}
+
+#[test]
+fn review_unrelated_failing_entity_does_not_block_evaluate_or_apply() {
+    let ws = Workspace::init();
+    ws.op_ok(
+        "mesh.primitive_ico_sphere",
+        &json!({"mesh": "aaa_bad", "radius": 1.0, "level": 5}),
+    );
+    ws.op_ok(
+        "modifier.add",
+        &json!({"entity": "aaa_bad", "type": "array", "params": {"count": 1000}}),
+    );
+    create_cube(&ws, "zzz_good", [2.0, 2.0, 2.0], [0.0, 0.0, 0.0]);
+    ws.op_ok(
+        "modifier.add",
+        &json!({"entity": "zzz_good", "type": "subdivision", "params": {"levels": 1}}),
+    );
+    let eval = ws.op_ok("modifier.evaluate", &json!({"entity": "zzz_good"}));
+    assert_eq!(eval["vertices"], 26);
+    let applied = ws.op_ok("modifier.apply", &json!({"entity": "zzz_good"}));
+    assert_eq!(applied["applied"], 1);
+}
+
+#[test]
+fn review_shrinkwrap_cache_key_includes_world_scale() {
+    let ws = Workspace::init();
+    ws.op_ok(
+        "mesh.primitive_ico_sphere",
+        &json!({"mesh": "sw_a", "radius": 1.0, "level": 2}),
+    );
+    ws.op_ok(
+        "mesh.primitive_ico_sphere",
+        &json!({"mesh": "sw_b", "radius": 1.0, "level": 2}),
+    );
+    ws.op_ok(
+        "modifier.add",
+        &json!({
+            "entity": "sw_a",
+            "type": "shrinkwrap",
+            "params": {"target": "sw_b", "mode": "nearest_surface", "offset": 0.5}
+        }),
+    );
+    // At scale 1.0, world radius 1.0 + offset 0.5 -> local radius ~1.5 (size ~3.0).
+    let eval1 = ws.op_ok("modifier.evaluate", &json!({"entity": "sw_a"}));
+    let size1 = eval1["bounds"]["size"][0].as_f64().unwrap();
+    assert!(size1 > 2.7, "size1={size1}");
+
+    // Uniformly scale BOTH entities by 2.0 so relative matrix stays identity!
+    ws.op_ok(
+        "scene.set_transform",
+        &json!({"id": "sw_a", "scale": [2.0, 2.0, 2.0]}),
+    );
+    ws.op_ok(
+        "scene.set_transform",
+        &json!({"id": "sw_b", "scale": [2.0, 2.0, 2.0]}),
+    );
+    // At scale 2.0, world radius 2.0 + offset 0.5 = 2.5 -> local radius ~1.25 (size ~2.5).
+    // Stale cache would return size1 (~3.0) instead of ~2.5!
+    let eval2 = ws.op_ok("modifier.evaluate", &json!({"entity": "sw_a"}));
+    let size2 = eval2["bounds"]["size"][0].as_f64().unwrap();
+    assert!(
+        (size2 - size1).abs() > 0.3,
+        "size1={size1}, size2={size2}"
+    );
+}
+
+#[test]
+fn review_mirror_clip_clamps_near_plane_vertices() {
+    let ws = Workspace::init();
+    // Seam vertices slightly off x=0 (at x=0.002).
+    let positions = json!([
+        [0.002, -1.0, -1.0],
+        [1.0,   -1.0, -1.0],
+        [1.0,    1.0, -1.0],
+        [0.002,  1.0, -1.0],
+        [0.002, -1.0,  1.0],
+        [1.0,   -1.0,  1.0],
+        [1.0,    1.0,  1.0],
+        [0.002,  1.0,  1.0],
+    ]);
+    let faces = json!([
+        [1, 2, 6, 5],
+        [3, 2, 1, 0],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [2, 3, 7, 6],
+    ]);
+    ws.op_ok(
+        "mesh.create",
+        &json!({"mesh": "clip_half", "positions": positions, "faces": faces}),
+    );
+    ws.op_ok(
+        "scene.create",
+        &json!({"id": "clip_half", "kind": "mesh", "mesh": "clip_half"}),
+    );
+    ws.op_ok(
+        "modifier.add",
+        &json!({
+            "entity": "clip_half",
+            "type": "mirror",
+            "params": {"axes": [true, false, false], "merge_threshold": 0.01, "clip": true}
+        }),
+    );
+    ws.op_ok("modifier.apply", &json!({"entity": "clip_half"}));
+    let mesh = ws.load_mesh("clip_half");
+    assert_eq!(mesh.count(Domain::Vertex), 12);
+    // Seam vertices must be clamped strictly to x = 0.0.
+    let mut seam_count = 0usize;
+    for v in mesh.vertices() {
+        let p = mesh.position(v);
+        if p[0].abs() < 0.1 {
+            assert!(
+                p[0].abs() <= 1e-12,
+                "expected clipped seam vertex at x=0, got {p:?}"
+            );
+            seam_count += 1;
+        }
+    }
+    assert_eq!(seam_count, 4);
+}
+
+#[test]
+fn review_triangulate_preserves_attributes() {
+    let ws = Workspace::init();
+    create_cube(&ws, "attr_cube", [2.0, 2.0, 2.0], [0.0, 0.0, 0.0]);
+    let base = ws.load_mesh("attr_cube");
+    let v0 = base.id(base.vertices().next().unwrap());
+    let f0 = base.id(base.faces().next().unwrap());
+    ws.op_ok(
+        "mesh.attribute_set",
+        &json!({
+            "mesh": "attr_cube",
+            "name": "height",
+            "domain": "vertex",
+            "type": "f64",
+            "values": { v0: 2.0 }
+        }),
+    );
+    ws.op_ok(
+        "mesh.attribute_set",
+        &json!({
+            "mesh": "attr_cube",
+            "name": "tag",
+            "domain": "face",
+            "type": "f64",
+            "values": { f0: 7.0 }
+        }),
+    );
+    ws.op_ok(
+        "modifier.add",
+        &json!({"entity": "attr_cube", "type": "triangulate"}),
+    );
+    ws.op_ok(
+        "modifier.add",
+        &json!({
+            "entity": "attr_cube",
+            "type": "displace",
+            "params": {"mode": "attribute", "attribute": "height", "strength": 0.5, "direction": "z"}
+        }),
+    );
+    let eval = ws.op_ok("modifier.evaluate", &json!({"entity": "attr_cube"}));
+    assert_eq!(eval["faces"], 12);
+    // Apply only triangulate and check vertex & face layers survived.
+    ws.op_ok(
+        "modifier.apply",
+        &json!({"entity": "attr_cube", "through": "m1"}),
+    );
+    let tri_mesh = ws.load_mesh("attr_cube");
+    let layer_names: Vec<String> = tri_mesh.layers().into_iter().map(|l| l.name).collect();
+    assert!(layer_names.contains(&"height".to_owned()), "{layer_names:?}");
+    assert!(layer_names.contains(&"tag".to_owned()), "{layer_names:?}");
+}
