@@ -87,7 +87,7 @@ impl Workspace {
         asset: MeshAsset,
         translation: [f64; 3],
     ) {
-        let mesh_bytes = serde_json::to_vec(&asset).expect("serialize mesh asset");
+        let mesh_bytes = formora::mesh::to_bytes(&asset);
         let hash = AssetId::of(&mesh_bytes).to_string();
         let asset_dir = self.0.join("scene.formora/assets");
         fs::create_dir_all(&asset_dir).expect("create assets dir");
@@ -354,10 +354,7 @@ fn ac1_and_ac2_pinned_cloth_stretch_and_pin_drift() {
     // Original mesh asset must never be mutated.
     assert_eq!(ws.mesh_hash("flag_mesh"), before_mesh_hash);
 
-    let inspect = ws.ok(
-        "cloth.inspect",
-        json!({"entity": "flag", "frame": 300}),
-    );
+    let inspect = ws.ok("cloth.inspect", json!({"entity": "flag", "frame": 300}));
     let max_stretch = inspect["result"]["max_stretch_ratio"].as_f64().unwrap();
     let max_pin_disp = inspect["result"]["max_pin_displacement"].as_f64().unwrap();
     assert!(
@@ -378,7 +375,10 @@ fn ac3_cloth_draped_on_sphere_collider() {
         "scene.create",
         json!({"id": "ball", "kind": "cube", "translation": [0.0, 0.0, 0.0]}),
     );
-    ws.ok("physics.body_set", json!({"entity": "ball", "kind": "static"}));
+    ws.ok(
+        "physics.body_set",
+        json!({"entity": "ball", "kind": "static"}),
+    );
     ws.ok(
         "physics.collider_set",
         json!({"entity": "ball", "shape": {"type": "sphere", "radius": 0.5}, "friction": 0.6}),
@@ -399,10 +399,7 @@ fn ac3_cloth_draped_on_sphere_collider() {
         json!({"ids": ["drape"], "start": 1, "end": 90, "seed": 2}),
     );
 
-    let inspect = ws.ok(
-        "cloth.inspect",
-        json!({"entity": "drape", "frame": 90}),
-    );
+    let inspect = ws.ok("cloth.inspect", json!({"entity": "drape", "frame": 90}));
     let min_center_dist = inspect["result"]["min_collider_distance"].as_f64().unwrap();
     assert!(
         min_center_dist >= 0.503,
@@ -419,7 +416,10 @@ fn ac4_ribbon_self_collision_on_floor() {
         "scene.create",
         json!({"id": "floor", "kind": "cube", "translation": [0.0, 0.0, -0.5], "scale": [6.0, 6.0, 1.0]}),
     );
-    ws.ok("physics.body_set", json!({"entity": "floor", "kind": "static"}));
+    ws.ok(
+        "physics.body_set",
+        json!({"entity": "floor", "kind": "static"}),
+    );
     ws.ok(
         "physics.collider_set",
         json!({"entity": "floor", "shape": {"type": "box", "half_extents": [3.0, 3.0, 0.5]}}),
@@ -443,10 +443,7 @@ fn ac4_ribbon_self_collision_on_floor() {
         json!({"ids": ["ribbon"], "start": 1, "end": 90, "seed": 3}),
     );
 
-    let inspect = ws.ok(
-        "cloth.inspect",
-        json!({"entity": "ribbon", "frame": 90}),
-    );
+    let inspect = ws.ok("cloth.inspect", json!({"entity": "ribbon", "frame": 90}));
     let min_self = inspect["result"]["min_self_distance"].as_f64().unwrap();
     assert!(
         min_self >= 0.5 * thickness,
@@ -482,10 +479,7 @@ fn ac5_closed_sphere_pressure_target_volume() {
         }),
     );
 
-    let inspect = ws.ok(
-        "cloth.inspect",
-        json!({"entity": "balloon", "frame": 120}),
-    );
+    let inspect = ws.ok("cloth.inspect", json!({"entity": "balloon", "frame": 120}));
     let final_volume = inspect["result"]["volume"].as_f64().unwrap();
     let target = initial_volume * 1.2;
     let rel_err = (final_volume - target).abs() / target;
@@ -534,7 +528,10 @@ fn ac6_thread_count_determinism() {
         .as_str()
         .unwrap()
         .to_owned();
-    assert_eq!(h1, h8, "AC6 failed: 1-thread and 8-thread cache hashes differ");
+    assert_eq!(
+        h1, h8,
+        "AC6 failed: 1-thread and 8-thread cache hashes differ"
+    );
 
     // Also verify exact resume matches continuous bake bit-for-bit.
     ws.ok(

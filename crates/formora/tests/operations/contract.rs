@@ -1715,6 +1715,65 @@ fn model_failures(table: &mut Table) {
     }
 }
 
+/// The cloth codes that operations return.
+fn cloth_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "scene.create",
+        &json!({"id": "sheet", "kind": "plane", "size": [1.0, 1.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "cloth.group_not_found",
+        &ws,
+        "cloth.set",
+        &json!({"entity": "sheet", "pins": {"vertex_group": "missing"}}),
+    );
+    table.run(
+        "cloth.invalid_value",
+        &ws,
+        "cloth.set",
+        &json!({"entity": "sheet", "thickness": 0.0}),
+    );
+    table.run(
+        "cloth.not_found",
+        &ws,
+        "cloth.inspect",
+        &json!({"entity": "sheet", "frame": 0}),
+    );
+    // Mesh exceeding MAX_CLOTH_VERTICES (100,000) returns cloth.limit_exceeded without changing any file.
+    let mut big = formora::mesh::MeshAsset::default();
+    for i in 0..=100_000 {
+        big.vertices.insert(format!("v{i}"), [0.0, 0.0, 0.0]);
+    }
+    let big_bytes = formora::mesh::to_bytes(&big);
+    let big_hash = formora::project::AssetId::of(&big_bytes).to_string();
+    let big_ws = Workspace::room();
+    let asset_dir = big_ws.path(&format!("{}/assets", crate::ROOM));
+    std::fs::create_dir_all(&asset_dir).unwrap();
+    big_ws.write(&format!("{}/assets/{big_hash}", crate::ROOM), &big_bytes);
+    let doc_rel = format!("{}/project.json", crate::ROOM);
+    let mut doc: serde_json::Value = serde_json::from_slice(&big_ws.read(&doc_rel)).unwrap();
+    if !doc.get("mesh_assets").is_some_and(Value::is_object) {
+        doc["mesh_assets"] = json!({});
+    }
+    doc["mesh_assets"]["big_mesh"] = json!({"asset": big_hash});
+    doc["entities"]["big_cloth"] = json!({
+        "name": "big_cloth",
+        "parent": null,
+        "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0]},
+        "content": {"kind": "mesh", "geometry": {"kind": "asset", "id": "big_mesh"}, "material": null}
+    });
+    big_ws.write(&doc_rel, serde_json::to_vec_pretty(&doc).unwrap());
+    table.run(
+        "cloth.limit_exceeded",
+        &big_ws,
+        "cloth.set",
+        &json!({"entity": "big_cloth"}),
+    );
+}
+
 /// The physics codes that operations return.
 fn sim_cache_failures(table: &mut Table) {
     let ws = Workspace::room();
@@ -2876,6 +2935,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     material_failures(&mut table);
     model_failures(&mut table);
     physics_failures(&mut table);
+    cloth_failures(&mut table);
     sim_cache_failures(&mut table);
     game_failures(&mut table);
     io_failures(&mut table);

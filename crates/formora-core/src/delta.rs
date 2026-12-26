@@ -47,6 +47,7 @@ pub(crate) struct SceneDelta {
     pub rigs: BTreeSet<String>,
     pub skin_bindings: BTreeSet<String>,
     pub characters: BTreeSet<String>,
+    pub cloth: BTreeSet<String>,
     pub ragdolls: BTreeSet<String>,
     pub constraints: BTreeSet<String>,
     pub annotations_from: Option<usize>,
@@ -132,6 +133,7 @@ pub(crate) struct SceneUndo {
     pub rigs: BTreeMap<String, Option<RigData>>,
     pub skin_bindings: BTreeMap<String, Option<SkinBinding>>,
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
+    pub cloth: BTreeMap<String, Option<crate::cloth::ClothConfig>>,
     pub ragdolls: BTreeMap<String, Option<RagdollData>>,
     pub constraints: BTreeMap<String, Option<Constraint>>,
     pub sim_caches: BTreeMap<String, Option<crate::sim_cache::SimCacheManifest>>,
@@ -158,6 +160,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_rigs: Option<bool>,
     pub was_empty_skin_bindings: Option<bool>,
     pub was_empty_characters: Option<bool>,
+    pub was_empty_cloth: Option<bool>,
     pub was_empty_ragdolls: Option<bool>,
     pub was_empty_constraints: Option<bool>,
     pub was_empty_sim_caches: Option<bool>,
@@ -254,6 +257,12 @@ impl SceneUndo {
         record_map_key!(self, scene, characters, was_empty_characters, entity_id);
         self.delta.characters.insert(entity_id.to_owned());
         self.step_delta.characters.insert(entity_id.to_owned());
+    }
+
+    pub fn record_cloth(&mut self, scene: &Scene, entity_id: &str) {
+        record_map_key!(self, scene, cloth, was_empty_cloth, entity_id);
+        self.delta.cloth.insert(entity_id.to_owned());
+        self.step_delta.cloth.insert(entity_id.to_owned());
     }
 
     #[cfg(test)]
@@ -385,6 +394,7 @@ impl SceneUndo {
         restore_map(&mut scene.rigs, &self.rigs);
         restore_map(&mut scene.skin_bindings, &self.skin_bindings);
         restore_map(&mut scene.characters, &self.characters);
+        restore_map(&mut scene.cloth, &self.cloth);
         restore_map(&mut scene.ragdolls, &self.ragdolls);
         restore_map(&mut scene.constraints, &self.constraints);
         restore_map(&mut scene.sim_caches, &self.sim_caches);
@@ -739,6 +749,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     {
         crate::physics::validate(scene)?;
     }
+    if !delta.entities_removed.is_empty() || !delta.cloth.is_empty() || !delta.entities.is_empty() {
+        crate::cloth::validate(scene)?;
+    }
     if !delta.entities_removed.is_empty() || delta.game {
         crate::game::validate(scene)?;
     }
@@ -1073,6 +1086,7 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         undo.was_empty_characters,
         to_sorted_value
     );
+    diff_map!("cloth", cloth, true, undo.was_empty_cloth, to_sorted_value);
     diff_map!(
         "physics_bodies",
         physics_bodies,

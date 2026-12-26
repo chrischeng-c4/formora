@@ -4,6 +4,7 @@ mod broad;
 pub mod cache;
 pub mod character;
 mod check;
+pub mod cloth;
 mod data;
 mod error;
 mod fields;

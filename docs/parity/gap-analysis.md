@@ -31,12 +31,12 @@ A test keeps this table equal to the data.
 | 0.2 Modeling | 13 | 3 | 14 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
-| 0.5 Physics and effects | 11 | 1 | 15 | 27 | 5 |
+| 0.5 Physics and effects | 13 | 1 | 13 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 65 | 26 | 144 | 235 | 42 |
+| All | 67 | 26 | 142 | 235 | 42 |
 
 ## What works today
 
@@ -67,10 +67,10 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
   A four-pixel reference check covers the material renderer (`quality.image-regression`).
 - **Animation.** Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys with sparse binary delta storage (`Stage::ShapeKey`), and skeletal rigging with LBS/DQS skinning (`Stage::Skinning`), Baran & Popović (2007) heat-diffusion auto-weights, weight smooth/mirror editing, and FK posing (`rig.skeleton`, `rig.skinning`, `rig.auto_weights`, `rig.weight_edit`, `rig.pose_fk`), plus analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`Stage::Constraint`), and IK/FK pose matching (`rig.ik`, `rig.constraints`) are available through the animation, rig, and constraint operations (`anim.keyframes`, `anim.curves`, `anim.drivers`, `anim.shape_keys`). From Rust only: pose blending (`anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
-- **Physics and effects.** The crate `formora-physics` and the eight physics operations author and simulate rigid bodies with gravity and force fields
+- **Physics and effects.** The crate `formora-physics` and the physics/cloth/sim operations author and simulate rigid bodies with gravity and force fields
   in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
   materials (`physics.colliders`), joints without motors (`physics.joints`), ray, sweep and overlap queries
-  (`physics.queries`) and contacts and states to read (`physics.debug_record`), plus content-addressed simulation caching, baking, resume, invalidation, and export (`sim.cache`, `sim.export`). From Rust only, the runtime also has a door hinge
+  (`physics.queries`), contacts and states to read (`physics.debug_record`), XPBD cloth simulation with presets, pins, bending, collider/self-collision, wind, and closed-mesh pressure (`cloth.simulation`, `cloth.pressure_wind`), and content-addressed simulation caching, baking, resume, invalidation, and export (`sim.cache`, `sim.export`). From Rust only, the runtime also has a door hinge
   and disc sliding on a plane (`character.controller`). Skin matrices exist but there is no ragdoll physics (`character.ragdoll`). Emitter profiles exist but there is
   no particle simulation (`particle.emitter`).
 - **Games.** The crate `formora-game` and the game/play/input operations run a deterministic fixed-tick loop
@@ -116,8 +116,8 @@ retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`,
 
 ### 0.5 Physics and effects
 
-Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic capsule character controller, articulated capsule ragdolls, and content-addressed simulation caching/export are implemented in `formora-physics` and `formora-game`. Missing are cloth and soft bodies
-(`cloth.simulation`, `cloth.pressure_wind`, `softbody.simulation`), particles (`particle.graph`,
+Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic capsule character controller, articulated capsule ragdolls, XPBD cloth with wind and pressure, and content-addressed simulation caching/export are implemented in `formora-physics` and `formora-game`. Missing are soft bodies
+(`softbody.simulation`), particles (`particle.graph`,
 `particle.collision_events`, `particle.gpu`), and smoke, liquid or fracture (`gas.smoke_fire`, `liquid.flip`,
 `fracture.voronoi`, `fracture.damage`).
 

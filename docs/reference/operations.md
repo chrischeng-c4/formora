@@ -20,6 +20,8 @@
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
 | [`character.simulate`](#charactersimulate) | query | Simulate kinematic capsule movement over N frames without modifying the project |
+| [`cloth.inspect`](#clothinspect) | query | Inspect baked cloth stretch, pin drift, collisions, kinetic energy and volume |
+| [`cloth.set`](#clothset) | edit | Attach, update or remove a cloth simulation component on a mesh entity |
 | [`collection.create`](#collectioncreate) | edit | Make an empty collection |
 | [`collection.delete`](#collectiondelete) | edit | Delete a collection; its entities stay |
 | [`collection.link`](#collectionlink) | edit | Add entities to a collection or take them out |
@@ -436,6 +438,81 @@ Effect: query. Needs `--project`.
 formora ops run scene.create --project room.formora --input '{"id":"hero","kind":"empty"}'
 formora ops run character.set --project room.formora --input '{"entity":"hero","height":1.8,"radius":0.35}'
 formora ops run character.simulate --project room.formora --input '{"entity":"hero","frames":10,"inputs":[{"frame":0,"move":[1.0,0.0],"speed":5.0}]}'
+```
+
+### cloth.inspect
+
+Inspect baked cloth stretch, pin drift, collisions, kinetic energy and volume.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `allow_stale` | boolean | `false` | Allow inspecting a stale cache. |
+| `cache` | string | `"main"` | Simulation cache identifier (default `"main"`). |
+| `entity` | string | required | Entity ID with a cloth component. |
+| `frame` | integer | required | Frame number to inspect (`0` for rest pose, `>= 1` for baked cache frame). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cache` | string |  |
+| `entity` | string |  |
+| `frame` | integer |  |
+| `kinetic_energy` | number | Total kinetic energy in joules (estimated from finite difference against previous frame). |
+| `max_pin_displacement` | number | Maximum Euclidean displacement of pinned vertices from their rest positions (m). |
+| `max_stretch_ratio` | number | Maximum relative edge elongation: `max((len - rest_len) / rest_len)`. |
+| `min_collider_distance` | number | Minimum distance from any vertex to the nearest external collider (sphere center distance for spheres). |
+| `min_self_distance` | number | Minimum non-adjacent vertex-to-triangle distance in metres. |
+| `penetrations` | integer | Count of vertices penetrating an external collider within `0.5 * thickness`. |
+| `self_intersections` | integer | Count of non-adjacent vertex-triangle pairs closer than `0.5 * thickness`. |
+| `vertex_count` | integer |  |
+| `vertex_positions_hash` | string | SHA-256 hash of the frame's `vertex_positions` cache channel asset (empty for frame 0). |
+| `volume` | number | Enclosed unsigned mesh volume in m³. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"flag","kind":"plane","size":[1.0,1.0]}'
+formora ops run cloth.set --project room.formora --input '{"entity":"flag","preset":"cotton"}'
+formora ops run sim.bake --project room.formora --input '{"end":2,"ids":["flag"],"seed":1,"start":1}'
+formora ops run cloth.inspect --project room.formora --input '{"entity":"flag","frame":2}'
+```
+
+### cloth.set
+
+Attach, update or remove a cloth simulation component on a mesh entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `area_density` | number | - | Override surface area density in kg/m² (`1e-6..=1e6`). |
+| `bending_compliance` | number | - | Override dihedral bending compliance in m/N (`0.0..=1e6`). |
+| `damping` | number | - | Override linear velocity damping (`0.0..=1.0`). |
+| `entity` | string | required | Mesh entity ID to attach, update, or remove cloth simulation on. |
+| `pins` | object | - | Pin vertex group specification (`{ "vertex_group": "<name>" }`). |
+| `preset` | "cotton" or "silk" or "leather" or "rubber" | - | Material preset: cotton, silk, leather, or rubber (default cotton). |
+| `pressure` | number | - | Optional closed-mesh target volume multiplier for internal pressure (`0.0..=10.0`). |
+| `pressure_compliance` | number | - | Optional XPBD compliance for pressure constraint in m/N (`0.0..=1e6`). |
+| `remove` | boolean | `false` | True removes the cloth component from the entity. |
+| `self_collision` | boolean | - | Enable spatial-hashed non-adjacent self-collision (default false). |
+| `shear_compliance` | number | - | Override opposite-diagonal shear compliance in m/N (`0.0..=1e6`). |
+| `stretch_compliance` | number | - | Override edge stretch compliance in m/N (`0.0..=1e6`). |
+| `substeps` | integer | - | Number of XPBD substeps per frame (`1..=64`, default 10). |
+| `thickness` | number | - | Shell thickness in metres (default 0.005). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `pinned_count` | integer |  |
+| `preset` | "cotton" or "silk" or "leather" or "rubber" |  |
+| `removed` | boolean |  |
+| `self_collision` | boolean |  |
+| `substeps` | integer |  |
+| `thickness` | number |  |
+| `vertex_count` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"flag","kind":"plane","size":[1.0,1.0]}'
+formora ops run cloth.set --project room.formora --input '{"entity":"flag","preset":"cotton","thickness":0.005}'
 ```
 
 ### collection.create
@@ -3842,11 +3919,13 @@ Effect: edit. Needs `--project`.
 | `end` | integer | required | Last frame to bake (inclusive, up to 100,000). |
 | `fps` | number | `60.0` | Simulation frame rate in Hz (default `60.0`). |
 | `gravity` | list of 3 numbers | `[0.0,0.0,-9.81]` | Gravity vector in m/s² (default `[0, 0, -9.81]`). |
+| `ids` | list of strings | - | Optional subset of entity IDs (cloth and/or rigid bodies) to bake into channels. |
 | `max_bytes` | integer | `4294967296` | Maximum cache size in bytes (default 4 GiB). |
 | `overwrite` | boolean | `false` | Replace any existing cache and start from frame 1. |
 | `seed` | integer | `0` | Explicit simulation seed. |
 | `start` | integer | `1` | First frame to bake (1-indexed, default `1`). |
-| `substeps` | integer | `1` | Solver substeps per frame (1 to 32, default `1`). |
+| `substeps` | integer | `1` | Rigid-body solver substeps per frame (1 to 32, default `1`). Cloth uses each entity's own `substeps`. |
+| `threads` | integer | `1` | Deterministic solver thread count (1 to 64, default `1`). Never changes cache hashes. |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -4294,6 +4373,10 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `character.invalid_input` | Character simulation inputs are invalid or not strictly increasing by frame. |
 | `character.start_blocked` | The character starts overlapping a solid obstacle. |
 | `cli.usage` | The command line is wrong. |
+| `cloth.group_not_found` | The named pin vertex group does not exist on the cloth mesh. |
+| `cloth.invalid_value` | A cloth parameter or entity configuration is invalid or out of range. |
+| `cloth.limit_exceeded` | The cloth mesh exceeds the 100,000 vertex limit. |
+| `cloth.not_found` | No cloth component exists on this entity. |
 | `collection.exists` | A collection already has this ID. |
 | `collection.not_found` | No collection has this ID. |
 | `constraint.chain_invalid` | The IK chain length is out of range or exceeds available ancestors. |

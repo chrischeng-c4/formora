@@ -374,6 +374,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub characters: BTreeMap<String, CharacterConfig>,
+    /// Cloth simulation components keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub cloth: BTreeMap<String, crate::cloth::ClothConfig>,
     /// Articulated capsule ragdoll definitions keyed by ragdoll ID. Omitted when empty.
     #[serde(
         default,
@@ -472,6 +479,7 @@ impl Default for Scene {
             rigs: BTreeMap::new(),
             skin_bindings: BTreeMap::new(),
             characters: BTreeMap::new(),
+            cloth: BTreeMap::new(),
             ragdolls: BTreeMap::new(),
             constraints: BTreeMap::new(),
         }
@@ -792,6 +800,7 @@ impl Scene {
             }
         }
         crate::physics::validate(self)?;
+        crate::cloth::validate(self)?;
         crate::game::validate(self)?;
         instances::check(self)?;
         crate::shapekey::validate(self)?;
@@ -1038,6 +1047,9 @@ impl Command {
                     if scene.characters.contains_key(id) {
                         u.record_character(scene, id);
                     }
+                    if scene.cloth.contains_key(id) {
+                        u.record_cloth(scene, id);
+                    }
                     if scene.game.components.contains_key(id) {
                         u.record_game(scene);
                     }
@@ -1232,6 +1244,7 @@ pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
     scene.physics_bodies.remove(id);
     scene.physics_colliders.remove(id);
     scene.characters.remove(id);
+    scene.cloth.remove(id);
     scene.game.components.remove(id);
     forget_placement(&mut scene.object_context, id);
     true

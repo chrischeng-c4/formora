@@ -2746,7 +2746,7 @@
    "version": "0.5",
    "title": "Cloth simulation: pins, bending, collision, self-collision",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Cloth",
     "url": "https://docs.blender.org/manual/en/5.2/physics/cloth/introduction.html"
@@ -2755,18 +2755,28 @@
     "feature": "Cloth Simulation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cloth-simulation-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "XPBD cloth solver with stretch, shear, dihedral bending, pin vertex groups, deterministic sorted graph coloring, collider and spatial-hashed self-collision, and FSMC vertex_positions baking with exact FCPK resume.",
+   "gap": "",
    "issue": 168,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "cloth.set",
+    "cloth.inspect",
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/cloth.rs::ac1_and_ac2_pinned_cloth_stretch_and_pin_drift",
+    "crates/formora/tests/cloth.rs::ac3_cloth_draped_on_sphere_collider",
+    "crates/formora/tests/cloth.rs::ac4_ribbon_self_collision_on_floor",
+    "crates/formora/tests/cloth.rs::ac6_thread_count_determinism",
+    "crates/formora/tests/cloth.rs::ac7_missing_pin_vertex_group_fails_without_changing_revision"
+   ]
   },
   {
    "id": "cloth.pressure_wind",
    "version": "0.5",
    "title": "Cloth wind and internal pressure",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Cloth Physical Properties",
     "url": "https://docs.blender.org/manual/en/5.2/physics/cloth/settings/physical_properties.html"
@@ -2775,11 +2785,18 @@
     "feature": "Clothing Tool Properties",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/clothing-tool-in-unreal-engine---properties-reference?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Force-field aerodynamic wind coupling (uniform, point, vortex, turbulence, drag) and closed-mesh XPBD volume pressure target multiplier.",
+   "gap": "",
    "issue": 168,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "cloth.set",
+    "cloth.inspect",
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/cloth.rs::ac1_and_ac2_pinned_cloth_stretch_and_pin_drift",
+    "crates/formora/tests/cloth.rs::ac5_closed_sphere_pressure_target_volume"
+   ]
   },
   {
    "id": "softbody.simulation",

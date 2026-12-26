@@ -1,7 +1,12 @@
-//! Rigid-body simulation baking with atomic per-frame checkpoint writes and exact resume.
+//! Simulation baking (rigid bodies and cloth) with atomic per-frame checkpoint writes and exact resume.
+use crate::cloth::{
+    ClothSolver, ColliderObstacle, decode_combined_checkpoint, encode_combined_checkpoint,
+    extract_cloth_mesh,
+};
 use crate::operations::build_world_desc;
 use crate::{EventKind, Settings, World};
-use formora_core::error::{Code, Error};
+use formora_core::cloth::{DEFAULT_CLOTH_THREADS, MAX_CLOTH_THREADS};
+use formora_core::error::{Code, Error, quoted};
 use formora_core::operation::{EditContext, Result, Warning};
 use formora_core::physics::{DEFAULT_FPS, DEFAULT_GRAVITY, MAX_SIMULATE_FRAMES};
 use formora_core::sim_cache::{
@@ -9,9 +14,10 @@ use formora_core::sim_cache::{
     SimCacheManifest, SimEventSample, check_cache_id, encode_channel, map_corrupt,
     parse_cache_asset_id, physics_input_hash,
 };
+use glam::DVec3;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const SOLVER_VERSION: &str = "formora-physics/1";
 
@@ -33,6 +39,9 @@ fn default_gravity() -> [f64; 3] {
 fn default_max_bytes() -> u64 {
     DEFAULT_MAX_BYTES
 }
+fn default_threads() -> u32 {
+    DEFAULT_CLOTH_THREADS
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -51,7 +60,7 @@ pub struct SimBake {
     /// Simulation frame rate in Hz (default `60.0`).
     #[serde(default = "default_fps")]
     pub fps: f64,
-    /// Solver substeps per frame (1 to 32, default `1`).
+    /// Rigid-body solver substeps per frame (1 to 32, default `1`). Cloth uses each entity's own `substeps`.
     #[serde(default = "default_substeps")]
     pub substeps: u32,
     /// Gravity vector in m/s² (default `[0, 0, -9.81]`).
@@ -63,6 +72,12 @@ pub struct SimBake {
     /// Replace any existing cache and start from frame 1.
     #[serde(default)]
     pub overwrite: bool,
+    /// Optional subset of entity IDs (cloth and/or rigid bodies) to bake into channels.
+    #[serde(default)]
+    pub ids: Option<Vec<String>>,
+    /// Deterministic solver thread count (1 to 64, default `1`). Never changes cache hashes.
+    #[serde(default = "default_threads")]
+    pub threads: u32,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -126,6 +141,13 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
             "substeps must be in 1..=32",
         ));
     }
+    if !(1..=MAX_CLOTH_THREADS).contains(&input.threads) {
+        return Err(Error::new(
+            Code::ClothInvalidValue,
+            "/threads",
+            format!("threads must be in 1..={MAX_CLOTH_THREADS}"),
+        ));
+    }
     if !input.gravity.iter().all(|v| v.is_finite()) {
         return Err(Error::new(
             Code::PhysicsInvalidValue,
@@ -133,6 +155,35 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
             "gravity components must be finite",
         ));
     }
+
+    // Resolve which entities are being baked (cloth and/or rigid bodies).
+    let (bake_rigid, cloth_ids): (bool, Vec<String>) = match &input.ids {
+        None => (true, cx.scene().cloth.keys().cloned().collect()),
+        Some(list) => {
+            let scene = cx.scene();
+            let mut want_rigid = false;
+            let mut want_cloth = BTreeSet::new();
+            for (i, id) in list.iter().enumerate() {
+                let is_cloth = scene.cloth.contains_key(id);
+                let is_rigid = scene.physics_bodies.contains_key(id);
+                if !is_cloth && !is_rigid {
+                    return Err(Error::new(
+                        Code::ClothNotFound,
+                        format!("/ids/{i}"),
+                        format!("entity {} has no cloth or rigid body component", quoted(id)),
+                    ));
+                }
+                if is_cloth {
+                    want_cloth.insert(id.clone());
+                }
+                if is_rigid {
+                    want_rigid = true;
+                }
+            }
+            (want_rigid, want_cloth.into_iter().collect())
+        }
+    };
+    let has_cloth = !cloth_ids.is_empty();
 
     let input_hash = physics_input_hash(
         cx.scene(),
@@ -142,6 +193,30 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         input.seed,
         SOLVER_VERSION,
     )?;
+
+    // Always evaluate the scene once to extract cloth meshes, colliders, and force fields.
+    let evaluated = cx.registry().evaluate(cx.scene())?;
+    let settings = Settings {
+        gravity: input.gravity,
+        step_seconds,
+        substeps: input.substeps,
+        seed: input.seed,
+    };
+    let desc = build_world_desc(cx.scene(), &evaluated, settings)?;
+    let obstacles = if has_cloth {
+        ColliderObstacle::from_bodies(&desc.bodies)
+    } else {
+        Vec::new()
+    };
+    let fields = desc.fields.clone();
+
+    let mut cloth_solvers: BTreeMap<String, ClothSolver> = BTreeMap::new();
+    for cid in &cloth_ids {
+        let cfg = cx.scene().cloth[cid].clone();
+        let mesh = extract_cloth_mesh(cx.scene(), &evaluated, cid, &cfg)?;
+        let solver = ClothSolver::new(cfg, mesh.rest_world, mesh.triangles, &mesh.pinned_mask);
+        cloth_solvers.insert(cid.clone(), solver);
+    }
 
     // Check for resumable checkpoint.
     let existing = (!input.overwrite)
@@ -158,6 +233,54 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                 {
                     let cp_id = parse_cache_asset_id(cp_id_str, "/checkpoint")?;
                     match cx.asset(&cp_id).map_err(|e| map_corrupt("/checkpoint", e)) {
+                        Ok(bytes) if has_cloth => match decode_combined_checkpoint(&bytes) {
+                            Ok(cp) => {
+                                let cloth_ok = cloth_ids.iter().all(|cid| {
+                                    cp.cloth_states.get(cid).is_some_and(|st| {
+                                        st.positions.len() == cloth_solvers[cid].positions.len()
+                                            && st.velocities.len()
+                                                == cloth_solvers[cid].velocities.len()
+                                    })
+                                });
+                                let rigid_restored = if bake_rigid {
+                                    match &cp.rigid_snapshot {
+                                        Some(rb_bytes) => World::restore(rb_bytes).ok(),
+                                        None => None,
+                                    }
+                                } else {
+                                    None
+                                };
+                                let rigid_ok = !bake_rigid || rigid_restored.is_some();
+                                if cloth_ok && rigid_ok {
+                                    for cid in &cloth_ids {
+                                        let st = &cp.cloth_states[cid];
+                                        if let Some(solver) = cloth_solvers.get_mut(cid) {
+                                            solver.sim_time = st.sim_time;
+                                            solver.positions = st.positions.clone();
+                                            solver.velocities = st.velocities.clone();
+                                        }
+                                    }
+                                    world_opt = rigid_restored;
+                                    resumed_from = Some(cp_frame);
+                                    prev
+                                } else {
+                                    cx.warn(Warning {
+                                        code: Code::SimCacheCorrupt,
+                                        path: "/checkpoint".into(),
+                                        message: format!("combined checkpoint at frame {cp_frame} did not match requested entities; restarting from frame 1"),
+                                    });
+                                    fresh_manifest(&input, &input_hash)
+                                }
+                            }
+                            Err(_) => {
+                                cx.warn(Warning {
+                                    code: Code::SimCacheCorrupt,
+                                    path: "/checkpoint".into(),
+                                    message: format!("checkpoint at frame {cp_frame} could not be restored; restarting from frame 1"),
+                                });
+                                fresh_manifest(&input, &input_hash)
+                            }
+                        },
                         Ok(bytes) => match World::restore(&bytes) {
                             Ok(restored) => {
                                 resumed_from = Some(cp_frame);
@@ -200,19 +323,13 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         fresh_manifest(&input, &input_hash)
     };
 
-    let mut world = match world_opt {
-        Some(w) => w,
-        None => {
-            let evaluated = cx.registry().evaluate(cx.scene())?;
-            let settings = Settings {
-                gravity: input.gravity,
-                step_seconds,
-                substeps: input.substeps,
-                seed: input.seed,
-            };
-            let desc = build_world_desc(cx.scene(), &evaluated, settings)?;
-            World::new(&desc).map_err(super::to_core_error)?
-        }
+    let mut world = if bake_rigid {
+        Some(match world_opt {
+            Some(w) => w,
+            None => World::new(&desc).map_err(super::to_core_error)?,
+        })
+    } else {
+        None
     };
 
     let first_step_frame = resumed_from.map_or(1, |f| f + 1);
@@ -232,31 +349,53 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         }
     }
     let mut frame_bytes_total: u64 = asset_sizes.values().sum();
+    let gravity_vec = DVec3::from_array(input.gravity);
+    let threads = input.threads as usize;
 
     for frame in first_step_frame..=input.end {
-        let events = world.step().map_err(super::to_core_error)?;
+        let events = if let Some(w) = world.as_mut() {
+            w.step().map_err(super::to_core_error)?
+        } else {
+            Vec::new()
+        };
+        for solver in cloth_solvers.values_mut() {
+            solver.step_frame(
+                step_seconds,
+                gravity_vec,
+                &obstacles,
+                &fields,
+                input.seed,
+                threads,
+            )?;
+        }
+
         if frame < input.start && resumed_from.is_none() {
             continue;
         }
 
-        // Build rigid bodies channel.
-        let states = world.states();
-        let mut rb_map = BTreeMap::new();
-        for (id, st) in states {
-            rb_map.insert(
-                id.to_owned(),
-                RigidBodySample {
-                    position: st.position,
-                    rotation: st.rotation,
-                    linear_velocity: st.linear_velocity,
-                    angular_velocity: st.angular_velocity,
-                    asleep: st.asleep,
-                },
-            );
-        }
-        let rb_bytes = encode_channel(&ChannelData::RigidBodies(rb_map))?;
+        let mut added_bytes = 0_u64;
+        let rb_bytes = if let Some(w) = world.as_ref() {
+            let states = w.states();
+            let mut rb_map = BTreeMap::new();
+            for (id, st) in states {
+                rb_map.insert(
+                    id.to_owned(),
+                    RigidBodySample {
+                        position: st.position,
+                        rotation: st.rotation,
+                        linear_velocity: st.linear_velocity,
+                        angular_velocity: st.angular_velocity,
+                        asleep: st.asleep,
+                    },
+                );
+            }
+            let b = encode_channel(&ChannelData::RigidBodies(rb_map))?;
+            added_bytes = added_bytes.saturating_add(b.len() as u64);
+            Some(b)
+        } else {
+            None
+        };
 
-        // Build events channel (only store if non-empty to keep small caches compact).
         let ev_bytes = if events.is_empty() {
             None
         } else {
@@ -275,14 +414,39 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                     detail: String::new(),
                 })
                 .collect();
-            Some(encode_channel(&ChannelData::Events(ev_list))?)
+            let b = encode_channel(&ChannelData::Events(ev_list))?;
+            added_bytes = added_bytes.saturating_add(b.len() as u64);
+            Some(b)
         };
 
-        // Snapshot solver state for exact resume.
-        let cp_bytes = world.snapshot().map_err(super::to_core_error)?;
+        let vp_bytes = if has_cloth {
+            let mut vp_map = BTreeMap::new();
+            for (cid, solver) in &cloth_solvers {
+                vp_map.insert(cid.clone(), solver.positions_array());
+            }
+            let b = encode_channel(&ChannelData::VertexPositions(vp_map))?;
+            added_bytes = added_bytes.saturating_add(b.len() as u64);
+            Some(b)
+        } else {
+            None
+        };
 
-        let added_bytes =
-            (rb_bytes.len() as u64).saturating_add(ev_bytes.as_ref().map_or(0, |b| b.len() as u64));
+        let cp_bytes = if has_cloth {
+            let rigid_snap = match world.as_ref() {
+                Some(w) => Some(w.snapshot().map_err(super::to_core_error)?),
+                None => None,
+            };
+            encode_combined_checkpoint(rigid_snap.as_deref(), &cloth_solvers)?
+        } else if let Some(w) = world.as_ref() {
+            w.snapshot().map_err(super::to_core_error)?
+        } else {
+            return Err(Error::new(
+                Code::ClothInvalidValue,
+                "/ids",
+                "no rigid body or cloth entity selected for baking",
+            ));
+        };
+
         let candidate_total = frame_bytes_total
             .saturating_add(added_bytes)
             .saturating_add(cp_bytes.len() as u64);
@@ -299,18 +463,18 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
             .hint("increase max_bytes or bake a shorter frame range; completed frames remain saved"));
         }
 
-        // Atomically write frame channels and checkpoint asset.
-        let rb_id = cx.write_asset_atomic(rb_bytes.clone())?;
-        let rb_id_str = rb_id.to_string();
-        if asset_sizes
-            .insert(rb_id_str.clone(), rb_bytes.len() as u64)
-            .is_none()
-        {
-            frame_bytes_total = frame_bytes_total.saturating_add(rb_bytes.len() as u64);
-        }
-
         let mut frame_channels = BTreeMap::new();
-        frame_channels.insert(ChannelKind::RigidBodies.as_str().into(), rb_id_str);
+        if let Some(rb_data) = rb_bytes {
+            let rb_id = cx.write_asset_atomic(rb_data.clone())?;
+            let rb_id_str = rb_id.to_string();
+            if asset_sizes
+                .insert(rb_id_str.clone(), rb_data.len() as u64)
+                .is_none()
+            {
+                frame_bytes_total = frame_bytes_total.saturating_add(rb_data.len() as u64);
+            }
+            frame_channels.insert(ChannelKind::RigidBodies.as_str().into(), rb_id_str);
+        }
 
         if let Some(ev_data) = ev_bytes {
             let ev_id = cx.write_asset_atomic(ev_data.clone())?;
@@ -322,6 +486,18 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                 frame_bytes_total = frame_bytes_total.saturating_add(ev_data.len() as u64);
             }
             frame_channels.insert(ChannelKind::Events.as_str().into(), ev_id_str);
+        }
+
+        if let Some(vp_data) = vp_bytes {
+            let vp_id = cx.write_asset_atomic(vp_data.clone())?;
+            let vp_id_str = vp_id.to_string();
+            if asset_sizes
+                .insert(vp_id_str.clone(), vp_data.len() as u64)
+                .is_none()
+            {
+                frame_bytes_total = frame_bytes_total.saturating_add(vp_data.len() as u64);
+            }
+            frame_channels.insert(ChannelKind::VertexPositions.as_str().into(), vp_id_str);
         }
 
         let cp_id = cx.write_asset_atomic(cp_bytes.clone())?;
