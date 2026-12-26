@@ -54,6 +54,7 @@ pub(crate) struct SceneDelta {
     pub lights: BTreeSet<String>,
     pub camera_lens: BTreeSet<String>,
     pub sequences: BTreeSet<String>,
+    pub drawings: BTreeSet<String>,
     pub environment: bool,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
@@ -144,6 +145,7 @@ pub(crate) struct SceneUndo {
     pub lights: BTreeMap<String, Option<crate::lighting::LightDef>>,
     pub camera_lens: BTreeMap<String, Option<crate::postfx::CameraLens>>,
     pub sequences: BTreeMap<String, Option<crate::sequence::SequenceDoc>>,
+    pub drawings: BTreeMap<String, Option<crate::drawing::DrawingDoc>>,
     pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
@@ -174,6 +176,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_lights: Option<bool>,
     pub was_empty_camera_lens: Option<bool>,
     pub was_empty_sequences: Option<bool>,
+    pub was_empty_drawings: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -416,6 +419,7 @@ impl SceneUndo {
         restore_map(&mut scene.lights, &self.lights);
         restore_map(&mut scene.camera_lens, &self.camera_lens);
         restore_map(&mut scene.sequences, &self.sequences);
+        restore_map(&mut scene.drawings, &self.drawings);
         if let Some(env) = &self.environment {
             scene.environment = env.clone();
         }
@@ -572,6 +576,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if !delta.sequences.is_empty() || !delta.entities_removed.is_empty() {
         crate::sequence::validate(scene)?;
+    }
+    if !delta.drawings.is_empty() {
+        crate::drawing::validate(scene)?;
     }
     if delta.environment {
         if let Some(env) = &scene.environment {
@@ -1093,6 +1100,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         sequences,
         true,
         undo.was_empty_sequences,
+        to_sorted_value
+    );
+    diff_map!(
+        "drawings",
+        drawings,
+        true,
+        undo.was_empty_drawings,
         to_sorted_value
     );
     if let Some(ref old_env) = undo.environment {

@@ -8,6 +8,7 @@ pub mod call;
 pub mod changes;
 pub mod constraints;
 pub(crate) mod delta;
+pub mod drawing;
 pub mod error;
 pub mod evaluated;
 pub mod files;

@@ -495,9 +495,11 @@ dependencies = [
  "formora-anim",
  "formora-core",
  "libm",
+ "png",
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

@@ -414,6 +414,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub sequences: BTreeMap<String, crate::sequence::SequenceDoc>,
+    /// 2D layered vector stroke drawings keyed by drawing ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub drawings: BTreeMap<String, crate::drawing::DrawingDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -526,6 +533,7 @@ impl Default for Scene {
             environment: None,
             camera_lens: BTreeMap::new(),
             sequences: BTreeMap::new(),
+            drawings: BTreeMap::new(),
         }
     }
 }
@@ -867,6 +875,7 @@ impl Scene {
         crate::material_graph::validate_scene(self)?;
         crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
         crate::sequence::validate(self)?;
+        crate::drawing::validate(self)?;
         crate::anim::validate(self)
     }
 

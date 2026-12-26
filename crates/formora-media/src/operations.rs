@@ -1,9 +1,18 @@
 //! Operations registered by `formora-media`.
 //! See `docs/sequence.md`.
+use crate::drawing::{
+    extend_bounds, interpolate_stroke, simplify_points, smooth_points, stroke_length,
+};
 use crate::eval::{SequenceEvaluation, evaluate_sequence};
+use crate::raster::{encode_rgba_png, render_frame_rgba, sha256_hex};
+use formora_core::drawing::{
+    DrawingDoc, DrawingLayer, MAX_ONION_FRAMES, MAX_POINTS_PER_DRAWING, MAX_RENDER_FRAMES,
+    MAX_SMOOTH_ITERATIONS, Stroke, StrokePoint, validate_dimensions, validate_opacity,
+    validate_stroke,
+};
 use formora_core::error::{Code, Error, quoted};
 use formora_core::operation::{
-    EditContext, Operation, QueryContext, RegistrationError, Registry, Result,
+    EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
 use formora_core::scene::{EntityKind, Scene, check_new_id};
 use formora_core::sequence::{
@@ -13,7 +22,9 @@ use formora_core::sequence::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
 
 const DEFAULT_ASPECT: f64 = 16.0 / 9.0;
 
@@ -103,6 +114,115 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         .example_after(
             [cam_a(), cam_b(), seq_main(), cuts()],
             json!({"sequence": "main", "frame": 0}),
+        ),
+        Operation::edit(
+            "drawing.create",
+            "Create a 2D drawing canvas with dimensions and optional ordered layers",
+            drawing_create,
+        )
+        .example(json!({"id": "sketch", "width": 640, "height": 360})),
+        Operation::edit(
+            "drawing.add_strokes",
+            "Append vector strokes to a drawing layer keyframe (creating the layer if absent)",
+            drawing_add_strokes,
+        )
+        .example_after(
+            [("drawing.create", json!({"id": "sketch", "width": 640, "height": 360}))],
+            json!({
+                "drawing": "sketch",
+                "layer": "ink",
+                "frame": 0,
+                "strokes": [{"points": [[100, 100], [300, 100]], "width": 8, "color": [0, 0, 0, 1], "closed": false}]
+            }),
+        ),
+        Operation::edit(
+            "drawing.edit_strokes",
+            "Move, delete, simplify (RDP), or smooth existing strokes by ID",
+            drawing_edit_strokes,
+        )
+        .example_after(
+            [
+                ("drawing.create", json!({"id": "sketch", "width": 640, "height": 360})),
+                (
+                    "drawing.add_strokes",
+                    json!({
+                        "drawing": "sketch",
+                        "layer": "ink",
+                        "frame": 0,
+                        "strokes": [{"points": [[100, 100], [200, 100], [300, 100]], "width": 8, "color": [0, 0, 0, 1]}]
+                    }),
+                ),
+            ],
+            json!({"drawing": "sketch", "strokes": ["s1"], "action": "simplify", "tolerance": 0.5}),
+        ),
+        Operation::edit(
+            "drawing.interpolate",
+            "Generate intermediate keyframes between two keyframes on a layer",
+            drawing_interpolate,
+        )
+        .example_after(
+            [
+                ("drawing.create", json!({"id": "sketch", "width": 640, "height": 360})),
+                (
+                    "drawing.add_strokes",
+                    json!({
+                        "drawing": "sketch",
+                        "layer": "ink",
+                        "frame": 0,
+                        "strokes": [{"points": [[100, 100], [300, 100]], "width": 8, "color": [0, 0, 0, 1]}]
+                    }),
+                ),
+                (
+                    "drawing.add_strokes",
+                    json!({
+                        "drawing": "sketch",
+                        "layer": "ink",
+                        "frame": 4,
+                        "strokes": [{"points": [[100, 140], [300, 140]], "width": 8, "color": [0, 0, 0, 1]}]
+                    }),
+                ),
+            ],
+            json!({"drawing": "sketch", "layer": "ink", "from": 0, "to": 4}),
+        ),
+        Operation::external(
+            "drawing.render",
+            "Render drawing frames to transparent RGBA8 PNGs with optional onion skinning",
+            drawing_render,
+        )
+        .example_after(
+            [
+                ("drawing.create", json!({"id": "sketch", "width": 64, "height": 64})),
+                (
+                    "drawing.add_strokes",
+                    json!({
+                        "drawing": "sketch",
+                        "layer": "ink",
+                        "frame": 0,
+                        "strokes": [{"points": [[8, 32], [56, 32]], "width": 4, "color": [1, 0, 0, 1]}]
+                    }),
+                ),
+            ],
+            json!({"drawing": "sketch", "start": 0, "end": 0, "output": "draw"}),
+        ),
+        Operation::query(
+            "drawing.query",
+            "Query stroke count, point count, total length, bounds, and active strokes at a frame",
+            drawing_query,
+        )
+        .example_after(
+            [
+                ("drawing.create", json!({"id": "sketch", "width": 640, "height": 360})),
+                (
+                    "drawing.add_strokes",
+                    json!({
+                        "drawing": "sketch",
+                        "layer": "ink",
+                        "frame": 0,
+                        "strokes": [{"points": [[100, 100], [300, 100]], "width": 8, "color": [0, 0, 0, 1]}]
+                    }),
+                ),
+            ],
+            json!({"drawing": "sketch", "frame": 0}),
         ),
     ] {
         registry.add(operation)?;
@@ -611,4 +731,957 @@ fn sequence_evaluate(cx: &mut QueryContext, input: EvaluateInput) -> Result<Sequ
         (None, None, None) => DEFAULT_ASPECT,
     };
     evaluate_sequence(cx.scene()?, &input.sequence, input.frame, aspect)
+}
+
+// ---- drawing helpers ----
+
+const fn default_one() -> f64 {
+    1.0
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+fn default_ink() -> String {
+    "ink".into()
+}
+
+const fn default_black() -> [f64; 4] {
+    [0.0, 0.0, 0.0, 1.0]
+}
+
+const fn default_tolerance() -> f64 {
+    0.5
+}
+
+const fn default_iterations() -> u32 {
+    1
+}
+
+fn require_drawing<'a>(scene: &'a Scene, path: &str, id: &str) -> Result<&'a DrawingDoc> {
+    scene.drawings.get(id).ok_or_else(|| {
+        Error::new(
+            Code::DrawingNotFound,
+            path,
+            format!("drawing {} does not exist", quoted(id)),
+        )
+        .hint("create it with drawing.create")
+    })
+}
+
+fn check_drawing_total_points(doc_points: usize, added_points: usize, id: &str) -> Result<()> {
+    let total = doc_points.checked_add(added_points).ok_or_else(|| {
+        Error::new(
+            Code::DrawingLimitExceeded,
+            "/strokes",
+            format!("drawing {} total point count overflowed", quoted(id)),
+        )
+    })?;
+    if total > MAX_POINTS_PER_DRAWING {
+        return Err(Error::new(
+            Code::DrawingLimitExceeded,
+            "/strokes",
+            format!(
+                "drawing {} would have {total} points, exceeding limit of {MAX_POINTS_PER_DRAWING}",
+                quoted(id)
+            ),
+        )
+        .hint("simplify strokes or split across multiple drawings"));
+    }
+    Ok(())
+}
+
+// ---- drawing.create ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct LayerSpec {
+    /// Layer name: 1 to 128 of A-Z a-z 0-9 _ -.
+    #[schemars(length(min = 1, max = 128))]
+    name: String,
+    /// Layer opacity in `0.0..=1.0` (defaults to `1.0`).
+    #[serde(default = "default_one")]
+    opacity: f64,
+    /// Layer visibility (defaults to `true`).
+    #[serde(default = "default_true")]
+    visible: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DrawingCreateInput {
+    /// New drawing ID: 1 to 128 of A-Z a-z 0-9 _ -.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Canvas width in pixels (`1..=8192`).
+    width: u32,
+    /// Canvas height in pixels (`1..=8192`).
+    height: u32,
+    /// Optional ordered layer definitions. Defaults to a single opaque visible `"ink"` layer.
+    #[serde(default)]
+    layers: Option<Vec<LayerSpec>>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct DrawingCreateResult {
+    /// The drawing ID.
+    id: String,
+    /// Canvas width in pixels.
+    width: u32,
+    /// Canvas height in pixels.
+    height: u32,
+    /// Created layer names in bottom-to-top render order.
+    layers: Vec<String>,
+}
+
+fn drawing_create(cx: &mut EditContext, input: DrawingCreateInput) -> Result<DrawingCreateResult> {
+    check_new_id("/id", &input.id)?;
+    validate_dimensions(input.width, input.height)?;
+
+    let mut seen = BTreeSet::new();
+    let layers: Vec<DrawingLayer> = match input.layers {
+        Some(specs) => {
+            let mut out = Vec::with_capacity(specs.len());
+            for (i, spec) in specs.into_iter().enumerate() {
+                check_new_id(&format!("/layers/{i}/name"), &spec.name)?;
+                validate_opacity(spec.opacity, &format!("/layers/{i}/opacity"))?;
+                if !seen.insert(spec.name.clone()) {
+                    return Err(Error::new(
+                        Code::InputInvalid,
+                        format!("/layers/{i}/name"),
+                        format!("duplicate layer name {}", quoted(&spec.name)),
+                    ));
+                }
+                out.push(DrawingLayer {
+                    name: spec.name,
+                    opacity: spec.opacity,
+                    visible: spec.visible,
+                    keyframes: BTreeMap::new(),
+                });
+            }
+            out
+        }
+        None => vec![DrawingLayer {
+            name: "ink".into(),
+            opacity: 1.0,
+            visible: true,
+            keyframes: BTreeMap::new(),
+        }],
+    };
+    let layer_names: Vec<String> = layers.iter().map(|l| l.name.clone()).collect();
+
+    let scene = cx.scene_mut();
+    if scene.drawings.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::DrawingAlreadyExists,
+            "/id",
+            format!("drawing {} already exists", quoted(&input.id)),
+        )
+        .hint("choose a different drawing ID"));
+    }
+    scene.drawings.insert(
+        input.id.clone(),
+        DrawingDoc {
+            width: input.width,
+            height: input.height,
+            layers,
+            next_stroke_id: 1,
+        },
+    );
+    Ok(DrawingCreateResult {
+        id: input.id,
+        width: input.width,
+        height: input.height,
+        layers: layer_names,
+    })
+}
+
+// ---- drawing.add_strokes ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum StrokePointInput {
+    Pair([f64; 2]),
+    Triple([f64; 3]),
+    Object(StrokePoint),
+}
+
+impl StrokePointInput {
+    fn into_point(self) -> StrokePoint {
+        match self {
+            Self::Pair([x, y]) => StrokePoint {
+                x,
+                y,
+                pressure: 1.0,
+            },
+            Self::Triple([x, y, pressure]) => StrokePoint { x, y, pressure },
+            Self::Object(pt) => pt,
+        }
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct StrokeInput {
+    /// Optional explicit stroke ID; deterministic IDs (`s1`, `s2`, ...) are assigned when omitted.
+    #[serde(default)]
+    id: Option<String>,
+    /// Ordered stroke vertices as `[x, y]`, `[x, y, pressure]`, or `{x, y, pressure?}`.
+    points: Vec<StrokePointInput>,
+    /// Base stroke width in pixels (`>= 0.0`).
+    #[serde(default = "default_one")]
+    width: f64,
+    /// Straight RGBA color in `0.0..=1.0` (defaults to opaque black).
+    #[serde(default = "default_black")]
+    color: [f64; 4],
+    /// Optional straight RGBA fill color in `0.0..=1.0` (used when `closed` is `true`).
+    #[serde(default)]
+    fill: Option<[f64; 4]>,
+    /// Whether the stroke forms a closed polygon.
+    #[serde(default)]
+    closed: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DrawingAddStrokesInput {
+    /// Existing drawing ID.
+    drawing: String,
+    /// Target layer name (created automatically if absent; defaults to `"ink"`).
+    #[serde(default = "default_ink")]
+    layer: String,
+    /// Zero-based keyframe number.
+    frame: u64,
+    /// Strokes to append to the layer keyframe.
+    strokes: Vec<StrokeInput>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct DrawingAddStrokesResult {
+    /// Drawing ID.
+    drawing: String,
+    /// Layer name.
+    layer: String,
+    /// Keyframe number.
+    frame: u64,
+    /// IDs of added strokes in order.
+    stroke_ids: Vec<String>,
+    /// Total stroke count on this layer keyframe after the edit.
+    keyframe_stroke_count: usize,
+}
+
+fn drawing_add_strokes(
+    cx: &mut EditContext,
+    input: DrawingAddStrokesInput,
+) -> Result<DrawingAddStrokesResult> {
+    check_new_id("/layer", &input.layer)?;
+
+    let scene = cx.scene();
+    let existing = require_drawing(scene, "/drawing", &input.drawing)?;
+    let existing_total = existing.total_points();
+    let mut used_ids = existing.stroke_ids();
+    let mut next_id = existing.next_stroke_id.max(1);
+
+    let mut new_strokes = Vec::with_capacity(input.strokes.len());
+    let mut added_points = 0usize;
+
+    for (i, si) in input.strokes.into_iter().enumerate() {
+        let id = match si.id {
+            Some(explicit) => {
+                check_new_id(&format!("/strokes/{i}/id"), &explicit)?;
+                if !used_ids.insert(explicit.clone()) {
+                    return Err(Error::new(
+                        Code::InputInvalid,
+                        format!("/strokes/{i}/id"),
+                        format!(
+                            "stroke ID {} already exists in drawing {}",
+                            quoted(&explicit),
+                            quoted(&input.drawing)
+                        ),
+                    ));
+                }
+                explicit
+            }
+            None => loop {
+                let candidate = format!("s{next_id}");
+                next_id = next_id.saturating_add(1);
+                if used_ids.insert(candidate.clone()) {
+                    break candidate;
+                }
+            },
+        };
+        let points: Vec<StrokePoint> = si
+            .points
+            .into_iter()
+            .map(StrokePointInput::into_point)
+            .collect();
+        let stroke = Stroke {
+            id,
+            points,
+            width: si.width,
+            color: si.color,
+            fill: si.fill,
+            closed: si.closed,
+        };
+        validate_stroke(&stroke, &format!("/strokes/{i}"))?;
+        added_points = added_points
+            .checked_add(stroke.points.len())
+            .ok_or_else(|| {
+                Error::new(
+                    Code::DrawingLimitExceeded,
+                    "/strokes",
+                    "stroke point count overflowed",
+                )
+            })?;
+        new_strokes.push(stroke);
+    }
+
+    check_drawing_total_points(existing_total, added_points, &input.drawing)?;
+    let stroke_ids: Vec<String> = new_strokes.iter().map(|s| s.id.clone()).collect();
+
+    let scene_mut = cx.scene_mut();
+    let doc = scene_mut.drawings.get_mut(&input.drawing).ok_or_else(|| {
+        Error::new(
+            Code::DrawingNotFound,
+            "/drawing",
+            format!("drawing {} does not exist", quoted(&input.drawing)),
+        )
+    })?;
+    doc.next_stroke_id = next_id;
+    let layer_pos = doc.layers.iter().position(|l| l.name == input.layer);
+    let layer = match layer_pos {
+        Some(idx) => &mut doc.layers[idx],
+        None => {
+            doc.layers.push(DrawingLayer {
+                name: input.layer.clone(),
+                opacity: 1.0,
+                visible: true,
+                keyframes: BTreeMap::new(),
+            });
+            let idx = doc.layers.len() - 1;
+            &mut doc.layers[idx]
+        }
+    };
+    let entry = layer.keyframes.entry(input.frame).or_default();
+    entry.extend(new_strokes);
+    let keyframe_stroke_count = entry.len();
+
+    Ok(DrawingAddStrokesResult {
+        drawing: input.drawing,
+        layer: input.layer,
+        frame: input.frame,
+        stroke_ids,
+        keyframe_stroke_count,
+    })
+}
+
+// ---- drawing.edit_strokes ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum StrokeEditAction {
+    Move,
+    Delete,
+    Simplify,
+    Smooth,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DrawingEditStrokesInput {
+    /// Existing drawing ID.
+    drawing: String,
+    /// Stroke ID or list of stroke IDs to edit.
+    strokes: Vec<String>,
+    /// Edit action to perform: `move`, `delete`, `simplify`, or `smooth`.
+    action: StrokeEditAction,
+    /// Translation `[dx, dy]` in pixels (required for `move`).
+    #[serde(default)]
+    offset: Option<[f64; 2]>,
+    /// Perpendicular distance threshold in pixels for Ramer-Douglas-Peucker simplification (default `0.5`).
+    #[serde(default = "default_tolerance")]
+    tolerance: f64,
+    /// Laplacian smoothing iteration count (`1..=100`, default `1`).
+    #[serde(default = "default_iterations")]
+    iterations: u32,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct DrawingEditStrokesResult {
+    /// Drawing ID.
+    drawing: String,
+    /// Number of strokes modified or deleted.
+    affected: usize,
+    /// Total points remaining on affected strokes (`0` for `delete`).
+    point_count: usize,
+}
+
+fn drawing_edit_strokes(
+    cx: &mut EditContext,
+    input: DrawingEditStrokesInput,
+) -> Result<DrawingEditStrokesResult> {
+    if input.strokes.is_empty() {
+        return Err(Error::new(
+            Code::DrawingStrokeNotFound,
+            "/strokes",
+            "at least one stroke ID is required",
+        )
+        .hint("pass one or more existing stroke IDs"));
+    }
+
+    match input.action {
+        StrokeEditAction::Move => {
+            let Some([dx, dy]) = input.offset else {
+                return Err(Error::new(
+                    Code::DrawingInvalidPoint,
+                    "/offset",
+                    "move action requires offset [dx, dy]",
+                )
+                .hint("pass --offset '[dx, dy]'"));
+            };
+            if !dx.is_finite() || !dy.is_finite() {
+                return Err(Error::new(
+                    Code::DrawingInvalidPoint,
+                    "/offset",
+                    "move offset must contain finite pixel coordinates",
+                ));
+            }
+        }
+        StrokeEditAction::Simplify => {
+            if !input.tolerance.is_finite() || input.tolerance < 0.0 {
+                return Err(Error::new(
+                    Code::InputInvalid,
+                    "/tolerance",
+                    format!(
+                        "simplify tolerance must be finite and >= 0.0, got {}",
+                        input.tolerance
+                    ),
+                ));
+            }
+        }
+        StrokeEditAction::Smooth => {
+            if input.iterations == 0 || input.iterations > MAX_SMOOTH_ITERATIONS {
+                return Err(Error::new(
+                    Code::InputInvalid,
+                    "/iterations",
+                    format!(
+                        "smooth iterations must be between 1 and {MAX_SMOOTH_ITERATIONS}, got {}",
+                        input.iterations
+                    ),
+                ));
+            }
+        }
+        StrokeEditAction::Delete => {}
+    }
+
+    let scene = cx.scene();
+    let doc = require_drawing(scene, "/drawing", &input.drawing)?;
+    let existing_ids = doc.stroke_ids();
+    let mut target_ids = BTreeSet::new();
+    for (i, id) in input.strokes.iter().enumerate() {
+        if !existing_ids.contains(id) {
+            return Err(Error::new(
+                Code::DrawingStrokeNotFound,
+                format!("/strokes/{i}"),
+                format!(
+                    "stroke {} does not exist in drawing {}",
+                    quoted(id),
+                    quoted(&input.drawing)
+                ),
+            )
+            .hint("query active stroke IDs with drawing.query"));
+        }
+        target_ids.insert(id.clone());
+    }
+
+    let scene_mut = cx.scene_mut();
+    let doc_mut = scene_mut.drawings.get_mut(&input.drawing).ok_or_else(|| {
+        Error::new(
+            Code::DrawingNotFound,
+            "/drawing",
+            format!("drawing {} does not exist", quoted(&input.drawing)),
+        )
+    })?;
+
+    let mut affected = 0usize;
+    let mut point_count = 0usize;
+    for layer in &mut doc_mut.layers {
+        for strokes in layer.keyframes.values_mut() {
+            match input.action {
+                StrokeEditAction::Delete => {
+                    let before = strokes.len();
+                    strokes.retain(|s| !target_ids.contains(&s.id));
+                    affected += before - strokes.len();
+                }
+                StrokeEditAction::Move => {
+                    let [dx, dy] = input.offset.unwrap_or([0.0, 0.0]);
+                    for stroke in strokes.iter_mut() {
+                        if target_ids.contains(&stroke.id) {
+                            for pt in &mut stroke.points {
+                                pt.x += dx;
+                                pt.y += dy;
+                            }
+                            affected += 1;
+                            point_count += stroke.points.len();
+                        }
+                    }
+                }
+                StrokeEditAction::Simplify => {
+                    for stroke in strokes.iter_mut() {
+                        if target_ids.contains(&stroke.id) {
+                            stroke.points = simplify_points(&stroke.points, input.tolerance);
+                            affected += 1;
+                            point_count += stroke.points.len();
+                        }
+                    }
+                }
+                StrokeEditAction::Smooth => {
+                    for stroke in strokes.iter_mut() {
+                        if target_ids.contains(&stroke.id) {
+                            stroke.points =
+                                smooth_points(&stroke.points, stroke.closed, input.iterations);
+                            affected += 1;
+                            point_count += stroke.points.len();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(DrawingEditStrokesResult {
+        drawing: input.drawing,
+        affected,
+        point_count,
+    })
+}
+
+// ---- drawing.interpolate ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DrawingInterpolateInput {
+    /// Existing drawing ID.
+    drawing: String,
+    /// Existing layer name.
+    layer: String,
+    /// Starting keyframe number (`< to`).
+    from: u64,
+    /// Ending keyframe number (`> from`).
+    to: u64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct DrawingInterpolateResult {
+    /// Drawing ID.
+    drawing: String,
+    /// Layer name.
+    layer: String,
+    /// Start frame.
+    from: u64,
+    /// End frame.
+    to: u64,
+    /// Number of intermediate keyframes generated (`to - from - 1`).
+    frames_generated: u64,
+}
+
+fn drawing_interpolate(
+    cx: &mut EditContext,
+    input: DrawingInterpolateInput,
+) -> Result<DrawingInterpolateResult> {
+    if input.from >= input.to {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/to",
+            format!(
+                "interpolation end frame {} must be > start frame {}",
+                input.to, input.from
+            ),
+        )
+        .hint("choose from < to"));
+    }
+
+    let scene = cx.scene();
+    let doc = require_drawing(scene, "/drawing", &input.drawing)?;
+    let layer = doc
+        .layers
+        .iter()
+        .find(|l| l.name == input.layer)
+        .ok_or_else(|| {
+            Error::new(
+                Code::DrawingLayerNotFound,
+                "/layer",
+                format!(
+                    "layer {} does not exist in drawing {}",
+                    quoted(&input.layer),
+                    quoted(&input.drawing)
+                ),
+            )
+            .hint("add strokes to the layer first with drawing.add_strokes")
+        })?;
+
+    let kf0 = layer.keyframes.get(&input.from).ok_or_else(|| {
+        Error::new(
+            Code::InputInvalid,
+            "/from",
+            format!(
+                "no keyframe exists at frame {} on layer {}",
+                input.from,
+                quoted(&input.layer)
+            ),
+        )
+        .hint("add strokes at the start frame first")
+    })?;
+    let kf1 = layer.keyframes.get(&input.to).ok_or_else(|| {
+        Error::new(
+            Code::InputInvalid,
+            "/to",
+            format!(
+                "no keyframe exists at frame {} on layer {}",
+                input.to,
+                quoted(&input.layer)
+            ),
+        )
+        .hint("add strokes at the end frame first")
+    })?;
+
+    if kf0.len() != kf1.len() {
+        return Err(Error::new(
+            Code::DrawingStrokeMismatch,
+            "/layer",
+            format!(
+                "keyframe {} has {} strokes, keyframe {} has {} strokes",
+                input.from,
+                kf0.len(),
+                input.to,
+                kf1.len()
+            ),
+        )
+        .hint("ensure both keyframes have the same number of strokes in matching order"));
+    }
+
+    let span = input.to - input.from;
+    let intermediate_count = span - 1;
+    if intermediate_count == 0 {
+        return Ok(DrawingInterpolateResult {
+            drawing: input.drawing,
+            layer: input.layer,
+            from: input.from,
+            to: input.to,
+            frames_generated: 0,
+        });
+    }
+
+    let points_per_frame: usize = kf0
+        .iter()
+        .zip(kf1.iter())
+        .map(|(a, b)| a.points.len().max(b.points.len()))
+        .try_fold(0usize, usize::checked_add)
+        .ok_or_else(|| {
+            Error::new(
+                Code::DrawingLimitExceeded,
+                "/strokes",
+                "interpolated point count overflowed",
+            )
+        })?;
+    let added_points = (intermediate_count as usize)
+        .checked_mul(points_per_frame)
+        .ok_or_else(|| {
+            Error::new(
+                Code::DrawingLimitExceeded,
+                "/strokes",
+                "interpolated point count overflowed",
+            )
+        })?;
+    let replaced_points: usize = layer
+        .keyframes
+        .range((input.from + 1)..input.to)
+        .flat_map(|(_, strokes)| strokes.iter())
+        .fold(0usize, |acc, s| acc.saturating_add(s.points.len()));
+    let existing_without_replaced = doc.total_points().saturating_sub(replaced_points);
+    check_drawing_total_points(existing_without_replaced, added_points, &input.drawing)?;
+
+    // Build all interpolated keyframes before mutating the scene.
+    let mut used_ids = doc.stroke_ids();
+    let mut next_id = doc.next_stroke_id.max(1);
+    let kf0_clone = kf0.clone();
+    let kf1_clone = kf1.clone();
+    let mut generated: Vec<(u64, Vec<Stroke>)> = Vec::with_capacity(intermediate_count as usize);
+
+    for step in 1..span {
+        let frame = input.from + step;
+        let t = (step as f64) / (span as f64);
+        let mut strokes = Vec::with_capacity(kf0_clone.len());
+        for (sa, sb) in kf0_clone.iter().zip(kf1_clone.iter()) {
+            let sid = loop {
+                let candidate = format!("s{next_id}");
+                next_id = next_id.saturating_add(1);
+                if used_ids.insert(candidate.clone()) {
+                    break candidate;
+                }
+            };
+            strokes.push(interpolate_stroke(sa, sb, t, sid));
+        }
+        generated.push((frame, strokes));
+    }
+
+    let scene_mut = cx.scene_mut();
+    let doc_mut = scene_mut.drawings.get_mut(&input.drawing).ok_or_else(|| {
+        Error::new(
+            Code::DrawingNotFound,
+            "/drawing",
+            format!("drawing {} does not exist", quoted(&input.drawing)),
+        )
+    })?;
+    doc_mut.next_stroke_id = next_id;
+    if let Some(target_layer) = doc_mut.layers.iter_mut().find(|l| l.name == input.layer) {
+        for (frame, strokes) in generated {
+            target_layer.keyframes.insert(frame, strokes);
+        }
+    }
+
+    Ok(DrawingInterpolateResult {
+        drawing: input.drawing,
+        layer: input.layer,
+        from: input.from,
+        to: input.to,
+        frames_generated: intermediate_count,
+    })
+}
+
+// ---- drawing.render ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DrawingRenderInput {
+    /// Existing drawing ID.
+    drawing: String,
+    /// First frame to render (inclusive).
+    start: u64,
+    /// Last frame to render (inclusive).
+    end: u64,
+    /// Output directory outside the project folder where `000000.png`.. frames are written.
+    output: String,
+    /// Optional preview-only onion skin frames before each rendered frame (`0..=32`).
+    #[serde(default)]
+    onion_before: u64,
+    /// Optional preview-only onion skin frames after each rendered frame (`0..=32`).
+    #[serde(default)]
+    onion_after: u64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct RenderedFrameInfo {
+    /// Frame index.
+    frame: u64,
+    /// Written PNG path.
+    path: String,
+    /// Lowercase hex SHA-256 hash of the written PNG file.
+    sha256: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct DrawingRenderResult {
+    /// Drawing ID.
+    drawing: String,
+    /// First rendered frame (inclusive).
+    start: u64,
+    /// Last rendered frame (inclusive).
+    end: u64,
+    /// Output directory path.
+    output: String,
+    /// Rendered frame metadata in ascending frame order.
+    frames: Vec<RenderedFrameInfo>,
+}
+
+fn drawing_render(
+    cx: &mut ExternalContext,
+    input: DrawingRenderInput,
+) -> Result<DrawingRenderResult> {
+    if input.start > input.end {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/end",
+            format!(
+                "render end frame {} must be >= start frame {}",
+                input.end, input.start
+            ),
+        ));
+    }
+    let count = (input.end - input.start).saturating_add(1);
+    if count > MAX_RENDER_FRAMES {
+        return Err(Error::new(
+            Code::DrawingLimitExceeded,
+            "/end",
+            format!("render span of {count} frames exceeds limit of {MAX_RENDER_FRAMES}"),
+        ));
+    }
+    if input.onion_before > MAX_ONION_FRAMES {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/onion_before",
+            format!(
+                "onion_before must be <= {MAX_ONION_FRAMES}, got {}",
+                input.onion_before
+            ),
+        ));
+    }
+    if input.onion_after > MAX_ONION_FRAMES {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/onion_after",
+            format!(
+                "onion_after must be <= {MAX_ONION_FRAMES}, got {}",
+                input.onion_after
+            ),
+        ));
+    }
+    let out_dir = Path::new(&input.output);
+    if input.output.trim().is_empty() || cx.is_in_project(out_dir) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/output",
+            format!(
+                "output directory {} must be outside the project folder",
+                quoted(&input.output)
+            ),
+        )
+        .hint("choose an output path outside the .formora project directory"));
+    }
+
+    let doc = require_drawing(cx.scene()?, "/drawing", &input.drawing)?;
+    fs::create_dir_all(out_dir).map_err(|e| {
+        Error::new(
+            Code::RenderFailed,
+            "/output",
+            format!(
+                "cannot create output directory {}: {e}",
+                quoted(&input.output)
+            ),
+        )
+    })?;
+
+    let mut frames = Vec::with_capacity(count as usize);
+    for frame in input.start..=input.end {
+        let rgba = render_frame_rgba(doc, frame, input.onion_before, input.onion_after)?;
+        let png_bytes = encode_rgba_png(doc.width, doc.height, &rgba)?;
+        let sha256 = sha256_hex(&png_bytes);
+        let file_path = out_dir.join(format!("{frame:06}.png"));
+        fs::write(&file_path, &png_bytes).map_err(|e| {
+            Error::new(
+                Code::RenderFailed,
+                "/output",
+                format!(
+                    "cannot write frame {}: {e}",
+                    quoted(&file_path.display().to_string())
+                ),
+            )
+        })?;
+        frames.push(RenderedFrameInfo {
+            frame,
+            path: file_path.display().to_string(),
+            sha256,
+        });
+    }
+
+    Ok(DrawingRenderResult {
+        drawing: input.drawing,
+        start: input.start,
+        end: input.end,
+        output: input.output,
+        frames,
+    })
+}
+
+// ---- drawing.query ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DrawingQueryInput {
+    /// Existing drawing ID.
+    drawing: String,
+    /// Zero-based frame number to evaluate (respects keyframe hold rules).
+    frame: u64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct QueriedStroke {
+    /// Stroke ID.
+    id: String,
+    /// Layer name owning this stroke.
+    layer: String,
+    /// Base stroke width in pixels.
+    width: f64,
+    /// Straight RGBA stroke color.
+    color: [f64; 4],
+    /// Optional straight RGBA fill color.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fill: Option<[f64; 4]>,
+    /// Whether the stroke is closed.
+    closed: bool,
+    /// Stroke points in canvas pixel coordinates.
+    points: Vec<StrokePoint>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct DrawingQueryResult {
+    /// Drawing ID.
+    drawing: String,
+    /// Queried frame number.
+    frame: u64,
+    /// Canvas width in pixels.
+    width: u32,
+    /// Canvas height in pixels.
+    height: u32,
+    /// Active stroke count across visible layers.
+    stroke_count: usize,
+    /// Total point count across active strokes.
+    point_count: usize,
+    /// Sum of arc lengths of active strokes in pixels.
+    total_length: f64,
+    /// Tight axis-aligned point bounding box `[min_x, min_y, max_x, max_y]`, or `null` if empty.
+    bounds: Option<[f64; 4]>,
+    /// Active strokes in bottom-to-top layer render order.
+    strokes: Vec<QueriedStroke>,
+}
+
+fn drawing_query(cx: &mut QueryContext, input: DrawingQueryInput) -> Result<DrawingQueryResult> {
+    let doc = require_drawing(cx.scene()?, "/drawing", &input.drawing)?;
+    let mut strokes = Vec::new();
+    let mut point_count = 0usize;
+    let mut total_length = 0.0;
+    let mut bounds: Option<[f64; 4]> = None;
+
+    for layer in &doc.layers {
+        if !layer.visible {
+            continue;
+        }
+        for s in DrawingDoc::active_layer_strokes(layer, input.frame) {
+            point_count += s.points.len();
+            total_length += stroke_length(s);
+            extend_bounds(&mut bounds, &s.points);
+            strokes.push(QueriedStroke {
+                id: s.id.clone(),
+                layer: layer.name.clone(),
+                width: s.width,
+                color: s.color,
+                fill: s.fill,
+                closed: s.closed,
+                points: s.points.clone(),
+            });
+        }
+    }
+
+    Ok(DrawingQueryResult {
+        drawing: input.drawing,
+        frame: input.frame,
+        width: doc.width,
+        height: doc.height,
+        stroke_count: strokes.len(),
+        point_count,
+        total_length,
+        bounds,
+        strokes,
+    })
 }

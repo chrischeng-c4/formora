@@ -2892,12 +2892,105 @@ fn sequence_failures(table: &mut Table) {
     );
 }
 
+fn drawing_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "drawing.create",
+        &json!({"id": "sketch", "width": 320, "height": 240}),
+        &[],
+        0,
+    );
+    ws.call(
+        "drawing.add_strokes",
+        &json!({
+            "drawing": "sketch",
+            "layer": "ink",
+            "frame": 0,
+            "strokes": [
+                {"points": [[10, 10], [50, 10]], "width": 2.0, "color": [0, 0, 0, 1]},
+                {"points": [[10, 20], [50, 20]], "width": 2.0, "color": [0, 0, 0, 1]}
+            ]
+        }),
+        &[],
+        0,
+    );
+    ws.call(
+        "drawing.add_strokes",
+        &json!({
+            "drawing": "sketch",
+            "layer": "ink",
+            "frame": 12,
+            "strokes": [
+                {"points": [[10, 100], [50, 100]], "width": 2.0, "color": [0, 0, 0, 1]},
+                {"points": [[10, 110], [50, 110]], "width": 2.0, "color": [0, 0, 0, 1]},
+                {"points": [[10, 120], [50, 120]], "width": 2.0, "color": [0, 0, 0, 1]}
+            ]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "drawing.already_exists",
+        &ws,
+        "drawing.create",
+        &json!({"id": "sketch", "width": 320, "height": 240}),
+    );
+    table.run(
+        "drawing.not_found",
+        &ws,
+        "drawing.query",
+        &json!({"drawing": "missing", "frame": 0}),
+    );
+    table.run(
+        "drawing.layer_not_found",
+        &ws,
+        "drawing.interpolate",
+        &json!({"drawing": "sketch", "layer": "missing", "from": 0, "to": 12}),
+    );
+    table.run(
+        "drawing.stroke_not_found",
+        &ws,
+        "drawing.edit_strokes",
+        &json!({"drawing": "sketch", "strokes": ["missing"], "action": "delete"}),
+    );
+    table.run(
+        "drawing.stroke_mismatch",
+        &ws,
+        "drawing.interpolate",
+        &json!({"drawing": "sketch", "layer": "ink", "from": 0, "to": 12}),
+    );
+    table.run(
+        "drawing.invalid_point",
+        &ws,
+        "drawing.add_strokes",
+        &json!({
+            "drawing": "sketch",
+            "layer": "ink",
+            "frame": 1,
+            "strokes": [{"points": [[10, 10, 1.5], [20, 20, 1.0]], "width": 2.0, "color": [0, 0, 0, 1]}]
+        }),
+    );
+    let too_many_pts: Vec<[f64; 2]> = (0..100_001).map(|i| [i as f64 * 0.01, 0.0]).collect();
+    table.run(
+        "drawing.limit_exceeded",
+        &ws,
+        "drawing.add_strokes",
+        &json!({
+            "drawing": "sketch",
+            "layer": "ink",
+            "frame": 1,
+            "strokes": [{"points": too_many_pts, "width": 2.0, "color": [0, 0, 0, 1]}]
+        }),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
     scene_failures(&mut table);
     anim_failures(&mut table);
     sequence_failures(&mut table);
+    drawing_failures(&mut table);
     shapekey_failures(&mut table);
     rig_failures(&mut table);
     character_ragdoll_failures(&mut table);

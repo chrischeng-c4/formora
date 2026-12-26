@@ -98,7 +98,9 @@ fn decode_rgba_png(path: &Path) -> (u32, u32, Vec<u8>) {
 }
 
 fn alpha_sum(rgba: &[u8]) -> f64 {
-    rgba.chunks_exact(4).map(|px| f64::from(px[3]) / 255.0).sum()
+    rgba.chunks_exact(4)
+        .map(|px| f64::from(px[3]) / 255.0)
+        .sum()
 }
 
 fn pixel(rgba: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
@@ -513,7 +515,9 @@ fn ac4_simplify_collinear_points() {
         "0",
     ]);
     assert_eq!(q_after["result"]["point_count"], 2);
-    let out_pts = q_after["result"]["strokes"][0]["points"].as_array().unwrap();
+    let out_pts = q_after["result"]["strokes"][0]["points"]
+        .as_array()
+        .unwrap();
     assert_eq!(out_pts[0]["x"].as_f64().unwrap(), 10.0);
     assert_eq!(out_pts[1]["x"].as_f64().unwrap(), 1009.0);
 }
@@ -610,8 +614,22 @@ fn edit_strokes_move_smooth_and_delete() {
         "--frame",
         "0",
     ]);
-    assert!((q_moved["result"]["strokes"][0]["points"][0]["x"].as_f64().unwrap() - 10.0).abs() <= 1e-9);
-    assert!((q_moved["result"]["strokes"][0]["points"][0]["y"].as_f64().unwrap() - 20.0).abs() <= 1e-9);
+    assert!(
+        (q_moved["result"]["strokes"][0]["points"][0]["x"]
+            .as_f64()
+            .unwrap()
+            - 10.0)
+            .abs()
+            <= 1e-9
+    );
+    assert!(
+        (q_moved["result"]["strokes"][0]["points"][0]["y"]
+            .as_f64()
+            .unwrap()
+            - 20.0)
+            .abs()
+            <= 1e-9
+    );
 
     run_ok(&[
         "drawing",
@@ -706,8 +724,8 @@ fn ac5_keyframe_hold_identical_hashes() {
     let frames = rendered["result"]["frames"].as_array().unwrap();
     assert_eq!(frames.len(), 13);
     let hash0 = frames[0]["sha256"].as_str().unwrap();
-    for f in 1..=11 {
-        let h = frames[f]["sha256"].as_str().unwrap();
+    for (f, frame) in frames.iter().enumerate().take(12).skip(1) {
+        let h = frame["sha256"].as_str().unwrap();
         assert_eq!(h, hash0, "frame {f} hash must equal held frame 0");
     }
     let hash12 = frames[12]["sha256"].as_str().unwrap();
@@ -944,7 +962,9 @@ fn epic9_step5_red_line_overlay_transparent() {
     let (w, _h, rgba) = decode_rgba_png(&out_dir.join("000000.png"));
     let on_line = pixel(&rgba, w, 320, 180);
     assert!(
-        f64::from(on_line[0]) / 255.0 > 0.9 && f64::from(on_line[1]) / 255.0 < 0.1 && on_line[3] > 230,
+        f64::from(on_line[0]) / 255.0 > 0.9
+            && f64::from(on_line[1]) / 255.0 < 0.1
+            && on_line[3] > 230,
         "expected red opaque pixel on line, got {on_line:?}"
     );
     let off_line = pixel(&rgba, w, 10, 10);
@@ -1025,7 +1045,10 @@ fn onion_skin_preview_is_non_destructive() {
 
     let (w, _h, rgba) = decode_rgba_png(&out_dir.join("000001.png"));
     let ghost = pixel(&rgba, w, 60, 64);
-    assert!(ghost[3] > 0 && ghost[3] < 255, "expected semi-transparent onion ghost, got {ghost:?}");
+    assert!(
+        ghost[3] > 0 && ghost[3] < 255,
+        "expected semi-transparent onion ghost, got {ghost:?}"
+    );
     let current = pixel(&rgba, w, 60, 96);
     assert_eq!(current[3], 255);
 }
@@ -1086,7 +1109,10 @@ fn pressure_scales_local_width() {
     let (_w, _h, rgba) = decode_rgba_png(&out_dir.join("000000.png"));
     let sum = alpha_sum(&rgba);
     // width 8 * pressure 0.5 = 4 * length 200 = 800
-    assert!((sum - 800.0).abs() / 800.0 <= 0.01, "expected 800 ±1%, got {sum}");
+    assert!(
+        (sum - 800.0).abs() / 800.0 <= 0.01,
+        "expected 800 ±1%, got {sum}"
+    );
 }
 
 /// Error codes and limits: already_exists, not_found, layer_not_found, stroke_not_found, invalid_point, limit_exceeded.
