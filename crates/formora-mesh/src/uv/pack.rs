@@ -217,9 +217,16 @@ pub fn pack_islands(
             .then_with(|| a.island_idx.cmp(&b.island_idx))
     });
 
+    // Guard against floating-point overshoot by slightly widening margin during binary search.
+    let search_margin = if margin > 0.0 {
+        margin * (1.0 + 1e-12)
+    } else {
+        0.0
+    };
+
     // Quick feasibility check for zero-size islands at the given margin.
-    if shelf_place(&items, 0.0, margin, rotate).is_none() {
-        return Err(Error::new(
+    let zero_placed = shelf_place(&items, 0.0, search_margin, rotate).ok_or_else(|| {
+        Error::new(
             Code::InputInvalid,
             "/margin",
             format!(
@@ -227,8 +234,8 @@ pub fn pack_islands(
                 islands.len()
             ),
         )
-        .hint("reduce --margin"));
-    }
+        .hint("reduce --margin")
+    })?;
 
     // Upper bound on scale from max dimension and total area.
     let max_dim = items
@@ -248,42 +255,27 @@ pub fn pack_islands(
         by_dim.min(by_area) * 1.0001
     };
 
-    // Guard against floating-point overshoot by slightly widening margin during binary search.
-    let search_margin = if margin > 0.0 {
-        margin * (1.0 + 1e-12)
-    } else {
-        0.0
-    };
     let mut lo = 0.0_f64;
     let mut best_scale = 0.0_f64;
-    let mut best_placements = None;
+    let mut best_placements = zero_placed;
 
-    if shelf_place(&items, hi, search_margin, rotate).is_some() {
+    if let Some(placed) = shelf_place(&items, hi, search_margin, rotate) {
         best_scale = hi;
-        best_placements = shelf_place(&items, hi, search_margin, rotate);
+        best_placements = placed;
     } else {
         for _ in 0..70 {
             let mid = 0.5 * (lo + hi);
             if let Some(placed) = shelf_place(&items, mid, search_margin, rotate) {
                 lo = mid;
                 best_scale = mid;
-                best_placements = Some(placed);
+                best_placements = placed;
             } else {
                 hi = mid;
             }
         }
     }
 
-    let Some(placements) = best_placements else {
-        return Err(Error::new(
-            Code::InputInvalid,
-            "/margin",
-            format!(
-                "margin {margin} is too large to pack {} islands into [0, 1]^2",
-                islands.len()
-            ),
-        ));
-    };
+    let placements = best_placements;
 
     let mut final_bounds = vec![[0.0; 4]; islands.len()];
     for p in placements {

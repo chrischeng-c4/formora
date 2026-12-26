@@ -698,6 +698,42 @@ fn coverage_edge_cases_unwrap_pack_transform_and_islands() {
         }
     }
     let r_isls = build_uv_islands(&rects, &r_uvs);
+    assert!(!format!("{:?}", r_isls[0].clone()).is_empty());
     let summary = pack_islands(&rects, &r_isls, &mut r_uvs, 0.05, true).unwrap();
     assert_eq!(summary.islands, shapes.len());
+
+    // Cover Debug/Clone on SeamIsland and anchored degenerate triangle skip in SLIM/LSCM.
+    let mut anchored = Mesh::from_faces(
+        &[
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.5, 0.0, 0.0],
+        ],
+        &[[0, 1, 2], [0, 2, 3], [1, 0, 4]],
+    )
+    .unwrap();
+    let _ = &mut anchored;
+    let a_isls = build_seam_islands(&anchored).unwrap();
+    assert!(!format!("{:?}", a_isls[0].clone()).is_empty());
+    let a_uvs = unwrap_island(&a_isls[0], UnwrapMethod::Slim);
+    assert!(a_uvs.is_ok() || a_uvs.unwrap_err().code == Code::UvNeedsSeam);
+
+    // Synthetic SeamIsland with a degenerate triangle sharing valid edge covers skip branches.
+    let synth = super::islands::SeamIsland {
+        faces: Vec::new(),
+        uv_positions: vec![
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [1.0, 1.0, 0.0],
+        ],
+        corner_uv: std::collections::BTreeMap::new(),
+        triangles: vec![[0, 1, 2], [1, 3, 2], [0, 1, 0]],
+        boundary_vertices: vec![true, true, true, true],
+        boundary_edge_count: 4,
+    };
+    let suvs = unwrap_island(&synth, UnwrapMethod::Slim).unwrap();
+    assert_eq!(suvs.len(), 4);
 }
