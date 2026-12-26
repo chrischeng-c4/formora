@@ -1607,3 +1607,210 @@ fn rebuild_clusters(
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use formora_core::fracture::{
+        FractureDamage, FractureFaceData, FractureLink, FracturePieceData, encode_fracture_data,
+    };
+
+    fn sample_scene_and_asset() -> (Scene, Vec<u8>) {
+        let piece = |id: u32, x0: f64| FracturePieceData {
+            id,
+            positions: vec![
+                [x0, 0.0, 0.0],
+                [x0 + 1.0, 0.0, 0.0],
+                [x0, 1.0, 0.0],
+                [x0, 0.0, 1.0],
+            ],
+            faces: vec![
+                FractureFaceData {
+                    vertices: vec![0, 2, 1],
+                    is_inner: false,
+                },
+                FractureFaceData {
+                    vertices: vec![0, 1, 3],
+                    is_inner: false,
+                },
+                FractureFaceData {
+                    vertices: vec![1, 2, 3],
+                    is_inner: false,
+                },
+                FractureFaceData {
+                    vertices: vec![2, 0, 3],
+                    is_inner: false,
+                },
+            ],
+            centroid: [x0 + 0.25, 0.25, 0.25],
+            volume: 1.0 / 6.0,
+            euler: 2,
+            closed_manifold: true,
+        };
+        let data = FractureData {
+            pieces: vec![piece(0, 0.0), piece(1, 1.0)],
+            links: vec![FractureLink {
+                a: 0,
+                b: 1,
+                area: 0.5,
+                centroid: [1.0, 0.25, 0.25],
+                normal: [1.0, 0.0, 0.0],
+            }],
+        };
+        let encoded = encode_fracture_data(&data).unwrap();
+        let mut scene = Scene::default();
+        scene.fractures.insert(
+            "wall".into(),
+            FractureSet {
+                entity: "wall".into(),
+                source_mesh: "wall".into(),
+                source_world: mat_to_rows(DMat4::IDENTITY),
+                pieces: 2,
+                distribution: FractureDistribution::Uniform,
+                seed: 1,
+                inner_material: None,
+                data_asset: "0".repeat(64),
+                data_hash: "0".repeat(64),
+                total_volume: 1.0 / 3.0,
+                source_volume: 1.0 / 3.0,
+                link_count: 1,
+                damage: FractureDamage::default(),
+                impulses: Vec::new(),
+            },
+        );
+        (scene, encoded)
+    }
+
+    #[test]
+    fn regression_ffck_checksum_and_restore_validation() {
+        let (scene, asset_bytes) = sample_scene_and_asset();
+        let mut clusters = BTreeMap::new();
+        clusters.insert("__frac_wall_s_0".into(), (true, [0.5, 0.25, 0.25], vec![0, 1]));
+        let mut entities = BTreeMap::new();
+        entities.insert(
+            "wall".into(),
+            FractureEntitySnapshot {
+                broken: vec![false],
+                accum_impulse: vec![0.0],
+                piece_positions: vec![[0.25, 0.25, 0.25], [1.25, 0.25, 0.25]],
+                piece_rotations: vec![[0.0, 0.0, 0.0, 1.0]; 2],
+                piece_linvels: vec![[0.0; 3]; 2],
+                piece_angvels: vec![[0.0; 3]; 2],
+                clusters,
+            },
+        );
+        let cp = FractureBakeCheckpoint {
+            world_snapshot: Vec::new(),
+            entities: entities.clone(),
+            timed_events: BTreeMap::new(),
+        };
+        let encoded = encode_checkpoint(&cp).unwrap();
+        assert!(encoded.len() >= 48, "FFCK header must include length and SHA-256");
+
+        // Flip a payload byte -> must fail with SimCacheCorrupt.
+        let mut flipped = encoded.clone();
+        let last = flipped.len() - 1;
+        flipped[last] ^= 0xff;
+        assert_eq!(decode_checkpoint(&flipped).unwrap_err().code, Code::SimCacheCorrupt);
+
+        // Truncated header -> SimCacheCorrupt.
+        assert_eq!(decode_checkpoint(&encoded[..20]).unwrap_err().code, Code::SimCacheCorrupt);
+
+        // Valid roundtrip passes restore.
+        let decoded = decode_checkpoint(&encoded).unwrap();
+        assert!(FractureRuntime::restore(&scene, |_| Ok(asset_bytes.clone()), decoded).is_ok());
+
+        // Missing entity snapshot -> SimCacheCorrupt.
+        let missing = FractureBakeCheckpoint {
+            world_snapshot: Vec::new(),
+            entities: BTreeMap::new(),
+            timed_events: BTreeMap::new(),
+        };
+        assert_eq!(
+            FractureRuntime::restore(&scene, |_| Ok(asset_bytes.clone()), missing)
+                .err()
+                .map(|e| e.code),
+            Some(Code::SimCacheCorrupt)
+        );
+
+        // Mismatched broken length -> SimCacheCorrupt.
+        let mut bad_links = entities.clone();
+        bad_links.get_mut("wall").unwrap().broken.clear();
+        assert_eq!(
+            FractureRuntime::restore(
+                &scene,
+                |_| Ok(asset_bytes.clone()),
+                FractureBakeCheckpoint {
+                    world_snapshot: Vec::new(),
+                    entities: bad_links,
+                    timed_events: BTreeMap::new(),
+                }
+            )
+            .err()
+            .map(|e| e.code),
+            Some(Code::SimCacheCorrupt)
+        );
+
+        // Empty cluster members -> SimCacheCorrupt.
+        let mut empty_cluster = entities.clone();
+        empty_cluster
+            .get_mut("wall")
+            .unwrap()
+            .clusters
+            .insert("__frac_wall_d_0".into(), (false, [0.0; 3], Vec::new()));
+        assert_eq!(
+            FractureRuntime::restore(
+                &scene,
+                |_| Ok(asset_bytes.clone()),
+                FractureBakeCheckpoint {
+                    world_snapshot: Vec::new(),
+                    entities: empty_cluster,
+                    timed_events: BTreeMap::new(),
+                }
+            )
+            .err()
+            .map(|e| e.code),
+            Some(Code::SimCacheCorrupt)
+        );
+
+        // Out-of-bounds member index -> SimCacheCorrupt.
+        let mut oob_cluster = entities.clone();
+        oob_cluster
+            .get_mut("wall")
+            .unwrap()
+            .clusters
+            .insert("__frac_wall_d_0".into(), (false, [0.0; 3], vec![99]));
+        assert_eq!(
+            FractureRuntime::restore(
+                &scene,
+                |_| Ok(asset_bytes.clone()),
+                FractureBakeCheckpoint {
+                    world_snapshot: Vec::new(),
+                    entities: oob_cluster,
+                    timed_events: BTreeMap::new(),
+                }
+            )
+            .err()
+            .map(|e| e.code),
+            Some(Code::SimCacheCorrupt)
+        );
+
+        // Non-finite piece position -> SimCacheCorrupt.
+        let mut nan_pos = entities;
+        nan_pos.get_mut("wall").unwrap().piece_positions[0][0] = f64::NAN;
+        assert_eq!(
+            FractureRuntime::restore(
+                &scene,
+                |_| Ok(asset_bytes.clone()),
+                FractureBakeCheckpoint {
+                    world_snapshot: Vec::new(),
+                    entities: nan_pos,
+                    timed_events: BTreeMap::new(),
+                }
+            )
+            .err()
+            .map(|e| e.code),
+            Some(Code::SimCacheCorrupt)
+        );
+    }
+}

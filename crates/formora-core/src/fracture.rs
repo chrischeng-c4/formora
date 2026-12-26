@@ -582,3 +582,53 @@ pub(crate) fn rename_material_targets(scene: &mut Scene, renames: &BTreeMap<Stri
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regression_validate_scene_rejects_invalid_impulse_direction() {
+        let mut scene = Scene::default();
+        scene.fractures.insert(
+            "wall".into(),
+            FractureSet {
+                entity: "wall".into(),
+                source_mesh: "wall".into(),
+                source_world: [
+                    [1.0, 0.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                    [0.0, 0.0, 0.0, 1.0],
+                ],
+                pieces: 4,
+                distribution: FractureDistribution::Uniform,
+                seed: 1,
+                inner_material: None,
+                data_asset: "0".repeat(64),
+                data_hash: "0".repeat(64),
+                total_volume: 1.0,
+                source_volume: 1.0,
+                link_count: 1,
+                damage: FractureDamage::default(),
+                impulses: vec![FractureImpulse {
+                    frame: 1,
+                    point: [0.0, 0.0, 0.0],
+                    radius: 1.0,
+                    impulse: 100.0,
+                    direction: Some([0.0, 0.0, 0.0]),
+                }],
+            },
+        );
+        assert!(
+            validate_scene(&scene).is_err(),
+            "zero impulse direction must be rejected by validate_scene"
+        );
+        scene.fractures.get_mut("wall").unwrap().impulses[0].direction =
+            Some([f64::NAN, 0.0, 1.0]);
+        assert!(
+            validate_scene(&scene).is_err(),
+            "non-finite impulse direction must be rejected by validate_scene"
+        );
+    }
+}
