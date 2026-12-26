@@ -775,3 +775,128 @@ fn gi_validation_and_probe_limit_errors() {
     );
     assert_eq!(code, 0, "exact 32768 probes should succeed: {res}");
 }
+
+#[test]
+fn regression_default_auto_engine_applies_gi_ssr_fog_on_png() {
+    let dir = TempDir::new("auto-engine-png");
+    let proj = batch_project(
+        &dir,
+        "fog_auto.formora",
+        json!([
+            {"operation": "material.create", "input": {"id": "white", "model": "layered"}},
+            {"operation": "material.set_graph", "input": {
+                "id": "white",
+                "nodes": {
+                    "c": {"type": "constant", "params": {"value": [0.8, 0.8, 0.8]}},
+                    "ior": {"type": "constant", "params": {"value": 1.0}}
+                },
+                "outputs": {"base_color": "c", "ior": "ior"}
+            }},
+            {"operation": "scene.create", "input": {
+                "id": "panel",
+                "kind": "plane",
+                "size": [4.0, 4.0],
+                "translation": [0.0, 10.0, 0.0],
+                "rotation_euler_degrees": [90.0, 0.0, 0.0],
+                "material": "white"
+            }},
+            {"operation": "light.add", "input": {
+                "id": "sun",
+                "type": "directional",
+                "irradiance": 3.14159265,
+                "direction": [0.0, 1.0, 0.0]
+            }},
+            {"operation": "scene.create", "input": {
+                "id": "cam",
+                "kind": "camera",
+                "translation": [0.0, 0.0, 0.0],
+                "rotation_euler_degrees": [90.0, 0.0, 0.0],
+                "vertical_fov_degrees": 45.0,
+                "near": 0.1,
+                "far": 100.0
+            }}
+        ]),
+    );
+
+    // Omit `engine` so default `auto` runs on both CPU-only and GPU (`--features preview`) builds.
+    let base_png = dir.path().join("base.png");
+    let (code, res) = render_image_json(
+        &proj,
+        json!({
+            "output": base_png.to_string_lossy(),
+            "view": "camera:cam",
+            "width": 32,
+            "height": 32,
+            "overwrite": true
+        }),
+    );
+    assert_eq!(code, 0, "base auto render failed: {res}");
+    let base_bytes = std::fs::read(&base_png).unwrap();
+
+    let (code, res) = render_settings(
+        &proj,
+        json!({
+            "fog": {
+                "enabled": true,
+                "density": 0.15,
+                "height_falloff": 0.0,
+                "albedo": [0.0, 0.0, 0.0],
+                "anisotropy": 0.0,
+                "max_distance": 50.0
+            }
+        }),
+    );
+    assert_eq!(code, 0, "enable fog failed: {res}");
+
+    let fog_png = dir.path().join("fog.png");
+    let (code, res) = render_image_json(
+        &proj,
+        json!({
+            "output": fog_png.to_string_lossy(),
+            "view": "camera:cam",
+            "width": 32,
+            "height": 32,
+            "overwrite": true
+        }),
+    );
+    assert_eq!(code, 0, "fog auto render failed: {res}");
+    assert_eq!(
+        res["result"]["engine"], "cpu",
+        "auto engine with active fog must route to cpu GI/fog pipeline: {res}"
+    );
+    let fog_bytes = std::fs::read(&fog_png).unwrap();
+    assert_ne!(
+        fog_bytes, base_bytes,
+        "default auto engine PNG must reflect enabled volumetric fog"
+    );
+    let (_, _, base_px) = read_png_rgba8(&base_png);
+    let (_, _, fog_px) = read_png_rgba8(&fog_png);
+    let center = 16 * 32 + 16;
+    assert!(
+        fog_px[center][0] < base_px[center][0],
+        "fog must darken center emissive pixel (base={}, fog={})",
+        base_px[center][0],
+        fog_px[center][0]
+    );
+
+    // Turning fog off restores byte-identical default auto PNG output.
+    let (code, res) = render_settings(&proj, json!({"fog": {"enabled": false}}));
+    assert_eq!(code, 0, "disable fog failed: {res}");
+    let off_png = dir.path().join("off.png");
+    let (code, res) = render_image_json(
+        &proj,
+        json!({
+            "output": off_png.to_string_lossy(),
+            "view": "camera:cam",
+            "width": 32,
+            "height": 32,
+            "overwrite": true
+        }),
+    );
+    assert_eq!(code, 0, "off auto render failed: {res}");
+    assert_eq!(
+        std::fs::read(&off_png).unwrap(),
+        base_bytes,
+        "disabling fog on default auto engine must produce byte-identical PNG"
+    );
+}
