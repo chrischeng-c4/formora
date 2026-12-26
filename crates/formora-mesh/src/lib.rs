@@ -4,6 +4,7 @@ use formora_core::mesh::topology::{Corner, Face, Mesh};
 use formora_core::scene::Result;
 use serde::Serialize;
 
+pub mod boolean;
 pub mod check;
 pub mod feedback;
 pub mod operations;
