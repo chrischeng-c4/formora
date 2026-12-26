@@ -551,6 +551,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<IoScene, Error> {
             name: "ply_mesh".into(),
             parent: None,
             mesh: Some(0),
+            skin: None,
             translation: [0.0, 0.0, 0.0],
             rotation: [0.0, 0.0, 0.0, 1.0],
             scale: [1.0, 1.0, 1.0],
@@ -563,6 +564,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<IoScene, Error> {
             corner_normals,
             corner_colors,
             face_materials: None,
+            ..IoMesh::default()
         }],
         ..IoScene::default()
     })
@@ -902,6 +904,7 @@ mod tests {
                 name: "n".into(),
                 parent: None,
                 mesh: Some(0),
+                skin: None,
                 translation: [0.0; 3],
                 rotation: [0.0, 0.0, 0.0, 1.0],
                 scale: [1.0; 3],
@@ -1012,6 +1015,7 @@ mod tests {
                     name: "e".into(),
                     parent: None,
                     mesh: None,
+                    skin: None,
                     translation: [0.0; 3],
                     rotation: [0.0, 0.0, 0.0, 1.0],
                     scale: [1.0; 3],
@@ -1020,6 +1024,7 @@ mod tests {
                     name: "m".into(),
                     parent: None,
                     mesh: Some(0),
+                    skin: None,
                     translation: [0.0; 3],
                     rotation: [0.0, 0.0, 0.0, 1.0],
                     scale: [1.0; 3],

@@ -15,6 +15,7 @@
 | [`anim.driver_set`](#animdriver_set) | edit | Create or replace a safe expression driver on a numeric property |
 | [`anim.event_set`](#animevent_set) | edit | Add or replace a named event interval on an animation action |
 | [`anim.foot_slide`](#animfoot_slide) | query | Measure maximum horizontal foot displacement during contact intervals (exit code 2 on failure) |
+| [`anim.gait_generate`](#animgait_generate) | edit | Generate a cyclic two-leg locomotion action and contact events from Gait and 2-bone IK |
 | [`anim.graph_set`](#animgraph_set) | edit | Create or replace an animation graph (parameters, states, transitions, 1D/2D blend spaces, foot lock) |
 | [`anim.key_remove`](#animkey_remove) | edit | Remove keyframes in a time range from an action channel |
 | [`anim.key_set`](#animkey_set) | edit | Add or overwrite keyframes on an action channel |
@@ -332,6 +333,43 @@ formora ops run anim.event_set --project room.formora --input '{"action":"walk",
 formora ops run anim.graph_set --project room.formora --input '{"definition":{"initial_state":"move","parameters":{"speed":1.4},"states":[{"kind":"blend_space_1d","name":"move","parameter":"speed","samples":[{"action":"walk","period":1.0,"position":1.4,"speed":1.4},{"action":"run","period":0.7,"position":4.0,"speed":4.0}],"sync_phase":true}],"transitions":[]},"graph":"locomotion"}'
 formora ops run anim.bake --project room.formora --input '{"action":"walk_run","dt":0.1,"duration":0.5,"graph":"locomotion","rig":"hero"}'
 formora ops run anim.foot_slide --project room.formora --input '{"action":"walk_run","feet":"foot.L,foot.R","rig":"hero"}'
+```
+
+### anim.gait_generate
+
+Generate a cyclic two-leg locomotion action and contact events from Gait and 2-bone IK.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Action ID to create (or replace when overwrite is true). |
+| `duration` | number | required | Duration of one full cycle in seconds (> 0). |
+| `forward_offset` | number | `0.0` | Optional constant forward offset relative to the hips in metres. |
+| `fps` | number | `30.0` | Action playback FPS metadata (1..=240, default 30). |
+| `heel_pitch_degrees` | number | required | Toe-up pitch magnitude at heel strike in degrees (0..=90). |
+| `lift` | number | required | Maximum foot swing clearance above ground in metres (>= 0). |
+| `overwrite` | boolean | `false` | Replace an existing action with the same ID. |
+| `phase_offset_r` | number | `0.5` | Phase offset in cycles for the right foot (default 0.5). |
+| `rig` | string | required | Existing rig ID (must contain thigh.L/R, shin.L/R, foot.L/R). |
+| `samples` | integer | `30` | Number of keyframe intervals across [0, duration] (4..=240, default 30). |
+| `stance` | number | required | Fraction of the cycle each foot stays planted on the ground, strictly in (0, 1). |
+| `stride` | number | required | Signed forward travel per cycle in metres. |
+| `toe_pitch_degrees` | number | required | Toe-down pitch magnitude at toe-off in degrees (0..=90). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string |  |
+| `channels` | integer |  |
+| `duration` | number |  |
+| `events` | integer |  |
+| `hips_drop_z` | number |  |
+| `rig` | string |  |
+| `samples` | integer |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run anim.gait_generate --project room.formora --input '{"action":"walk","duration":1.0,"heel_pitch_degrees":15.0,"lift":0.12,"rig":"hero","stance":0.6,"stride":1.4,"toe_pitch_degrees":25.0}'
 ```
 
 ### anim.graph_set
@@ -1151,7 +1189,9 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `actions` | list of strings | - | Optional animation action IDs to export into glTF/GLB. |
 | `ascii` | boolean | `false` | Write ASCII instead of binary little-endian (STL and PLY only). |
+| `bake_fps` | number | - | Frame rate (1..=240, default 30) used when baking non-glTF drivers, constraints, or state machines. |
 | `format` | "auto" or "gltf" or "glb" or "obj" or "stl" or "ply" | `"auto"` | Output format; auto infers from output extension. |
 | `ids` | list of strings | - | Optional entity IDs to export (includes descendants and referenced meshes). Omit for whole scene. |
 | `output` | string | required | Destination file path outside the project folder. |
@@ -1190,11 +1230,14 @@ Effect: edit. Needs `--project`.
 
 | Result | Type | Meaning |
 |---|---|---|
+| `actions` | list of strings | IDs of imported animation actions. |
 | `entities` | list of strings | IDs of imported entities. |
 | `format` | string | Detected or selected format. |
 | `loss_report` | list of objects | Features or details that were dropped or converted during import. |
 | `materials` | list of strings | IDs of imported materials. |
 | `meshes` | list of strings | IDs of imported mesh assets. |
+| `rigs` | list of strings | IDs of imported rigs. |
+| `shape_keys` | list of strings | IDs of imported shape keys (`<mesh>/<key>`). |
 
 ```sh
 formora ops run io.import --project room.formora --input '{"file":"triangle.glb"}'
@@ -4275,6 +4318,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `anim.blend_space_degenerate` | Blend space samples overlap or 2D samples are all collinear. |
 | `anim.driver_cycle` | Drivers form a circular dependency. |
 | `anim.expression_invalid` | A driver expression is not valid. |
+| `anim.gait_invalid` | A gait generation parameter is invalid or out of range. |
 | `anim.ik_unreachable` | An IK target lies beyond the chain reach; the chain straightened toward it. |
 | `anim.limit_exceeded` | An animation channel exceeded the keyframe limit. |
 | `anim.parameter_unknown` | An animation graph or simulation references an unknown parameter. |
@@ -4312,7 +4356,9 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `input.unknown_field` | The input has a field that the operation does not know. |
 | `input.unsupported` | The operation cannot be used in this way. |
 | `input.value_out_of_range` | An input action or axis value is outside -1.0 to 1.0. |
+| `io.baked` | Non-glTF drivers, constraints, or state machines were baked to keyframes on export. |
 | `io.invalid_file` | The file is absent, truncated, malformed or breaks format rules. |
+| `io.limit_exceeded` | The file exceeds the import size limit. |
 | `io.output_exists` | The output file already exists and overwrite was not set. |
 | `io.path_escape` | An external URI or companion file path leaves the source folder. |
 | `io.unsupported_feature` | The file requires an extension or feature that is not supported. |

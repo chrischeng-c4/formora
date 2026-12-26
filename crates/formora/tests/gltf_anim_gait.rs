@@ -11,8 +11,10 @@ impl TempDir {
     fn new() -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path =
-            std::env::temp_dir().join(format!("formora-gltf-anim-gait-{}-{id}", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "formora-gltf-anim-gait-{}-{id}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("create temp dir");
         Self(path)
@@ -57,7 +59,8 @@ fn ops_run(project: &Path, op: &str, input: &Value) -> (i32, Value) {
 
 fn init_project(dir: &Path, name: &str) -> PathBuf {
     let project = dir.join(name);
-    let (code, val, stderr) = run_json(&["project", "init", "--project", project.to_str().unwrap()]);
+    let (code, val, stderr) =
+        run_json(&["project", "init", "--project", project.to_str().unwrap()]);
     assert_eq!(code, 0, "project init failed: {val}\nstderr:{stderr}");
     project
 }
@@ -99,7 +102,10 @@ struct RawGlb {
 impl RawGlb {
     fn parse(bytes: &[u8]) -> Self {
         assert!(bytes.len() >= 12, "GLB shorter than header");
-        assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 0x4654_6C67);
+        assert_eq!(
+            u32::from_le_bytes(bytes[0..4].try_into().unwrap()),
+            0x4654_6C67
+        );
         assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2);
         let total = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
         assert!(total <= bytes.len());
@@ -136,8 +142,8 @@ impl RawGlb {
         for i in 0..count {
             let o = base + i * stride;
             let mut v = [0.0f32; 4];
-            for k in 0..4 {
-                v[k] = f32::from_le_bytes(self.bin[o + k * 4..o + k * 4 + 4].try_into().unwrap());
+            for (k, slot) in v.iter_mut().enumerate() {
+                *slot = f32::from_le_bytes(self.bin[o + k * 4..o + k * 4 + 4].try_into().unwrap());
             }
             out.push(v);
         }
@@ -173,12 +179,7 @@ fn build_simple_skin_glb() -> Vec<u8> {
     let idx_bytes: Vec<u8> = indices.iter().flat_map(|v| v.to_le_bytes()).collect();
     let (idx_off, idx_len) = push_bytes(&mut bin, &idx_bytes);
 
-    let joints: [[u16; 4]; 4] = [
-        [0, 0, 0, 0],
-        [0, 0, 0, 0],
-        [0, 1, 0, 0],
-        [0, 1, 0, 0],
-    ];
+    let joints: [[u16; 4]; 4] = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0]];
     let j_bytes: Vec<u8> = joints
         .iter()
         .flatten()
@@ -208,11 +209,7 @@ fn build_simple_skin_glb() -> Vec<u8> {
             1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -0.5, 0.0, 1.0,
         ],
     ];
-    let ibm_bytes: Vec<u8> = ibm
-        .iter()
-        .flatten()
-        .flat_map(|v| v.to_le_bytes())
-        .collect();
+    let ibm_bytes: Vec<u8> = ibm.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
     let (ibm_off, ibm_len) = push_bytes(&mut bin, &ibm_bytes);
 
     // Animation times [0.0, 1.0] and Z-rotation [0, +45 deg] for joint 1.
@@ -302,32 +299,47 @@ fn build_simple_morph_glb() -> Vec<u8> {
     let pos: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
     let (pos_off, pos_len) = push_bytes(
         &mut bin,
-        &pos.iter().flatten().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(),
+        &pos.iter()
+            .flatten()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>(),
     );
 
     let d0: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.5, 0.0]];
     let (d0_off, d0_len) = push_bytes(
         &mut bin,
-        &d0.iter().flatten().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(),
+        &d0.iter()
+            .flatten()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>(),
     );
 
     let d1: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [0.25, 0.0, 0.0], [0.0, 0.0, 0.25]];
     let (d1_off, d1_len) = push_bytes(
         &mut bin,
-        &d1.iter().flatten().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(),
+        &d1.iter()
+            .flatten()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>(),
     );
 
     let times: [f32; 3] = [0.0, 0.5, 1.0];
     let (t_off, t_len) = push_bytes(
         &mut bin,
-        &times.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(),
+        &times
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>(),
     );
 
     // 3 keyframes * 2 morph targets = 6 scalar weights.
     let weights: [f32; 6] = [0.0, 0.0, 0.5, 1.0, 1.0, 0.25];
     let (w_off, w_len) = push_bytes(
         &mut bin,
-        &weights.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(),
+        &weights
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>(),
     );
 
     let doc = json!({
@@ -430,11 +442,7 @@ fn ac1_import_simple_skin_and_simple_morph() {
     let mactions = mval["result"]["actions"].as_array().unwrap();
     let maction = mactions[0].as_str().unwrap();
 
-    let (sqcode, sqval) = ops_run(
-        &mproj,
-        "shapekey.query",
-        &json!({"mesh": mesh_id}),
-    );
+    let (sqcode, sqval) = ops_run(&mproj, "shapekey.query", &json!({"mesh": mesh_id}));
     assert_eq!(sqcode, 0, "shapekey.query failed: {sqval}");
     assert_eq!(sqval["result"]["keys"].as_array().unwrap().len(), 2);
 
@@ -530,7 +538,10 @@ fn ac2_ac3_ac4_roundtrip_determinism_and_independent_reader() {
     }
     let bytes1 = std::fs::read(&glb1).unwrap();
     let bytes2 = std::fs::read(&glb2).unwrap();
-    assert_eq!(bytes1, bytes2, "AC3: exporting twice must be byte-identical");
+    assert_eq!(
+        bytes1, bytes2,
+        "AC3: exporting twice must be byte-identical"
+    );
 
     // AC4: independent raw GLB reader checks skins=1, animations=2, weight sum error < 1e-5
     let raw = RawGlb::parse(&bytes1);
@@ -567,7 +578,11 @@ fn ac2_ac3_ac4_roundtrip_determinism_and_independent_reader() {
     for k in 0..10 {
         let t = (k as f64) / 9.0;
         // Sample original rig pose from walk action & apply to rig.query
-        let (_, s1) = ops_run(&project, "anim.sample", &json!({"action": "walk", "time": t}));
+        let (_, s1) = ops_run(
+            &project,
+            "anim.sample",
+            &json!({"action": "walk", "time": t}),
+        );
         let (_, s2) = ops_run(&fresh, "anim.sample", &json!({"action": "walk", "time": t}));
         apply_sampled_pose(&project, "hero", &s1["result"]["values"]);
         apply_sampled_pose(&fresh, rig2, &s2["result"]["values"]);
@@ -615,27 +630,47 @@ fn apply_sampled_pose(project: &Path, rig: &str, values: &Value) {
             }
         }
     }
+    let mut bones_payload = serde_json::Map::new();
     for bone in bones {
-        let mut input = json!({"rig": rig, "bone": bone});
+        let mut entry = json!({});
         let base = format!("{prefix}{bone}");
         if map.contains_key(&format!("{base}/translation/0")) {
-            input["translation"] = json!([
-                map.get(&format!("{base}/translation/0")).and_then(Value::as_f64).unwrap_or(0.0),
-                map.get(&format!("{base}/translation/1")).and_then(Value::as_f64).unwrap_or(0.0),
-                map.get(&format!("{base}/translation/2")).and_then(Value::as_f64).unwrap_or(0.0),
+            entry["translation"] = json!([
+                map.get(&format!("{base}/translation/0"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+                map.get(&format!("{base}/translation/1"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+                map.get(&format!("{base}/translation/2"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
             ]);
         }
         if map.contains_key(&format!("{base}/rotation/0")) {
-            input["rotation"] = json!([
-                map.get(&format!("{base}/rotation/0")).and_then(Value::as_f64).unwrap_or(0.0),
-                map.get(&format!("{base}/rotation/1")).and_then(Value::as_f64).unwrap_or(0.0),
-                map.get(&format!("{base}/rotation/2")).and_then(Value::as_f64).unwrap_or(0.0),
-                map.get(&format!("{base}/rotation/3")).and_then(Value::as_f64).unwrap_or(1.0),
+            entry["rotation"] = json!([
+                map.get(&format!("{base}/rotation/0"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+                map.get(&format!("{base}/rotation/1"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+                map.get(&format!("{base}/rotation/2"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+                map.get(&format!("{base}/rotation/3"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(1.0),
             ]);
         }
-        let (code, val) = ops_run(project, "rig.pose_set", &input);
-        assert_eq!(code, 0, "rig.pose_set failed for {bone}: {val}");
+        bones_payload.insert(bone, entry);
     }
+    let (code, val) = ops_run(
+        project,
+        "rig.pose_set",
+        &json!({"rig": rig, "bones": bones_payload}),
+    );
+    assert_eq!(code, 0, "rig.pose_set failed: {val}");
 }
 
 #[test]
@@ -656,7 +691,10 @@ fn ac5_truncated_glb_rejected_without_changing_project() {
     assert_eq!(code, 1, "expected exit code 1: {val}");
     assert_eq!(val["error"]["code"], "io.invalid_file");
     let after = std::fs::read_to_string(project.join("project.json")).unwrap();
-    assert_eq!(before, after, "project must remain unchanged on failed import");
+    assert_eq!(
+        before, after,
+        "project must remain unchanged on failed import"
+    );
 }
 
 #[test]
@@ -722,8 +760,16 @@ fn ac6_ac7_ac8_gait_generate_slide_loop_and_validation() {
     assert_eq!(code, 0, "gait-generate failed: {val}\nstderr:{stderr}");
 
     // AC7: joint rotations at t=0 and t=duration differ by < 1e-6 rad
-    let (_, s0) = ops_run(&project, "anim.sample", &json!({"action": "walk", "time": 0.0}));
-    let (_, s1) = ops_run(&project, "anim.sample", &json!({"action": "walk", "time": 1.0}));
+    let (_, s0) = ops_run(
+        &project,
+        "anim.sample",
+        &json!({"action": "walk", "time": 0.0}),
+    );
+    let (_, s1) = ops_run(
+        &project,
+        "anim.sample",
+        &json!({"action": "walk", "time": 1.0}),
+    );
     let m0 = s0["result"]["values"].as_object().unwrap();
     let m1 = s1["result"]["values"].as_object().unwrap();
     for bone in ["thigh.L", "shin.L", "foot.L", "thigh.R", "shin.R", "foot.R"] {
@@ -752,8 +798,10 @@ fn ac6_ac7_ac8_gait_generate_slide_loop_and_validation() {
 
     // AC6: horizontal foot slide during contact interval (accounting for 1.4 m forward travel per cycle).
     // In Formora's biped template, forward is -Y, so body world Y at time t is -(stride / duration) * t.
-    let (_, aval) = ops_run(&project, "anim.query", &json!({"action": "walk"}));
-    let events = aval["result"]["actions"][0]["events"]
+    let doc: Value =
+        serde_json::from_str(&std::fs::read_to_string(project.join("project.json")).unwrap())
+            .unwrap();
+    let events = doc["actions"]["walk"]["events"]
         .as_array()
         .expect("walk events");
     let contact_l = events
@@ -762,15 +810,26 @@ fn ac6_ac7_ac8_gait_generate_slide_loop_and_validation() {
         .expect("contact.L event");
     let from = contact_l["from"].as_f64().unwrap();
     let to = contact_l["to"].as_f64().unwrap();
-    assert!((to - from - 0.6).abs() < 1e-6, "contact.L span should be 0.6s");
+    assert!(
+        (to - from - 0.6).abs() < 1e-6,
+        "contact.L span should be 0.6s"
+    );
 
     let mut anchor: Option<[f64; 2]> = None;
     let mut max_slide = 0.0_f64;
     for s in 0..=20 {
         let t = from + (to - from) * (s as f64 / 20.0);
-        let (_, sval) = ops_run(&project, "anim.sample", &json!({"action": "walk", "time": t}));
+        let (_, sval) = ops_run(
+            &project,
+            "anim.sample",
+            &json!({"action": "walk", "time": t}),
+        );
         apply_sampled_pose(&project, "hero", &sval["result"]["values"]);
-        let (qcode, qval) = ops_run(&project, "rig.query", &json!({"rig": "hero", "select": "bones"}));
+        let (qcode, qval) = ops_run(
+            &project,
+            "rig.query",
+            &json!({"rig": "hero", "select": "bones"}),
+        );
         assert_eq!(qcode, 0, "rig.query failed: {qval}");
         let foot = &qval["result"]["bones"]["foot.L"];
         let wm = foot["world_matrix"].as_array().unwrap();
