@@ -624,7 +624,10 @@ fn review_mesh_transform_rotated_entity_local_vs_world_space() {
 #[test]
 fn review_apply_transform_partial_translation_preserves_world_vertices() {
     let p = TempProject::new("apply_partial");
-    p.run_ok("mesh.primitive_cube", json!({"mesh": "box", "size": [1, 2, 3]}));
+    p.run_ok(
+        "mesh.primitive_cube",
+        json!({"mesh": "box", "size": [1, 2, 3]}),
+    );
     p.run_ok(
         "scene.create",
         json!({
@@ -761,14 +764,21 @@ fn review_mesh_snap_edge_face_tiebreak_and_entity_target() {
         }),
     );
     let warnings = res["warnings"].as_array().unwrap();
-    assert_eq!(warnings.len(), 1, "expected 1 summary warning, got {warnings:?}");
+    assert_eq!(
+        warnings.len(),
+        1,
+        "expected 1 summary warning, got {warnings:?}"
+    );
     assert_eq!(warnings[0]["code"], "mesh.snap_out_of_range");
 }
 
 #[test]
 fn review_validation_rejects_silent_ignore_combinations() {
     let p = TempProject::new("validate_combos");
-    p.run_ok("mesh.primitive_cube", json!({"mesh": "box", "size": [1, 1, 1]}));
+    p.run_ok(
+        "mesh.primitive_cube",
+        json!({"mesh": "box", "size": [1, 1, 1]}),
+    );
     p.run_ok(
         "scene.create",
         json!({"id": "c", "kind": "mesh", "mesh": "box"}),
