@@ -569,7 +569,7 @@ fn check_kind_fields(input: &Create) -> Result<()> {
 fn create(cx: &mut EditContext, input: Create) -> Result<Target> {
     check_new_id("/id", &input.id)?;
     check_kind_fields(&input)?;
-    let scene = cx.scene_mut();
+    let scene = cx.scene();
     if let Some(parent) = &input.parent {
         require_entity(scene, "/parent", parent)?;
     }
@@ -629,7 +629,7 @@ fn create(cx: &mut EditContext, input: Create) -> Result<Target> {
     }
     .change(&mut transform, false)?;
     let id = input.id;
-    Command::CreateEntity {
+    cx.apply_command(Command::CreateEntity {
         id: id.clone(),
         entity: Entity {
             name: input.name.unwrap_or_else(|| id.clone()),
@@ -637,8 +637,7 @@ fn create(cx: &mut EditContext, input: Create) -> Result<Target> {
             transform,
             content,
         },
-    }
-    .apply(scene)?;
+    })?;
     Ok(Target { id })
 }
 
@@ -705,7 +704,7 @@ fn apply(
     id: String,
     command: impl FnOnce(String) -> Command,
 ) -> Result<Target> {
-    command(id.clone()).apply(cx.scene_mut())?;
+    cx.apply_command(command(id.clone()))?;
     Ok(Target { id })
 }
 
@@ -727,7 +726,7 @@ fn set_active_camera(cx: &mut EditContext, input: SetActiveCamera) -> Result<Act
     if let Some(id) = &id {
         require_entity(cx.scene(), "/id", id)?;
     }
-    Command::SetActiveCamera { id: id.clone() }.apply(cx.scene_mut())?;
+    cx.apply_command(Command::SetActiveCamera { id: id.clone() })?;
     Ok(ActiveCamera { id })
 }
 
@@ -747,7 +746,7 @@ struct Advanced {
 
 fn advance(cx: &mut EditContext, input: Advance) -> Result<Advanced> {
     let seconds = input.seconds;
-    Command::Advance { seconds }.apply(cx.scene_mut())?;
+    cx.apply_command(Command::Advance { seconds })?;
     Ok(Advanced {
         time_seconds: cx.scene().time_seconds,
     })
@@ -864,7 +863,7 @@ struct Annotated {
 }
 
 fn annotate(cx: &mut EditContext, input: Annotate) -> Result<Annotated> {
-    let scene = cx.scene_mut();
+    let scene = cx.scene();
     if let Some(entity) = &input.entity {
         require_entity(scene, "/entity", entity)?;
     }
@@ -877,6 +876,6 @@ fn annotate(cx: &mut EditContext, input: Annotate) -> Result<Annotated> {
         text: input.text,
     };
     let index = scene.annotations.len();
-    Command::Annotate { annotation }.apply(scene)?;
+    cx.apply_command(Command::Annotate { annotation })?;
     Ok(Annotated { index })
 }

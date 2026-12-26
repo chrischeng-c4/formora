@@ -46,30 +46,30 @@ pub(crate) struct Step {
 }
 
 /// One value of the document: a field, or an entry of a field that is a collection.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Change {
-    field: String,
+pub(crate) struct Change {
+    pub(crate) field: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    key: Option<Key>,
+    pub(crate) key: Option<Key>,
     /// Absent if the value was absent. Null is a value.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    before: Option<Value>,
+    pub(crate) before: Option<Value>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    after: Option<Value>,
+    pub(crate) after: Option<Value>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
-enum Key {
+pub(crate) enum Key {
     Name(String),
     Index(usize),
 }
@@ -89,7 +89,7 @@ pub(crate) enum Direction {
 // ---- patches ----
 
 /// Equality that tells -0.0 from 0.0, because undo restores the exact document.
-fn identical(a: &Value, b: &Value) -> bool {
+pub(crate) fn identical(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => {
             x == y && x.as_f64().map(f64::to_bits) == y.as_f64().map(f64::to_bits)
@@ -106,7 +106,7 @@ fn identical(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
+pub(crate) fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
     match (a, b) {
         (Some(a), Some(b)) => identical(a, b),
         (a, b) => a.is_none() && b.is_none(),
@@ -123,7 +123,7 @@ fn names<'a>(a: &'a Map<String, Value>, b: &'a Map<String, Value>) -> Vec<&'a St
 
 /// Compares two documents without `revision`. Each step finds what the one before it left,
 /// so the entries that a list loses stand from its end.
-fn between(before: &Value, after: &Value) -> Vec<Change> {
+pub(crate) fn between(before: &Value, after: &Value) -> Vec<Change> {
     let nothing = Map::new();
     let before = before.as_object().unwrap_or(&nothing);
     let after = after.as_object().unwrap_or(&nothing);
@@ -195,6 +195,15 @@ fn exchange(
 }
 
 impl Step {
+    pub fn from_patch(revision: u64, operation: &str, changes: Value, patch: Vec<Change>) -> Self {
+        Self {
+            revision,
+            operation: operation.into(),
+            changes,
+            patch,
+        }
+    }
+
     pub fn new(
         revision: u64,
         operation: &str,

@@ -537,7 +537,7 @@ fn without_revision(bytes: &[u8]) -> String {
 fn ac4_200_seeds_match_full_oracle() {
     let start = Instant::now();
     for seed in 0_u64..200 {
-        let mut rng = Rng(seed.wrapping_add(1) * 0x517c_c1b7_2722_0a95);
+        let mut rng = Rng(seed.wrapping_add(1).wrapping_mul(0x517c_c1b7_2722_0a95));
         let temp = TempProject::new();
         temp.call("project.init", json!({})).unwrap();
         let mut snapshots = vec![temp.doc_bytes()];
