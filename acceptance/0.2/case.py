@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import struct
+import sys
 import zlib
 
 BOUNDS_TOL = 0.02
@@ -193,6 +193,97 @@ def _count_rgb_pixels(png_bytes: bytes, target_hex: set[str]) -> dict[str, int]:
     return counts
 
 
+def _paginate_vertices_script() -> str:
+    """Self-contained stdlib script that snapshots all vertices of a mesh via paginated `formora mesh query`."""
+    return r'''
+import json
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+
+def query_all(binary, project, mesh, domain):
+    elements = []
+    offset = 0
+    while True:
+        res = subprocess.run(
+            [
+                binary, "mesh", "query",
+                "--project", project,
+                "--mesh", mesh,
+                "--domain", domain,
+                "--limit", "1000",
+                "--offset", str(offset),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        doc = json.loads(res.stdout)
+        assert doc["ok"] is True, doc
+        page = doc["result"]["elements"]
+        total = doc["result"]["total"]
+        elements.extend(page)
+        if len(elements) >= total or not page:
+            break
+        offset += len(page)
+    assert len(elements) == total, f"expected {total} {domain}s, got {len(elements)}"
+    return elements
+
+
+def main():
+    mode = sys.argv[1]
+    if mode == "snapshot":
+        binary, project, mesh, out_path = sys.argv[2:6]
+        verts = {e["id"]: e["position"] for e in query_all(binary, project, mesh, "vertex")}
+        Path(out_path).write_text(json.dumps(verts, sort_keys=True), encoding="utf-8")
+        print(json.dumps({"ok": True, "vertices": len(verts)}))
+    elif mode == "compare":
+        binary, project, mesh, before_path, threshold_s, min_count_s = sys.argv[2:8]
+        threshold = float(threshold_s)
+        min_count = int(min_count_s)
+        before = json.loads(Path(before_path).read_text(encoding="utf-8"))
+        after = {e["id"]: e["position"] for e in query_all(binary, project, mesh, "vertex")}
+        assert set(before.keys()) == set(after.keys()), (
+            f"vertex ID set changed: {len(before)} -> {len(after)}"
+        )
+        displaced = sum(
+            1 for vid in before if math.dist(before[vid], after[vid]) > threshold
+        )
+        assert displaced >= min_count, (
+            f"expected >= {min_count} vertices displaced > {threshold} m, got {displaced}"
+        )
+        print(json.dumps({"ok": True, "vertices": len(after), "displaced": displaced}))
+    elif mode == "components":
+        binary, project, mesh, expected_s = sys.argv[2:6]
+        expected = int(expected_s)
+        verts = query_all(binary, project, mesh, "vertex")
+        edges = query_all(binary, project, mesh, "edge")
+        parent = {v["id"]: v["id"] for v in verts}
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        for e in edges:
+            a, b = find(e["vertices"][0]), find(e["vertices"][1])
+            if a != b:
+                parent[b] = a
+        roots = {find(vid) for vid in parent}
+        assert len(roots) == expected, f"expected {expected} connected components, got {len(roots)}"
+        print(json.dumps({"ok": True, "vertices": len(verts), "components": len(roots)}))
+    else:
+        raise AssertionError(f"unknown mode {mode}")
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+
 def _hash_canonical(obj: object) -> str:
     payload = json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
@@ -206,6 +297,9 @@ def define(case):
     chair_json.write_text(json.dumps(chair_batch(), indent=2), encoding="utf-8")
     strokes_json = chain.dir / "strokes.json"
     strokes_json.write_text(json.dumps(sculpt_strokes(), indent=2), encoding="utf-8")
+    mesh_helper = chain.dir / "mesh_helper.py"
+    mesh_helper.write_text(_paginate_vertices_script(), encoding="utf-8")
+    blob_before_json = str(chain.dir / "blob_before.json")
     scene_glb = str(chain.dir / "scene.glb")
     color_sheet = chain.dir / "sheet_color.png"
     id_sheet = chain.dir / "sheet_id.png"
@@ -246,26 +340,22 @@ def define(case):
 
         return check
 
-    def check_chair_manifold_and_single_component(output):
+    def check_chair_manifold(output):
         doc = output.json()
         assert doc["ok"] is True, doc
         res = doc["result"]
         assert res["passed"] is True, f"chair mesh.validate failed: {res}"
-        stats = res["stats"]
-        if "components" in stats:
-            assert stats["components"] == 1, f"expected 1 connected component, got {stats['components']}"
-        elif "connected_components" in stats:
-            assert stats["connected_components"] == 1, (
-                f"expected 1 connected component, got {stats['connected_components']}"
-            )
-        assert stats.get("volume", 1.0) > 0.0, f"expected positive volume in stats: {stats}"
+        assert res["total"] == 0, f"expected 0 validate findings, got {res['findings']}"
+        assert res["stats"]["euler_characteristic"] == 2, (
+            f"expected closed chair Euler characteristic 2, got {res['stats']}"
+        )
 
-    def check_blob_before(output):
+    def check_chair_measure(output):
         doc = output.json()
         assert doc["ok"] is True, doc
         res = doc["result"]
-        state["blob_before_verts"] = [e["position"] for e in res["elements"]]
-        state["blob_before_total"] = res["total"]
+        assert res["closed"] is True, f"expected closed chair mesh: {res}"
+        assert res["volume"] > 0.0, f"expected chair volume > 0, got {res['volume']}"
 
     def check_sculpt(output):
         doc = output.json()
@@ -273,20 +363,6 @@ def define(case):
         res = doc["result"]
         assert res["euler_characteristic"] == 2, f"expected Euler characteristic 2, got {res['euler_characteristic']}"
         assert res["strokes_applied"] >= 1, res
-        assert res["vertices_moved"] >= MIN_DISPLACED_VERTS, (
-            f"expected >= {MIN_DISPLACED_VERTS} vertices moved, got {res['vertices_moved']}"
-        )
-
-    def check_blob_displaced(output):
-        doc = output.json()
-        assert doc["ok"] is True, doc
-        before = state["blob_before_verts"]
-        after = [e["position"] for e in doc["result"]["elements"]]
-        assert len(before) == len(after), f"vertex count changed: {len(before)} -> {len(after)}"
-        state["blob_after_total"] = doc["result"]["total"]
-        assert doc["result"]["total"] == state["blob_before_total"], (
-            f"blob vertex total changed: {state['blob_before_total']} -> {doc['result']['total']}"
-        )
 
     def check_uv(label: str):
         def check(output):
@@ -513,7 +589,17 @@ def define(case):
     chain.step(
         "chair-validate",
         case.formora("mesh", "validate", "--project", project, "--mesh", "seat"),
-        check=check_chair_manifold_and_single_component,
+        check=check_chair_manifold,
+    )
+    chain.step(
+        "chair-measure",
+        case.formora("measure", "mesh", "--project", project, "--ids", "seat"),
+        check=check_chair_measure,
+    )
+    chain.step(
+        "chair-components",
+        [sys.executable, str(mesh_helper), "components", case.formora()[0], project, "seat", "1"],
+        check=check_ok,
     )
 
     # 5. primitive-ico-sphere level 5 + sculpt stroke
@@ -537,19 +623,8 @@ def define(case):
     )
     chain.step(
         "blob-before",
-        case.formora(
-            "mesh",
-            "query",
-            "--project",
-            project,
-            "--mesh",
-            "blob",
-            "--domain",
-            "vertex",
-            "--limit",
-            "1000",
-        ),
-        check=check_blob_before,
+        [sys.executable, str(mesh_helper), "snapshot", case.formora()[0], project, "blob", blob_before_json],
+        check=check_ok,
     )
     chain.step(
         "blob-sculpt",
@@ -567,19 +642,18 @@ def define(case):
     )
     chain.step(
         "blob-after",
-        case.formora(
-            "mesh",
-            "query",
-            "--project",
+        [
+            sys.executable,
+            str(mesh_helper),
+            "compare",
+            case.formora()[0],
             project,
-            "--mesh",
             "blob",
-            "--domain",
-            "vertex",
-            "--limit",
-            "1000",
-        ),
-        check=check_blob_displaced,
+            blob_before_json,
+            str(DISPLACE_THRESHOLD),
+            str(MIN_DISPLACED_VERTS),
+        ],
+        check=check_ok,
     )
 
     # 6. UV mark-seam, unwrap/project, pack, check on both models
