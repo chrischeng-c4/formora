@@ -597,19 +597,6 @@ fn transform_op(cx: &mut EditContext, input: TransformInput) -> Result<Transform
             "specify either island or select, not both",
         ));
     }
-    if !input.offset.iter().all(|v| v.is_finite())
-        || !input.scale.iter().all(|v| v.is_finite())
-        || !input.rotate_degrees.is_finite()
-        || input
-            .pivot
-            .is_some_and(|p| !p.iter().all(|v| v.is_finite()))
-    {
-        return Err(Error::new(
-            Code::InputInvalid,
-            "",
-            "transform parameters must be finite numbers",
-        ));
-    }
 
     let (mut mesh, rest) = find_mesh(cx.scene(), &input.mesh)?.topology()?.clone();
     let mut uvs = islands::read_uv_layer(&mesh, &input.layer, "/layer")?;

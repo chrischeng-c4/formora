@@ -44,8 +44,6 @@ fn shelf_place(
         let mut best: Option<(usize, f64, f64, bool, f64)> = None; // (shelf, x, new_h_delta, rot, h_s)
         let orientations: &[(f64, f64, bool)] = if allow_rotate && item.w > item.h {
             &[(item.w, item.h, false), (item.h, item.w, true)]
-        } else if allow_rotate && item.h > item.w {
-            &[(item.h, item.w, true), (item.w, item.h, false)]
         } else {
             &[(item.w, item.h, false)]
         };

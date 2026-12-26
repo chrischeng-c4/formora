@@ -265,13 +265,7 @@ fn refine_slim(island: &SeamIsland, uvs: &mut [[f64; 2]]) {
 
     let pin = 0usize;
     let n_free = nv - 1;
-    let var_of = |v: usize| -> Option<usize> {
-        match v.cmp(&pin) {
-            std::cmp::Ordering::Equal => None,
-            std::cmp::Ordering::Less => Some(v),
-            std::cmp::Ordering::Greater => Some(v - 1),
-        }
-    };
+    let var_of = |v: usize| (v != pin).then_some(v.saturating_sub(1));
 
     let mut row_terms: Vec<(usize, f64)> = Vec::with_capacity(6);
     for _ in 0..MAX_SLIM_ITERS {

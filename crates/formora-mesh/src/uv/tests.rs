@@ -477,3 +477,227 @@ fn cylinder_and_sphere_axis_projections_and_smart_concave() {
     .unwrap();
     assert_eq!(isl_count, 2);
 }
+
+#[test]
+fn coverage_edge_cases_unwrap_pack_transform_and_islands() {
+    let reg = registry();
+    let empty = Mesh::default();
+    let mut empty_scene = scene_with_mesh("empty", empty);
+    let out = reg
+        .run(
+            "uv.project",
+            json!({"mesh": "empty", "method": "planar"}),
+            Some(formora_core::operation::Project::of(&empty_scene)),
+        )
+        .unwrap();
+    empty_scene = out.scene.unwrap();
+    let out = reg
+        .run(
+            "uv.transform",
+            json!({"mesh": "empty", "offset": [0.1, 0.2]}),
+            Some(formora_core::operation::Project::of(&empty_scene)),
+        )
+        .unwrap();
+    assert_eq!(out.result["corners_modified"], 0);
+
+    // Invalid margin on uv.unwrap.
+    let quad = Mesh::from_faces(
+        &[
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ],
+        &[[0, 1, 2, 3]],
+    )
+    .unwrap();
+    let qscene = scene_with_mesh("q", quad.clone());
+    assert_eq!(
+        reg.run(
+            "uv.unwrap",
+            json!({"mesh": "q", "margin": 1.2}),
+            Some(formora_core::operation::Project::of(&qscene)),
+        )
+        .unwrap_err()
+        .code,
+        Code::InputInvalid
+    );
+
+    // Missing saved selection / bad edge ID / bad inline selector.
+    assert_eq!(
+        reg.run(
+            "uv.mark_seam",
+            json!({"mesh": "q", "select": "nope"}),
+            Some(formora_core::operation::Project::of(&qscene)),
+        )
+        .unwrap_err()
+        .code,
+        Code::MeshSelectionNotFound
+    );
+    assert_eq!(
+        reg.run(
+            "uv.mark_seam",
+            json!({"mesh": "q", "select": ["e999"]}),
+            Some(formora_core::operation::Project::of(&qscene)),
+        )
+        .unwrap_err()
+        .code,
+        Code::MeshInvalidReference
+    );
+    assert_eq!(
+        reg.run(
+            "uv.mark_seam",
+            json!({"mesh": "q", "select": {"domain": "face", "where": {"sides": 4}}}),
+            Some(formora_core::operation::Project::of(&qscene)),
+        )
+        .unwrap_err()
+        .code,
+        Code::MeshInvalidSelector
+    );
+    assert_eq!(
+        reg.run(
+            "uv.project",
+            json!({"mesh": "q", "method": "planar", "select": "missing_sel"}),
+            Some(formora_core::operation::Project::of(&qscene)),
+        )
+        .unwrap_err()
+        .code,
+        Code::MeshSelectionNotFound
+    );
+    let qscene_uv = reg
+        .run(
+            "uv.project",
+            json!({"mesh": "q", "method": "planar"}),
+            Some(formora_core::operation::Project::of(&qscene)),
+        )
+        .unwrap()
+        .scene
+        .unwrap();
+    assert_eq!(
+        reg.run(
+            "uv.transform",
+            json!({"mesh": "q", "select": "missing_sel"}),
+            Some(formora_core::operation::Project::of(&qscene_uv)),
+        )
+        .unwrap_err()
+        .code,
+        Code::MeshSelectionNotFound
+    );
+
+    // Zero-size and collinear islands exercise pack_islands zero-dim and zero-area bounds.
+    let mut point_mesh = Mesh::from_faces(
+        &[
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [3.0, 0.0, 0.0],
+            [2.0, 1.0, 0.0],
+        ],
+        &[[0, 1, 2], [3, 4, 5]],
+    )
+    .unwrap();
+    point_mesh
+        .add_layer("uv", Domain::Corner, AttributeType::Vec2)
+        .unwrap();
+    let mut puvs = vec![[0.0, 0.0]; point_mesh.places(Domain::Corner)];
+    let p_isls = build_uv_islands(&point_mesh, &puvs);
+    pack_islands(&point_mesh, &p_isls, &mut puvs, 0.05, true).unwrap();
+
+    // Collinear line islands (max_dim > 0, total_box_area == 0).
+    let mut line_uvs = vec![[0.0, 0.0]; point_mesh.places(Domain::Corner)];
+    for f in point_mesh.faces() {
+        let cs: Vec<_> = point_mesh.face_corners(f).collect();
+        line_uvs[cs[0].index()] = [0.0, 0.0];
+        line_uvs[cs[1].index()] = [0.5, 0.0];
+        line_uvs[cs[2].index()] = [1.0, 0.0];
+    }
+    let l_isls = build_uv_islands(&point_mesh, &line_uvs);
+    pack_islands(&point_mesh, &l_isls, &mut line_uvs, 0.05, true).unwrap();
+
+    // Non-manifold & inconsistent winding passed to build_uv_islands skips bad edges cleanly.
+    let nm = Mesh::from_faces(
+        &[
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [0.0, 0.0, 1.0],
+        ],
+        &[[0, 1, 2], [0, 1, 3], [0, 1, 4]],
+    )
+    .unwrap();
+    let nm_uvs = vec![[0.0, 0.0]; nm.places(Domain::Corner)];
+    assert_eq!(build_uv_islands(&nm, &nm_uvs).len(), 3);
+
+    let iw = Mesh::from_faces(
+        &[
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, -1.0, 0.0],
+        ],
+        &[[0, 1, 2], [0, 1, 3]],
+    )
+    .unwrap();
+    let iw_uvs = vec![[0.0, 0.0]; iw.places(Domain::Corner)];
+    assert_eq!(build_uv_islands(&iw, &iw_uvs).len(), 2);
+
+    // Unwrap island with 0 triangles returns zero UVs.
+    let degen_only = Mesh::from_faces(
+        &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
+        &[[0, 1, 2]],
+    )
+    .unwrap();
+    let d_isls = build_seam_islands(&degen_only).unwrap();
+    let duvs = unwrap_island(&d_isls[0], UnwrapMethod::Lscm).unwrap();
+    assert_eq!(duvs.len(), 3);
+
+    // Unwrap island with an unanchored degenerate triangle returns UvNeedsSeam cleanly.
+    let mixed2 = Mesh::from_faces(
+        &[
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [2.0, 0.0, 0.0],
+        ],
+        &[[0, 1, 2], [1, 0, 3]],
+    )
+    .unwrap();
+    let m2_isls = build_seam_islands(&mixed2).unwrap();
+    assert_eq!(
+        unwrap_island(&m2_isls[0], UnwrapMethod::Slim)
+            .unwrap_err()
+            .code,
+        Code::UvNeedsSeam
+    );
+
+    // Mixed aspect islands packed with rotate=true and moderate margin exercise shelf growth paths.
+    let mut rects = Mesh::default();
+    let shapes = [
+        (0.9, 0.1),
+        (0.1, 0.8),
+        (0.4, 0.4),
+        (0.7, 0.2),
+        (0.2, 0.6),
+        (0.3, 0.3),
+        (0.5, 0.15),
+    ];
+    let mut r_uvs = Vec::new();
+    for (i, (w, h)) in shapes.iter().enumerate() {
+        let x0 = (i as f64) * 2.0;
+        let v0 = rects.add_vertex([x0, 0.0, 0.0]).unwrap();
+        let v1 = rects.add_vertex([x0 + w, 0.0, 0.0]).unwrap();
+        let v2 = rects.add_vertex([x0 + w, *h, 0.0]).unwrap();
+        let v3 = rects.add_vertex([x0, *h, 0.0]).unwrap();
+        let f = rects.add_face(&[v0, v1, v2, v3]).unwrap();
+        for c in rects.face_corners(f) {
+            let p = rects.position(rects.corner_vertex(c));
+            let _ = c;
+            r_uvs.push([p[0] - x0, p[1]]);
+        }
+    }
+    let r_isls = build_uv_islands(&rects, &r_uvs);
+    let summary = pack_islands(&rects, &r_isls, &mut r_uvs, 0.05, true).unwrap();
+    assert_eq!(summary.islands, shapes.len());
+}
