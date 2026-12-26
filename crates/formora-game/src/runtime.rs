@@ -942,18 +942,6 @@ impl Runtime {
         }
     }
 
-    pub fn tick_rate(&self) -> u32 {
-        self.tick_rate
-    }
-
-    pub fn seed(&self) -> u64 {
-        self.seed
-    }
-
-    pub fn variables(&self) -> &BTreeMap<String, GameValue> {
-        &self.variables
-    }
-
     /// Captures full deterministic runtime state (including motion anchors, spatial, and pending noise).
     pub fn save_state(&self) -> RuntimeSaveState {
         let mut entities = BTreeMap::new();

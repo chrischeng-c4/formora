@@ -2523,6 +2523,7 @@ fn evaluate_ui_variables(
     let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
     let use_sys = sys.has_active_components()
         || runtime.has_spatial()
+        || runtime.has_ai()
         || events
             .iter()
             .any(|e| e.action == "emit_event" || e.action == "ui.press");

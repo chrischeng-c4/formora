@@ -28,15 +28,15 @@ A test keeps this table equal to the data.
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
-| 0.2 Modeling | 20 | 0 | 10 | 30 | 1 |
+| 0.2 Modeling | 23 | 0 | 7 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
-| 0.6 Games and multiplayer | 13 | 2 | 13 | 28 | 5 |
+| 0.6 Games and multiplayer | 23 | 0 | 5 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 73 | 23 | 139 | 235 | 42 |
+| All | 86 | 21 | 128 | 235 | 42 |
 
 ## What works today
 
@@ -57,7 +57,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), cleanup, symmetry, and angle-weighted normal recalculation (`mesh.cleanup`, `mesh.symmetrize`, `mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
   checks (`uv.unwrap`, `uv.pack-check`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
-  (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), hard-surface modeling (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`), element and object transforms with spaces, pivots, proportional editing and snapping (`mesh.transform`, `mesh.proportional`, `mesh.snap`), conditional selection with combinators and named selections (`mesh.selection`), exact CSG booleans and self-union on closed orientable meshes (`mesh.boolean`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
+  (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), hard-surface modeling (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`), element and object transforms with spaces, pivots, proportional editing and snapping (`mesh.transform`, `mesh.proportional`, `mesh.snap`), conditional selection with combinators and named selections (`mesh.selection`), exact CSG booleans and self-union on closed orientable meshes (`mesh.boolean`), curves, text and volumes (`curve.mesh`, `text.mesh`, `volume.mesh`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
 - **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
   (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
   (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
@@ -76,10 +76,9 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   SHA-256 checkpoints (`game.replay`), FIFO events and tick timers (`game.events`), declarative state machines
   (`game.state-machine`), sandboxed WASM/WAT scripts (`script.sandbox`), action/axis input mapping (`input.mapping`),
   follow and first-person cameras with obstacle clipping (`camera.follow`), character collision, hinged doors,
-  triggers, and sight queries (`game.collision-trigger`), melee arc detection (`game.melee`), and authoritative
+  triggers, and sight queries (`game.collision-trigger`), melee arc detection (`game.melee`), navigation grids, avoidance, behavior trees, and perception (`nav.navmesh`, `stream.navmesh`, `nav.avoidance`, `ai.behavior-tree`, `ai.perception`), spatial audio mixing, buses, event bindings, and deterministic WAV mixdown (`audio.spatial`, `audio.mixing`, `audio.events`, `audio.mixdown`), declarative game UI layout and rendering (`ui.declarative`), deterministic game saves (`save.game`), and authoritative
   multiplayer replication, prediction, correction, interpolation, and network simulation
-  (`net.authority-replication`, `net.prediction`, `net.diagnostics`). From Rust only:
-  path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
+  (`net.authority-replication`, `net.prediction`, `net.diagnostics`).
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
 - **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
@@ -97,8 +96,7 @@ The base for every later version. All core operations, feedback tools, headless 
 ### 0.2 Modeling
 
 This is the largest distance from Blender. Missing: modifiers and procedural graphs
-(`modifier.stack`, `modifier.subdivision`, `modifier.reduce`, `procedural.graph`); curves, text and volumes
-(`curve.mesh`, `text.mesh`, `volume.mesh`); sculpting (`sculpt.stroke`, `sculpt.multires`).
+(`modifier.stack`, `modifier.subdivision`, `modifier.reduce`, `procedural.graph`); sculpting (`sculpt.stroke`, `sculpt.multires`).
 
 ### 0.3 Materials and rendering
 
@@ -123,9 +121,7 @@ Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic caps
 
 ### 0.6 Games and multiplayer
 
-There are still no saves (`save.game`), AI
-(`ai.behavior-tree`, `nav.avoidance`), audio (`audio.spatial`, `audio.mixing`, `audio.events`, `audio.mixdown`),
-or game UI (`ui.declarative`). Authoritative multiplayer replication, prediction, and network simulation are implemented.
+All planned 0.6 capabilities are implemented and covered by integration tests: fixed-tick simulation, events/FSM/WASM, input/camera/triggers, navigation/avoidance/AI behavior trees, spatial audio/buses/event bindings/WAV mixdown, declarative UI layout/rendering, deterministic saves, and authoritative multiplayer replication/prediction/network simulation.
 
 ### 0.7 Worlds and scene generation
 
