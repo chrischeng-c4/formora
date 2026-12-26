@@ -40,6 +40,8 @@ impl Workspace {
     }
 
     fn run_json(&self, op: &str, project: &str, input: &Value) -> Output {
+        let input_path = self.0.join("op-input.json");
+        fs::write(&input_path, input.to_string()).unwrap();
         self.run(&[
             "ops",
             "run",
@@ -47,7 +49,7 @@ impl Workspace {
             "--project",
             project,
             "--input",
-            &input.to_string(),
+            input_path.to_str().unwrap(),
         ])
     }
 
