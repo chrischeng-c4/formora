@@ -486,13 +486,14 @@ pub fn evaluate_graph(
                     "translation",
                     FieldValue::Vec3([0.0, 0.0, 0.0]),
                 )?;
+                let inst_attrs = build_instance_attr_map(&g.instances);
                 for i in 0..g.instances.len() {
                     let pos = g.instances[i].transform.w_axis.truncate().to_array();
                     let ctx = ElementCtx {
                         index: i,
                         position: pos,
                         normal: [0.0, 0.0, 1.0],
-                        attrs: &BTreeMap::new(),
+                        attrs: &inst_attrs,
                     };
                     if sel.eval(&ctx)?.as_bool() {
                         let d = trans.eval(&ctx)?.as_vec3();
@@ -514,13 +515,14 @@ pub fn evaluate_graph(
                     "rotation",
                     FieldValue::Vec3([0.0, 0.0, 0.0]),
                 )?;
+                let inst_attrs = build_instance_attr_map(&g.instances);
                 for i in 0..g.instances.len() {
                     let pos = g.instances[i].transform.w_axis.truncate().to_array();
                     let ctx = ElementCtx {
                         index: i,
                         position: pos,
                         normal: [0.0, 0.0, 1.0],
-                        attrs: &BTreeMap::new(),
+                        attrs: &inst_attrs,
                     };
                     if sel.eval(&ctx)?.as_bool() {
                         let r = rot.eval(&ctx)?.as_vec3();
@@ -545,13 +547,14 @@ pub fn evaluate_graph(
                     "scale",
                     FieldValue::Vec3([1.0, 1.0, 1.0]),
                 )?;
+                let inst_attrs = build_instance_attr_map(&g.instances);
                 for i in 0..g.instances.len() {
                     let pos = g.instances[i].transform.w_axis.truncate().to_array();
                     let ctx = ElementCtx {
                         index: i,
                         position: pos,
                         normal: [0.0, 0.0, 1.0],
-                        attrs: &BTreeMap::new(),
+                        attrs: &inst_attrs,
                     };
                     if sel.eval(&ctx)?.as_bool() {
                         let s = scale.eval(&ctx)?.as_vec3();
@@ -842,59 +845,81 @@ fn resolve_params(
     graph: &ProceduralGraph,
     overrides: &BTreeMap<String, Value>,
 ) -> Result<BTreeMap<String, (SocketType, Value)>> {
+    for name in overrides.keys() {
+        if !graph.inputs.contains_key(name) {
+            return Err(Error::new(
+                Code::ProceduralInvalidGraph,
+                format!("/params/{name}"),
+                format!("unknown graph parameter {}", quoted(name)),
+            ));
+        }
+    }
     let mut out = BTreeMap::new();
     for (name, def) in &graph.inputs {
-        let val = overrides
-            .get(name)
-            .cloned()
-            .or_else(|| def.default.clone())
-            .unwrap_or_else(|| match def.socket_type {
-                SocketType::Float => Value::from(0.0),
-                SocketType::Int => Value::from(0),
-                SocketType::Bool => Value::from(false),
-                SocketType::Vec3 => serde_json::json!([0.0, 0.0, 0.0]),
-                SocketType::String => Value::from(""),
-                SocketType::Geometry => Value::Null,
-            });
+        let val = if let Some(ov) = overrides.get(name) {
+            if def.socket_type != SocketType::Geometry {
+                json_to_field_value_at(ov, def.socket_type, &format!("/params/{name}"))?;
+            }
+            ov.clone()
+        } else {
+            def.default
+                .clone()
+                .unwrap_or_else(|| match def.socket_type {
+                    SocketType::Float => Value::from(0.0),
+                    SocketType::Int => Value::from(0),
+                    SocketType::Bool => Value::from(false),
+                    SocketType::Vec3 => serde_json::json!([0.0, 0.0, 0.0]),
+                    SocketType::String => Value::from(""),
+                    SocketType::Geometry => Value::Null,
+                })
+        };
         out.insert(name.clone(), (def.socket_type, val));
     }
     Ok(out)
 }
 
 fn json_to_field_value(val: &Value, expected: SocketType) -> Result<FieldValue> {
+    json_to_field_value_at(val, expected, "")
+}
+
+fn json_to_field_value_at(val: &Value, expected: SocketType, path: &str) -> Result<FieldValue> {
     match expected {
         SocketType::Float => val
             .as_f64()
             .filter(|v| v.is_finite())
             .map(FieldValue::Float)
-            .ok_or_else(|| Error::new(Code::ProceduralTypeMismatch, "", "expected finite float")),
+            .ok_or_else(|| Error::new(Code::ProceduralTypeMismatch, path, "expected finite float")),
         SocketType::Int => val
             .as_i64()
             .map(FieldValue::Int)
-            .ok_or_else(|| Error::new(Code::ProceduralTypeMismatch, "", "expected integer")),
+            .ok_or_else(|| Error::new(Code::ProceduralTypeMismatch, path, "expected integer")),
         SocketType::Bool => val
             .as_bool()
             .map(FieldValue::Bool)
-            .ok_or_else(|| Error::new(Code::ProceduralTypeMismatch, "", "expected boolean")),
+            .ok_or_else(|| Error::new(Code::ProceduralTypeMismatch, path, "expected boolean")),
         SocketType::Vec3 => {
             let arr = val.as_array().ok_or_else(|| {
-                Error::new(Code::ProceduralTypeMismatch, "", "expected [x, y, z] vec3")
+                Error::new(
+                    Code::ProceduralTypeMismatch,
+                    path,
+                    "expected [x, y, z] vec3",
+                )
             })?;
             if arr.len() != 3 {
                 return Err(Error::new(
                     Code::ProceduralTypeMismatch,
-                    "",
+                    path,
                     "expected [x, y, z] vec3",
                 ));
             }
             let x = arr[0].as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
-                Error::new(Code::ProceduralTypeMismatch, "", "vec3 x must be finite")
+                Error::new(Code::ProceduralTypeMismatch, path, "vec3 x must be finite")
             })?;
             let y = arr[1].as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
-                Error::new(Code::ProceduralTypeMismatch, "", "vec3 y must be finite")
+                Error::new(Code::ProceduralTypeMismatch, path, "vec3 y must be finite")
             })?;
             let z = arr[2].as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
-                Error::new(Code::ProceduralTypeMismatch, "", "vec3 z must be finite")
+                Error::new(Code::ProceduralTypeMismatch, path, "vec3 z must be finite")
             })?;
             Ok(FieldValue::Vec3([x, y, z]))
         }
@@ -1447,17 +1472,26 @@ fn join_geometries(geoms: &[GeometryData]) -> Result<GeometryData> {
     let mut out = GeometryData::default();
     let mut mesh_parts: Vec<&Mesh> = Vec::new();
     let mut total_inst = 0_u64;
+    let mut total_points = 0_u64;
     for g in geoms {
         if let Some(m) = &g.mesh {
             mesh_parts.push(m);
         }
         total_inst = total_inst.saturating_add(g.instances.len() as u64);
+        total_points = total_points.saturating_add(g.points.len() as u64);
     }
     if total_inst > MAX_INSTANCES {
         return Err(Error::new(
             Code::ProceduralLimitExceeded,
             "",
             format!("joined instance count {total_inst} exceeds limit {MAX_INSTANCES}"),
+        ));
+    }
+    if total_points > MAX_INSTANCES {
+        return Err(Error::new(
+            Code::ProceduralLimitExceeded,
+            "",
+            format!("joined point count {total_points} exceeds limit {MAX_INSTANCES}"),
         ));
     }
     match mesh_parts.len().cmp(&1) {
@@ -1516,6 +1550,11 @@ fn merge_meshes(parts: &[&Mesh]) -> Result<Mesh> {
 
 /// Realizes a `GeometryData` (base mesh + all instances) into one concrete `Mesh` and instance count.
 pub fn realize_to_mesh(g: &GeometryData) -> Result<(Mesh, usize)> {
+    if g.instances.is_empty() {
+        if let Some(base) = &g.mesh {
+            return Ok((base.clone(), 0));
+        }
+    }
     let base_v = g
         .mesh
         .as_ref()
@@ -1659,11 +1698,16 @@ fn subdivide_all_faces(mesh: &Mesh, cuts: usize) -> Result<Mesh> {
         for f in cur.faces() {
             est_faces = est_faces.saturating_add(cur.face_corners(f).count() as u64);
         }
-        if est_faces > MESH_MAX_FACES as u64 {
+        let est_verts = (cur.count(Domain::Vertex) as u64)
+            .saturating_add(cur.count(Domain::Edge) as u64)
+            .saturating_add(cur.count(Domain::Face) as u64);
+        if est_faces > MESH_MAX_FACES as u64 || est_verts > MAX_VERTICES as u64 {
             return Err(Error::new(
                 Code::ProceduralLimitExceeded,
                 "",
-                format!("subdivide_mesh output ({est_faces} faces) exceeds limit {MESH_MAX_FACES}"),
+                format!(
+                    "subdivide_mesh output ({est_verts} vertices, {est_faces} faces) exceeds mesh limits"
+                ),
             ));
         }
         let mut faces: Vec<Vec<u32>> = Vec::with_capacity(est_faces as usize);
@@ -1813,7 +1857,15 @@ fn apply_set_position(
                     None => g.points[idx].position,
                 };
                 let off = offset.eval(&ctx)?.as_vec3();
-                g.points[idx].position = [base[0] + off[0], base[1] + off[1], base[2] + off[2]];
+                let next = [base[0] + off[0], base[1] + off[1], base[2] + off[2]];
+                if !next.iter().all(|c| c.is_finite()) {
+                    return Err(Error::new(
+                        Code::ProceduralInvalidGraph,
+                        "",
+                        "set_position produced a non-finite point coordinate",
+                    ));
+                }
+                g.points[idx].position = next;
             }
         }
     }
@@ -1956,6 +2008,28 @@ fn instance_on_points(
     })
 }
 
+fn build_point_attr_map(points: &[PointData]) -> BTreeMap<String, Vec<FieldValue>> {
+    let mut map: BTreeMap<String, Vec<FieldValue>> = BTreeMap::new();
+    for (idx, pt) in points.iter().enumerate() {
+        for (k, v) in &pt.attrs {
+            map.entry(k.clone())
+                .or_insert_with(|| vec![FieldValue::Float(0.0); points.len()])[idx] = v.clone();
+        }
+    }
+    map
+}
+
+fn build_instance_attr_map(instances: &[InstanceData]) -> BTreeMap<String, Vec<FieldValue>> {
+    let mut map: BTreeMap<String, Vec<FieldValue>> = BTreeMap::new();
+    for (idx, inst) in instances.iter().enumerate() {
+        for (k, v) in &inst.attrs {
+            map.entry(k.clone())
+                .or_insert_with(|| vec![FieldValue::Float(0.0); instances.len()])[idx] = v.clone();
+        }
+    }
+    map
+}
+
 fn store_named_attribute(
     g: &mut GeometryData,
     name: &str,
@@ -1984,12 +2058,13 @@ fn store_named_attribute(
         }
     };
     if domain_s == "point" {
+        let point_attrs = build_point_attr_map(&g.points);
         for idx in 0..g.points.len() {
             let ctx = ElementCtx {
                 index: idx,
                 position: g.points[idx].position,
                 normal: g.points[idx].normal,
-                attrs: &BTreeMap::new(),
+                attrs: &point_attrs,
             };
             let v = val_expr.eval(&ctx)?;
             g.points[idx].attrs.insert(name.to_owned(), v);
@@ -2101,13 +2176,48 @@ fn run_repeat(
             Ok(cur)
         }
         "array" => {
+            let iters = iterations as u64;
             let base_faces = base.total_faces();
-            let est = base_faces.saturating_mul(iterations as u64);
-            if est > MAX_FACES {
+            let est_faces = base_faces.saturating_mul(iters);
+            if est_faces > MAX_FACES {
                 return Err(Error::new(
                     Code::ProceduralLimitExceeded,
                     "",
-                    format!("repeat array output ({est} faces) exceeds limit {MAX_FACES}"),
+                    format!("repeat array output ({est_faces} faces) exceeds limit {MAX_FACES}"),
+                ));
+            }
+            let est_points = (base.points.len() as u64).saturating_mul(iters);
+            if est_points > MAX_INSTANCES {
+                return Err(Error::new(
+                    Code::ProceduralLimitExceeded,
+                    "",
+                    format!(
+                        "repeat array output ({est_points} points) exceeds limit {MAX_INSTANCES}"
+                    ),
+                ));
+            }
+            let est_instances = (base.instances.len() as u64).saturating_mul(iters);
+            if est_instances > MAX_INSTANCES {
+                return Err(Error::new(
+                    Code::ProceduralLimitExceeded,
+                    "",
+                    format!(
+                        "repeat array output ({est_instances} instances) exceeds limit {MAX_INSTANCES}"
+                    ),
+                ));
+            }
+            let est_verts = base
+                .mesh
+                .as_ref()
+                .map_or(0_u64, |m| m.count(Domain::Vertex) as u64)
+                .saturating_mul(iters);
+            if est_verts > MAX_VERTICES as u64 {
+                return Err(Error::new(
+                    Code::ProceduralLimitExceeded,
+                    "",
+                    format!(
+                        "repeat array output ({est_verts} vertices) exceeds limit {MAX_VERTICES}"
+                    ),
                 ));
             }
             let mut parts = Vec::with_capacity(iterations);

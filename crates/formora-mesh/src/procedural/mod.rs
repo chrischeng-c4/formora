@@ -165,6 +165,8 @@ fn evaluate_scene_bindings(scene: &Scene, evaluated: &mut EvaluatedScene) -> Res
                     material: existing_material.clone(),
                 };
             }
+        } else if let Some(el) = evaluated.elements.get_mut(entity_id) {
+            el.content = EntityKind::Empty;
         }
         let proto_keys: Vec<String> = geom
             .prototypes
@@ -471,6 +473,37 @@ fn realize_op(cx: &mut EditContext, input: RealizeInput) -> Result<RealizeOutput
         .clone();
     let mesh_id = input.mesh.unwrap_or_else(|| input.entity.clone());
     check_new_id("/mesh", &mesh_id)?;
+
+    if cx.scene().mesh_assets.contains_key(&mesh_id) {
+        let used_by_other = cx.scene().entities.iter().any(|(eid, entity)| {
+            eid != &input.entity
+                && matches!(
+                    &entity.content,
+                    EntityKind::Mesh {
+                        geometry: Geometry::Asset { id },
+                        ..
+                    } if id == &mesh_id
+                )
+        });
+        let owned_by_self = matches!(
+            &cx.scene().entities[&input.entity].content,
+            EntityKind::Mesh {
+                geometry: Geometry::Asset { id },
+                ..
+            } if id == &mesh_id
+        );
+        if used_by_other || !owned_by_self {
+            return Err(Error::new(
+                Code::MeshAlreadyExists,
+                "/mesh",
+                format!(
+                    "mesh asset {} already exists and is not exclusively owned by entity {}",
+                    quoted(&mesh_id),
+                    quoted(&input.entity)
+                ),
+            ));
+        }
+    }
 
     let geom = evaluate_graph(&graph, &binding.params)?;
     let sha256 = geom.content_sha256();
