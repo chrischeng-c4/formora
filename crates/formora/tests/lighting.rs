@@ -612,3 +612,372 @@ fn legacy_v1_scene_migrates_light_to_physical_point() {
     // Keep enum variants referenced so unused import checks stay clean.
     let _ = AreaShape::Disk;
 }
+
+// ---- Review #138 regression tests ----
+
+#[test]
+fn review138_scene_validate_checks_lights_ids_and_environment() {
+    // 1. Negative power in scene.lights must fail Scene::validate().
+    let mut s = Scene::default();
+    s.lights.insert(
+        "bad".into(),
+        LightDef {
+            kind: LightKind::Point {
+                power: -5.0,
+                range: None,
+            },
+            color: [1.0, 1.0, 1.0],
+            position: [0.0, 0.0, 2.0],
+            cast_shadows: false,
+            shadow_bias: 0.002,
+            normal_bias: 0.015,
+            shadow_softness: 1.5,
+            soft_shadows: false,
+        },
+    );
+    assert!(
+        s.validate().is_err(),
+        "Scene::validate must reject negative light power"
+    );
+
+    // 2. Invalid light ID key must fail Scene::validate().
+    let mut s2 = Scene::default();
+    s2.lights.insert(
+        "bad id with spaces".into(),
+        LightDef {
+            kind: LightKind::Point {
+                power: 10.0,
+                range: None,
+            },
+            color: [1.0, 1.0, 1.0],
+            position: [0.0, 0.0, 2.0],
+            cast_shadows: false,
+            shadow_bias: 0.002,
+            normal_bias: 0.015,
+            shadow_softness: 1.5,
+            soft_shadows: false,
+        },
+    );
+    assert!(
+        s2.validate().is_err(),
+        "Scene::validate must reject invalid light IDs"
+    );
+
+    // 3. Environment referencing missing texture must fail Scene::validate().
+    let mut s3 = Scene::default();
+    s3.environment = Some(EnvironmentDef {
+        texture: Some("missing_hdri".into()),
+        color: None,
+        rotation_degrees: 0.0,
+        strength: 1.0,
+    });
+    assert!(
+        s3.validate().is_err(),
+        "Scene::validate must reject missing env.texture"
+    );
+}
+
+#[test]
+fn review138_environment_set_requires_texture_or_color_and_mismatched_light_fields_rejected() {
+    let ws = Workspace::new("review138-ops");
+    ws.ok(&["project", "init", "--project", "scene.formora"]);
+
+    // environment.set with neither texture nor color fails with light.invalid_value.
+    let err = ws.fail(&[
+        "ops",
+        "run",
+        "environment.set",
+        "--project",
+        "scene.formora",
+        "--input",
+        "{}",
+    ]);
+    assert_eq!(err["error"]["code"], "light.invalid_value");
+
+    // Mismatched fields in light.add are rejected with light.invalid_value naming /<field>.
+    let err = ws.fail(&[
+        "light",
+        "add",
+        "--project",
+        "scene.formora",
+        "--id",
+        "dir_bad",
+        "--input",
+        r#"{"type":"directional","irradiance":1.0,"power":50.0}"#,
+    ]);
+    assert_eq!(err["error"]["code"], "light.invalid_value");
+    assert_eq!(err["error"]["path"], "/power");
+
+    let err = ws.fail(&[
+        "light",
+        "add",
+        "--project",
+        "scene.formora",
+        "--id",
+        "pt_bad",
+        "--input",
+        r#"{"type":"point","power":50.0,"spot_angle_degrees":45.0}"#,
+    ]);
+    assert_eq!(err["error"]["code"], "light.invalid_value");
+    assert_eq!(err["error"]["path"], "/spot_angle_degrees");
+
+    let err = ws.fail(&[
+        "light",
+        "add",
+        "--project",
+        "scene.formora",
+        "--id",
+        "spot_bad",
+        "--input",
+        r#"{"type":"spot","power":50.0,"width":2.0}"#,
+    ]);
+    assert_eq!(err["error"]["code"], "light.invalid_value");
+    assert_eq!(err["error"]["path"], "/width");
+
+    // Mismatched field in light.set is also rejected.
+    ws.ok(&[
+        "light",
+        "add",
+        "--project",
+        "scene.formora",
+        "--id",
+        "sun_ok",
+        "--input",
+        r#"{"type":"directional","irradiance":2.0}"#,
+    ]);
+    let err = ws.fail(&[
+        "light",
+        "set",
+        "--project",
+        "scene.formora",
+        "--id",
+        "sun_ok",
+        "--input",
+        r#"{"power":10.0}"#,
+    ]);
+    assert_eq!(err["error"]["code"], "light.invalid_value");
+    assert_eq!(err["error"]["path"], "/power");
+}
+
+#[test]
+fn review138_environment_map_validation_zero_cdf_and_texture_rendering() {
+    // from_linear_equirect returns Err on zero dims or mismatched length (no panic).
+    assert!(EnvironmentMap::from_linear_equirect(0, 0, vec![], 1.0, 0.0).is_err());
+    assert!(EnvironmentMap::from_linear_equirect(2, 2, vec![[1.0; 3]; 3], 1.0, 0.0).is_err());
+
+    // Zero-luminance environment CDF sample/pdf consistency (uniform sphere = 1 / (4 * PI)).
+    let black = EnvironmentMap::solid([0.0, 0.0, 0.0], 1.0, 0.0);
+    let black_cdf = black.build_luminance_cdf(16, 8);
+    let (dir, pdf, rad) = black_cdf.sample(0.25, 0.5);
+    assert!((dir.length() - 1.0).abs() < 1e-6);
+    assert_eq!(rad, [0.0, 0.0, 0.0]);
+    let expected_pdf = 1.0 / (4.0 * PI);
+    assert!(
+        (pdf - expected_pdf).abs() / expected_pdf < 1e-3,
+        "zero-lum sample pdf={pdf}, expected {expected_pdf}"
+    );
+    assert!((black_cdf.pdf(dir) - pdf).abs() < 1e-6);
+
+    // Non-uniform equirectangular environment with rotation and CDF importance sampling convergence.
+    let w = 16usize;
+    let h = 8usize;
+    let mut pixels = vec![[0.05, 0.05, 0.05]; w * h];
+    // Bright spot in the +X hemisphere at equator.
+    for row in 2..6 {
+        for col in 0..4 {
+            pixels[row * w + col] = [8.0, 4.0, 1.0];
+        }
+    }
+    let env_0 = EnvironmentMap::from_linear_equirect(w, h, pixels.clone(), 1.0, 0.0).unwrap();
+    let env_90 = EnvironmentMap::from_linear_equirect(w, h, pixels, 1.0, 90.0).unwrap();
+    let r_at_x_0 = env_0.sample_direction(DVec3::X);
+    let r_at_y_90 = env_90.sample_direction(DVec3::Y);
+    assert!(
+        (r_at_x_0[0] - r_at_y_90[0]).abs() < 0.2,
+        "90° rotation should shift +X feature to +Y: {r_at_x_0:?} vs {r_at_y_90:?}"
+    );
+
+    // Monte Carlo integral E[L / pdf] ≈ total_weight (within 10% for deterministic grid).
+    let cdf = env_0.build_luminance_cdf(w, h);
+    let n_u = 32usize;
+    let n_v = 32usize;
+    let mut est = 0.0_f64;
+    for iu in 0..n_u {
+        let u1 = (iu as f64 + 0.5) / n_u as f64;
+        for iv in 0..n_v {
+            let u2 = (iv as f64 + 0.5) / n_v as f64;
+            let (_d, pdf, rad) = cdf.sample(u1, u2);
+            let lum = 0.2126 * rad[0] + 0.7152 * rad[1] + 0.0722 * rad[2];
+            est += lum / pdf.max(1e-9);
+        }
+    }
+    est /= (n_u * n_v) as f64;
+    let rel = (est - cdf.total_weight).abs() / cdf.total_weight.max(1e-9);
+    assert!(
+        rel < 0.1,
+        "CDF E[L/pdf]={est:.4}, total_weight={:.4} (rel={rel:.4})",
+        cdf.total_weight
+    );
+
+    // Irradiance cubemap & prefiltered GGX mip chain sanity.
+    let irr_cube = env_0.build_irradiance_cubemap(4);
+    assert_eq!(irr_cube.size, 4);
+    assert!(irr_cube.texel(0, 2, 2)[0] > 0.0);
+    let mips = env_0.build_prefiltered_specular_mips(8, 3, 8);
+    assert_eq!(mips.len(), 3);
+    assert_eq!(mips[0].size, 8);
+    assert_eq!(mips[2].size, 2);
+
+    // Scene environment referencing a real image asset in Scene::images affects rendering!
+    let mut s = plane_scene(0.5, 4.0);
+    let mut img_bytes = Vec::with_capacity(4 * 2 * 4);
+    // Solid bright red sRGB pixel (255, 0, 0, 255) -> linear [1, 0, 0].
+    for _ in 0..(4 * 2) {
+        img_bytes.extend_from_slice(&[255, 0, 0, 255]);
+    }
+    let asset = formora_core::image::ImageAsset::from_rgba8(4, 2, &img_bytes).unwrap();
+    s.images.insert("red_env".into(), asset);
+    s.environment = Some(EnvironmentDef {
+        texture: Some("red_env".into()),
+        color: None,
+        rotation_degrees: 0.0,
+        strength: 1.0,
+    });
+    let evaluated = Registry::new().evaluate(&s).unwrap();
+    let rs = prepare_scene(&evaluated).unwrap();
+    let cam = build_ortho_camera(
+        DVec3::new(0.0, 0.0, 5.0),
+        DVec3::ZERO,
+        DVec3::Y,
+        2.0,
+        2.0,
+        0.1,
+        10.0,
+    );
+    let hdr = render_linear_hdr(&rs, &cam, 16, 16);
+    let center = hdr[8 * 16 + 8];
+    assert!(
+        center[0] > 0.45 && center[1] < 0.05 && center[2] < 0.05,
+        "expected red environment texture radiance ~[0.5, 0, 0], got {center:?}"
+    );
+}
+
+#[test]
+fn review138_spot_point_range_area_and_pcss_shadows() {
+    // 1. Spot light cone falloff + spot shadow from floating cube.
+    let mut spot_scene = plane_scene(0.8, 10.0);
+    spot_scene.entities.insert(
+        "blocker".into(),
+        Entity {
+            name: "blocker".into(),
+            parent: None,
+            transform: Transform {
+                translation: [0.0, 0.0, 1.5],
+                ..Transform::default()
+            },
+            content: EntityKind::Mesh {
+                geometry: Geometry::Cube {
+                    size: [0.8, 0.8, 0.4],
+                },
+                material: Some("mat".into()),
+            },
+        },
+    );
+    spot_scene.lights.insert(
+        "spot".into(),
+        LightDef {
+            kind: LightKind::Spot {
+                power: 200.0,
+                direction: [0.0, 0.0, -1.0],
+                spot_angle_degrees: 60.0,
+                inner_angle_degrees: Some(30.0),
+                range: Some(10.0),
+            },
+            color: [1.0, 1.0, 1.0],
+            position: [0.0, 0.0, 3.0],
+            cast_shadows: true,
+            shadow_bias: 0.002,
+            normal_bias: 0.015,
+            shadow_softness: 1.5,
+            soft_shadows: true, // Exercises PCSS blocker search path.
+        },
+    );
+    let evaluated = Registry::new().evaluate(&spot_scene).unwrap();
+    let rs = prepare_scene(&evaluated).unwrap();
+    let cam = build_ortho_camera(
+        DVec3::new(0.0, 0.0, 6.0),
+        DVec3::ZERO,
+        DVec3::Y,
+        6.0,
+        6.0,
+        0.1,
+        12.0,
+    );
+    let hdr = render_linear_hdr(&rs, &cam, 64, 64);
+    let under_blocker = hdr[32 * 64 + 32][0];
+    let outside_cone = hdr[2 * 64 + 2][0];
+    assert!(
+        under_blocker >= 0.0 && outside_cone <= 1e-4,
+        "spot outside cone should be ~0 (got {outside_cone}), under={under_blocker}"
+    );
+
+    // 2. Point light range windowing & 6-face cubemap shadows.
+    let mut pt_scene = plane_scene(0.8, 10.0);
+    pt_scene.lights.insert(
+        "pt_ranged".into(),
+        LightDef {
+            kind: LightKind::Point {
+                power: 100.0,
+                range: Some(1.5),
+            },
+            color: [1.0, 1.0, 1.0],
+            position: [0.0, 0.0, 2.0],
+            cast_shadows: true,
+            shadow_bias: 0.002,
+            normal_bias: 0.015,
+            shadow_softness: 0.0,
+            soft_shadows: false,
+        },
+    );
+    let evaluated = Registry::new().evaluate(&pt_scene).unwrap();
+    let rs = prepare_scene(&evaluated).unwrap();
+    let hdr_pt = render_linear_hdr(&rs, &cam, 32, 32);
+    assert!(
+        hdr_pt[16 * 32 + 16][0] <= 1e-5,
+        "point light distance 2.0 > range 1.5 should yield 0 radiance, got {:?}",
+        hdr_pt[16 * 32 + 16]
+    );
+
+    // 3. Area rect & disk direct radiance.
+    for shape in [AreaShape::Rect, AreaShape::Disk] {
+        let mut area_scene = plane_scene(0.8, 10.0);
+        area_scene.lights.insert(
+            "panel".into(),
+            LightDef {
+                kind: LightKind::Area {
+                    power: 100.0,
+                    direction: [0.0, 0.0, -1.0],
+                    shape,
+                    width: 1.0,
+                    height: 1.0,
+                    range: Some(10.0),
+                },
+                color: [1.0, 1.0, 1.0],
+                position: [0.0, 0.0, 2.0],
+                cast_shadows: false,
+                shadow_bias: 0.002,
+                normal_bias: 0.015,
+                shadow_softness: 0.0,
+                soft_shadows: false,
+            },
+        );
+        let evaluated = Registry::new().evaluate(&area_scene).unwrap();
+        let rs = prepare_scene(&evaluated).unwrap();
+        let hdr_area = render_linear_hdr(&rs, &cam, 32, 32);
+        let lum = hdr_area[16 * 32 + 16][0];
+        assert!(
+            lum > 0.1,
+            "area light {shape:?} should illuminate nadir plane, got {lum}"
+        );
+    }
+}
