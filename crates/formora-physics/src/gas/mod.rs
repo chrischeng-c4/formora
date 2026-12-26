@@ -39,7 +39,7 @@ pub enum GasObstacleShape {
 
 impl GasObstacle {
     /// Returns true if world-space point `p` lies inside this analytic obstacle shape.
-    fn contains_analytic(&self, p: [f64; 3]) -> bool {
+    pub(crate) fn contains_analytic(&self, p: [f64; 3]) -> bool {
         let q = DQuat::from_xyzw(
             self.rotation[0],
             self.rotation[1],

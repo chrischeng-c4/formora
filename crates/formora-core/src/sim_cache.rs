@@ -180,6 +180,12 @@ pub struct SimCacheManifest {
     /// Per-frame solver diagnostics for gas domains: `frame -> domain_id -> stats`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub gas_stats: BTreeMap<u32, BTreeMap<String, crate::gas::GasFrameStats>>,
+    /// Liquid domain IDs baked into this cache (empty for non-liquid caches).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub liquid_domains: Vec<String>,
+    /// Per-frame solver diagnostics for liquid domains: `frame -> domain_id -> stats`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub liquid_stats: BTreeMap<u32, BTreeMap<String, crate::liquid::LiquidFrameStats>>,
 }
 
 /// Computes a canonical SHA-256 hex digest over every physics input that determines the cache.
@@ -310,12 +316,78 @@ pub fn gas_input_hash(
     Ok(hex_sha256(&bytes))
 }
 
+/// Computes a canonical SHA-256 hex digest over liquid domains and static/kinematic obstacle inputs.
+/// Intentionally excludes thread count so `1` vs `8` thread bakes share identical `input_hash`.
+pub fn liquid_input_hash(
+    scene: &Scene,
+    domain_ids: &[String],
+    fps: f64,
+    substeps: u32,
+    gravity: [f64; 3],
+    seed: u64,
+    solver_version: &str,
+) -> Result<String> {
+    let worlds = world_matrices_validated(scene).ok();
+    let mut domains = BTreeMap::new();
+    for id in domain_ids {
+        if let Some(d) = scene.liquid_domains.get(id) {
+            domains.insert(id.clone(), d);
+        }
+    }
+    let mut obstacles = BTreeMap::new();
+    for (id, body) in &scene.physics_bodies {
+        if body.kind == crate::physics::PhysicsBodyKind::Dynamic || !body.enabled {
+            continue;
+        }
+        let matrix = worlds
+            .as_ref()
+            .and_then(|map| map.get(id))
+            .map(|m| m.transpose().to_cols_array_2d());
+        let collider = scene.physics_colliders.get(id);
+        obstacles.insert(
+            id.clone(),
+            json!({
+                "kind": body.kind,
+                "collider": collider,
+                "world_matrix": matrix,
+            }),
+        );
+    }
+    let canonical = json!({
+        "solver_version": solver_version,
+        "fps": fps,
+        "substeps": substeps,
+        "gravity": gravity,
+        "seed": seed,
+        "liquid_domains": domains,
+        "obstacles": obstacles,
+    });
+    let bytes = serde_json::to_vec(&canonical).map_err(|e| {
+        Error::new(
+            Code::SimCacheCorrupt,
+            "/input_hash",
+            format!("cannot serialize liquid inputs: {e}"),
+        )
+    })?;
+    Ok(hex_sha256(&bytes))
+}
+
 /// Returns true if `manifest` no longer matches the authored scene's simulation inputs.
 pub fn is_manifest_stale(scene: &Scene, manifest: &SimCacheManifest) -> bool {
     let hash_res = if !manifest.gas_domains.is_empty() {
         gas_input_hash(
             scene,
             &manifest.gas_domains,
+            manifest.fps,
+            manifest.substeps,
+            manifest.gravity,
+            manifest.seed,
+            &manifest.solver_version,
+        )
+    } else if !manifest.liquid_domains.is_empty() {
+        liquid_input_hash(
+            scene,
+            &manifest.liquid_domains,
             manifest.fps,
             manifest.substeps,
             manifest.gravity,
@@ -964,19 +1036,36 @@ pub fn apply_channels_to_evaluated(
             }
             ChannelData::VariableMesh(targets) => {
                 for (entity_id, sample) in targets {
-                    let Some(mesh_id) =
-                        evaluated
-                            .elements
-                            .get(entity_id)
-                            .and_then(|e| match &e.content {
-                                EntityKind::Mesh {
-                                    geometry: Geometry::Asset { id },
-                                    ..
-                                } => Some(id.clone()),
-                                _ => None,
-                            })
-                    else {
-                        continue;
+                    let mesh_id = if let Some(elem) = evaluated.elements.get(entity_id) {
+                        match &elem.content {
+                            EntityKind::Mesh {
+                                geometry: Geometry::Asset { id },
+                                ..
+                            } => id.clone(),
+                            _ => continue,
+                        }
+                    } else {
+                        let synthesized_mesh_id = format!("__sim_variable_mesh_{entity_id}");
+                        let identity = rows(DMat4::IDENTITY);
+                        evaluated.elements.insert(
+                            entity_id.clone(),
+                            crate::evaluated::Element {
+                                entity: entity_id.clone(),
+                                name: std::sync::Arc::from(entity_id.as_str()),
+                                parent: None,
+                                local: identity,
+                                world: identity,
+                                previous_world: None,
+                                visible: true,
+                                content: EntityKind::Mesh {
+                                    geometry: Geometry::Asset {
+                                        id: synthesized_mesh_id.clone(),
+                                    },
+                                    material: None,
+                                },
+                            },
+                        );
+                        synthesized_mesh_id
                     };
                     let mut vertices = BTreeMap::new();
                     for (idx, pos) in sample.positions.iter().enumerate() {

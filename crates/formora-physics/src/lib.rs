@@ -9,6 +9,7 @@ mod error;
 mod fields;
 pub mod gas;
 mod joints;
+pub mod liquid;
 pub mod operations;
 mod query;
 mod snapshot;

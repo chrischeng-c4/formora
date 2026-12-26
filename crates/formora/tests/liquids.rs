@@ -163,7 +163,8 @@ fn dam_break_stays_in_bounds_closed_volume_and_divergence_free() {
             "ids": ["tank"],
             "start": 1,
             "end": 120,
-            "seed": 3
+            "seed": 3,
+            "threads": 8
         }),
     );
 
@@ -193,7 +194,8 @@ fn dam_break_stays_in_bounds_closed_volume_and_divergence_free() {
         // Verify raw channel bounds & manifoldness on sampled frames (1, 30, 60, 120).
         if matches!(frame, 1 | 30 | 60 | 120) {
             let pts_hash = ws.frame_channel_hash("dam", frame, "points");
-            let ChannelData::Points(clouds) = decode_channel(&ws.read_asset(&pts_hash), "/").unwrap()
+            let ChannelData::Points(clouds) =
+                decode_channel(&ws.read_asset(&pts_hash), "/").unwrap()
             else {
                 panic!("expected points channel");
             };
@@ -227,7 +229,9 @@ fn dam_break_stays_in_bounds_closed_volume_and_divergence_free() {
         "fluid.inspect",
         json!({"cache": "dam", "domain": "tank", "frame": 120}),
     );
-    let max_x = f120["result"]["bounds"][1][0].as_f64().expect("bounds max x");
+    let max_x = f120["result"]["bounds"][1][0]
+        .as_f64()
+        .expect("bounds max x");
     assert!(
         max_x > 1.0,
         "dam break did not spread across tank (max_x = {max_x})"

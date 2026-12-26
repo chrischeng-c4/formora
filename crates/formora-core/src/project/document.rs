@@ -397,6 +397,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.gas_domains =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "liquid_domains" => {
+                            mark!(31, "liquid_domains");
+                            scene.liquid_domains =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -594,6 +599,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "game"
             | "gas_domains"
             | "images"
+            | "liquid_domains"
             | "mesh_assets"
             | "mesh_selections"
             | "physics_bodies"

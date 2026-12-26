@@ -16,6 +16,7 @@ pub mod gas;
 pub mod image;
 mod instances;
 pub mod json;
+pub mod liquid;
 pub mod mesh;
 pub mod motion;
 pub mod operation;

@@ -305,6 +305,12 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub gas_domains: BTreeMap<String, crate::gas::GasDomain>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub liquid_domains: BTreeMap<String, crate::liquid::LiquidDomain>,
     #[serde(default, skip_serializing_if = "GameData::is_empty")]
     pub game: GameData,
     pub active_camera: Option<String>,
@@ -465,6 +471,7 @@ impl Default for Scene {
             physics_fields: BTreeMap::new(),
             sim_caches: BTreeMap::new(),
             gas_domains: BTreeMap::new(),
+            liquid_domains: BTreeMap::new(),
             game: GameData::default(),
             active_camera: None,
             annotations: Vec::new(),
@@ -800,6 +807,7 @@ impl Scene {
         }
         crate::physics::validate(self)?;
         crate::gas::validate(self)?;
+        crate::liquid::validate(self)?;
         crate::game::validate(self)?;
         instances::check(self)?;
         crate::shapekey::validate(self)?;

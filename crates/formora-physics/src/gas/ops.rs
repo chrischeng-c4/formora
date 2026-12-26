@@ -40,7 +40,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         .example(domain_ex.clone()),
         Operation::query(
             "fluid.inspect",
-            "Inspect density totals, centroid, bounds, max speed, and residual divergence for a baked gas frame",
+            "Inspect density, volume, speed, divergence, and bounds for a baked fluid frame",
             fluid_inspect,
         )
         .example_after(
@@ -268,15 +268,31 @@ struct FluidInspectOutput {
     cache: String,
     domain: String,
     frame: u32,
-    dims: [u32; 3],
-    voxel_size: f64,
-    total_density: f64,
-    min_density: f64,
-    max_density: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dims: Option<[u32; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    voxel_size: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total_density: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min_density: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_density: Option<f64>,
     max_speed: f64,
     max_divergence: f64,
-    centroid: [f64; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    centroid: Option<[f64; 3]>,
     bounds: Option<[[f64; 3]; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    volume: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    closed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    particle_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vertex_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    triangle_count: Option<u64>,
 }
 
 fn fluid_inspect(cx: &mut QueryContext, input: FluidInspect) -> Result<FluidInspectOutput> {
@@ -293,6 +309,104 @@ fn fluid_inspect(cx: &mut QueryContext, input: FluidInspect) -> Result<FluidInsp
         .frames
         .get(&input.frame)
         .ok_or_else(|| frame_missing(&input.cache, input.frame, "/frame"))?;
+
+    // Check if this domain belongs to a baked liquid cache.
+    if manifest.liquid_domains.iter().any(|id| id == &input.domain)
+        || (!frame_map.contains_key(ChannelKind::Voxels.as_str())
+            && frame_map.contains_key(ChannelKind::VariableMesh.as_str()))
+    {
+        let mesh_id_str = frame_map
+            .get(ChannelKind::VariableMesh.as_str())
+            .ok_or_else(|| {
+                Error::new(
+                    Code::SimFrameMissing,
+                    "/frame",
+                    format!("frame {} has no variable_mesh channel", input.frame),
+                )
+            })?;
+        let mesh_asset_id = parse_cache_asset_id(mesh_id_str, "/frame/variable_mesh")?;
+        let mesh_raw = cx
+            .asset(&mesh_asset_id)
+            .map_err(|e| map_corrupt("/frame/variable_mesh", e))?;
+        let ChannelData::VariableMesh(meshes) = decode_channel(&mesh_raw, "/frame/variable_mesh")?
+        else {
+            return Err(Error::new(
+                Code::SimCacheCorrupt,
+                "/frame/variable_mesh",
+                "unexpected channel kind for variable_mesh",
+            ));
+        };
+        let mesh = meshes.get(&input.domain).ok_or_else(|| {
+            Error::new(
+                Code::SimFrameMissing,
+                "/domain",
+                format!(
+                    "domain \"{}\" not found in frame {} variable_mesh channel",
+                    input.domain, input.frame
+                ),
+            )
+        })?;
+        let measured = crate::liquid::surface::measure_mesh(&mesh.positions, &mesh.triangles);
+        let stats = manifest
+            .liquid_stats
+            .get(&input.frame)
+            .and_then(|m| m.get(&input.domain));
+        let particle_count = if let Some(s) = stats {
+            s.particle_count
+        } else if let Some(pts_str) = frame_map.get(ChannelKind::Points.as_str()) {
+            let pid = parse_cache_asset_id(pts_str, "/frame/points")?;
+            let raw = cx
+                .asset(&pid)
+                .map_err(|e| map_corrupt("/frame/points", e))?;
+            match decode_channel(&raw, "/frame/points")? {
+                ChannelData::Points(clouds) => clouds
+                    .get(&input.domain)
+                    .map_or(0, |c| c.positions.len() as u64),
+                _ => 0,
+            }
+        } else {
+            0
+        };
+        let bounds = stats.and_then(|s| s.bounds).or_else(|| {
+            if mesh.positions.is_empty() {
+                None
+            } else {
+                let mut lo = [f64::INFINITY; 3];
+                let mut hi = [f64::NEG_INFINITY; 3];
+                for p in &mesh.positions {
+                    for a in 0..3 {
+                        lo[a] = lo[a].min(p[a]);
+                        hi[a] = hi[a].max(p[a]);
+                    }
+                }
+                Some([lo, hi])
+            }
+        });
+        let voxel_size = scene
+            .liquid_domains
+            .get(&input.domain)
+            .map(|d| d.voxel_size);
+        return Ok(FluidInspectOutput {
+            cache: input.cache,
+            domain: input.domain,
+            frame: input.frame,
+            dims: None,
+            voxel_size,
+            total_density: None,
+            min_density: None,
+            max_density: None,
+            max_speed: stats.map_or(0.0, |s| s.max_speed),
+            max_divergence: stats.map_or(0.0, |s| s.max_divergence),
+            centroid: None,
+            bounds,
+            volume: Some(measured.volume),
+            closed: Some(measured.closed),
+            particle_count: Some(particle_count),
+            vertex_count: Some(mesh.positions.len() as u64),
+            triangle_count: Some(mesh.triangles.len() as u64),
+        });
+    }
+
     let vox_id_str = frame_map.get(ChannelKind::Voxels.as_str()).ok_or_else(|| {
         Error::new(
             Code::SimFrameMissing,
@@ -404,14 +518,19 @@ fn fluid_inspect(cx: &mut QueryContext, input: FluidInspect) -> Result<FluidInsp
         cache: input.cache,
         domain: input.domain,
         frame: input.frame,
-        dims: grid.dims,
-        voxel_size: dx,
-        total_density,
-        min_density,
-        max_density,
+        dims: Some(grid.dims),
+        voxel_size: Some(dx),
+        total_density: Some(total_density),
+        min_density: Some(min_density),
+        max_density: Some(max_density),
         max_speed: stats.map_or(0.0, |s| s.max_speed),
         max_divergence: stats.map_or(0.0, |s| s.max_divergence),
-        centroid,
+        centroid: Some(centroid),
         bounds,
+        volume: None,
+        closed: None,
+        particle_count: None,
+        vertex_count: None,
+        triangle_count: None,
     })
 }

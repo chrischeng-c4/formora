@@ -33,7 +33,7 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
-| [`fluid.inspect`](#fluidinspect) | query | Inspect density totals, centroid, bounds, max speed, and residual divergence for a baked gas frame |
+| [`fluid.inspect`](#fluidinspect) | query | Inspect density, volume, speed, divergence, and bounds for a baked fluid frame |
 | [`game.set_camera`](#gameset_camera) | edit | Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode |
 | [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition) |
 | [`game.set_trigger`](#gameset_trigger) | edit | Attach a box or sphere trigger volume emitting enter/exit events once per crossing |
@@ -46,6 +46,7 @@
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
 | [`io.inspect`](#ioinspect) | query | Inspect a glTF, GLB, OBJ, STL or PLY file and report lossy features |
+| [`liquid.domain_set`](#liquiddomain_set) | edit | Create, update, or remove a liquid (APIC/FLIP) simulation domain |
 | [`material.import`](#materialimport) | external | Check a material project and copy it to a new folder |
 | [`material.inspect`](#materialinspect) | query | Check a material project and the hashes of its files |
 | [`material.sample`](#materialsample) | query | Read texture colors at UV points of a material project |
@@ -771,7 +772,7 @@ formora ops run door.trigger --project room.formora --input '{"id":"hatch","open
 
 ### fluid.inspect
 
-Inspect density totals, centroid, bounds, max speed, and residual divergence for a baked gas frame.
+Inspect density, volume, speed, divergence, and bounds for a baked fluid frame.
 
 Effect: query. Needs `--project`.
 
@@ -787,6 +788,7 @@ Effect: query. Needs `--project`.
 | `bounds` | list of 2 list of 3 numbers |  |
 | `cache` | string |  |
 | `centroid` | list of 3 numbers |  |
+| `closed` | boolean |  |
 | `dims` | list of 3 integers |  |
 | `domain` | string |  |
 | `frame` | integer |  |
@@ -794,7 +796,11 @@ Effect: query. Needs `--project`.
 | `max_divergence` | number |  |
 | `max_speed` | number |  |
 | `min_density` | number |  |
+| `particle_count` | integer |  |
 | `total_density` | number |  |
+| `triangle_count` | integer |  |
+| `vertex_count` | integer |  |
+| `volume` | number |  |
 | `voxel_size` | number |  |
 
 ```sh
@@ -1133,6 +1139,37 @@ Effect: query. Works without a project.
 
 ```sh
 formora ops run io.inspect --input '{"file":"triangle.glb"}'
+```
+
+### liquid.domain_set
+
+Create, update, or remove a liquid (APIC/FLIP) simulation domain.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `boundaries` | object | `{"max_x":"closed","max_y":"closed","max_z":"closed","min_x":"closed","min_y":"closed","min_z":"closed"}` | Per-face boundary flags (`open` or `closed`, default all `closed`). |
+| `bounds` | list of 2 list of 3 numbers | - | Axis-aligned bounding box `[[min_x, min_y, min_z], [max_x, max_y, max_z]]` in metres. |
+| `flip_ratio` | number | `0.0` | Optional FLIP blend ratio in `[0.0, 1.0]` (default `0.0` = pure APIC). |
+| `id` | string | required | Domain identifier. |
+| `initial` | list of objects | `[]` | Initial liquid regions (`{"box": [[...],[...]]}` or `{"sphere": {"center": [...], "radius": r}}`). |
+| `max_pressure_iterations` | integer | `1000` | Maximum Jacobi-PCG iterations per projection step (default `1000`). |
+| `particles_per_axis` | integer | `2` | Particles seeded per cell axis (`1..=3`, default `2`). |
+| `pressure_tolerance` | number | `0.0005` | Target maximum residual divergence in `1/s` (default `0.0005`, must be `< 0.001`). |
+| `remove` | boolean | `false` | Remove this domain instead of creating or updating it. |
+| `voxel_size` | number | - | Cubic cell edge length in metres (`> 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cell_count` | integer |  |
+| `dims` | list of 3 integers |  |
+| `id` | string |  |
+| `removed` | boolean |  |
+| `voxel_size` | number |  |
+
+```sh
+formora ops run liquid.domain_set --project room.formora --input '{"bounds":[[0.0,0.0,0.0],[1.0,1.0,1.0]],"id":"tank","initial":[{"box":[[0.0,0.0,0.0],[0.5,1.0,0.75]]}],"voxel_size":0.25}'
 ```
 
 ### material.import
@@ -3920,13 +3957,13 @@ Effect: edit. Needs `--project`.
 | `end` | integer | required | Last frame to bake (inclusive, up to 100,000). |
 | `fps` | number | `60.0` | Simulation frame rate in Hz (default `60.0`). |
 | `gravity` | list of 3 numbers | `[0.0,0.0,-9.81]` | Gravity vector in m/s² (default `[0, 0, -9.81]`). |
-| `ids` | list of strings | - | Optional gas domain IDs to bake (when provided and matching `gas_domains`, runs the gas solver). |
+| `ids` | list of strings | - | Optional gas or liquid domain IDs to bake. |
 | `max_bytes` | integer | `4294967296` | Maximum cache size in bytes (default 4 GiB). |
 | `overwrite` | boolean | `false` | Replace any existing cache and start from frame 1. |
 | `seed` | integer | `0` | Explicit simulation seed. |
 | `start` | integer | `1` | First frame to bake (1-indexed, default `1`). |
 | `substeps` | integer | `1` | Solver substeps per frame (1 to 32, default `1`). |
-| `threads` | integer | - | Worker threads for deterministic gas simulation (1 to 64, default `1`). Excluded from `input_hash` so `1` vs `8` thread caches compare identically. |
+| `threads` | integer | - | Worker threads for deterministic gas/liquid simulation (1 to 64, default `1`). Excluded from `input_hash` so `1` vs `8` thread caches compare identically. |
 
 | Result | Type | Meaning |
 |---|---|---|

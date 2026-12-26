@@ -2919,7 +2919,7 @@
    "version": "0.5",
    "title": "Liquid simulation and surface mesh",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Liquid Domain",
     "url": "https://docs.blender.org/manual/en/5.2/physics/fluid/type/domain/liquid/index.html"
@@ -2928,11 +2928,26 @@
     "feature": "Fluid Simulation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/fluid-simulation-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "APIC/FLIP free-surface liquid solver reusing the staggered MAC grid and Jacobi-PCG pressure projection with Dirichlet p=0 free-surface boundaries, static/kinematic collider obstacles, implicit position-only density projection, boundary-padded Kuhn Marching Tetrahedra closed watertight manifold surface meshes, FLIQ checkpoint baking/resume, fluid.inspect, and EvaluatedScene variable-mesh playback/rendering.",
+   "gap": "",
    "issue": 174,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "liquid.domain_set",
+    "sim.bake",
+    "fluid.inspect"
+   ],
+   "tests": [
+    "crates/formora-physics/src/liquid/surface.rs::kuhn_tetrahedra_have_positive_determinant",
+    "crates/formora-physics/src/liquid/surface.rs::box_density_produces_watertight_manifold_with_accurate_volume",
+    "crates/formora-physics/src/liquid/mod.rs::snapshot_restore_is_bit_identical",
+    "crates/formora-physics/src/liquid/mod.rs::unstable_solver_returns_fluid_unstable_naming_frame",
+    "crates/formora-physics/src/liquid/mod.rs::sphere_initial_shape_and_static_obstacle_exclude_particles",
+    "crates/formora/tests/liquids.rs::dam_break_stays_in_bounds_closed_volume_and_divergence_free",
+    "crates/formora/tests/liquids.rs::resting_hydrostatic_tank_settles_below_0_05_mps",
+    "crates/formora/tests/liquids.rs::deterministic_across_1_and_8_threads",
+    "crates/formora/tests/liquids.rs::oversized_domain_and_invalid_bounds_rejected_without_allocation",
+    "crates/formora/tests/liquids.rs::render_image_draws_cached_liquid_surface_mesh"
+   ]
   },
   {
    "id": "fracture.voronoi",

@@ -31,12 +31,12 @@ A test keeps this table equal to the data.
 | 0.2 Modeling | 13 | 3 | 14 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
-| 0.5 Physics and effects | 12 | 1 | 14 | 27 | 5 |
+| 0.5 Physics and effects | 13 | 1 | 13 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 66 | 26 | 143 | 235 | 42 |
+| All | 67 | 26 | 142 | 235 | 42 |
 
 ## What works today
 
@@ -70,7 +70,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
 - **Physics and effects.** The crate `formora-physics` and the eight physics operations author and simulate rigid bodies with gravity and force fields
   in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
   materials (`physics.colliders`), joints without motors (`physics.joints`), ray, sweep and overlap queries
-  (`physics.queries`) and contacts and states to read (`physics.debug_record`), plus content-addressed simulation caching, baking, resume, invalidation, and export (`sim.cache`, `sim.export`), and staggered MAC-grid smoke and fire simulation with CPU volume raymarching (`gas.smoke_fire`). From Rust only, the runtime also has a door hinge
+  (`physics.queries`) and contacts and states to read (`physics.debug_record`), plus content-addressed simulation caching, baking, resume, invalidation, and export (`sim.cache`, `sim.export`), staggered MAC-grid smoke and fire simulation with CPU volume raymarching (`gas.smoke_fire`), and APIC/FLIP free-surface liquid simulation with closed watertight surface meshes (`liquid.flip`). From Rust only, the runtime also has a door hinge
   and disc sliding on a plane (`character.controller`). Skin matrices exist but there is no ragdoll physics (`character.ragdoll`). Emitter profiles exist but there is
   no particle simulation (`particle.emitter`).
 - **Games.** The crate `formora-game` and the game/play/input operations run a deterministic fixed-tick loop
@@ -116,10 +116,9 @@ retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`,
 
 ### 0.5 Physics and effects
 
-Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic capsule character controller, articulated capsule ragdolls, content-addressed simulation caching/export, and grid-based smoke and fire simulation with CPU volume raymarching are implemented in `formora-physics`, `formora-render`, and `formora-game`. Missing are cloth and soft bodies
+Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic capsule character controller, articulated capsule ragdolls, content-addressed simulation caching/export, grid-based smoke and fire simulation with CPU volume raymarching, and APIC/FLIP liquid simulation with closed watertight surface meshes are implemented in `formora-physics`, `formora-render`, and `formora-game`. Missing are cloth and soft bodies
 (`cloth.simulation`, `cloth.pressure_wind`, `softbody.simulation`), particles (`particle.graph`,
-`particle.collision_events`, `particle.gpu`), and liquid or fracture (`liquid.flip`,
-`fracture.voronoi`, `fracture.damage`).
+`particle.collision_events`, `particle.gpu`), and fracture (`fracture.voronoi`, `fracture.damage`).
 
 ### 0.6 Games and multiplayer
 
