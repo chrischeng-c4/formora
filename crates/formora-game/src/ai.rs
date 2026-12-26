@@ -409,6 +409,7 @@ impl AiSystem {
                 &entity_id,
                 &root,
                 "0",
+                1,
                 dt,
                 tick,
                 spatial,
@@ -581,6 +582,7 @@ impl AiSystem {
         entity_id: &str,
         node: &Value,
         path: &str,
+        depth: usize,
         dt: f64,
         tick: u64,
         spatial: &SpatialRuntime,
@@ -590,6 +592,9 @@ impl AiSystem {
         player_moving: bool,
         emitted: &mut Vec<(String, Option<String>, Value)>,
     ) -> BtStatus {
+        if depth > MAX_BT_DEPTH {
+            return BtStatus::Failure;
+        }
         let Some(obj) = node.as_object() else {
             return BtStatus::Failure;
         };
@@ -608,6 +613,7 @@ impl AiSystem {
                         entity_id,
                         child,
                         &child_path,
+                        depth + 1,
                         dt,
                         tick,
                         spatial,
@@ -633,6 +639,7 @@ impl AiSystem {
                         entity_id,
                         child,
                         &child_path,
+                        depth + 1,
                         dt,
                         tick,
                         spatial,
@@ -656,6 +663,7 @@ impl AiSystem {
                     entity_id,
                     child,
                     &format!("{path}/0"),
+                    depth + 1,
                     dt,
                     tick,
                     spatial,
@@ -679,6 +687,7 @@ impl AiSystem {
                     entity_id,
                     child,
                     &format!("{path}/0"),
+                    depth + 1,
                     dt,
                     tick,
                     spatial,

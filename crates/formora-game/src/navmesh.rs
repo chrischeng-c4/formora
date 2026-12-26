@@ -550,10 +550,11 @@ pub fn build_navmesh(scene: &Scene, params: NavBuildParams) -> Result<(NavMeshDa
                 let mut y1 = cy + 1;
                 let mut all_sids = row_sids;
                 while y1 < ny_u {
+                    let prev_row_start = all_sids.len() - (x1 - cx);
                     let mut next_row = Vec::with_capacity(x1 - cx);
                     let mut ok = true;
                     for rx in cx..x1 {
-                        let ref_z = spans[all_sids[all_sids.len() - (x1 - cx)]].z;
+                        let ref_z = spans[all_sids[prev_row_start + (rx - cx)]].z;
                         if let Some(nid) = find_unvisited_connected(rx, y1, ref_z, &visited) {
                             if (spans[nid].z - ref_z).abs() <= params.max_step + 1e-6
                                 && (spans[nid].z - start_z).abs() <= slope_merge_tol
@@ -745,13 +746,68 @@ fn serialize_navmesh(data: &NavMeshData) -> Result<Vec<u8>> {
 }
 
 pub fn load_navmesh(bytes: &[u8]) -> Result<NavMeshData> {
-    serde_json::from_slice(bytes).map_err(|e| {
+    let data: NavMeshData = serde_json::from_slice(bytes).map_err(|e| {
         Error::new(
             Code::ProjectCorrupt,
             "",
             format!("stored navmesh asset is corrupt: {e}"),
         )
-    })
+    })?;
+    let corrupt = |msg: String| Err(Error::new(Code::ProjectCorrupt, "", msg));
+    if data.schema_version != 1 {
+        return corrupt(format!(
+            "unsupported navmesh schema_version {}",
+            data.schema_version
+        ));
+    }
+    if !data.agent_radius.is_finite()
+        || data.agent_radius <= 0.0
+        || !data.agent_height.is_finite()
+        || data.agent_height <= 0.0
+        || !data.max_slope_degrees.is_finite()
+        || !(0.0..=89.9).contains(&data.max_slope_degrees)
+        || !data.max_step.is_finite()
+        || data.max_step < 0.0
+        || !data.cell_size.is_finite()
+        || data.cell_size <= 0.0
+        || data.cell_count > MAX_NAV_GRID_CELLS
+    {
+        return corrupt("stored navmesh asset has invalid build parameters".into());
+    }
+    let finite3 = |p: &[f64; 3]| p.iter().all(|c| c.is_finite());
+    for (vi, v) in data.vertices.iter().enumerate() {
+        if !finite3(v) {
+            return corrupt(format!("stored navmesh vertex {vi} is non-finite"));
+        }
+    }
+    let vert_count = data.vertices.len();
+    let poly_count = data.polygons.len();
+    for (pi, poly) in data.polygons.iter().enumerate() {
+        if !finite3(&poly.center) || !finite3(&poly.min) || !finite3(&poly.max) {
+            return corrupt(format!("stored navmesh polygon {pi} has non-finite bounds"));
+        }
+        for &vi in &poly.vertices {
+            if vi >= vert_count {
+                return corrupt(format!(
+                    "stored navmesh polygon {pi} references out-of-bounds vertex {vi}"
+                ));
+            }
+        }
+        for portal in &poly.portals {
+            if portal.neighbor >= poly_count {
+                return corrupt(format!(
+                    "stored navmesh polygon {pi} portal references out-of-bounds neighbor {}",
+                    portal.neighbor
+                ));
+            }
+            if !finite3(&portal.a) || !finite3(&portal.b) {
+                return corrupt(format!(
+                    "stored navmesh polygon {pi} has non-finite portal endpoint"
+                ));
+            }
+        }
+    }
+    Ok(data)
 }
 
 pub fn meta_from_navmesh(asset: String, data: &NavMeshData) -> NavMeshMeta {
@@ -906,7 +962,7 @@ pub fn find_path(mesh: &NavMeshData, from: [f64; 3], to: [f64; 3]) -> Result<Nav
         let cur_center = mesh.polygons[current].center;
         for portal in &mesh.polygons[current].portals {
             let next = portal.neighbor;
-            if closed[next] {
+            if next >= n || closed[next] {
                 continue;
             }
             let next_center = mesh.polygons[next].center;
