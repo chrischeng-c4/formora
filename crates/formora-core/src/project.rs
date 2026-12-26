@@ -238,6 +238,18 @@ fn all_assets(completed: &Completed, folder: Option<&Path>) -> Result<NewAssets>
             }
         }
     }
+    for image in completed
+        .scene
+        .iter()
+        .flat_map(|scene| scene.images.values())
+    {
+        if !folder.is_some_and(|folder| image.asset.is_stored_in(folder)) {
+            if let Some(bytes) = image.asset.cached_bytes() {
+                assets::check_size(&bytes)?;
+                assets.insert(image.asset.id(), bytes);
+            }
+        }
+    }
     Ok(assets)
 }
 

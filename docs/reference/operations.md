@@ -70,6 +70,12 @@
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
 | [`ops.list`](#opslist) | query | List or search the operations |
+| [`paint.image_create`](#paintimage_create) | edit | Create a deterministic 8-bit sRGB RGBA PNG image asset (max 8192x8192) |
+| [`paint.image_export`](#paintimage_export) | external | Export a stored project image asset to a PNG file |
+| [`paint.texture`](#painttexture) | edit | Fill or paint 3D object-space strokes onto a project image through a UV layer |
+| [`paint.vertex_color`](#paintvertex_color) | edit | Fill or brush linear RGBA colors onto a mesh corner Vec4 layer |
+| [`paint.weight`](#paintweight) | edit | Set or blend vertex group weights by fill, explicit map, 3D gradient, or strokes |
+| [`paint.weight_normalize`](#paintweight_normalize) | edit | Cap vertex group influences per vertex and normalize positive sums to 1.0 |
 | [`physics.body_set`](#physicsbody_set) | edit | Set or remove a rigid body on an entity |
 | [`physics.collider_set`](#physicscollider_set) | edit | Set or remove a collider shape, layers and material on an entity body |
 | [`physics.field_set`](#physicsfield_set) | edit | Create, update or remove a uniform, point, vortex, turbulence or drag force field |
@@ -1659,6 +1665,180 @@ Effect: query. Works without a project.
 formora ops run ops.list --input '{"domain":"scene","search":"parent"}'
 ```
 
+### paint.image_create
+
+Create a deterministic 8-bit sRGB RGBA PNG image asset (max 8192x8192).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `color` | list of 4 numbers | `[1.0,1.0,1.0,1.0]` | Initial linear RGBA fill color (default opaque white `[1, 1, 1, 1]`). |
+| `height` | integer | required | Image height in pixels (`1..=8192`). |
+| `image` | string | required | Image ID (1 to 128 of `A-Z a-z 0-9 _ -`). |
+| `overwrite` | boolean | `false` | Replace an existing image with the same ID if true. |
+| `width` | integer | required | Image width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `color_space` | "srgb" |  |
+| `height` | integer |  |
+| `image` | string |  |
+| `width` | integer |  |
+
+```sh
+formora ops run paint.image_create --project room.formora --input '{"color":[1,1,1,1],"height":16,"image":"wood","width":16}'
+```
+
+### paint.image_export
+
+Export a stored project image asset to a PNG file.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `image` | string | required | Stored project image ID. |
+| `output` | string | required | Destination PNG file path. |
+| `overwrite` | boolean | `false` | Replace an existing file if true (default `false`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes` | integer |  |
+| `height` | integer |  |
+| `image` | string |  |
+| `output` | string |  |
+| `sha256` | string |  |
+| `width` | integer |  |
+
+```sh
+formora ops run paint.image_create --project room.formora --input '{"color":[1,1,1,1],"height":16,"image":"wood","width":16}'
+formora ops run paint.image_export --project room.formora --input '{"image":"wood","output":"wood.png","overwrite":true}'
+```
+
+### paint.texture
+
+Fill or paint 3D object-space strokes onto a project image through a UV layer.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bleed` | integer | `4` | Seam/island bleed dilation in pixels (`0..=64`, default `4`). |
+| `blend` | "mix" or "add" or "multiply" or "subtract" | `"mix"` | Blend mode for fill (default `mix`). |
+| `color` | list of 4 numbers | - | Optional linear RGBA fill color applied to all covered UV texels. |
+| `image` | string | required | Target project image ID. |
+| `layer` | string | `"uv"` | Corner `Vec2` UV layer name (default `"uv"`). |
+| `mesh` | string | required | Mesh asset ID whose UV triangles guide painting. |
+| `strength` | number | `1.0` | Blend strength for fill in `[0.0, 1.0]` (default `1.0`). |
+| `strokes` | list of objects | - | Optional 3D object-space color strokes projected onto UV triangles. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `bleed_pixels` | integer |  |
+| `height` | integer |  |
+| `image` | string |  |
+| `layer` | string |  |
+| `mesh` | string |  |
+| `pixels_modified` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run mesh.primitive_plane --project room.formora --input '{"mesh":"seat","size":[1,1]}'
+formora ops run uv.project --project room.formora --input '{"axis":"z","mesh":"seat","method":"planar"}'
+formora ops run paint.image_create --project room.formora --input '{"color":[1,1,1,1],"height":16,"image":"wood","width":16}'
+formora ops run paint.texture --project room.formora --input '{"color":[1,0,0,1],"image":"wood","layer":"uv","mesh":"seat"}'
+```
+
+### paint.vertex_color
+
+Fill or brush linear RGBA colors onto a mesh corner Vec4 layer.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `blend` | "mix" or "add" or "multiply" or "subtract" | `"mix"` | Blend mode for fill (default `mix`). |
+| `color` | list of 4 numbers | - | Linear RGBA fill color `[r, g, b, a]` in `[0.0, 1.0]`. |
+| `layer` | string | `"color"` | Target corner `Vec4` layer name (default `"color"`). |
+| `mesh` | string | required | Mesh asset ID. |
+| `select` | string or object | - | Optional vertex, edge, or face selector limiting painted corners. |
+| `strength` | number | `1.0` | Blend strength for fill in `[0.0, 1.0]` (default `1.0`). |
+| `strokes` | list of objects | - | Optional 3D object-space color strokes. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners_modified` | integer |  |
+| `layer` | string |  |
+| `mesh` | string |  |
+
+```sh
+formora ops run mesh.primitive_plane --project room.formora --input '{"mesh":"seat","size":[1,1]}'
+formora ops run paint.vertex_color --project room.formora --input '{"color":[0.4,0.2,0.1,1.0],"layer":"color","mesh":"seat"}'
+```
+
+### paint.weight
+
+Set or blend vertex group weights by fill, explicit map, 3D gradient, or strokes.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `blend` | "mix" or "add" or "multiply" or "subtract" | `"mix"` | Blend mode for fill, explicit weights, and gradient (default `mix`). |
+| `gradient` | object | - | Linear or radial 3D weight gradient. |
+| `group` | string | required | Vertex group name (stored canonically as `weight:<group>`). |
+| `mesh` | string | required | Mesh asset ID. |
+| `select` | string or object | - | Optional vertex, edge, or face selector limiting affected vertices. |
+| `strength` | number | `1.0` | Blend strength for fill, explicit weights, and gradient in `[0.0, 1.0]` (default `1.0`). |
+| `strokes` | list of objects | - | 3D object-space weight brush strokes. |
+| `weight` | number | - | Direct fill weight in `[0.0, 1.0]`. |
+| `weights` | object | - | Explicit per-vertex weights (`vertex_id -> weight` in `[0.0, 1.0]`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `group` | string |  |
+| `layer` | string |  |
+| `mesh` | string |  |
+| `vertices_modified` | integer |  |
+
+```sh
+formora ops run mesh.primitive_plane --project room.formora --input '{"mesh":"seat","size":[1,1]}'
+formora ops run paint.weight --project room.formora --input '{"group":"bend","mesh":"seat","weights":{"v0":1.0,"v1":0.5}}'
+```
+
+### paint.weight_normalize
+
+Cap vertex group influences per vertex and normalize positive sums to 1.0.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `groups` | list of strings | - | Optional subset of vertex group names to normalize (default: all `weight:*` groups). |
+| `max_influences` | integer | `4` | Maximum nonzero group influences kept per vertex (`>= 1`, default `4`). |
+| `mesh` | string | required | Mesh asset ID. |
+| `select` | string or object | - | Optional vertex, edge, or face selector limiting normalized vertices. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `groups` | list of strings |  |
+| `max_influences` | integer |  |
+| `mesh` | string |  |
+| `vertices_normalized` | integer |  |
+| `weights_pruned` | integer |  |
+
+```sh
+formora ops run mesh.primitive_plane --project room.formora --input '{"mesh":"seat","size":[1,1]}'
+formora ops run paint.weight --project room.formora --input '{"group":"bend","mesh":"seat","weights":{"v0":0.5}}'
+formora ops run paint.weight_normalize --project room.formora --input '{"max_influences":4,"mesh":"seat"}'
+```
+
 ### physics.body_set
 
 Set or remove a rigid body on an entity.
@@ -3134,6 +3314,10 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `model.unsupported_schema` | The schema version is not supported. |
 | `model.unsupported_units` | The units or axes are not supported. |
 | `op.not_found` | No operation has this name. |
+| `paint.image_exists` | An image with this ID already exists. |
+| `paint.image_not_found` | No image with this ID exists in the project. |
+| `paint.invalid_value` | A paint color, weight, radius, strength, dimension, or stroke value is invalid or out of range. |
+| `paint.limit_exceeded` | An image dimension or paint limit was exceeded. |
 | `physics.body_exists` | A rigid body already has this ID. |
 | `physics.body_not_found` | No rigid body has this ID. |
 | `physics.dynamic_trimesh` | A dynamic body cannot have a trimesh collider. |

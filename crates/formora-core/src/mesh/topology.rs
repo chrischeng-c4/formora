@@ -438,3 +438,248 @@ fn list(first: u32, next: impl Fn(u32) -> u32) -> impl Iterator<Item = u32> {
     let some = |slot: u32| (slot != NONE).then_some(slot);
     std::iter::successors(some(first), move |slot| some(next(*slot)))
 }
+
+// ---- canonical vertex groups & weights (shared contract with skinning #160) ----
+
+/// Layer name prefix for canonical vertex groups stored as `Domain::Vertex` `AttributeType::F64`.
+pub const VERTEX_GROUP_PREFIX: &str = "weight:";
+
+/// Returns the canonical mesh layer name (`"weight:<group>"`) for a vertex group.
+pub fn vertex_group_layer_name(group: &str) -> String {
+    format!("{VERTEX_GROUP_PREFIX}{group}")
+}
+
+/// Returns all vertex group names on `mesh` in deterministic sorted order.
+pub fn vertex_groups(mesh: &Mesh) -> Vec<String> {
+    mesh.layers()
+        .into_iter()
+        .filter_map(|layer| {
+            if layer.domain == Domain::Vertex && layer.kind == AttributeType::F64 {
+                layer
+                    .name
+                    .strip_prefix(VERTEX_GROUP_PREFIX)
+                    .filter(|name| crate::scene::valid_id(name))
+                    .map(str::to_owned)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Ensures the canonical vertex group layer `"weight:<group>"` exists with `Domain::Vertex` and
+/// `AttributeType::F64`, returning its layer name.
+pub fn ensure_vertex_group(mesh: &mut Mesh, group: &str) -> Result<String> {
+    if !crate::scene::valid_id(group) {
+        return fail(
+            ErrorCode::InvalidValue,
+            format!(
+                "vertex group {:?} must be 1 to 128 of A-Z a-z 0-9 _ -",
+                short(group)
+            ),
+        );
+    }
+    let layer_name = vertex_group_layer_name(group);
+    if let Some(existing) = mesh.layers().into_iter().find(|l| l.name == layer_name) {
+        if existing.domain != Domain::Vertex || existing.kind != AttributeType::F64 {
+            return fail(
+                ErrorCode::AttributeMismatch,
+                format!(
+                    "layer {} already exists with domain {:?} and type {:?}",
+                    short(&layer_name),
+                    existing.domain,
+                    existing.kind
+                ),
+            );
+        }
+        return Ok(layer_name);
+    }
+    mesh.add_layer(&layer_name, Domain::Vertex, AttributeType::F64)?;
+    Ok(layer_name)
+}
+
+/// Reads a single vertex's weight in `group`.
+pub fn vertex_group_weight(mesh: &Mesh, group: &str, vertex: Vertex) -> Result<f64> {
+    let layer_name = vertex_group_layer_name(group);
+    match mesh.value(&layer_name, vertex)? {
+        Value::F64(w) => Ok(w),
+        _ => fail(
+            ErrorCode::AttributeMismatch,
+            format!("layer {} is not an f64 vertex layer", short(&layer_name)),
+        ),
+    }
+}
+
+/// Reads all live vertices and their weights for `group` in mesh creation order.
+pub fn vertex_group_weights(mesh: &Mesh, group: &str) -> Result<Vec<(Vertex, f64)>> {
+    let layer_name = vertex_group_layer_name(group);
+    let mut out = Vec::with_capacity(mesh.count(Domain::Vertex));
+    for v in mesh.vertices() {
+        match mesh.value(&layer_name, v)? {
+            Value::F64(w) => out.push((v, w)),
+            _ => {
+                return fail(
+                    ErrorCode::AttributeMismatch,
+                    format!("layer {} is not an f64 vertex layer", short(&layer_name)),
+                );
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Returns all positive (`w > 0.0`) group weights on `vertex`, sorted by group name.
+pub fn vertex_weights_for(mesh: &Mesh, vertex: Vertex) -> Vec<(String, f64)> {
+    vertex_groups(mesh)
+        .into_iter()
+        .filter_map(|group| {
+            let w = vertex_group_weight(mesh, &group, vertex).ok()?;
+            (w > 0.0).then_some((group, w))
+        })
+        .collect()
+}
+
+/// Sets `vertex`'s weight in `group`, validating `weight` is finite and in `[0.0, 1.0]`.
+pub fn set_vertex_group_weight(
+    mesh: &mut Mesh,
+    group: &str,
+    vertex: Vertex,
+    weight: f64,
+) -> Result<()> {
+    if !weight.is_finite() || !(0.0..=1.0).contains(&weight) {
+        return fail(
+            ErrorCode::InvalidValue,
+            format!("vertex weight {weight} must be finite and in [0.0, 1.0]"),
+        );
+    }
+    let layer_name = ensure_vertex_group(mesh, group)?;
+    mesh.set_value(&layer_name, vertex, Value::F64(weight))
+}
+
+/// Removes the canonical vertex group layer `"weight:<group>"`.
+pub fn remove_vertex_group(mesh: &mut Mesh, group: &str) -> Result<()> {
+    mesh.remove_layer(&vertex_group_layer_name(group))
+}
+
+#[cfg(test)]
+mod vertex_group_tests {
+    use super::*;
+
+    #[test]
+    fn canonical_vertex_group_crud_and_validation() {
+        let mut mesh = Mesh::from_faces(
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            &[[0, 1, 2]],
+        )
+        .unwrap();
+        let v0 = mesh.vertex("v0").unwrap();
+        let v1 = mesh.vertex("v1").unwrap();
+
+        assert!(vertex_groups(&mesh).is_empty());
+        assert_eq!(vertex_group_layer_name("spine"), "weight:spine");
+
+        set_vertex_group_weight(&mut mesh, "spine", v0, 0.75).unwrap();
+        set_vertex_group_weight(&mut mesh, "arm_l", v0, 0.25).unwrap();
+        set_vertex_group_weight(&mut mesh, "arm_l", v1, 0.0).unwrap();
+
+        assert_eq!(vertex_groups(&mesh), vec!["arm_l", "spine"]);
+        assert_eq!(vertex_group_weight(&mesh, "spine", v0).unwrap(), 0.75);
+        assert_eq!(vertex_group_weights(&mesh, "spine").unwrap().len(), 3);
+        assert_eq!(
+            vertex_weights_for(&mesh, v0),
+            vec![("arm_l".into(), 0.25), ("spine".into(), 0.75)]
+        );
+        assert!(vertex_weights_for(&mesh, v1).is_empty());
+
+        // Validation errors.
+        assert_eq!(
+            ensure_vertex_group(&mut mesh, "bad id").unwrap_err().code,
+            ErrorCode::InvalidValue
+        );
+        assert_eq!(
+            set_vertex_group_weight(&mut mesh, "spine", v0, 1.5)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidValue
+        );
+        assert_eq!(
+            set_vertex_group_weight(&mut mesh, "spine", v0, f64::NAN)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidValue
+        );
+
+        // Domain/type mismatch detection.
+        mesh.add_layer("weight:bad", Domain::Face, AttributeType::Bool)
+            .unwrap();
+        assert_eq!(
+            ensure_vertex_group(&mut mesh, "bad").unwrap_err().code,
+            ErrorCode::AttributeMismatch
+        );
+        assert_eq!(
+            vertex_group_weight(&mesh, "bad", v0).unwrap_err().code,
+            ErrorCode::AttributeMismatch
+        );
+        assert_eq!(
+            vertex_group_weights(&mesh, "bad").unwrap_err().code,
+            ErrorCode::AttributeMismatch
+        );
+
+        remove_vertex_group(&mut mesh, "arm_l").unwrap();
+        assert_eq!(vertex_groups(&mesh), vec!["spine"]);
+        assert_eq!(
+            remove_vertex_group(&mut mesh, "arm_l").unwrap_err().code,
+            ErrorCode::AttributeNotFound
+        );
+
+        // Exporting to legacy MeshAsset rejects mismatched weight:bad layer,
+        // and succeeds once removed, populating vertex_groups and vertex_weights.
+        assert_eq!(
+            mesh.to_asset(&AssetRest::default()).unwrap_err().code,
+            ErrorCode::NotRepresentable
+        );
+        mesh.remove_layer("weight:bad").unwrap();
+        let asset = mesh.to_asset(&AssetRest::default()).unwrap();
+        assert_eq!(asset.vertex_groups, vec!["spine"]);
+        assert_eq!(asset.vertex_weights.unwrap().0["v0"].0["spine"], 0.75);
+    }
+
+    #[test]
+    fn review_397_to_asset_removes_zeroed_weight_from_rest() {
+        use crate::mesh::Named;
+        use std::collections::BTreeMap;
+
+        let mut mesh = Mesh::from_faces(
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            &[[0, 1, 2]],
+        )
+        .unwrap();
+        let v0 = mesh.vertex("v0").unwrap();
+        let v1 = mesh.vertex("v1").unwrap();
+        // Zero out v0 in layer, keep v1 nonzero.
+        set_vertex_group_weight(&mut mesh, "spine", v0, 0.0).unwrap();
+        set_vertex_group_weight(&mut mesh, "spine", v1, 0.5).unwrap();
+
+        let rest = AssetRest {
+            vertex_groups: vec!["spine".into()],
+            vertex_weights: Some(Named(BTreeMap::from([(
+                "v0".into(),
+                Named(BTreeMap::from([("spine".into(), 0.8)])),
+            )]))),
+            ..AssetRest::default()
+        };
+        let asset = mesh.to_asset(&rest).unwrap();
+        let weights = asset.vertex_weights.unwrap();
+        assert!(
+            !weights.0.contains_key("v0"),
+            "zeroed v0 should be pruned from vertex_weights: {:?}",
+            weights.0
+        );
+        assert_eq!(weights.0["v1"].0["spine"], 0.5);
+
+        // Zeroing v1 as well yields vertex_weights == None.
+        set_vertex_group_weight(&mut mesh, "spine", v1, 0.0).unwrap();
+        let asset2 = mesh.to_asset(&rest).unwrap();
+        assert!(asset2.vertex_weights.is_none());
+    }
+}

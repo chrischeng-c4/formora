@@ -1306,6 +1306,43 @@ fn scene_failures(table: &mut Table) {
             ],
         ),
         (
+            "paint.image_exists",
+            vec![
+                step(
+                    "paint.image_create",
+                    json!({"image": "dup_img", "width": 4, "height": 4}),
+                ),
+                step(
+                    "paint.image_create",
+                    json!({"image": "dup_img", "width": 4, "height": 4}),
+                ),
+            ],
+        ),
+        (
+            "paint.image_not_found",
+            vec![
+                step("mesh.primitive_plane", json!({"mesh": "pt_pl"})),
+                step(
+                    "paint.texture",
+                    json!({"mesh": "pt_pl", "image": "missing_img", "color": [1, 0, 0, 1]}),
+                ),
+            ],
+        ),
+        (
+            "paint.invalid_value",
+            vec![step(
+                "paint.image_create",
+                json!({"image": "zero_img", "width": 0, "height": 4}),
+            )],
+        ),
+        (
+            "paint.limit_exceeded",
+            vec![step(
+                "paint.image_create",
+                json!({"image": "huge_img", "width": 100000, "height": 4}),
+            )],
+        ),
+        (
             "collection.exists",
             vec![collection.clone(), collection.clone()],
         ),

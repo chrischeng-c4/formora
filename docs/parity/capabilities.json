@@ -1201,7 +1201,7 @@
    "version": "0.2",
    "title": "Vertex colors and weights",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Weight Paint",
     "url": "https://docs.blender.org/manual/en/5.2/sculpt_paint/weight_paint/introduction.html"
@@ -1210,28 +1210,47 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "Mesh assets store corner colors, vertex groups and vertex weights. set_mesh_asset replaces them as a whole.",
-   "gap": "No operations that paint, set or normalize single colors or weights. No named color layers.",
+   "today": "paint.vertex_color paints named corner Vec4 linear RGBA layers (default color) via fill or 3D strokes with mix/add/multiply/subtract blending and falloff curves; paint.weight paints canonical weight:<group> vertex f64 layers via fill, explicit maps, linear/radial gradients, or 3D strokes; paint.weight_normalize caps influences and normalizes positive sums to 1.0.",
+   "gap": "",
    "issue": 145,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "paint.vertex_color",
+    "paint.weight",
+    "paint.weight_normalize"
+   ],
+   "tests": [
+    "crates/formora/tests/paint.rs::ac1_top_face_vertex_color_fill_preserves_unselected_corners_bit_identical",
+    "crates/formora/tests/paint.rs::ac2_linear_falloff_half_radius_and_outside_bit_identical",
+    "crates/formora/tests/paint.rs::ac3_weight_normalize_caps_influences_and_sums_to_one",
+    "crates/formora/tests/cli_e2e_matrix.rs::matrix_paint_cli_lifecycle"
+   ]
   },
   {
    "id": "paint.texture",
    "version": "0.2",
    "title": "Texture painting",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Texture Paint",
     "url": "https://docs.blender.org/manual/en/5.2/sculpt_paint/texture_paint/introduction.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "Strokes cannot be written to an image.",
+   "today": "Scene::images stores content-addressed 8-bit sRGB RGBA PNG assets (max 8192x8192) in assets/<sha256>; paint.image_create creates them, paint.texture fills or paints 3D object-space strokes through a UV layer in linear RGBA with deterministic IEC 61966-2-1 quantization and seam bleed dilation, and paint.image_export exports PNG files.",
+   "gap": "",
    "issue": 145,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "paint.image_create",
+    "paint.texture",
+    "paint.image_export"
+   ],
+   "tests": [
+    "crates/formora/tests/paint.rs::ac4_unit_plane_red_fill_64x64_all_4096_pixels_exact",
+    "crates/formora/tests/paint.rs::ac5_3d_stroke_crossing_uv_seam_matches_both_sides_within_2_over_255",
+    "crates/formora/tests/paint.rs::ac6_image_create_over_8192_fails_without_allocating",
+    "crates/formora/tests/paint.rs::ac7_repeated_texture_strokes_produce_byte_identical_png",
+    "crates/formora/tests/paint.rs::paint_errors_and_undo_redo_preserve_assets"
+   ]
   },
   {
    "id": "io.interchange",
