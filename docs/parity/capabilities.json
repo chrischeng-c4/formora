@@ -1141,7 +1141,7 @@
    "version": "0.2",
    "title": "Seams, unwrapping and projection",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Unwrapping",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/uv/unwrapping/introduction.html"
@@ -1150,18 +1150,30 @@
     "feature": "UV Editor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/uv-editor-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora-core/src/mesh.rs only stores the UVs that the caller gives.",
-   "gap": "UVs cannot be generated.",
+   "today": "uv.mark_seam, uv.unwrap (lscm and slim), uv.project (planar, box, cylinder, sphere, smart), and uv.transform operate deterministically on Mesh corner Vec2 layers with libm.",
+   "gap": "",
    "issue": 144,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "uv.mark_seam",
+    "uv.unwrap",
+    "uv.project",
+    "uv.transform"
+   ],
+   "tests": [
+    "crates/formora/tests/uv.rs::ac1_cube_seven_seams_one_island_low_area_distortion",
+    "crates/formora/tests/uv.rs::ac2_open_cylinder_one_seam_angle_distortion_under_one_degree",
+    "crates/formora/tests/uv.rs::ac3_planar_project_unit_plane_area_one",
+    "crates/formora/tests/uv.rs::ac4_icosphere_smart_project_and_pack_no_overlap_in_unit_square",
+    "crates/formora/tests/uv.rs::ac7_closed_sphere_without_seams_returns_uv_needs_seam",
+    "crates/formora/tests/uv.rs::cli_mark_seam_hard_edges_project_methods_transform_and_clear"
+   ]
   },
   {
    "id": "uv.pack-check",
    "version": "0.2",
    "title": "UV packing and checks",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Pack Islands",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/uv/editing.html#bpy-ops-uv-pack-islands"
@@ -1170,11 +1182,19 @@
     "feature": "Generating Lightmap UVs",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/generating-lightmap-uvs-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No packing, overlap check or stretch check.",
+   "today": "uv.pack enforces exact post-scale pairwise margin into [0, 1]^2 with optional 90-degree rotation; uv.check reports islands, exact overlap area, out-of-bounds, flipped and degenerate faces, singular-value distortion, and density, exiting with code 2 on failure.",
+   "gap": "",
    "issue": 144,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "uv.pack",
+    "uv.check"
+   ],
+   "tests": [
+    "crates/formora/tests/uv.rs::ac5_pack_enforces_pairwise_margin",
+    "crates/formora/tests/uv.rs::ac6_twenty_equal_squares_zero_margin_coverage_at_least_75_percent",
+    "crates/formora/tests/uv.rs::ac8_overlapping_fixture_returns_exit_code_2_and_one_overlap_pair",
+    "crates/formora/tests/uv.rs::error_cases_non_manifold_missing_layer_bad_island_and_degenerate_faces"
+   ]
   },
   {
    "id": "paint.vertex-weight",

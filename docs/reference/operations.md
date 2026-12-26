@@ -113,6 +113,12 @@
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
+| [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
+| [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
+| [`uv.pack`](#uvpack) | edit | Pack UV islands into [0, 1]^2 with deterministic margin |
+| [`uv.project`](#uvproject) | edit | Project mesh faces into UVs using planar, box, cylinder, sphere, or smart |
+| [`uv.transform`](#uvtransform) | edit | Offset, rotate, and scale a UV island or selected faces |
+| [`uv.unwrap`](#uvunwrap) | edit | Unwrap seam-cut islands into a UV layer using LSCM or SLIM |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
 
 ## Aliases
@@ -2814,6 +2820,192 @@ formora ops run scene.create --project room.formora --input '{"id":"box","kind":
 formora ops run usd.export --project room.formora --input '{"ids":["box"],"output":"box.usda"}'
 ```
 
+### uv.check
+
+Report UV islands, overlaps, bounds, distortion, density, and degenerate faces.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `layer` | string | `"uv"` | Corner Vec2 UV layer name. |
+| `mesh` | string | required | Mesh asset ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `angle_distortion_degrees` | number | Area-weighted mean quasi-conformal angular distortion in degrees. |
+| `area_distortion` | number | Area-weighted mean scale-invariant area distortion `\|s1_norm * s2_norm - 1\|`. |
+| `coverage` | number | Sum of unsigned UV triangle areas. |
+| `degenerate_faces` | list of strings | Face IDs with zero/degenerate 3D or UV triangle area. |
+| `density_max` | number | Maximum per-island texel density. |
+| `density_mean` | number | Global texel density `sqrt(total_uv_area / total_3d_area)` in UV units per metre. |
+| `density_min` | number | Minimum per-island texel density. |
+| `density_ratio` | number | Ratio `density_min / density_max` (1.0 when empty or uniform). |
+| `flipped_faces` | list of strings | Face IDs with triangles whose signed UV Jacobian determinant is negative. |
+| `island_stats` | list of objects | Per-island statistics sorted by island index. |
+| `islands` | integer | Number of UV islands. |
+| `layer` | string | Checked UV layer name. |
+| `max_angle_distortion_degrees` | number | Maximum per-triangle quasi-conformal angular distortion in degrees. |
+| `max_area_distortion` | number | Maximum per-triangle scale-invariant area distortion. |
+| `mesh` | string | Mesh asset ID. |
+| `out_of_bounds` | integer | Count of corners outside `[0, 1]^2` beyond tolerance 1e-9. |
+| `overlap_area` | number | Sum of pairwise intersection areas across all overlapping triangle pairs. |
+| `overlap_pairs` | integer | Count of triangle pairs with intersection area > 1e-12. |
+| `passed` | boolean | True when `overlap_pairs == 0` and `out_of_bounds == 0`. |
+| `triangles` | integer | Total number of triangulated faces. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run uv.check --project room.formora --input '{"layer":"uv","mesh":"seat"}'
+```
+
+### uv.mark_seam
+
+Set or clear UV seam flags on selected mesh edges.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `angle_degrees` | number | `66.0` | Dihedral angle threshold in degrees for `"hard_edges"` (finite in [0, 180]). |
+| `clear` | boolean | `false` | If true, clear the seam flag instead of setting it. |
+| `mesh` | string | required | Mesh asset ID. |
+| `select` | string or list of strings or list of integers or object | required | Edges to mark or clear: `"hard_edges"`, `"all"`, saved selection name, edge IDs, indices, or inline selector. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `changed` | integer |  |
+| `mesh` | string |  |
+| `selected` | integer |  |
+| `total_seams` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run uv.mark_seam --project room.formora --input '{"mesh":"seat","select":"hard_edges"}'
+```
+
+### uv.pack
+
+Pack UV islands into [0, 1]^2 with deterministic margin.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `layer` | string | `"uv"` | Corner Vec2 UV layer name. |
+| `margin` | number | `0.005` | Minimum Euclidean margin between any two islands in `[0, 1)`. |
+| `mesh` | string | required | Mesh asset ID. |
+| `rotate` | boolean | `false` | Allow 90-degree island rotation during packing. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `coverage` | number |  |
+| `islands` | integer |  |
+| `layer` | string |  |
+| `margin` | number |  |
+| `mesh` | string |  |
+| `min_distance` | number |  |
+| `scale` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run uv.pack --project room.formora --input '{"margin":0.005,"mesh":"seat","rotate":false}'
+```
+
+### uv.project
+
+Project mesh faces into UVs using planar, box, cylinder, sphere, or smart.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `angle_degrees` | number | `66.0` | Angular threshold in degrees for `smart` projection (default 66.0). |
+| `axis` | "x" or "y" or "z" | `"z"` | Projection axis for `planar`, `cylinder`, and `sphere`. |
+| `layer` | string | `"uv"` | Target corner Vec2 UV layer name. |
+| `margin` | number | `0.005` | Margin in UV units used when `smart` packs islands. |
+| `mesh` | string | required | Mesh asset ID. |
+| `method` | "planar" or "box" or "cylinder" or "sphere" or "smart" | required | Projection method: `planar`, `box`, `cylinder`, `sphere`, or `smart`. |
+| `select` | string or object | - | Optional face selector limiting projected faces. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners_modified` | integer |  |
+| `islands` | integer |  |
+| `layer` | string |  |
+| `mesh` | string |  |
+| `method` | "planar" or "box" or "cylinder" or "sphere" or "smart" |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run uv.project --project room.formora --input '{"mesh":"seat","method":"smart"}'
+```
+
+### uv.transform
+
+Offset, rotate, and scale a UV island or selected faces.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `island` | integer | - | Deterministic 0-based UV island index. Cannot be combined with `select`. |
+| `layer` | string | `"uv"` | Corner Vec2 UV layer name. |
+| `mesh` | string | required | Mesh asset ID. |
+| `offset` | list of 2 numbers | `[0.0,0.0]` | UV translation `[du, dv]`. |
+| `pivot` | list of 2 numbers | - | Optional pivot `[u, v]`. Defaults to the bounding-box center of the targeted corners. |
+| `rotate_degrees` | number | `0.0` | Counterclockwise rotation in degrees around `pivot`. |
+| `scale` | list of 2 numbers | `[1.0,1.0]` | UV scale `[su, sv]` around `pivot`. |
+| `select` | string or object | - | Optional face selector. Cannot be combined with `island`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners_modified` | integer |  |
+| `islands` | integer |  |
+| `layer` | string |  |
+| `mesh` | string |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run uv.transform --project room.formora --input '{"island":0,"mesh":"seat","scale":[0.5,0.5]}'
+```
+
+### uv.unwrap
+
+Unwrap seam-cut islands into a UV layer using LSCM or SLIM.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `layer` | string | `"uv"` | Target corner Vec2 UV layer name. |
+| `margin` | number | `0.005` | Minimum UV margin between packed islands in `[0, 1)`. |
+| `mesh` | string | required | Mesh asset ID. |
+| `method` | "lscm" or "slim" | `"lscm"` | Unwrapping method: `lscm` (conformal, default) or `slim` (symmetric Dirichlet). |
+| `pack` | boolean | `true` | Pack unwrapped islands into `[0, 1]^2` while preserving relative scale. |
+| `rotate` | boolean | `false` | Allow 90-degree rotation when packing islands. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `coverage` | number |  |
+| `islands` | integer |  |
+| `layer` | string |  |
+| `margin` | number |  |
+| `mesh` | string |  |
+| `method` | "lscm" or "slim" |  |
+| `scale` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run uv.mark_seam --project room.formora --input '{"mesh":"seat","select":"hard_edges"}'
+formora ops run uv.unwrap --project room.formora --input '{"layer":"uv","mesh":"seat","method":"lscm"}'
+```
+
 ### validate.run
 
 Validate scene references, mesh topology, normals, UVs and budgets.
@@ -3008,3 +3200,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `usd.unsupported_format` | The output does not end in .usda. |
 | `usd.value_out_of_range` | A number is too large for a USD float. |
 | `usd.write_failed` | The file system refused the write. |
+| `uv.island_not_found` | No UV island has this index on the mesh. |
+| `uv.layer_not_found` | The mesh has no corner Vec2 UV layer with this name. |
+| `uv.needs_seam` | A closed surface component has no seam or boundary loop to cut it open. |
+| `uv.non_manifold` | An edge has more than two incident face sides or inconsistent winding. |

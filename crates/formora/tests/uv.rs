@@ -252,11 +252,7 @@ fn ac2_open_cylinder_one_seam_angle_distortion_under_one_degree() {
         assert_eq!(code, 0, "unwrap ({method}) failed: {unwrap}");
         assert_eq!(unwrap["result"]["islands"], 1);
 
-        let (code, check) = ws.ops_run(
-            &project,
-            "uv.check",
-            json!({"mesh": "cyl", "layer": "uv"}),
-        );
+        let (code, check) = ws.ops_run(&project, "uv.check", json!({"mesh": "cyl", "layer": "uv"}));
         assert_eq!(code, 0, "check ({method}) failed: {check}");
         assert_eq!(check["result"]["passed"], true);
         let max_angle = check["result"]["max_angle_distortion_degrees"]
@@ -293,11 +289,7 @@ fn ac3_planar_project_unit_plane_area_one() {
     ]);
     assert_eq!(code, 0, "{proj}");
 
-    let (code, check) = ws.ops_run(
-        &project,
-        "uv.check",
-        json!({"mesh": "quad", "layer": "uv"}),
-    );
+    let (code, check) = ws.ops_run(&project, "uv.check", json!({"mesh": "quad", "layer": "uv"}));
     assert_eq!(code, 0, "{check}");
     assert_eq!(check["result"]["passed"], true);
     let coverage = check["result"]["coverage"].as_f64().unwrap();
@@ -344,11 +336,7 @@ fn ac4_icosphere_smart_project_and_pack_no_overlap_in_unit_square() {
     ]);
     assert_eq!(code, 0, "{pack}");
 
-    let (code, check) = ws.ops_run(
-        &project,
-        "uv.check",
-        json!({"mesh": "ico", "layer": "uv"}),
-    );
+    let (code, check) = ws.ops_run(&project, "uv.check", json!({"mesh": "ico", "layer": "uv"}));
     assert_eq!(code, 0, "{check}");
     assert_eq!(check["result"]["passed"], true);
     assert_eq!(check["result"]["overlap_pairs"], 0);
@@ -717,12 +705,37 @@ fn error_cases_non_manifold_missing_layer_bad_island_and_degenerate_faces() {
     let degen = check["result"]["degenerate_faces"].as_array().unwrap();
     assert!(degen.contains(&json!("f1")), "expected f1 in {degen:?}");
 
-    // 5. Infeasible margin -> input.invalid.
-    let (code, err) = ws.ops_run(
+    // 5. Out-of-range margin (>= 1.0) and infeasible margin for 8 islands -> input.invalid.
+    let (code, err) = ws.ops_run(&project, "uv.pack", json!({"mesh": "degen", "margin": 1.0}));
+    assert_eq!(code, 1, "{err}");
+    assert_eq!(err["error"]["code"], "input.invalid");
+
+    let mut positions = Vec::new();
+    let mut faces = Vec::new();
+    for i in 0..8usize {
+        let base = (i * 4) as u32;
+        let x0 = (i as f64) * 2.0;
+        positions.extend_from_slice(&[
+            [x0, 0.0, 0.0],
+            [x0 + 1.0, 0.0, 0.0],
+            [x0 + 1.0, 1.0, 0.0],
+            [x0, 1.0, 0.0],
+        ]);
+        faces.push(vec![base, base + 1, base + 2, base + 3]);
+    }
+    let (code, _) = ws.ops_run(
         &project,
-        "uv.pack",
-        json!({"mesh": "degen", "margin": 0.99}),
+        "mesh.create",
+        json!({"mesh": "eight", "positions": positions, "faces": faces}),
     );
+    assert_eq!(code, 0);
+    let (code, _) = ws.ops_run(
+        &project,
+        "uv.project",
+        json!({"mesh": "eight", "method": "smart"}),
+    );
+    assert_eq!(code, 0);
+    let (code, err) = ws.ops_run(&project, "uv.pack", json!({"mesh": "eight", "margin": 0.9}));
     assert_eq!(code, 1, "{err}");
     assert_eq!(err["error"]["code"], "input.invalid");
 }
