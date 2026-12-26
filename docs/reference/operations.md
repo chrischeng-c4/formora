@@ -155,6 +155,7 @@
 | [`sim.frame_get`](#simframe_get) | query | Read a cached simulation frame channel summary, hash, and paginated items |
 | [`sim.free`](#simfree) | edit | Remove a simulation cache reference from the project |
 | [`sim.status`](#simstatus) | query | List simulation caches with frame ranges, byte sizes, seed, and staleness |
+| [`softbody.set`](#softbodyset) | edit | Attach, update or remove a volumetric soft-body simulation component on a closed manifold mesh entity |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
@@ -4087,6 +4088,41 @@ Effect: query. Needs `--project`.
 formora ops run sim.status --project room.formora --input '{}'
 ```
 
+### softbody.set
+
+Attach, update or remove a volumetric soft-body simulation component on a closed manifold mesh entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `damping` | number | - | Linear velocity damping per frame (`0.0..=1.0`, default `0.02`). |
+| `entity` | string | required | Closed manifold mesh entity ID to attach, update, or remove soft-body simulation on. |
+| `mass` | number | - | Total mass in kilograms (`1e-6..=1e6`, default `1.0`). |
+| `remove` | boolean | `false` | True removes the soft-body component from the entity. |
+| `resolution` | integer | - | Voxel grid cells along longest bounding-box axis (`2..=64`, default `8`). |
+| `stiffness` | number | - | Normalized edge stiffness (`0.0..=1.0`, default `0.5`). |
+| `substeps` | integer | - | Number of XPBD substeps per frame (`1..=64`, default `10`). |
+| `thickness` | number | - | Optional collision offset margin in metres (`0.0..=1.0`, default `0.0`). |
+| `volume_preservation` | number | - | Volume preservation strength (`0.0..=1.0`, default `1.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `internal_vertex_count` | integer |  |
+| `removed` | boolean |  |
+| `resolution` | integer |  |
+| `stiffness` | number |  |
+| `substeps` | integer |  |
+| `surface_vertex_count` | integer |  |
+| `tet_count` | integer |  |
+| `volume_preservation` | number |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"jelly","kind":"cube"}'
+formora ops run softbody.set --project room.formora --input '{"entity":"jelly","resolution":8,"stiffness":0.5,"volume_preservation":1.0}'
+```
+
 ### state_machine.set
 
 Create or replace a JSON state machine document and optionally bind it to an entity.
@@ -4555,6 +4591,10 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `sim.cache_not_found` | No simulation cache has this ID. |
 | `sim.cache_stale` | The scene or simulation parameters changed after the cache was baked. |
 | `sim.frame_missing` | The requested frame is not present in the simulation cache. |
+| `softbody.invalid_value` | A soft-body parameter or entity configuration is invalid or out of range. |
+| `softbody.limit_exceeded` | The soft-body internal lattice exceeds the 100,000 vertex limit. |
+| `softbody.non_manifold` | The mesh is open, non-manifold, degenerate, or has zero enclosed volume. |
+| `softbody.not_found` | No soft-body component exists on this entity. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |

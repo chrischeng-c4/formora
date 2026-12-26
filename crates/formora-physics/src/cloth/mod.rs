@@ -408,29 +408,29 @@ struct ClothInspectInput {
 }
 
 #[derive(Serialize, JsonSchema)]
-struct ClothInspectOutput {
-    entity: String,
-    frame: u32,
-    cache: String,
-    vertex_count: usize,
+pub(crate) struct ClothInspectOutput {
+    pub(crate) entity: String,
+    pub(crate) frame: u32,
+    pub(crate) cache: String,
+    pub(crate) vertex_count: usize,
     /// Maximum relative edge elongation: `max((len - rest_len) / rest_len)`.
-    max_stretch_ratio: f64,
+    pub(crate) max_stretch_ratio: f64,
     /// Maximum Euclidean displacement of pinned vertices from their rest positions (m).
-    max_pin_displacement: f64,
+    pub(crate) max_pin_displacement: f64,
     /// Count of vertices penetrating an external collider within `0.5 * thickness`.
-    penetrations: usize,
+    pub(crate) penetrations: usize,
     /// Minimum distance from any vertex to the nearest external collider (sphere center distance for spheres).
-    min_collider_distance: Option<f64>,
+    pub(crate) min_collider_distance: Option<f64>,
     /// Count of non-adjacent vertex-triangle pairs closer than `0.5 * thickness`.
-    self_intersections: usize,
+    pub(crate) self_intersections: usize,
     /// Minimum non-adjacent vertex-to-triangle distance in metres.
-    min_self_distance: Option<f64>,
+    pub(crate) min_self_distance: Option<f64>,
     /// Total kinetic energy in joules (estimated from finite difference against previous frame).
-    kinetic_energy: f64,
+    pub(crate) kinetic_energy: f64,
     /// Enclosed unsigned mesh volume in m³.
-    volume: f64,
+    pub(crate) volume: f64,
     /// SHA-256 hash of the frame's `vertex_positions` cache channel asset (empty for frame 0).
-    vertex_positions_hash: String,
+    pub(crate) vertex_positions_hash: String,
 }
 
 fn load_vertex_positions(
@@ -484,17 +484,29 @@ fn load_vertex_positions(
 fn cloth_inspect(cx: &mut QueryContext, input: ClothInspectInput) -> Result<ClothInspectOutput> {
     check_cache_id(&input.cache, "/cache")?;
     let scene = cx.scene()?;
-    let cfg = scene
-        .cloth
-        .get(&input.entity)
-        .ok_or_else(|| {
-            Error::new(
+    let cfg = match scene.cloth.get(&input.entity) {
+        Some(c) => c.clone(),
+        None => {
+            if let Some(sb_cfg) = scene.softbodies.get(&input.entity).cloned() {
+                return crate::softbody::inspect_softbody(
+                    cx,
+                    input.entity,
+                    input.frame,
+                    input.cache,
+                    input.allow_stale,
+                    sb_cfg,
+                );
+            }
+            return Err(Error::new(
                 Code::ClothNotFound,
                 "/entity",
-                format!("entity {} has no cloth component", quoted(&input.entity)),
-            )
-        })?
-        .clone();
+                format!(
+                    "entity {} has no cloth or soft-body component",
+                    quoted(&input.entity)
+                ),
+            ));
+        }
+    };
     let evaluated = cx.registry().evaluate(scene)?;
     let mesh = extract_cloth_mesh(scene, &evaluated, &input.entity, &cfg)?;
     let desc = build_world_desc(scene, &evaluated, Settings::default())?;
@@ -635,12 +647,23 @@ fn cloth_inspect(cx: &mut QueryContext, input: ClothInspectInput) -> Result<Clot
 
 pub const COMBINED_CP_MAGIC: &[u8; 4] = b"FCPK";
 const COMBINED_CP_VERSION: u32 = 1;
+const COMBINED_CP_VERSION_V2: u32 = 2;
 const COMBINED_CP_HEADER: usize = 48;
 
-/// Encodes optional rigid-body snapshot bytes and sorted cloth solver states into `FCPK`.
+/// Encodes optional rigid-body snapshot bytes and sorted cloth solver states into `FCPK` v1.
 pub fn encode_combined_checkpoint(
     rigid_snapshot: Option<&[u8]>,
     cloth_solvers: &BTreeMap<String, ClothSolver>,
+) -> Result<Vec<u8>> {
+    encode_combined_checkpoint_v2(rigid_snapshot, cloth_solvers, &BTreeMap::new())
+}
+
+/// Encodes optional rigid-body snapshot bytes, sorted cloth solver states, and optional sorted
+/// soft-body solver states into `FCPK` (v1 when no soft bodies, v2 otherwise).
+pub fn encode_combined_checkpoint_v2(
+    rigid_snapshot: Option<&[u8]>,
+    cloth_solvers: &BTreeMap<String, ClothSolver>,
+    softbody_solvers: &BTreeMap<String, crate::softbody::SoftBodySolver>,
 ) -> Result<Vec<u8>> {
     let mut payload = Vec::new();
     match rigid_snapshot {
@@ -670,10 +693,32 @@ pub fn encode_combined_checkpoint(
             }
         }
     }
+    let version = if softbody_solvers.is_empty() {
+        COMBINED_CP_VERSION
+    } else {
+        payload.extend_from_slice(&(softbody_solvers.len() as u32).to_le_bytes());
+        for (id, solver) in softbody_solvers {
+            payload.extend_from_slice(&(id.len() as u32).to_le_bytes());
+            payload.extend_from_slice(id.as_bytes());
+            payload.extend_from_slice(&(solver.positions.len() as u32).to_le_bytes());
+            payload.extend_from_slice(&solver.sim_time.to_le_bytes());
+            for p in &solver.positions {
+                for c in p.to_array() {
+                    payload.extend_from_slice(&c.to_le_bytes());
+                }
+            }
+            for v in &solver.velocities {
+                for c in v.to_array() {
+                    payload.extend_from_slice(&c.to_le_bytes());
+                }
+            }
+        }
+        COMBINED_CP_VERSION_V2
+    };
     let hash = Sha256::digest(&payload);
     let mut out = Vec::with_capacity(COMBINED_CP_HEADER + payload.len());
     out.extend_from_slice(COMBINED_CP_MAGIC);
-    out.extend_from_slice(&COMBINED_CP_VERSION.to_le_bytes());
+    out.extend_from_slice(&version.to_le_bytes());
     out.extend_from_slice(&(payload.len() as u64).to_le_bytes());
     out.extend_from_slice(&hash);
     out.extend_from_slice(&payload);
@@ -688,14 +733,16 @@ pub struct ClothCheckpointState {
     pub velocities: Vec<DVec3>,
 }
 
-/// Decoded combined checkpoint containing optional rigid-body snapshot and cloth states.
+/// Decoded combined checkpoint containing optional rigid-body snapshot, cloth states,
+/// and soft-body lattice states.
 #[derive(Debug)]
 pub struct CombinedCheckpoint {
     pub rigid_snapshot: Option<Vec<u8>>,
     pub cloth_states: BTreeMap<String, ClothCheckpointState>,
+    pub softbody_states: BTreeMap<String, ClothCheckpointState>,
 }
 
-/// Validates and decodes an `FCPK` combined checkpoint with bounds checking before allocations.
+/// Validates and decodes an `FCPK` combined checkpoint (v1 or v2) with bounds checking before allocations.
 pub fn decode_combined_checkpoint(bytes: &[u8]) -> Result<CombinedCheckpoint> {
     let bad = |msg: &str| {
         Error::new(Code::SimCacheCorrupt, "/checkpoint", msg.to_owned())
@@ -708,7 +755,7 @@ pub fn decode_combined_checkpoint(bytes: &[u8]) -> Result<CombinedCheckpoint> {
         return Err(bad("invalid combined checkpoint magic"));
     }
     let ver = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-    if ver != COMBINED_CP_VERSION {
+    if ver != COMBINED_CP_VERSION && ver != COMBINED_CP_VERSION_V2 {
         return Err(bad("unsupported combined checkpoint version"));
     }
     let len = u64::from_le_bytes([
@@ -742,6 +789,55 @@ pub fn decode_combined_checkpoint(bytes: &[u8]) -> Result<CombinedCheckpoint> {
         }
         Ok(v)
     };
+    let read_state_map = |pos: &mut usize,
+                          max_verts: usize,
+                          label: &str|
+     -> Result<BTreeMap<String, ClothCheckpointState>> {
+        let count = read_u32(pos)? as usize;
+        if count > payload.len().saturating_sub(*pos) / 16 {
+            return Err(bad(&format!(
+                "invalid {label} count in combined checkpoint"
+            )));
+        }
+        let mut states = BTreeMap::new();
+        for _ in 0..count {
+            let id_len = read_u32(pos)? as usize;
+            let id_raw = take(pos, id_len)?;
+            let id = std::str::from_utf8(id_raw)
+                .map_err(|_| bad("invalid UTF-8 entity ID in combined checkpoint"))?
+                .to_owned();
+            let vc = read_u32(pos)? as usize;
+            if vc > max_verts {
+                return Err(bad(&format!(
+                    "{label} vertex count exceeds limit in checkpoint"
+                )));
+            }
+            let needed = vc
+                .checked_mul(48)
+                .ok_or_else(|| bad("checkpoint byte count overflows"))?;
+            if needed > payload.len().saturating_sub(*pos) {
+                return Err(bad(&format!("truncated {label} checkpoint vertex buffers")));
+            }
+            let sim_time = read_f64(pos)?;
+            let mut positions = Vec::with_capacity(vc);
+            for _ in 0..vc {
+                positions.push(DVec3::new(read_f64(pos)?, read_f64(pos)?, read_f64(pos)?));
+            }
+            let mut velocities = Vec::with_capacity(vc);
+            for _ in 0..vc {
+                velocities.push(DVec3::new(read_f64(pos)?, read_f64(pos)?, read_f64(pos)?));
+            }
+            states.insert(
+                id,
+                ClothCheckpointState {
+                    sim_time,
+                    positions,
+                    velocities,
+                },
+            );
+        }
+        Ok(states)
+    };
     let has_rigid = take(&mut pos, 1)?[0];
     let rigid_snapshot = match has_rigid {
         0 => None,
@@ -751,59 +847,23 @@ pub fn decode_combined_checkpoint(bytes: &[u8]) -> Result<CombinedCheckpoint> {
         }
         _ => return Err(bad("invalid rigid snapshot flag in combined checkpoint")),
     };
-    let cloth_count = read_u32(&mut pos)? as usize;
-    if cloth_count > payload.len().saturating_sub(pos) / 16 {
-        return Err(bad("invalid cloth count in combined checkpoint"));
-    }
-    let mut cloth_states = BTreeMap::new();
-    for _ in 0..cloth_count {
-        let id_len = read_u32(&mut pos)? as usize;
-        let id_raw = take(&mut pos, id_len)?;
-        let id = std::str::from_utf8(id_raw)
-            .map_err(|_| bad("invalid UTF-8 entity ID in combined checkpoint"))?
-            .to_owned();
-        let vc = read_u32(&mut pos)? as usize;
-        if vc > MAX_CLOTH_VERTICES {
-            return Err(bad("cloth vertex count exceeds limit in checkpoint"));
-        }
-        let needed = vc
-            .checked_mul(48)
-            .ok_or_else(|| bad("cloth checkpoint byte count overflows"))?;
-        if needed > payload.len().saturating_sub(pos) {
-            return Err(bad("truncated cloth checkpoint vertex buffers"));
-        }
-        let sim_time = read_f64(&mut pos)?;
-        let mut positions = Vec::with_capacity(vc);
-        for _ in 0..vc {
-            positions.push(DVec3::new(
-                read_f64(&mut pos)?,
-                read_f64(&mut pos)?,
-                read_f64(&mut pos)?,
-            ));
-        }
-        let mut velocities = Vec::with_capacity(vc);
-        for _ in 0..vc {
-            velocities.push(DVec3::new(
-                read_f64(&mut pos)?,
-                read_f64(&mut pos)?,
-                read_f64(&mut pos)?,
-            ));
-        }
-        cloth_states.insert(
-            id,
-            ClothCheckpointState {
-                sim_time,
-                positions,
-                velocities,
-            },
-        );
-    }
+    let cloth_states = read_state_map(&mut pos, MAX_CLOTH_VERTICES, "cloth")?;
+    let softbody_states = if ver == COMBINED_CP_VERSION_V2 {
+        read_state_map(
+            &mut pos,
+            formora_core::softbody::MAX_SOFTBODY_VERTICES,
+            "softbody",
+        )?
+    } else {
+        BTreeMap::new()
+    };
     if pos != payload.len() {
         return Err(bad("trailing bytes in combined checkpoint payload"));
     }
     Ok(CombinedCheckpoint {
         rigid_snapshot,
         cloth_states,
+        softbody_states,
     })
 }
 
@@ -854,6 +914,58 @@ mod tests {
             decode_combined_checkpoint(&flipped).unwrap_err().code,
             Code::SimCacheCorrupt
         );
+
+        // V2 checkpoint with soft-body state round-trips bit-identically.
+        let sb_verts = vec![
+            DVec3::new(-0.5, -0.5, -0.5),
+            DVec3::new(0.5, -0.5, -0.5),
+            DVec3::new(-0.5, 0.5, -0.5),
+            DVec3::new(0.5, 0.5, -0.5),
+            DVec3::new(-0.5, -0.5, 0.5),
+            DVec3::new(0.5, -0.5, 0.5),
+            DVec3::new(-0.5, 0.5, 0.5),
+            DVec3::new(0.5, 0.5, 0.5),
+        ];
+        let sb_tris = vec![
+            [0, 2, 3],
+            [0, 3, 1],
+            [4, 5, 7],
+            [4, 7, 6],
+            [0, 1, 5],
+            [0, 5, 4],
+            [2, 6, 7],
+            [2, 7, 3],
+            [0, 4, 6],
+            [0, 6, 2],
+            [1, 3, 7],
+            [1, 7, 5],
+        ];
+        let mut sb_solver = crate::softbody::SoftBodySolver::new(
+            formora_core::softbody::SoftBodyConfig {
+                resolution: 2,
+                ..formora_core::softbody::SoftBodyConfig::default()
+            },
+            sb_verts,
+            sb_tris,
+        )
+        .unwrap();
+        sb_solver.positions[0] = DVec3::new(-0.51, -0.5, -0.49);
+        sb_solver.velocities[0] = DVec3::new(0.0, 0.0, -1.2345);
+        sb_solver.sim_time = 0.25;
+        let mut sb_map = BTreeMap::new();
+        sb_map.insert("jelly".into(), sb_solver);
+        let encoded_v2 = encode_combined_checkpoint_v2(Some(b"rb-v2"), &map, &sb_map).unwrap();
+        assert_eq!(
+            u32::from_le_bytes([encoded_v2[4], encoded_v2[5], encoded_v2[6], encoded_v2[7]]),
+            2
+        );
+        let decoded_v2 = decode_combined_checkpoint(&encoded_v2).unwrap();
+        assert_eq!(decoded_v2.rigid_snapshot.as_deref(), Some(&b"rb-v2"[..]));
+        assert!(decoded_v2.cloth_states.contains_key("flag"));
+        let sb_st = &decoded_v2.softbody_states["jelly"];
+        assert_eq!(sb_st.sim_time, 0.25);
+        assert_eq!(sb_st.positions[0], DVec3::new(-0.51, -0.5, -0.49));
+        assert_eq!(sb_st.velocities[0], DVec3::new(0.0, 0.0, -1.2345));
     }
 
     #[test]

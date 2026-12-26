@@ -32,7 +32,7 @@ pub struct BendingConstraint {
 }
 
 /// Deterministic graph coloring grouping non-overlapping constraint indices.
-fn color_constraints<const K: usize>(
+pub(crate) fn color_constraints<const K: usize>(
     vertex_count: usize,
     constraints: impl Iterator<Item = [usize; K]>,
 ) -> Vec<Vec<usize>> {
@@ -195,7 +195,7 @@ fn solve_bending_one(
 }
 
 /// Deterministic smooth pseudo-noise for turbulence force fields using `libm`.
-fn turbulence_sample(pos: DVec3, t: f64, size: f64, period: f64, seed: u64) -> DVec3 {
+pub(crate) fn turbulence_sample(pos: DVec3, t: f64, size: f64, period: f64, seed: u64) -> DVec3 {
     let s = size.max(1e-6);
     let p = period.max(1e-6);
     let phase = ((seed % 10_000) as f64) * 0.618_033_988_749_895;
@@ -639,7 +639,7 @@ impl ClothSolver {
     }
 }
 
-fn solve_distance_colors(
+pub(crate) fn solve_distance_colors(
     constraints: &[DistanceConstraint],
     colors: &[Vec<usize>],
     lambdas: &mut [f64],

@@ -1,9 +1,10 @@
 //! Simulation baking (rigid bodies and cloth) with atomic per-frame checkpoint writes and exact resume.
 use crate::cloth::{
-    ClothSolver, ColliderObstacle, decode_combined_checkpoint, encode_combined_checkpoint,
+    ClothSolver, ColliderObstacle, decode_combined_checkpoint, encode_combined_checkpoint_v2,
     extract_cloth_mesh,
 };
 use crate::operations::build_world_desc;
+use crate::softbody::{SoftBodySolver, extract_softbody_mesh};
 use crate::{EventKind, Settings, World};
 use formora_core::cloth::{DEFAULT_CLOTH_THREADS, MAX_CLOTH_THREADS};
 use formora_core::error::{Code, Error, quoted};
@@ -156,9 +157,13 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         ));
     }
 
-    // Resolve which entities are being baked (cloth and/or rigid bodies).
-    let (bake_rigid, cloth_ids): (bool, Vec<String>) = match &input.ids {
-        None => (true, cx.scene().cloth.keys().cloned().collect()),
+    // Resolve which entities are being baked (cloth, soft bodies, and/or rigid bodies).
+    let (bake_rigid, cloth_ids, softbody_ids): (bool, Vec<String>, Vec<String>) = match &input.ids {
+        None => (
+            true,
+            cx.scene().cloth.keys().cloned().collect(),
+            cx.scene().softbodies.keys().cloned().collect(),
+        ),
         Some(list) if list.is_empty() => {
             return Err(Error::new(
                 Code::InputInvalid,
@@ -170,27 +175,41 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
             let scene = cx.scene();
             let mut want_rigid = false;
             let mut want_cloth = BTreeSet::new();
+            let mut want_soft = BTreeSet::new();
             for (i, id) in list.iter().enumerate() {
                 let is_cloth = scene.cloth.contains_key(id);
+                let is_soft = scene.softbodies.contains_key(id);
                 let is_rigid = scene.physics_bodies.contains_key(id);
-                if !is_cloth && !is_rigid {
+                if !is_cloth && !is_soft && !is_rigid {
                     return Err(Error::new(
                         Code::ClothNotFound,
                         format!("/ids/{i}"),
-                        format!("entity {} has no cloth or rigid body component", quoted(id)),
+                        format!(
+                            "entity {} has no cloth, soft-body or rigid body component",
+                            quoted(id)
+                        ),
                     ));
                 }
                 if is_cloth {
                     want_cloth.insert(id.clone());
                 }
+                if is_soft {
+                    want_soft.insert(id.clone());
+                }
                 if is_rigid {
                     want_rigid = true;
                 }
             }
-            (want_rigid, want_cloth.into_iter().collect())
+            (
+                want_rigid,
+                want_cloth.into_iter().collect(),
+                want_soft.into_iter().collect(),
+            )
         }
     };
     let has_cloth = !cloth_ids.is_empty();
+    let has_soft = !softbody_ids.is_empty();
+    let has_deformable = has_cloth || has_soft;
 
     let input_hash = physics_input_hash(
         cx.scene(),
@@ -210,7 +229,7 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         seed: input.seed,
     };
     let desc = build_world_desc(cx.scene(), &evaluated, settings)?;
-    let mut obstacles = if has_cloth {
+    let mut obstacles = if has_deformable {
         ColliderObstacle::from_bodies(&desc.bodies)
     } else {
         Vec::new()
@@ -223,6 +242,14 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         let mesh = extract_cloth_mesh(cx.scene(), &evaluated, cid, &cfg)?;
         let solver = ClothSolver::new(cfg, mesh.rest_world, mesh.triangles, &mesh.pinned_mask);
         cloth_solvers.insert(cid.clone(), solver);
+    }
+
+    let mut softbody_solvers: BTreeMap<String, SoftBodySolver> = BTreeMap::new();
+    for sid in &softbody_ids {
+        let cfg = cx.scene().softbodies[sid].clone();
+        let mesh = extract_softbody_mesh(cx.scene(), &evaluated, sid)?;
+        let solver = SoftBodySolver::new(cfg, mesh.rest_world, mesh.triangles)?;
+        softbody_solvers.insert(sid.clone(), solver);
     }
 
     // Check for resumable checkpoint.
@@ -240,7 +267,7 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                 {
                     let cp_id = parse_cache_asset_id(cp_id_str, "/checkpoint")?;
                     match cx.asset(&cp_id).map_err(|e| map_corrupt("/checkpoint", e)) {
-                        Ok(bytes) if has_cloth => match decode_combined_checkpoint(&bytes) {
+                        Ok(bytes) if has_deformable => match decode_combined_checkpoint(&bytes) {
                             Ok(cp) => {
                                 let cloth_ok = cp.cloth_states.len() == cloth_ids.len()
                                     && cloth_ids.iter().all(|cid| {
@@ -248,6 +275,15 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                                             st.positions.len() == cloth_solvers[cid].positions.len()
                                                 && st.velocities.len()
                                                     == cloth_solvers[cid].velocities.len()
+                                        })
+                                    });
+                                let soft_ok = cp.softbody_states.len() == softbody_ids.len()
+                                    && softbody_ids.iter().all(|sid| {
+                                        cp.softbody_states.get(sid).is_some_and(|st| {
+                                            st.positions.len()
+                                                == softbody_solvers[sid].positions.len()
+                                                && st.velocities.len()
+                                                    == softbody_solvers[sid].velocities.len()
                                         })
                                     });
                                 let rigid_restored = if bake_rigid {
@@ -260,10 +296,18 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                                 };
                                 let rigid_ok = (cp.rigid_snapshot.is_some() == bake_rigid)
                                     && (!bake_rigid || rigid_restored.is_some());
-                                if cloth_ok && rigid_ok {
+                                if cloth_ok && soft_ok && rigid_ok {
                                     for cid in &cloth_ids {
                                         let st = &cp.cloth_states[cid];
                                         if let Some(solver) = cloth_solvers.get_mut(cid) {
+                                            solver.sim_time = st.sim_time;
+                                            solver.positions = st.positions.clone();
+                                            solver.velocities = st.velocities.clone();
+                                        }
+                                    }
+                                    for sid in &softbody_ids {
+                                        let st = &cp.softbody_states[sid];
+                                        if let Some(solver) = softbody_solvers.get_mut(sid) {
                                             solver.sim_time = st.sim_time;
                                             solver.positions = st.positions.clone();
                                             solver.velocities = st.velocities.clone();
@@ -367,7 +411,7 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         } else {
             Vec::new()
         };
-        if has_cloth {
+        if has_deformable {
             if let Some(w) = world.as_ref() {
                 let state_map: BTreeMap<&str, _> = w.states().collect();
                 for obs in &mut obstacles {
@@ -378,6 +422,16 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
             }
         }
         for solver in cloth_solvers.values_mut() {
+            solver.step_frame(
+                step_seconds,
+                gravity_vec,
+                &obstacles,
+                &fields,
+                input.seed,
+                threads,
+            )?;
+        }
+        for solver in softbody_solvers.values_mut() {
             solver.step_frame(
                 step_seconds,
                 gravity_vec,
@@ -438,10 +492,13 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
             Some(b)
         };
 
-        let vp_bytes = if has_cloth {
+        let vp_bytes = if has_deformable {
             let mut vp_map = BTreeMap::new();
             for (cid, solver) in &cloth_solvers {
                 vp_map.insert(cid.clone(), solver.positions_array());
+            }
+            for (sid, solver) in &softbody_solvers {
+                vp_map.insert(sid.clone(), solver.surface_positions_array());
             }
             let b = encode_channel(&ChannelData::VertexPositions(vp_map))?;
             added_bytes = added_bytes.saturating_add(b.len() as u64);
@@ -450,19 +507,19 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
             None
         };
 
-        let cp_bytes = if has_cloth {
+        let cp_bytes = if has_deformable {
             let rigid_snap = match world.as_ref() {
                 Some(w) => Some(w.snapshot().map_err(super::to_core_error)?),
                 None => None,
             };
-            encode_combined_checkpoint(rigid_snap.as_deref(), &cloth_solvers)?
+            encode_combined_checkpoint_v2(rigid_snap.as_deref(), &cloth_solvers, &softbody_solvers)?
         } else if let Some(w) = world.as_ref() {
             w.snapshot().map_err(super::to_core_error)?
         } else {
             return Err(Error::new(
                 Code::ClothInvalidValue,
                 "/ids",
-                "no rigid body or cloth entity selected for baking",
+                "no rigid body, cloth or soft-body entity selected for baking",
             ));
         };
 

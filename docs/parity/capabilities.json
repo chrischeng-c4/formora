@@ -2803,7 +2803,7 @@
    "version": "0.5",
    "title": "Soft body deformation with volume preservation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Soft Body",
     "url": "https://docs.blender.org/manual/en/5.2/physics/soft_body/introduction.html"
@@ -2812,11 +2812,20 @@
     "feature": "Chaos Flesh",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-flesh?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists. This version uses XPBD, not FEM muscles.",
+   "today": "Clean-room deterministic volumetric XPBD soft-body solver (alternating 5-tetrahedra voxel lattice coupled to closed manifold surface, edge distance + tetrahedral volume + global surface volume constraints, reusing #168 ColliderObstacle and sorted graph coloring for bit-identical multi-threaded baking). softbody.set configures/removes components, cloth.inspect reports volume/stretch/penetrations/kinetic energy, and sim.bake writes fixed-topology vertex_positions channels with exact FCPK v2 checkpoint resume.",
+   "gap": "",
    "issue": 173,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "softbody.set",
+    "cloth.inspect",
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/softbody.rs::ac1_ac3_unit_cube_drop_preserves_volume_and_never_penetrates_ground",
+    "crates/formora/tests/softbody.rs::ac2_zero_gravity_120_frames_has_sub_nanometer_drift",
+    "crates/formora/tests/softbody.rs::ac4_one_thread_and_eight_threads_produce_bit_identical_hashes",
+    "crates/formora/tests/softbody.rs::ac5_non_manifold_meshes_rejected_without_changing_revision"
+   ]
   },
   {
    "id": "particle.emitter",

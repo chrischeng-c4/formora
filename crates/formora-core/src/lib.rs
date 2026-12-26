@@ -29,4 +29,5 @@ pub mod schema;
 pub mod serve;
 pub mod shapekey;
 pub mod sim_cache;
+pub mod softbody;
 pub mod transforms;

@@ -257,6 +257,37 @@ pub fn physics_input_hash(
             }),
         );
     }
+    let mut softbodies = BTreeMap::new();
+    for (id, cfg) in &scene.softbodies {
+        let matrix = worlds
+            .as_ref()
+            .and_then(|map| map.get(id))
+            .map(|m| m.transpose().to_cols_array_2d());
+        let (entity_mesh_asset, primitive_geometry) =
+            match scene.entities.get(id).map(|e| &e.content) {
+                Some(EntityKind::Mesh {
+                    geometry: Geometry::Asset { id: mesh_id },
+                    ..
+                }) => (
+                    scene.mesh_assets.get(mesh_id).map(|h| h.id().to_string()),
+                    None,
+                ),
+                Some(EntityKind::Mesh {
+                    geometry: geom @ (Geometry::Plane { .. } | Geometry::Cube { .. }),
+                    ..
+                }) => (None, Some(geom.clone())),
+                _ => (None, None),
+            };
+        softbodies.insert(
+            id.clone(),
+            json!({
+                "config": cfg,
+                "mesh_asset": entity_mesh_asset,
+                "primitive_geometry": primitive_geometry,
+                "world_matrix": matrix,
+            }),
+        );
+    }
     let canonical = json!({
         "solver_version": solver_version,
         "fps": fps,
@@ -267,6 +298,7 @@ pub fn physics_input_hash(
         "joints": scene.physics_joints,
         "fields": scene.physics_fields,
         "cloth": cloth,
+        "softbodies": softbodies,
     });
     let bytes = serde_json::to_vec(&canonical).map_err(|e| {
         Error::new(

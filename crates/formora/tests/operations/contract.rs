@@ -1774,6 +1774,47 @@ fn cloth_failures(table: &mut Table) {
     );
 }
 
+/// The soft-body codes that operations return.
+fn softbody_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "scene.create",
+        &json!({"id": "open_sheet", "kind": "plane", "size": [1.0, 1.0]}),
+        &[],
+        0,
+    );
+    ws.call(
+        "scene.create",
+        &json!({"id": "jelly", "kind": "cube"}),
+        &[],
+        0,
+    );
+    table.run(
+        "softbody.non_manifold",
+        &ws,
+        "softbody.set",
+        &json!({"entity": "open_sheet"}),
+    );
+    table.run(
+        "softbody.invalid_value",
+        &ws,
+        "softbody.set",
+        &json!({"entity": "jelly", "stiffness": 2.0}),
+    );
+    table.run(
+        "softbody.limit_exceeded",
+        &ws,
+        "softbody.set",
+        &json!({"entity": "jelly", "resolution": 64}),
+    );
+    table.run(
+        "softbody.not_found",
+        &ws,
+        "softbody.set",
+        &json!({"entity": "jelly", "remove": true}),
+    );
+}
+
 /// The physics codes that operations return.
 fn sim_cache_failures(table: &mut Table) {
     let ws = Workspace::room();
@@ -2936,6 +2977,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     model_failures(&mut table);
     physics_failures(&mut table);
     cloth_failures(&mut table);
+    softbody_failures(&mut table);
     sim_cache_failures(&mut table);
     game_failures(&mut table);
     io_failures(&mut table);

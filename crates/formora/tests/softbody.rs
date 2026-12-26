@@ -127,10 +127,7 @@ impl Workspace {
             "scene.create",
             json!({"id": id, "kind": "cube", "translation": [0.0, 0.0, -0.5], "scale": [20.0, 20.0, 1.0]}),
         );
-        self.ok(
-            "physics.body_set",
-            json!({"entity": id, "kind": "static"}),
-        );
+        self.ok("physics.body_set", json!({"entity": id, "kind": "static"}));
         self.ok(
             "physics.collider_set",
             json!({"entity": id, "shape": {"type": "box", "half_extents": [10.0, 10.0, 0.5]}}),
@@ -144,7 +141,10 @@ impl Workspace {
             .unwrap_or_else(|| panic!("missing vertex_positions hash for frame {frame}"));
         let bytes = fs::read(self.0.join("scene.formora/assets").join(hash))
             .expect("read vertex_positions asset");
-        assert!(bytes.len() >= 56 && &bytes[0..4] == b"FSMC", "bad FSMC header");
+        assert!(
+            bytes.len() >= 56 && &bytes[0..4] == b"FSMC",
+            "bad FSMC header"
+        );
         let kind = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
         assert_eq!(kind, 2, "expected vertex_positions kind=2");
         let payload = &bytes[56..];
@@ -316,7 +316,11 @@ fn sphere_approx_asset(r: f64) -> MeshAsset {
     for (i, [a, b, c]) in sub_faces.into_iter().enumerate() {
         m.triangles.insert(
             format!("t{i:03}"),
-            tri(&format!("v{a:03}"), &format!("v{b:03}"), &format!("v{c:03}")),
+            tri(
+                &format!("v{a:03}"),
+                &format!("v{b:03}"),
+                &format!("v{c:03}"),
+            ),
         );
     }
     m
@@ -374,10 +378,7 @@ fn ac1_ac3_unit_cube_drop_preserves_volume_and_never_penetrates_ground() {
                 max_z_end = max_z_end.max(p[2]);
             }
         }
-        let insp = ws.ok(
-            "cloth.inspect",
-            json!({"entity": "jelly", "frame": frame}),
-        );
+        let insp = ws.ok("cloth.inspect", json!({"entity": "jelly", "frame": frame}));
         let vol = insp["result"]["volume"].as_f64().unwrap();
         assert!(
             (0.95..=1.05).contains(&vol),
@@ -508,8 +509,18 @@ fn ac5_non_manifold_meshes_rejected_without_changing_revision() {
         "scene.create",
         json!({"id": "open_plane", "kind": "plane", "size": [1.0, 1.0]}),
     );
-    ws.add_mesh_entity("open_box", "open_box_mesh", open_box_asset(), [0.0, 0.0, 1.0]);
-    ws.add_mesh_entity("fin_box", "fin_box_mesh", non_manifold_fin_asset(), [2.0, 0.0, 1.0]);
+    ws.add_mesh_entity(
+        "open_box",
+        "open_box_mesh",
+        open_box_asset(),
+        [0.0, 0.0, 1.0],
+    );
+    ws.add_mesh_entity(
+        "fin_box",
+        "fin_box_mesh",
+        non_manifold_fin_asset(),
+        [2.0, 0.0, 1.0],
+    );
 
     let rev_before = ws.revision();
     for entity in ["open_plane", "open_box", "fin_box"] {
@@ -527,7 +538,11 @@ fn ac5_non_manifold_meshes_rejected_without_changing_revision() {
             body["error"]["code"], "softbody.non_manifold",
             "expected softbody.non_manifold for {entity}: {body}"
         );
-        assert_eq!(ws.revision(), rev_before, "revision changed on error for {entity}");
+        assert_eq!(
+            ws.revision(),
+            rev_before,
+            "revision changed on error for {entity}"
+        );
     }
 }
 
@@ -558,10 +573,7 @@ fn validation_errors_and_vertex_limit_checked_before_allocation() {
     }
 
     // resolution 64 on unit cube -> 65^3 = 274,625 internal vertices > 100,000 limit.
-    let (code, body) = ws.op(
-        "softbody.set",
-        json!({"entity": "jelly", "resolution": 64}),
-    );
+    let (code, body) = ws.op("softbody.set", json!({"entity": "jelly", "resolution": 64}));
     assert_eq!(code, 1, "expected exit 1 for limit_exceeded: {body}");
     assert_eq!(
         body["error"]["code"], "softbody.limit_exceeded",
@@ -633,10 +645,7 @@ fn checkpoint_resume_and_evaluated_render_smoke_and_staleness() {
     assert!(out_png.exists() && fs::metadata(&out_png).unwrap().len() > 0);
 
     // Modifying softbody stiffness marks existing cache stale.
-    ws.ok(
-        "softbody.set",
-        json!({"entity": "jelly", "stiffness": 0.8}),
-    );
+    ws.ok("softbody.set", json!({"entity": "jelly", "stiffness": 0.8}));
     let (code, body) = ws.op(
         "cloth.inspect",
         json!({"entity": "jelly", "frame": 20, "cache": "full"}),

@@ -396,6 +396,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             mark!(30, "cloth");
                             scene.cloth = map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "softbodies" => {
+                            mark!(31, "softbodies");
+                            scene.softbodies =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -604,6 +609,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "shape_keys"
             | "sim_caches"
             | "skin_bindings"
+            | "softbodies"
     )
 }
 

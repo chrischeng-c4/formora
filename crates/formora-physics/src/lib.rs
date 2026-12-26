@@ -12,6 +12,7 @@ mod joints;
 pub mod operations;
 mod query;
 mod snapshot;
+pub mod softbody;
 mod tree;
 mod world;
 
