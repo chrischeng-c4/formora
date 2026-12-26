@@ -894,3 +894,202 @@ fn blend_space_2d_weights_and_directional_root_motion() {
         "2D root should move diagonally: [{rx}, {ry}]"
     );
 }
+
+/// Regression test (#213): `-Y`-facing biped with `walk` (stance=0.6, stride=1.4, dur=1.0)
+/// and `run` (stance=0.4, stride=2.8, dur=0.7) blended across a 10s ramp `1.4 -> 4.0 m/s`:
+/// - Infers `-Y` forward direction from contact-interval foot motion (`ev.from - ev.to`).
+/// - Uses weighted contact (`sum_of_in_contact_weights >= 0.5`) identically in simulate and bake.
+/// - Lowers `hips` minimally during active `foot_lock` when `dist(hip, anchor) > 0.99 * leg_reach`
+///   so real FK+IK pins feet to `<= 0.005 m` slide across the entire 10s ramp.
+/// - `anim.sample` returns `bone_world_positions` matching evaluated world head coordinates.
+#[test]
+fn neg_y_biped_mixed_stance_ramp_foot_lock_and_sample_world_positions() {
+    let dir = TempDir::new();
+    let project = init_project(dir.path());
+    let (code, val) = ops_run(
+        &project,
+        "rig.template",
+        &json!({"kind": "biped", "rig": "hero", "mesh": "body", "height": 1.8}),
+    );
+    assert_eq!(code, 0, "rig.template failed: {val}");
+
+    // Build walk (dur=1.0, stance=0.6, foot moves -Y -> +Y during contact = -Y body travel)
+    // and run (dur=0.7, stance=0.4, foot moves -Y -> +Y during contact = -Y body travel).
+    for (action, dur, stance_end, swing_deg, crouch) in [
+        ("walk", 1.0_f64, 0.6_f64, 22.0_f64, -0.05_f64),
+        ("run", 0.7_f64, 0.28_f64, 34.0_f64, -0.08_f64),
+    ] {
+        let (code, val) = ops_run(
+            &project,
+            "anim.action_create",
+            &json!({"action": action, "fps": 60, "start": 0.0, "end": dur, "loop": true}),
+        );
+        assert_eq!(code, 0, "create {action}: {val}");
+
+        // Under right-hand rule around +X, negative angle moves hanging leg toward -Y
+        // (heel strike ahead of a -Y-facing biped), positive angle moves it toward +Y (toe-off).
+        let half = dur * 0.5;
+        for (bone, keys) in [
+            (
+                "thigh.L",
+                json!([
+                    {"time": 0.0, "value": -swing_deg, "interpolation": "linear"},
+                    {"time": stance_end, "value": swing_deg, "interpolation": "linear"},
+                    {"time": dur, "value": -swing_deg, "interpolation": "linear"}
+                ]),
+            ),
+            (
+                "thigh.R",
+                json!([
+                    {"time": 0.0, "value": swing_deg * 0.5, "interpolation": "linear"},
+                    {"time": half, "value": -swing_deg, "interpolation": "linear"},
+                    {"time": (half + stance_end).min(dur), "value": swing_deg, "interpolation": "linear"},
+                    {"time": dur, "value": swing_deg * 0.5, "interpolation": "linear"}
+                ]),
+            ),
+            (
+                "hips",
+                json!([
+                    {"time": 0.0, "value": crouch, "interpolation": "linear"},
+                    {"time": dur, "value": crouch, "interpolation": "linear"}
+                ]),
+            ),
+        ] {
+            let axis = if bone == "hips" {
+                "/rigs/hero/bones/hips/translation/1"
+            } else {
+                &format!("/rigs/hero/bones/{bone}/rotation_euler_degrees/0")
+            };
+            let (code, val) = ops_run(
+                &project,
+                "anim.key_set",
+                &json!({"action": action, "target": axis, "keys": keys}),
+            );
+            assert_eq!(code, 0, "key_set {action}/{bone}: {val}");
+        }
+
+        let (code, val) = ops_run(
+            &project,
+            "anim.event_set",
+            &json!({"action": action, "name": "contact.L", "from": 0.0, "to": stance_end}),
+        );
+        assert_eq!(code, 0, "event contact.L: {val}");
+        let (code, val) = ops_run(
+            &project,
+            "anim.event_set",
+            &json!({"action": action, "name": "contact.R", "from": half, "to": (half + stance_end).min(dur)}),
+        );
+        assert_eq!(code, 0, "event contact.R: {val}");
+    }
+
+    let graph = json!({
+        "parameters": {"speed": 1.4},
+        "initial_state": "move",
+        "states": [{
+            "name": "move",
+            "kind": "blend_space_1d",
+            "parameter": "speed",
+            "sync_phase": true,
+            "samples": [
+                {"action": "walk", "position": 1.4, "speed": 1.4, "period": 1.0},
+                {"action": "run", "position": 4.0, "speed": 2.8, "period": 0.7}
+            ]
+        }],
+        "transitions": [],
+        "foot_lock": {
+            "enabled": true,
+            "feet": [
+                {"bone": "foot.L", "contact_event": "contact.L", "chain_length": 2, "ease_in": 0.05, "ease_out": 0.05},
+                {"bone": "foot.R", "contact_event": "contact.R", "chain_length": 2, "ease_in": 0.05, "ease_out": 0.05}
+            ]
+        }
+    });
+    let (code, val) = ops_run(
+        &project,
+        "anim.graph_set",
+        &json!({"graph": "loco_neg_y", "definition": graph}),
+    );
+    assert_eq!(code, 0, "graph_set failed: {val}");
+
+    let params = json!([
+        {"time": 0.0, "speed": 1.4},
+        {"time": 10.0, "speed": 4.0}
+    ]);
+    let (code, sim_val) = ops_run(
+        &project,
+        "anim.simulate",
+        &json!({
+            "rig": "hero",
+            "graph": "loco_neg_y",
+            "dt": 1.0 / 60.0,
+            "duration": 10.0,
+            "parameters": params
+        }),
+    );
+    assert_eq!(code, 0, "simulate failed: {sim_val}");
+    let last_root = sim_val["result"]["steps"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["root_position"]
+        .as_array()
+        .unwrap();
+    let root_y = last_root[1].as_f64().unwrap();
+    assert!(
+        root_y < -10.0,
+        "expected -Y locomotion inferred from contact foot motion, got root_y={root_y}"
+    );
+
+    let (code, bake_val) = ops_run(
+        &project,
+        "anim.bake",
+        &json!({
+            "rig": "hero",
+            "graph": "loco_neg_y",
+            "action": "walk_run_neg_y",
+            "duration": 10.0,
+            "dt": 1.0 / 60.0,
+            "parameters": params
+        }),
+    );
+    assert_eq!(code, 0, "bake failed: {bake_val}");
+
+    let (code, fs_val) = ops_run(
+        &project,
+        "anim.foot_slide",
+        &json!({
+            "rig": "hero",
+            "action": "walk_run_neg_y",
+            "feet": "foot.L,foot.R",
+            "max": 0.005
+        }),
+    );
+    assert_eq!(code, 0, "foot_slide should pass <= 0.005 m: {fs_val}");
+    assert_eq!(fs_val["result"]["passed"], true);
+    let max_slide = fs_val["result"]["max_slide"].as_f64().unwrap();
+    assert!(
+        max_slide <= 0.005,
+        "expected max_slide <= 0.005 m, got {max_slide}"
+    );
+
+    // anim.sample must expose bone_world_positions matching simulate world bone head positions.
+    let (code, sample_val) = ops_run(
+        &project,
+        "anim.sample",
+        &json!({"action": "walk_run_neg_y", "time": 5.0}),
+    );
+    assert_eq!(code, 0, "anim.sample failed: {sample_val}");
+    let bwp = sample_val["result"]["bone_world_positions"]["hero"]
+        .as_object()
+        .expect("bone_world_positions.hero must be present");
+    let sim_mid = &sim_val["result"]["steps"][300];
+    let sim_foot = sim_mid["bones"]["foot.L"]["position"].as_array().unwrap();
+    let sample_foot = bwp["foot.L"].as_array().unwrap();
+    for axis in 0..3 {
+        let diff = (sample_foot[axis].as_f64().unwrap() - sim_foot[axis].as_f64().unwrap()).abs();
+        assert!(
+            diff < 1e-4,
+            "sample bone_world_positions foot.L[{axis}] diff {diff}"
+        );
+    }
+}
