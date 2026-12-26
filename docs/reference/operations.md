@@ -55,6 +55,7 @@
 | [`measure.mesh`](#measuremesh) | query | Measure world-space surface area, volume, counts and Euler characteristic of meshes |
 | [`mesh.attribute_remove`](#meshattribute_remove) | edit | Remove a named attribute layer from a mesh |
 | [`mesh.attribute_set`](#meshattribute_set) | edit | Create a named attribute layer or update values on a mesh |
+| [`mesh.boolean`](#meshboolean) | edit | Compute union, difference, or intersect of two closed orientable meshes |
 | [`mesh.create`](#meshcreate) | edit | Create or replace a mesh from vertex positions and face index lists |
 | [`mesh.delete_asset`](#meshdelete_asset) | edit | Delete a mesh asset that no entity uses |
 | [`mesh.primitive_circle`](#meshprimitive_circle) | edit | Create a centered XY circle mesh (ngon, triangle fan, or wire) and matching scene entity |
@@ -69,6 +70,7 @@
 | [`mesh.select`](#meshselect) | edit | Select mesh vertices, edges, or faces by condition and optionally save by name |
 | [`mesh.selection_combine`](#meshselection_combine) | edit | Combine two selections or invert one using union, intersection, difference, or invert |
 | [`mesh.selection_grow`](#meshselection_grow) | edit | Expand, shrink, or collect connected elements from a selection |
+| [`mesh.self_union`](#meshself_union) | edit | Resolve self-intersections inside a single closed orientable mesh |
 | [`mesh.set_asset`](#meshset_asset) | edit | Create or replace a mesh asset with its vertices, faces and attributes |
 | [`mesh.set_vertices`](#meshset_vertices) | edit | Move vertices of a mesh asset by their IDs |
 | [`mesh.validate`](#meshvalidate) | query | Report non-manifold edges, winding, zero-area, duplicate and loose elements |
@@ -1331,6 +1333,39 @@ formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"
 formora ops run mesh.attribute_set --project room.formora --input '{"domain":"face","mesh":"tri","name":"smooth","type":"bool","values":{"f0":true}}'
 ```
 
+### mesh.boolean
+
+Compute union, difference, or intersect of two closed orientable meshes.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Target mesh asset ID. Result overwrites this mesh in target local space. |
+| `mode` | "union" or "difference" or "intersect" | required | Boolean operation mode: union, difference, or intersect. |
+| `tool` | string | required | Tool mesh asset ID. Left unchanged. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners in the result. |
+| `edges` | integer | Number of edges in the result. |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces in the result. |
+| `mesh` | string | Target mesh asset ID. |
+| `mode` | "union" or "difference" or "intersect" | Boolean mode executed. |
+| `non_manifold_edges` | integer | Count of edges with more than two incident face sides. |
+| `non_manifold_vertices` | integer | Count of vertices with disconnected incident face fans. |
+| `tool` | string | Tool mesh asset ID. |
+| `vertices` | integer | Number of vertices in the result. |
+| `volume` | number | Absolute enclosed volume in cubic metres (0.0 when empty). |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1.0,1.0,1.0],"translation":[0.0,0.0,0.0]}'
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"hole","size":[1.0,1.0,1.0],"translation":[0.5,0.0,0.0]}'
+formora ops run mesh.boolean --project room.formora --input '{"mesh":"seat","mode":"difference","tool":"hole"}'
+```
+
 ### mesh.create
 
 Create or replace a mesh from vertex positions and face index lists.
@@ -1714,6 +1749,34 @@ Effect: edit. Needs `--project`.
 formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
 formora ops run mesh.select --project room.formora --input '{"domain":"face","mesh":"tri","save_as":"all_tris","where":{"sides":3}}'
 formora ops run mesh.selection_grow --project room.formora --input '{"mesh":"tri","mode":"grow","selection":"all_tris","steps":1}'
+```
+
+### mesh.self_union
+
+Resolve self-intersections inside a single closed orientable mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID to resolve self-intersections on. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners in the result. |
+| `edges` | integer | Number of edges in the result. |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces in the result. |
+| `mesh` | string | Mesh asset ID. |
+| `non_manifold_edges` | integer | Count of edges with more than two incident face sides. |
+| `non_manifold_vertices` | integer | Count of vertices with disconnected incident face fans. |
+| `vertices` | integer | Number of vertices in the result. |
+| `volume` | number | Absolute enclosed volume in cubic metres (0.0 when empty). |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1.0,1.0,1.0],"translation":[0.0,0.0,0.0]}'
+formora ops run mesh.self_union --project room.formora --input '{"mesh":"seat"}'
 ```
 
 ### mesh.set_asset
@@ -3858,6 +3921,8 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.attribute_exists` | A layer already has this name. |
 | `mesh.attribute_mismatch` | The value or element does not match the domain or type of the layer. |
 | `mesh.attribute_not_found` | No layer has this name. |
+| `mesh.boolean_empty` | The boolean operation produced an empty mesh with zero faces. |
+| `mesh.boolean_not_closed` | A boolean input mesh is not closed or consistently orientable. |
 | `mesh.collapsed_polygon_corners` | Some corners of a polygon are in no triangle. |
 | `mesh.degenerate_polygon` | A polygon has no area. |
 | `mesh.element_in_use` | An edge or face still uses the element. |
@@ -3871,6 +3936,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.invalid_selector` | The selection condition is unknown, malformed, too deep or does not apply to this domain. |
 | `mesh.invalid_value` | A number is not finite or out of range, or a name or text has a wrong length. |
 | `mesh.limit_exceeded` | A limit of a mesh was exceeded. |
+| `mesh.non_manifold` | The resulting mesh touches along a non-manifold edge or vertex. |
 | `mesh.not_closed` | The mesh is not closed, so its volume is not defined. |
 | `mesh.not_found` | No mesh asset has this ID. |
 | `mesh.not_representable` | The older mesh asset format cannot hold the mesh. |
