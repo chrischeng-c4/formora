@@ -54,6 +54,487 @@ pub struct ExrAovs {
     pub normal: Option<Vec<[f32; 3]>>,
 }
 
+/// A single 32-bit float channel inside an [`ExrLayer`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExrChannelData {
+    pub name: String,
+    pub data: Vec<f32>,
+}
+
+/// A named layer containing one or more 32-bit float channels in a [`MultiLayerExr`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExrLayer {
+    pub name: String,
+    pub channels: Vec<ExrChannelData>,
+}
+
+/// Multi-layer uncompressed scanline OpenEXR 2.0 image (32-bit IEEE float, Rec.709 primaries).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MultiLayerExr {
+    pub width: u32,
+    pub height: u32,
+    pub layers: Vec<ExrLayer>,
+}
+
+/// Rec.709 chromaticities header payload (`R, G, B, W` xy pairs as little-endian `f32`).
+fn rec709_chromaticities_bytes() -> [u8; 32] {
+    let vals: [f32; 8] = [0.64, 0.33, 0.30, 0.60, 0.15, 0.06, 0.3127, 0.3290];
+    let mut out = [0u8; 32];
+    for (i, v) in vals.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    out
+}
+
+/// Writes a multi-layer uncompressed scanline OpenEXR 2.0 `FLOAT` file to disk.
+pub fn write_multilayer_exr(path: &Path, img: &MultiLayerExr) -> Result<()> {
+    let bytes = encode_multilayer_exr(img)?;
+    let mut file = File::create(path).map_err(|e| {
+        Error::new(
+            Code::RenderFailed,
+            "/output",
+            format!("cannot create {}: {e}", path.display()),
+        )
+    })?;
+    file.write_all(&bytes).map_err(|e| {
+        Error::new(
+            Code::RenderFailed,
+            "/output",
+            format!("cannot write {}: {e}", path.display()),
+        )
+    })
+}
+
+/// Reads a multi-layer uncompressed scanline OpenEXR 2.0 file from disk.
+pub fn read_multilayer_exr(path: &Path, field: &str) -> Result<MultiLayerExr> {
+    let bytes = read_file_bounded(path, field, MAX_IMAGE_FILE_BYTES)?;
+    decode_multilayer_exr(&bytes, path, field, MAX_IMAGE_PIXELS)
+}
+
+/// Encodes a [`MultiLayerExr`] into uncompressed scanline OpenEXR 2.0 `FLOAT` bytes.
+/// Preserves exact `f32` bit patterns and stores logical layer order in `formora.layerOrder`.
+pub fn encode_multilayer_exr(img: &MultiLayerExr) -> Result<Vec<u8>> {
+    let w = img.width;
+    let h = img.height;
+    let pixels = (w as usize)
+        .checked_mul(h as usize)
+        .ok_or_else(|| Error::new(Code::RenderSizeLimit, "", "EXR image dimensions overflow"))?;
+    if w == 0 || h == 0 || img.layers.is_empty() {
+        return Err(Error::new(
+            Code::ImageInvalid,
+            "",
+            "multi-layer EXR requires non-zero dimensions and at least one layer",
+        ));
+    }
+
+    // Collect full channel names (`<layer>.<channel>`) and sort in ASCII order per OpenEXR spec.
+    let mut entries: Vec<(String, &[f32])> = Vec::new();
+    let mut layer_order = Vec::with_capacity(img.layers.len());
+    for layer in &img.layers {
+        layer_order.push(layer.name.as_str());
+        for ch in &layer.channels {
+            if ch.data.len() != pixels {
+                return Err(Error::new(
+                    Code::ImageInvalid,
+                    "",
+                    format!(
+                        "EXR channel {}.{} length {} does not match {w}x{h}",
+                        layer.name,
+                        ch.name,
+                        ch.data.len()
+                    ),
+                ));
+            }
+            let full_name = if layer.name.is_empty() {
+                ch.name.clone()
+            } else {
+                format!("{}.{}", layer.name, ch.name)
+            };
+            entries.push((full_name, &ch.data));
+        }
+    }
+    if entries.is_empty() {
+        return Err(Error::new(
+            Code::ImageInvalid,
+            "",
+            "multi-layer EXR has no channels",
+        ));
+    }
+    entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+
+    let mut out = Vec::new();
+    out.extend_from_slice(&EXR_MAGIC);
+    out.extend_from_slice(&2u32.to_le_bytes());
+
+    let mut chlist = Vec::new();
+    for (name, _) in &entries {
+        chlist.extend_from_slice(name.as_bytes());
+        chlist.push(0);
+        chlist.extend_from_slice(&EXR_PIXEL_FLOAT.to_le_bytes());
+        chlist.push(0);
+        chlist.extend_from_slice(&[0, 0, 0]);
+        chlist.extend_from_slice(&1i32.to_le_bytes());
+        chlist.extend_from_slice(&1i32.to_le_bytes());
+    }
+    chlist.push(0);
+    write_attr(&mut out, "channels", "chlist", &chlist);
+    write_attr(
+        &mut out,
+        "chromaticities",
+        "chromaticities",
+        &rec709_chromaticities_bytes(),
+    );
+    write_attr(
+        &mut out,
+        "compression",
+        "compression",
+        &[EXR_COMPRESSION_NONE],
+    );
+
+    let mut box2i = Vec::with_capacity(16);
+    box2i.extend_from_slice(&0i32.to_le_bytes());
+    box2i.extend_from_slice(&0i32.to_le_bytes());
+    box2i.extend_from_slice(&((w - 1) as i32).to_le_bytes());
+    box2i.extend_from_slice(&((h - 1) as i32).to_le_bytes());
+    write_attr(&mut out, "dataWindow", "box2i", &box2i);
+    write_attr(&mut out, "displayWindow", "box2i", &box2i);
+
+    let order_str = layer_order.join(",");
+    write_attr(
+        &mut out,
+        "formora.layerOrder",
+        "string",
+        order_str.as_bytes(),
+    );
+    write_attr(&mut out, "lineOrder", "lineOrder", &[0]);
+    write_attr(&mut out, "pixelAspectRatio", "float", &1.0f32.to_le_bytes());
+    write_attr(&mut out, "screenWindowCenter", "v2f", &[0u8; 8]);
+    write_attr(
+        &mut out,
+        "screenWindowWidth",
+        "float",
+        &1.0f32.to_le_bytes(),
+    );
+    out.push(0);
+
+    let row_data_bytes = (w as u64) * (entries.len() as u64) * 4;
+    let chunk_size = 8u64 + row_data_bytes;
+    let offset_table_pos = out.len();
+    let first_chunk_offset = (offset_table_pos + (h as usize) * 8) as u64;
+    for y in 0..h {
+        let off = first_chunk_offset + u64::from(y) * chunk_size;
+        out.extend_from_slice(&off.to_le_bytes());
+    }
+
+    let wu = w as usize;
+    for y in 0..h {
+        let row_px = (y as usize) * wu;
+        out.extend_from_slice(&(y as i32).to_le_bytes());
+        out.extend_from_slice(&(row_data_bytes as i32).to_le_bytes());
+        for (_, data) in &entries {
+            for &val in &data[row_px..row_px + wu] {
+                out.extend_from_slice(&val.to_le_bytes());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Decodes an uncompressed scanline OpenEXR 2.0 image preserving all named layers,
+/// logical layer order, and exact `f32` bit patterns.
+pub fn decode_multilayer_exr(
+    bytes: &[u8],
+    path: &Path,
+    field: &str,
+    max_pixels: u64,
+) -> Result<MultiLayerExr> {
+    let invalid = |msg: String| Error::new(Code::ImageInvalid, field, msg);
+    if bytes.len() < 9 || bytes[0..4] != EXR_MAGIC {
+        return Err(invalid(format!(
+            "{} is not a valid OpenEXR file",
+            path.display()
+        )));
+    }
+    let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+    if (version & 0xff) != 2 {
+        return Err(invalid(format!(
+            "{} uses unsupported OpenEXR version {}",
+            path.display(),
+            version & 0xff
+        )));
+    }
+    if (version & (0x200 | 0x800 | 0x1000)) != 0 {
+        return Err(invalid(format!(
+            "{} uses unsupported OpenEXR features (tiled/deep/multipart)",
+            path.display()
+        )));
+    }
+
+    let mut pos = 8usize;
+    let mut channels: Option<Vec<ExrChannel>> = None;
+    let mut compression: Option<u8> = None;
+    let mut data_window: Option<(i32, i32, i32, i32)> = None;
+    let mut layer_order_attr: Option<String> = None;
+
+    while pos < bytes.len() {
+        let name = read_cstr(bytes, &mut pos, path, field)?;
+        if name.is_empty() {
+            break;
+        }
+        let ty = read_cstr(bytes, &mut pos, path, field)?;
+        if pos + 4 > bytes.len() {
+            return Err(invalid(format!(
+                "{} has truncated EXR attribute size",
+                path.display()
+            )));
+        }
+        let size = u32::from_le_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+            as usize;
+        pos += 4;
+        if pos.checked_add(size).is_none_or(|end| end > bytes.len()) {
+            return Err(invalid(format!(
+                "{} has truncated EXR attribute value",
+                path.display()
+            )));
+        }
+        let val = &bytes[pos..pos + size];
+        pos += size;
+
+        match (name.as_str(), ty.as_str()) {
+            ("channels", "chlist") => channels = Some(parse_chlist(val, path, field)?),
+            ("compression", "compression") if val.len() == 1 => compression = Some(val[0]),
+            ("dataWindow", "box2i") if val.len() == 16 => {
+                let x_min = i32::from_le_bytes([val[0], val[1], val[2], val[3]]);
+                let y_min = i32::from_le_bytes([val[4], val[5], val[6], val[7]]);
+                let x_max = i32::from_le_bytes([val[8], val[9], val[10], val[11]]);
+                let y_max = i32::from_le_bytes([val[12], val[13], val[14], val[15]]);
+                data_window = Some((x_min, y_min, x_max, y_max));
+            }
+            ("formora.layerOrder", "string") => {
+                if let Ok(s) = std::str::from_utf8(val) {
+                    layer_order_attr = Some(s.to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if compression != Some(EXR_COMPRESSION_NONE) {
+        return Err(invalid(format!(
+            "{} uses unsupported OpenEXR compression {:?} (only uncompressed scanline is supported)",
+            path.display(),
+            compression
+        )));
+    }
+    let channels = channels.ok_or_else(|| {
+        invalid(format!(
+            "{} is missing EXR channels attribute",
+            path.display()
+        ))
+    })?;
+    let (x_min, y_min, x_max, y_max) = data_window.ok_or_else(|| {
+        invalid(format!(
+            "{} is missing EXR dataWindow attribute",
+            path.display()
+        ))
+    })?;
+    if x_max < x_min || y_max < y_min {
+        return Err(invalid(format!(
+            "{} has invalid EXR dataWindow",
+            path.display()
+        )));
+    }
+    let width_i = i64::from(x_max) - i64::from(x_min) + 1;
+    let height_i = i64::from(y_max) - i64::from(y_min) + 1;
+    let total_pixels = (width_i as u64).saturating_mul(height_i as u64);
+    if width_i <= 0 || height_i <= 0 || total_pixels > max_pixels {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            field,
+            format!(
+                "{} has {width_i}x{height_i} pixels; limit is {max_pixels}",
+                path.display()
+            ),
+        ));
+    }
+    let width = width_i as u32;
+    let height = height_i as u32;
+    let w = width as usize;
+    let pixels_usize = total_pixels as usize;
+
+    let mut row_bytes = 0usize;
+    for ch in &channels {
+        let sz = match ch.pixel_type {
+            EXR_PIXEL_HALF => 2usize,
+            EXR_PIXEL_FLOAT => 4usize,
+            other => {
+                return Err(invalid(format!(
+                    "{} has unsupported EXR channel type {other} for {}",
+                    path.display(),
+                    ch.name
+                )));
+            }
+        };
+        row_bytes =
+            row_bytes
+                .checked_add(w.checked_mul(sz).ok_or_else(|| {
+                    Error::new(Code::LimitExceeded, field, "EXR row size overflow")
+                })?)
+                .ok_or_else(|| Error::new(Code::LimitExceeded, field, "EXR row size overflow"))?;
+    }
+
+    let offset_count = height as usize;
+    let table_bytes = offset_count
+        .checked_mul(8)
+        .ok_or_else(|| Error::new(Code::LimitExceeded, field, "EXR offset table overflow"))?;
+    let table_end = pos
+        .checked_add(table_bytes)
+        .filter(|&end| end <= bytes.len())
+        .ok_or_else(|| invalid(format!("{} has truncated EXR offset table", path.display())))?;
+    let chunk_min_bytes = 8usize
+        .checked_add(row_bytes)
+        .and_then(|c| c.checked_mul(offset_count))
+        .ok_or_else(|| Error::new(Code::LimitExceeded, field, "EXR scanline size overflow"))?;
+    if bytes.len() - table_end < chunk_min_bytes {
+        return Err(invalid(format!(
+            "{} is truncated: expected at least {chunk_min_bytes} bytes of scanline data",
+            path.display()
+        )));
+    }
+
+    let mut offsets = Vec::with_capacity(offset_count);
+    for i in 0..offset_count {
+        let o = pos + i * 8;
+        let off_u64 = u64::from_le_bytes([
+            bytes[o],
+            bytes[o + 1],
+            bytes[o + 2],
+            bytes[o + 3],
+            bytes[o + 4],
+            bytes[o + 5],
+            bytes[o + 6],
+            bytes[o + 7],
+        ]);
+        let off = usize::try_from(off_u64).map_err(|_| {
+            invalid(format!(
+                "{} has out-of-bounds EXR scanline offset",
+                path.display()
+            ))
+        })?;
+        offsets.push(off);
+    }
+
+    let mut ch_buffers: Vec<Vec<f32>> = vec![vec![0.0f32; pixels_usize]; channels.len()];
+    for off in offsets {
+        if off.checked_add(8).is_none_or(|end| end > bytes.len()) {
+            return Err(invalid(format!(
+                "{} has out-of-bounds EXR scanline offset",
+                path.display()
+            )));
+        }
+        let y = i32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]);
+        let data_size_i = i32::from_le_bytes([
+            bytes[off + 4],
+            bytes[off + 5],
+            bytes[off + 6],
+            bytes[off + 7],
+        ]);
+        if data_size_i < 0 {
+            return Err(invalid(format!(
+                "{} has negative EXR scanline size",
+                path.display()
+            )));
+        }
+        let data_size = data_size_i as usize;
+        if y < y_min || y > y_max || data_size != row_bytes {
+            return Err(invalid(format!(
+                "{} has invalid EXR scanline chunk",
+                path.display()
+            )));
+        }
+        let start = off + 8;
+        if start
+            .checked_add(data_size)
+            .is_none_or(|end| end > bytes.len())
+        {
+            return Err(invalid(format!(
+                "{} has truncated EXR scanline data",
+                path.display()
+            )));
+        }
+        let row_idx = (y - y_min) as usize;
+        let row_px = row_idx * w;
+        let mut cur = start;
+        for (ci, ch) in channels.iter().enumerate() {
+            match ch.pixel_type {
+                EXR_PIXEL_HALF => {
+                    for x in 0..w {
+                        let hbits =
+                            u16::from_le_bytes([bytes[cur + x * 2], bytes[cur + x * 2 + 1]]);
+                        ch_buffers[ci][row_px + x] = f16_to_f32(hbits);
+                    }
+                    cur += w * 2;
+                }
+                EXR_PIXEL_FLOAT => {
+                    for x in 0..w {
+                        let o = cur + x * 4;
+                        let val = f32::from_le_bytes([
+                            bytes[o],
+                            bytes[o + 1],
+                            bytes[o + 2],
+                            bytes[o + 3],
+                        ]);
+                        ch_buffers[ci][row_px + x] = val;
+                    }
+                    cur += w * 4;
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+
+    // Group channels into layers using BTreeMap for deterministic ordering.
+    let mut layer_map: std::collections::BTreeMap<String, Vec<ExrChannelData>> =
+        std::collections::BTreeMap::new();
+    for (ch, data) in channels.into_iter().zip(ch_buffers.into_iter()) {
+        let (layer_name, ch_name) = match ch.name.rsplit_once('.') {
+            Some((l, c)) => (l.to_owned(), c.to_owned()),
+            None => ("color".to_owned(), ch.name),
+        };
+        layer_map
+            .entry(layer_name)
+            .or_default()
+            .push(ExrChannelData {
+                name: ch_name,
+                data,
+            });
+    }
+
+    let mut layers = Vec::with_capacity(layer_map.len());
+    if let Some(order) = layer_order_attr {
+        for name in order.split(',') {
+            if let Some(chs) = layer_map.remove(name) {
+                layers.push(ExrLayer {
+                    name: name.to_owned(),
+                    channels: chs,
+                });
+            }
+        }
+    }
+    for (name, chs) in layer_map {
+        layers.push(ExrLayer {
+            name,
+            channels: chs,
+        });
+    }
+
+    Ok(MultiLayerExr {
+        width,
+        height,
+        layers,
+    })
+}
+
 /// Converts an IEEE 754 binary16 bit pattern to `f32` without `unsafe`.
 pub fn f16_to_f32(bits: u16) -> f32 {
     let sign = u32::from((bits >> 15) & 1) << 31;
@@ -823,10 +1304,10 @@ pub fn decode_exr_with_aovs(
                 Skip,
             }
             let target = match ch.name.as_str() {
-                "R" => Target::Rgba(0),
-                "G" => Target::Rgba(1),
-                "B" => Target::Rgba(2),
-                "A" => Target::Rgba(3),
+                "R" | "color.R" => Target::Rgba(0),
+                "G" | "color.G" => Target::Rgba(1),
+                "B" | "color.B" => Target::Rgba(2),
+                "A" | "color.A" => Target::Rgba(3),
                 "albedo.R" if has_albedo => Target::Albedo(0),
                 "albedo.G" if has_albedo => Target::Albedo(1),
                 "albedo.B" if has_albedo => Target::Albedo(2),
