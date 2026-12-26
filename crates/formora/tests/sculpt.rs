@@ -1207,10 +1207,7 @@ fn review_remesh_open_plane_stays_bounded_and_manifold() {
     let verts = query_vertices(&ws, &project, "plane");
     assert!(!verts.is_empty());
     // Must not span out to the entire padded bounding box (would be ~1.75m wide if inverted!).
-    let max_abs_z = verts
-        .values()
-        .map(|p| p[2].abs())
-        .fold(0.0f64, f64::max);
+    let max_abs_z = verts.values().map(|p| p[2].abs()).fold(0.0f64, f64::max);
     assert!(
         max_abs_z < 0.75,
         "remeshed open plane appears inverted/expanded (max |z| = {max_abs_z}, res = {res})"
