@@ -800,5 +800,151 @@ mod tests {
         let detached: ShapeKeyDeltaHandle = serde_json::from_str(&json).unwrap();
         assert_eq!(detached.id(), handle.id());
         assert_eq!(detached.get().unwrap_err().code, Code::ProjectCorrupt);
+
+        // Default min/max deserialization and JsonSchema generation.
+        let minimal = format!(r#"{{"asset":{json},"delta_count":1}}"#);
+        let sk: ShapeKey = serde_json::from_str(&minimal).unwrap();
+        assert_eq!(sk.min, DEFAULT_MIN_VALUE);
+        assert_eq!(sk.max, DEFAULT_MAX_VALUE);
+        assert_eq!(sk.value, 0.0);
+        let _schema = schemars::schema_for!(ShapeKeyDeltaHandle);
+    }
+
+    #[test]
+    fn decode_rejects_corrupt_entries_and_polygon_hash_and_validate_errors() {
+        let make_raw = |basis: u32, vertex: u32, delta: [f64; 3]| {
+            let mut buf = Vec::with_capacity(DELTA_HEADER_BYTES + DELTA_ENTRY_BYTES);
+            buf.extend_from_slice(DELTA_MAGIC);
+            buf.extend_from_slice(&DELTA_VERSION.to_le_bytes());
+            buf.extend_from_slice(&basis.to_le_bytes());
+            buf.extend_from_slice(&1_u32.to_le_bytes());
+            buf.extend_from_slice(&vertex.to_le_bytes());
+            for c in delta {
+                buf.extend_from_slice(&c.to_le_bytes());
+            }
+            buf
+        };
+        // vertex >= basis_vertex_count
+        assert_eq!(
+            decode_deltas(&make_raw(2, 5, [1.0, 0.0, 0.0]), "/a")
+                .unwrap_err()
+                .code,
+            Code::ProjectCorrupt
+        );
+        // non-finite delta
+        assert_eq!(
+            decode_deltas(&make_raw(2, 0, [f64::NAN, 0.0, 0.0]), "/a")
+                .unwrap_err()
+                .code,
+            Code::ProjectCorrupt
+        );
+        // zero delta
+        assert_eq!(
+            decode_deltas(&make_raw(2, 0, [0.0, 0.0, 0.0]), "/a")
+                .unwrap_err()
+                .code,
+            Code::ProjectCorrupt
+        );
+        // non-ascending vertices
+        let mut dup = Vec::with_capacity(DELTA_HEADER_BYTES + 2 * DELTA_ENTRY_BYTES);
+        dup.extend_from_slice(DELTA_MAGIC);
+        dup.extend_from_slice(&DELTA_VERSION.to_le_bytes());
+        dup.extend_from_slice(&4_u32.to_le_bytes());
+        dup.extend_from_slice(&2_u32.to_le_bytes());
+        for v in [2_u32, 1_u32] {
+            dup.extend_from_slice(&v.to_le_bytes());
+            for c in [1.0_f64, 0.0, 0.0] {
+                dup.extend_from_slice(&c.to_le_bytes());
+            }
+        }
+        assert_eq!(
+            decode_deltas(&dup, "/a").unwrap_err().code,
+            Code::ProjectCorrupt
+        );
+
+        // Polygon topology hashing.
+        let mut poly_mesh = MeshAsset {
+            vertices: BTreeMap::from([
+                ("v0".into(), [0.0, 0.0, 0.0]),
+                ("v1".into(), [1.0, 0.0, 0.0]),
+                ("v2".into(), [1.0, 1.0, 0.0]),
+                ("v3".into(), [0.0, 1.0, 0.0]),
+            ]),
+            ..MeshAsset::default()
+        };
+        poly_mesh.polygons.insert(
+            "p0".into(),
+            crate::mesh::Polygon {
+                vertices: vec!["v0".into(), "v1".into(), "v2".into(), "v3".into()],
+                ..crate::mesh::Polygon::default()
+            },
+        );
+        let h1 = topology_sha256(&poly_mesh);
+        poly_mesh.polygons.get_mut("p0").unwrap().vertices.reverse();
+        assert_ne!(h1, topology_sha256(&poly_mesh));
+
+        // validate_entry error paths.
+        let handle = ShapeKeyDeltaHandle::from_data(
+            3,
+            &[SparseDelta {
+                vertex: 0,
+                delta: [0.0, 0.0, 0.1],
+            }],
+        )
+        .unwrap();
+        let valid_hash = "0".repeat(64);
+        let mk_key = |delta_count: u32, value: f64| ShapeKey {
+            asset: handle.clone(),
+            delta_count,
+            value,
+            min: 0.0,
+            max: 1.0,
+            muted: false,
+        };
+        let mut scene = Scene::default();
+        let missing_entry = MeshShapeKeys {
+            basis_vertex_count: 3,
+            topology_sha256: valid_hash.clone(),
+            keys: BTreeMap::new(),
+        };
+        assert!(validate_entry(&scene, "missing", &missing_entry).is_err());
+
+        scene.mesh_assets.insert("m".into(), tri_asset(0.0).into());
+        let bad_hash = MeshShapeKeys {
+            basis_vertex_count: 3,
+            topology_sha256: "short".into(),
+            keys: BTreeMap::new(),
+        };
+        assert!(validate_entry(&scene, "m", &bad_hash).is_err());
+
+        let too_many = MeshShapeKeys {
+            basis_vertex_count: 3,
+            topology_sha256: valid_hash.clone(),
+            keys: (0..=MAX_SHAPE_KEYS_PER_MESH)
+                .map(|i| (format!("k{i:03}"), mk_key(1, 0.0)))
+                .collect(),
+        };
+        assert!(validate_entry(&scene, "m", &too_many).is_err());
+
+        let bad_name = MeshShapeKeys {
+            basis_vertex_count: 3,
+            topology_sha256: valid_hash.clone(),
+            keys: BTreeMap::from([("bad id".into(), mk_key(1, 0.0))]),
+        };
+        assert!(validate_entry(&scene, "m", &bad_name).is_err());
+
+        let bad_val = MeshShapeKeys {
+            basis_vertex_count: 3,
+            topology_sha256: valid_hash.clone(),
+            keys: BTreeMap::from([("k".into(), mk_key(1, 5.0))]),
+        };
+        assert!(validate_entry(&scene, "m", &bad_val).is_err());
+
+        let bad_count = MeshShapeKeys {
+            basis_vertex_count: 3,
+            topology_sha256: valid_hash,
+            keys: BTreeMap::from([("k".into(), mk_key(99, 0.0))]),
+        };
+        assert!(validate_entry(&scene, "m", &bad_count).is_err());
     }
 }

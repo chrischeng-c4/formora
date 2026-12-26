@@ -1004,4 +1004,186 @@ mod tests {
             .insert("v3".into(), [1.0, 1.0, 0.0]);
         assert_eq!(r.evaluate(&s).unwrap_err().code, Code::ShapekeyStale);
     }
+
+    #[test]
+    fn covers_driver_eval_overflow_mismatched_basis_and_query_remove_errors() {
+        let r = test_registry();
+        let mut s = Scene::default();
+        s.mesh_assets.insert("m".into(), sample_tri(0.0).into());
+        s = r
+            .run(
+                "shapekey.create",
+                json!({
+                    "mesh": "m",
+                    "key": "big",
+                    "min": 0.0,
+                    "max": 2.0,
+                    "value": 2.0,
+                    "offsets": [{"vertex": 2, "delta": [0.0, 0.0, 1e308]}]
+                }),
+                Some(Project::of(&s)),
+            )
+            .unwrap()
+            .scene
+            .unwrap();
+        // Overflow in weight * delta -> shapekey.value_not_finite.
+        assert_eq!(
+            r.evaluate(&s).unwrap_err().code,
+            Code::ShapekeyValueNotFinite
+        );
+
+        // Non-finite sampled weight -> shapekey.value_not_finite.
+        let mk = &s.shape_keys["m"];
+        let bad_sampled = BTreeMap::from([("/shape_keys/m/keys/big/value".into(), f64::NAN)]);
+        assert_eq!(
+            effective_weight("big", "m", &mk.keys["big"], Some(&bad_sampled))
+                .unwrap_err()
+                .code,
+            Code::ShapekeyValueNotFinite
+        );
+
+        // Mismatched basis vertex count inside delta asset -> shapekey.stale.
+        let wrong_handle = ShapeKeyDeltaHandle::from_data(
+            5,
+            &[SparseDelta {
+                vertex: 0,
+                delta: [0.0, 0.0, 0.1],
+            }],
+        )
+        .unwrap();
+        let mut wrong_mk = mk.clone();
+        wrong_mk.keys.get_mut("big").unwrap().asset = wrong_handle;
+        let tri = sample_tri(0.0);
+        assert_eq!(
+            apply_weights_to_positions("m", &tri, &wrong_mk, None)
+                .unwrap_err()
+                .code,
+            Code::ShapekeyStale
+        );
+
+        // Driver targeting shape key runs in evaluate_scene, and non-shapekey driver is ignored.
+        s = r
+            .run(
+                "shapekey.set",
+                json!({"mesh": "m", "key": "big", "value": 0.0, "max": 1.0}),
+                Some(Project::of(&s)),
+            )
+            .unwrap()
+            .scene
+            .unwrap();
+        s = r
+            .run(
+                "shapekey.create",
+                json!({"mesh": "m", "key": "drv", "offsets": [{"vertex": 0, "delta": [0.0, 0.0, 0.5]}]}),
+                Some(Project::of(&s)),
+            )
+            .unwrap()
+            .scene
+            .unwrap();
+        s = r
+            .run(
+                "scene.create",
+                json!({"id": "c", "kind": "cube"}),
+                Some(Project::of(&s)),
+            )
+            .unwrap()
+            .scene
+            .unwrap();
+        s = r
+            .run(
+                "anim.driver_set",
+                json!({
+                    "target": "/entities/c/translation/0",
+                    "expression": "0.25",
+                    "variables": {}
+                }),
+                Some(Project::of(&s)),
+            )
+            .unwrap()
+            .scene
+            .unwrap();
+        assert!(!has_shapekey_driver(&s, None));
+        s = r
+            .run(
+                "anim.driver_set",
+                json!({
+                    "target": "/shape_keys/m/keys/drv/value",
+                    "expression": "0.5",
+                    "variables": {}
+                }),
+                Some(Project::of(&s)),
+            )
+            .unwrap()
+            .scene
+            .unwrap();
+        assert!(has_shapekey_driver(&s, Some("m")));
+        let ev = r.evaluate(&s).unwrap();
+        assert!((ev.meshes["m"].mesh.get().unwrap().vertices["v0"][2] - 0.25).abs() < 1e-9);
+
+        // Action channel referencing key blocks remove with scene.in_use (multiple referrers).
+        s = r
+            .run(
+                "anim.action_create",
+                json!({"action": "a", "fps": 30, "start": 0, "end": 1}),
+                Some(Project::of(&s)),
+            )
+            .unwrap()
+            .scene
+            .unwrap();
+        s = r
+            .run(
+                "anim.key_set",
+                json!({
+                    "action": "a",
+                    "target": "/shape_keys/m/keys/drv/value",
+                    "keys": [{"time": 0.0, "value": 0.0}]
+                }),
+                Some(Project::of(&s)),
+            )
+            .unwrap()
+            .scene
+            .unwrap();
+        let rm_err = r
+            .run(
+                "shapekey.remove",
+                json!({"mesh": "m", "key": "drv"}),
+                Some(Project::of(&s)),
+            )
+            .unwrap_err();
+        assert_eq!(rm_err.code, Code::SceneInUse);
+        assert!(rm_err.message.contains("more"));
+
+        // remove on missing mesh -> mesh.not_found.
+        assert_eq!(
+            r.run(
+                "shapekey.remove",
+                json!({"mesh": "missing", "key": "drv"}),
+                Some(Project::of(&s)),
+            )
+            .unwrap_err()
+            .code,
+            Code::MeshNotFound
+        );
+        // query with invalid limit / vertex out of range.
+        assert_eq!(
+            r.run(
+                "shapekey.query",
+                json!({"mesh": "m", "limit": 0}),
+                Some(Project::of(&s)),
+            )
+            .unwrap_err()
+            .code,
+            Code::InputInvalid
+        );
+        assert_eq!(
+            r.run(
+                "shapekey.query",
+                json!({"mesh": "m", "vertex": 9}),
+                Some(Project::of(&s)),
+            )
+            .unwrap_err()
+            .code,
+            Code::ShapekeyVertexOutOfRange
+        );
+    }
 }
