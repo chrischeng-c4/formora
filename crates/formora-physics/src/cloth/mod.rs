@@ -498,7 +498,7 @@ fn cloth_inspect(cx: &mut QueryContext, input: ClothInspectInput) -> Result<Clot
     let evaluated = cx.registry().evaluate(scene)?;
     let mesh = extract_cloth_mesh(scene, &evaluated, &input.entity, &cfg)?;
     let desc = build_world_desc(scene, &evaluated, Settings::default())?;
-    let obstacles = ColliderObstacle::from_bodies(&desc.bodies);
+    let mut obstacles = ColliderObstacle::from_bodies(&desc.bodies);
 
     let (positions, prev_positions, fps, vp_hash) = if input.frame == 0 {
         (mesh.rest_world.clone(), None, 60.0, String::new())
@@ -509,6 +509,24 @@ fn cloth_inspect(cx: &mut QueryContext, input: ClothInspectInput) -> Result<Clot
             .ok_or_else(|| cache_not_found(&input.cache, "/cache"))?;
         if is_manifest_stale(scene, manifest) && !input.allow_stale {
             return Err(cache_stale(&input.cache, "/cache"));
+        }
+        if let Some(rb_hash) = manifest
+            .frames
+            .get(&input.frame)
+            .and_then(|fm| fm.get(ChannelKind::RigidBodies.as_str()))
+        {
+            if let Ok(rb_id) = parse_cache_asset_id(rb_hash, "/cache") {
+                if let Ok(raw_rb) = cx.asset(&rb_id) {
+                    if let Ok(ChannelData::RigidBodies(rb_map)) = decode_channel(&raw_rb, "/cache")
+                    {
+                        for obs in &mut obstacles {
+                            if let Some(sample) = rb_map.get(&obs.id) {
+                                obs.update_body_pose(sample.position, sample.rotation);
+                            }
+                        }
+                    }
+                }
+            }
         }
         let (pos, hash) =
             load_vertex_positions(cx, manifest, &input.cache, input.frame, &input.entity)?;

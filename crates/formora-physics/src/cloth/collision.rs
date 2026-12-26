@@ -73,6 +73,8 @@ pub struct ColliderObstacle {
     pub position: DVec3,
     pub rotation: DQuat,
     pub inv_rotation: DQuat,
+    local_position: DVec3,
+    local_rotation: DQuat,
     friction: f64,
     shape: ObstacleShape,
 }
@@ -175,6 +177,8 @@ impl ColliderObstacle {
                     position: world_pos,
                     rotation: world_rot,
                     inv_rotation: world_rot.inverse(),
+                    local_position: local_pos,
+                    local_rotation: local_rot,
                     friction: col.friction.max(0.0),
                     shape,
                 });
@@ -182,6 +186,27 @@ impl ColliderObstacle {
         }
         out.sort_by(|a, b| a.id.cmp(&b.id));
         out
+    }
+
+    /// Updates this obstacle's world-space pose from its parent rigid body's new pose.
+    pub fn update_body_pose(&mut self, body_position: [f64; 3], body_rotation: [f64; 4]) {
+        let body_pos = DVec3::from_array(body_position);
+        let body_rot = DQuat::from_xyzw(
+            body_rotation[0],
+            body_rotation[1],
+            body_rotation[2],
+            body_rotation[3],
+        );
+        let body_rot = if body_rot.is_finite() && body_rot.length_squared() > 0.0 {
+            body_rot.normalize()
+        } else {
+            DQuat::IDENTITY
+        };
+        let world_pos = body_pos + body_rot * self.local_position;
+        let world_rot = (body_rot * self.local_rotation).normalize();
+        self.position = world_pos;
+        self.rotation = world_rot;
+        self.inv_rotation = world_rot.inverse();
     }
 
     /// Returns `(signed_distance_to_surface, outward_unit_normal_in_world)` for `world_point`.

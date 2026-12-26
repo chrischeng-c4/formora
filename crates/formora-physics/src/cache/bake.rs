@@ -159,6 +159,13 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
     // Resolve which entities are being baked (cloth and/or rigid bodies).
     let (bake_rigid, cloth_ids): (bool, Vec<String>) = match &input.ids {
         None => (true, cx.scene().cloth.keys().cloned().collect()),
+        Some(list) if list.is_empty() => {
+            return Err(Error::new(
+                Code::InputInvalid,
+                "/ids",
+                "ids must not be empty; omit ids to bake all entities",
+            ));
+        }
         Some(list) => {
             let scene = cx.scene();
             let mut want_rigid = false;
@@ -203,7 +210,7 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         seed: input.seed,
     };
     let desc = build_world_desc(cx.scene(), &evaluated, settings)?;
-    let obstacles = if has_cloth {
+    let mut obstacles = if has_cloth {
         ColliderObstacle::from_bodies(&desc.bodies)
     } else {
         Vec::new()
@@ -235,13 +242,14 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                     match cx.asset(&cp_id).map_err(|e| map_corrupt("/checkpoint", e)) {
                         Ok(bytes) if has_cloth => match decode_combined_checkpoint(&bytes) {
                             Ok(cp) => {
-                                let cloth_ok = cloth_ids.iter().all(|cid| {
-                                    cp.cloth_states.get(cid).is_some_and(|st| {
-                                        st.positions.len() == cloth_solvers[cid].positions.len()
-                                            && st.velocities.len()
-                                                == cloth_solvers[cid].velocities.len()
-                                    })
-                                });
+                                let cloth_ok = cp.cloth_states.len() == cloth_ids.len()
+                                    && cloth_ids.iter().all(|cid| {
+                                        cp.cloth_states.get(cid).is_some_and(|st| {
+                                            st.positions.len() == cloth_solvers[cid].positions.len()
+                                                && st.velocities.len()
+                                                    == cloth_solvers[cid].velocities.len()
+                                        })
+                                    });
                                 let rigid_restored = if bake_rigid {
                                     match &cp.rigid_snapshot {
                                         Some(rb_bytes) => World::restore(rb_bytes).ok(),
@@ -250,7 +258,8 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
                                 } else {
                                     None
                                 };
-                                let rigid_ok = !bake_rigid || rigid_restored.is_some();
+                                let rigid_ok = (cp.rigid_snapshot.is_some() == bake_rigid)
+                                    && (!bake_rigid || rigid_restored.is_some());
                                 if cloth_ok && rigid_ok {
                                     for cid in &cloth_ids {
                                         let st = &cp.cloth_states[cid];
@@ -358,6 +367,16 @@ pub fn run(cx: &mut EditContext, input: SimBake) -> Result<SimBakeOutput> {
         } else {
             Vec::new()
         };
+        if has_cloth {
+            if let Some(w) = world.as_ref() {
+                let state_map: BTreeMap<&str, _> = w.states().collect();
+                for obs in &mut obstacles {
+                    if let Some(st) = state_map.get(obs.id.as_str()) {
+                        obs.update_body_pose(st.position, st.rotation);
+                    }
+                }
+            }
+        }
         for solver in cloth_solvers.values_mut() {
             solver.step_frame(
                 step_seconds,
