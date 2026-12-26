@@ -13,6 +13,7 @@ use crate::operation;
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
+use crate::procedural::{ProceduralBinding, ProceduralGraph};
 use crate::shapekey::MeshShapeKeys;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};
@@ -398,6 +399,20 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub modifiers: BTreeMap<String, Vec<Modifier>>,
+    /// Procedural JSON node graphs keyed by graph ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub procedural_graphs: BTreeMap<String, ProceduralGraph>,
+    /// Entity-to-procedural-graph bindings keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub procedural_bindings: BTreeMap<String, ProceduralBinding>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -485,6 +500,8 @@ impl Default for Scene {
             constraints: BTreeMap::new(),
             curves: BTreeMap::new(),
             modifiers: BTreeMap::new(),
+            procedural_graphs: BTreeMap::new(),
+            procedural_bindings: BTreeMap::new(),
         }
     }
 }
@@ -811,6 +828,7 @@ impl Scene {
         crate::constraints::validate(self)?;
         crate::curve::validate(self)?;
         crate::modifier::validate(self)?;
+        crate::procedural::validate(self)?;
         crate::anim::validate(self)
     }
 
