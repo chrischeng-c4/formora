@@ -608,3 +608,211 @@ fn normals_recalculate_outside_on_mobius_strip_returns_not_orientable() {
         "mesh.not_orientable",
     );
 }
+
+// ---- Review regression tests (#42) ----
+
+// Fix 1: mode: "sharp" must force flat face normals even when dihedral angles < sharp_angle_degrees.
+#[test]
+fn normals_sharp_vs_smooth_on_ico_sphere() {
+    let ws = Workspace::init();
+    ws.op_ok(
+        "mesh.primitive_ico_sphere",
+        &json!({"mesh": "ico", "radius": 1.0, "level": 3}),
+    );
+    ws.op_ok(
+        "mesh.normals",
+        &json!({"mesh": "ico", "mode": "sharp", "sharp_angle_degrees": 90.0}),
+    );
+    let sharp_mesh = ws.load_mesh_from_scene("ico");
+    for f in sharp_mesh.faces() {
+        let fnrm = face_normal(&sharp_mesh, f);
+        let TopoValue::Bool(is_smooth) = sharp_mesh.value("smooth", f).expect("smooth layer")
+        else {
+            panic!("smooth layer must be Bool");
+        };
+        assert!(!is_smooth, "sharp mode must set face smooth=false");
+        for c in sharp_mesh.face_corners(f) {
+            let TopoValue::Vec3(cn) = sharp_mesh.value("normal", c).expect("normal layer") else {
+                panic!("normal layer must be Vec3");
+            };
+            let diff = (DVec3::from_array(cn) - fnrm).length();
+            assert!(
+                diff < 1e-12,
+                "sharp mode corner {} diff={diff}",
+                sharp_mesh.id(c)
+            );
+        }
+    }
+
+    ws.op_ok(
+        "mesh.normals",
+        &json!({"mesh": "ico", "mode": "smooth", "sharp_angle_degrees": 90.0}),
+    );
+    let smooth_mesh = ws.load_mesh_from_scene("ico");
+    let mut differed = 0usize;
+    for f in smooth_mesh.faces() {
+        let fnrm = face_normal(&smooth_mesh, f);
+        for c in smooth_mesh.face_corners(f) {
+            let TopoValue::Vec3(cn) = smooth_mesh.value("normal", c).expect("normal layer") else {
+                panic!("normal layer must be Vec3");
+            };
+            if (DVec3::from_array(cn) - fnrm).length() > 1e-4 {
+                differed += 1;
+            }
+        }
+    }
+    assert!(
+        differed > 0,
+        "smooth mode must average adjacent face normals on an ico sphere"
+    );
+}
+
+// Fix 2: symmetrizing a closed half-cube (x in [0, 1]) must skip the coplanar x=0 cap when mirroring.
+#[test]
+fn symmetrize_closed_half_cube_produces_clean_manifold_cube() {
+    let ws = Workspace::init();
+    let positions = vec![
+        [0.0, -1.0, -1.0],
+        [1.0, -1.0, -1.0],
+        [1.0, 1.0, -1.0],
+        [0.0, 1.0, -1.0],
+        [0.0, -1.0, 1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [0.0, 1.0, 1.0],
+    ];
+    let faces = vec![
+        vec![0, 3, 2, 1], // bottom (-Z)
+        vec![4, 5, 6, 7], // top (+Z)
+        vec![1, 2, 6, 5], // +X
+        vec![0, 4, 7, 3], // x=0 cap (coplanar with symmetry plane)
+        vec![2, 3, 7, 6], // +Y
+        vec![0, 1, 5, 4], // -Y
+    ];
+    ws.op_ok(
+        "mesh.create",
+        &json!({"mesh": "half", "positions": positions, "faces": faces}),
+    );
+
+    let res = ws.op_ok(
+        "mesh.symmetrize",
+        &json!({"mesh": "half", "axis": "x", "keep": "positive"}),
+    );
+    assert_eq!(res["result"]["vertices"], 8, "{res}");
+    assert_eq!(res["result"]["edges"], 12, "{res}");
+    assert_eq!(res["result"]["faces"], 6, "{res}");
+    let cube = ws.load_mesh("half");
+    let report = formora_mesh::check::validate(&cube, 100);
+    let non_manifold = report
+        .findings
+        .iter()
+        .filter(|f| {
+            matches!(
+                f.kind,
+                FindingKind::NonManifoldEdge | FindingKind::NonManifoldVertex
+            )
+        })
+        .count();
+    assert_eq!(non_manifold, 0, "{:?}", report.findings);
+}
+
+// Fix 3: vertex-pinch hole dissolve and valence-2 triangle collapse must return mesh.dissolve_invalid.
+#[test]
+fn dissolve_rejects_vertex_pinch_hole_and_triangle_collapse() {
+    let ws = Workspace::init();
+    // Two quads sharing edge (v0, v1) and ALSO sharing isolated opposite vertex v3 (pinch hole).
+    let positions = vec![
+        [0.0, 0.0, 0.0],   // 0
+        [1.0, 0.0, 0.0],   // 1
+        [2.0, 1.0, 0.0],   // 2
+        [0.5, 2.0, 0.0],   // 3 (shared opposite vertex)
+        [-1.0, 1.0, 0.0],  // 4
+    ];
+    let faces = vec![vec![0, 1, 2, 3], vec![1, 0, 4, 3]];
+    ws.op_ok(
+        "mesh.create",
+        &json!({"mesh": "pinch", "positions": positions, "faces": faces}),
+    );
+    let pinch = ws.load_mesh("pinch");
+    let shared_edge = pinch
+        .edges()
+        .find(|&e| pinch.edge_faces(e).len() == 2)
+        .expect("shared edge");
+    let shared_edge_id = pinch.id(shared_edge);
+    ws.op_err(
+        "mesh.dissolve",
+        &json!({
+            "mesh": "pinch",
+            "select": {"domain": "edge", "where": {"ids": [shared_edge_id]}}
+        }),
+        "mesh.dissolve_invalid",
+    );
+
+    // Direct vertex dissolve on valence-2 vertex of a single triangle would collapse it.
+    ws.op_ok(
+        "mesh.create",
+        &json!({
+            "mesh": "tri",
+            "positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+            "faces": [[0, 1, 2]]
+        }),
+    );
+    ws.op_err(
+        "mesh.dissolve",
+        &json!({
+            "mesh": "tri",
+            "select": {"domain": "vertex", "where": {"ids": ["v0"]}}
+        }),
+        "mesh.dissolve_invalid",
+    );
+}
+
+// Fix 4: merge tiny by_distance must not panic, and conflicting params must return mesh.invalid_parameter.
+#[test]
+fn merge_rejects_conflicting_params_and_handles_tiny_distance() {
+    let ws = Workspace::init();
+    ws.op_ok(
+        "mesh.primitive_cube",
+        &json!({"mesh": "cube", "size": [2, 2, 2]}),
+    );
+    let res = ws.op_ok(
+        "mesh.merge",
+        &json!({"mesh": "cube", "by_distance": 1e-20}),
+    );
+    assert_eq!(res["result"]["vertices"], 8, "{res}");
+
+    ws.op_err(
+        "mesh.merge",
+        &json!({"mesh": "cube", "by_distance": 0.01, "target": "center"}),
+        "mesh.invalid_parameter",
+    );
+    ws.op_err(
+        "mesh.merge",
+        &json!({"mesh": "cube", "target": "center", "point": [0, 0, 0]}),
+        "mesh.invalid_parameter",
+    );
+    ws.op_err(
+        "mesh.merge",
+        &json!({"mesh": "cube", "point": [0, 0, 0]}),
+        "mesh.invalid_parameter",
+    );
+}
+
+// Fix 5: mesh.join with remove_sources=true must return scene.in_use if an entity uses a source mesh.
+#[test]
+fn join_remove_sources_rejects_mesh_in_use_by_entity() {
+    let ws = Workspace::init();
+    ws.op_ok(
+        "mesh.primitive_cube",
+        &json!({"mesh": "c1", "size": [1, 1, 1]}),
+    );
+    ws.op_ok(
+        "mesh.primitive_cube",
+        &json!({"mesh": "c2", "size": [1, 1, 1], "translation": [2, 0, 0]}),
+    );
+    ws.op_err(
+        "mesh.join",
+        &json!({"meshes": ["c1", "c2"], "into": "both", "remove_sources": true}),
+        "scene.in_use",
+    );
+}
