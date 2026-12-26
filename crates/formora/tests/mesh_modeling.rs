@@ -851,8 +851,14 @@ fn subdivide_and_bevel_preserve_and_interpolate_corner_uvs() {
             }
         }
     }
-    assert!(found_center_uv, "expected subdivided center corner UV (0.5, 0.5)");
-    assert!(nonzero_uvs > 8, "expected interpolated non-zero UVs after subdivide, got {nonzero_uvs}");
+    assert!(
+        found_center_uv,
+        "expected subdivided center corner UV (0.5, 0.5)"
+    );
+    assert!(
+        nonzero_uvs > 8,
+        "expected interpolated non-zero UVs after subdivide, got {nonzero_uvs}"
+    );
 
     // Edge bevel preserves and interpolates corner UVs across shrunk faces, strips, and corner patches.
     create_unit_cube(&ws, "uv_cube");
