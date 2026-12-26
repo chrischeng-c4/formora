@@ -226,6 +226,68 @@ pub fn physics_input_hash(
             }),
         );
     }
+    let mut cloth = BTreeMap::new();
+    for (id, cfg) in &scene.cloth {
+        let matrix = worlds
+            .as_ref()
+            .and_then(|map| map.get(id))
+            .map(|m| m.transpose().to_cols_array_2d());
+        let (entity_mesh_asset, primitive_geometry) =
+            match scene.entities.get(id).map(|e| &e.content) {
+                Some(EntityKind::Mesh {
+                    geometry: Geometry::Asset { id: mesh_id },
+                    ..
+                }) => (
+                    scene.mesh_assets.get(mesh_id).map(|h| h.id().to_string()),
+                    None,
+                ),
+                Some(EntityKind::Mesh {
+                    geometry: geom @ (Geometry::Plane { .. } | Geometry::Cube { .. }),
+                    ..
+                }) => (None, Some(geom.clone())),
+                _ => (None, None),
+            };
+        cloth.insert(
+            id.clone(),
+            json!({
+                "config": cfg,
+                "mesh_asset": entity_mesh_asset,
+                "primitive_geometry": primitive_geometry,
+                "world_matrix": matrix,
+            }),
+        );
+    }
+    let mut softbodies = BTreeMap::new();
+    for (id, cfg) in &scene.softbodies {
+        let matrix = worlds
+            .as_ref()
+            .and_then(|map| map.get(id))
+            .map(|m| m.transpose().to_cols_array_2d());
+        let (entity_mesh_asset, primitive_geometry) =
+            match scene.entities.get(id).map(|e| &e.content) {
+                Some(EntityKind::Mesh {
+                    geometry: Geometry::Asset { id: mesh_id },
+                    ..
+                }) => (
+                    scene.mesh_assets.get(mesh_id).map(|h| h.id().to_string()),
+                    None,
+                ),
+                Some(EntityKind::Mesh {
+                    geometry: geom @ (Geometry::Plane { .. } | Geometry::Cube { .. }),
+                    ..
+                }) => (None, Some(geom.clone())),
+                _ => (None, None),
+            };
+        softbodies.insert(
+            id.clone(),
+            json!({
+                "config": cfg,
+                "mesh_asset": entity_mesh_asset,
+                "primitive_geometry": primitive_geometry,
+                "world_matrix": matrix,
+            }),
+        );
+    }
     let mut canonical = json!({
         "solver_version": solver_version,
         "fps": fps,
@@ -235,6 +297,8 @@ pub fn physics_input_hash(
         "bodies": bodies,
         "joints": scene.physics_joints,
         "fields": scene.physics_fields,
+        "cloth": cloth,
+        "softbodies": softbodies,
     });
     if !scene.particle_systems.is_empty() {
         canonical["particle_systems"] = json!(scene.particle_systems);
@@ -897,24 +961,81 @@ pub fn apply_channels_to_evaluated(
             }
             ChannelData::VertexPositions(targets) => {
                 for (entity_id, positions) in targets {
-                    let Some(mesh_id) =
+                    let Some((geometry, material)) =
                         evaluated
                             .elements
                             .get(entity_id)
                             .and_then(|e| match &e.content {
-                                EntityKind::Mesh {
-                                    geometry: Geometry::Asset { id },
-                                    ..
-                                } => Some(id.clone()),
+                                EntityKind::Mesh { geometry, material } => {
+                                    Some((geometry.clone(), material.clone()))
+                                }
                                 _ => None,
                             })
                     else {
                         continue;
                     };
-                    let Some(eval_mesh) = evaluated.meshes.get_mut(&mesh_id) else {
-                        continue;
+                    let mut asset = match &geometry {
+                        Geometry::Asset { id: mesh_id } => {
+                            let Some(eval_mesh) = evaluated.meshes.get(mesh_id) else {
+                                continue;
+                            };
+                            eval_mesh.mesh.get()?.clone()
+                        }
+                        Geometry::Plane { .. } => {
+                            let corners = geometry.corners();
+                            let mut a = MeshAsset::default();
+                            for (i, pos) in corners.iter().enumerate() {
+                                a.vertices.insert(format!("v{i}"), *pos);
+                            }
+                            for (ti, tri) in [[0, 1, 3], [0, 3, 2]].iter().enumerate() {
+                                a.triangles.insert(
+                                    format!("t{ti}"),
+                                    Triangle {
+                                        vertices: tri.map(|i| format!("v{i}")),
+                                        uv_layers: BTreeMap::new(),
+                                        corner_normals: None,
+                                        corner_colors: None,
+                                        material_slot: None,
+                                    },
+                                );
+                            }
+                            a
+                        }
+                        Geometry::Cube { .. } => {
+                            let corners = geometry.corners();
+                            let mut a = MeshAsset::default();
+                            for (i, pos) in corners.iter().enumerate() {
+                                a.vertices.insert(format!("v{i}"), *pos);
+                            }
+                            let tris = [
+                                [0, 2, 3],
+                                [0, 3, 1],
+                                [4, 5, 7],
+                                [4, 7, 6],
+                                [0, 1, 5],
+                                [0, 5, 4],
+                                [2, 6, 7],
+                                [2, 7, 3],
+                                [0, 4, 6],
+                                [0, 6, 2],
+                                [1, 3, 7],
+                                [1, 7, 5],
+                            ];
+                            for (ti, tri) in tris.iter().enumerate() {
+                                a.triangles.insert(
+                                    format!("t{ti:02}"),
+                                    Triangle {
+                                        vertices: tri.map(|i| format!("v{i}")),
+                                        uv_layers: BTreeMap::new(),
+                                        corner_normals: None,
+                                        corner_colors: None,
+                                        material_slot: None,
+                                    },
+                                );
+                            }
+                            a
+                        }
                     };
-                    let mut asset = eval_mesh.mesh.get()?.clone();
                     let keys: Vec<String> = asset.vertices.keys().cloned().collect();
                     let prev_map = prev_verts.and_then(|m| m.get(entity_id)).map(|prev_pos| {
                         keys.iter()
@@ -927,8 +1048,25 @@ pub fn apply_channels_to_evaluated(
                             *v = *pos;
                         }
                     }
-                    eval_mesh.mesh = MeshHandle::from(asset);
-                    eval_mesh.previous_positions = prev_map;
+                    // Store under a unique per-entity key so shared meshes are never mutated,
+                    // and reset element world transform to identity because cached vertex positions
+                    // are already in world space.
+                    let cache_mesh_key = format!("__sim_cache_vp_{entity_id}");
+                    evaluated.meshes.insert(
+                        cache_mesh_key.clone(),
+                        EvaluatedMesh {
+                            mesh: MeshHandle::from(asset),
+                            previous_positions: prev_map,
+                        },
+                    );
+                    if let Some(element) = evaluated.elements.get_mut(entity_id) {
+                        element.content = EntityKind::Mesh {
+                            geometry: Geometry::Asset { id: cache_mesh_key },
+                            material,
+                        };
+                        element.world = rows(DMat4::IDENTITY);
+                        element.previous_world = Some(rows(DMat4::IDENTITY));
+                    }
                 }
             }
             ChannelData::VariableMesh(targets) => {
@@ -1224,6 +1362,138 @@ mod tests {
         assert_eq!(
             decode_channel(&vox_bytes, "/test").unwrap_err().code,
             Code::SimCacheCorrupt
+        );
+    }
+
+    #[test]
+    fn regression_vertex_positions_avoids_double_transform_and_handles_primitives() {
+        use crate::scene::{Entity, Transform};
+
+        let mut asset = MeshAsset::default();
+        asset.vertices.insert("v0".into(), [0.0, 0.0, 0.0]);
+        asset.vertices.insert("v1".into(), [1.0, 0.0, 0.0]);
+        asset.vertices.insert("v2".into(), [0.0, 1.0, 0.0]);
+        asset.triangles.insert(
+            "t0".into(),
+            Triangle {
+                vertices: ["v0".into(), "v1".into(), "v2".into()],
+                uv_layers: BTreeMap::new(),
+                corner_normals: None,
+                corner_colors: None,
+                material_slot: None,
+            },
+        );
+        let mut scene = Scene::default();
+        scene
+            .mesh_assets
+            .insert("shared".into(), MeshHandle::from(asset));
+        scene.entities.insert(
+            "cloth_a".into(),
+            Entity {
+                name: "cloth_a".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [0.0, 0.0, 0.65],
+                    ..Transform::default()
+                },
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Asset {
+                        id: "shared".into(),
+                    },
+                    material: None,
+                },
+            },
+        );
+        scene.entities.insert(
+            "static_b".into(),
+            Entity {
+                name: "static_b".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [0.0, 0.0, 0.65],
+                    ..Transform::default()
+                },
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Asset {
+                        id: "shared".into(),
+                    },
+                    material: None,
+                },
+            },
+        );
+        scene.entities.insert(
+            "plane_c".into(),
+            Entity {
+                name: "plane_c".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [0.0, 0.0, 2.0],
+                    ..Transform::default()
+                },
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Plane { size: [1.0, 1.0] },
+                    material: None,
+                },
+            },
+        );
+        let registry = crate::operation::Registry::new();
+        let mut evaluated = registry.evaluate(&scene).unwrap();
+
+        let mut vp = BTreeMap::new();
+        vp.insert(
+            "cloth_a".into(),
+            vec![[0.0, 0.0, 0.65], [1.0, 0.0, 0.65], [0.0, 1.0, 0.65]],
+        );
+        vp.insert(
+            "plane_c".into(),
+            vec![
+                [-0.5, -0.5, 1.2],
+                [0.5, -0.5, 1.2],
+                [-0.5, 0.5, 1.2],
+                [0.5, 0.5, 1.2],
+            ],
+        );
+        apply_channels_to_evaluated(&mut evaluated, &[ChannelData::VertexPositions(vp)], None)
+            .unwrap();
+
+        // cloth_a must render at exact world Z = 0.65 (not double-transformed to Z = 1.30).
+        let elem_a = &evaluated.elements["cloth_a"];
+        let mesh_id_a = match &elem_a.content {
+            EntityKind::Mesh {
+                geometry: Geometry::Asset { id },
+                ..
+            } => id.clone(),
+            other => panic!("expected mesh asset for cloth_a, got {other:?}"),
+        };
+        let v0_a = evaluated.meshes[&mesh_id_a].mesh.get().unwrap().vertices["v0"];
+        let world_v0_a = elem_a
+            .world_matrix()
+            .transform_point3(DVec3::from_array(v0_a));
+        assert!(
+            (world_v0_a.z - 0.65).abs() < 1e-12,
+            "double transform: {world_v0_a:?}"
+        );
+
+        // static_b sharing "shared" must remain untouched (local Z = 0.0).
+        let v0_shared = evaluated.meshes["shared"].mesh.get().unwrap().vertices["v0"];
+        assert_eq!(v0_shared[2], 0.0, "shared mesh asset was clobbered");
+
+        // Primitive Plane cloth_c must have its baked world positions applied (world Z = 1.2).
+        let elem_c = &evaluated.elements["plane_c"];
+        let mesh_id_c = match &elem_c.content {
+            EntityKind::Mesh {
+                geometry: Geometry::Asset { id },
+                ..
+            } => id.clone(),
+            other => panic!("expected asset mesh after playback for plane_c, got {other:?}"),
+        };
+        let v0_c = evaluated.meshes[&mesh_id_c].mesh.get().unwrap().vertices["v0"];
+        let world_v0_c = elem_c
+            .world_matrix()
+            .transform_point3(DVec3::from_array(v0_c));
+        assert!(
+            (world_v0_c.z - 1.2).abs() < 1e-12,
+            "plane_c wrong world pos: {world_v0_c:?}"
         );
     }
 }

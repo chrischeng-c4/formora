@@ -4,6 +4,7 @@ mod broad;
 pub mod cache;
 pub mod character;
 mod check;
+pub mod cloth;
 mod data;
 mod error;
 mod fields;
@@ -13,6 +14,7 @@ pub mod operations;
 pub mod particles;
 mod query;
 mod snapshot;
+pub mod softbody;
 mod tree;
 mod world;
 

@@ -241,7 +241,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
             ) -> std::result::Result<Self::Value, A::Error> {
                 let mut scene = Scene::default();
                 let mut version: Option<RawVersion> = None;
-                let mut seen: u32 = 0;
+                let mut seen: u64 = 0;
 
                 macro_rules! mark {
                     ($bit:expr, $key:expr) => {
@@ -402,6 +402,15 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.fractures =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "cloth" => {
+                            mark!(32, "cloth");
+                            scene.cloth = map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "softbodies" => {
+                            mark!(33, "softbodies");
+                            scene.softbodies =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -409,7 +418,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                 }
 
                 // Required fields that `Scene` does not default when deserialized normally.
-                const REQUIRED: [(u32, &str); 7] = [
+                const REQUIRED: [(u64, &str); 7] = [
                     (1, "revision"),
                     (2, "time_seconds"),
                     (3, "entities"),
@@ -593,6 +602,7 @@ fn is_omittable_map(field: &str) -> bool {
         field,
         "actions"
             | "characters"
+            | "cloth"
             | "collections"
             | "constraints"
             | "drivers"
@@ -611,6 +621,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "shape_keys"
             | "sim_caches"
             | "skin_bindings"
+            | "softbodies"
     )
 }
 
