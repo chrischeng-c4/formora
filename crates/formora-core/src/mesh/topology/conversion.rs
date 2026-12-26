@@ -503,6 +503,11 @@ impl Mesh {
                             .or_default()
                             .0
                             .insert((*group).to_owned(), w);
+                    } else if let Some(entry) = weights.0.get_mut(*vid) {
+                        entry.0.remove(*group);
+                        if entry.0.is_empty() {
+                            weights.0.remove(*vid);
+                        }
                     }
                 }
             }

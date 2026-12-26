@@ -804,7 +804,7 @@ fn image_create_op(cx: &mut EditContext, input: ImageCreateInput) -> Result<Imag
         pixels.extend_from_slice(&pixel);
     }
     let handle = ImageHandle::from_rgba8(input.width, input.height, &pixels)?;
-    let asset = handle.id().to_string();
+    let asset = cx.add_asset(handle.png_bytes()?.to_vec())?.to_string();
     cx.scene_mut().images.insert(
         input.image.clone(),
         ImageAsset {
@@ -904,7 +904,7 @@ fn texture_op(cx: &mut EditContext, input: TextureInput) -> Result<TextureResult
         input.bleed,
     );
     let handle = ImageHandle::from_rgba8(width, height, &pixels)?;
-    let asset = handle.id().to_string();
+    let asset = cx.add_asset(handle.png_bytes()?.to_vec())?.to_string();
     cx.scene_mut().images.insert(
         input.image.clone(),
         ImageAsset {
@@ -950,6 +950,19 @@ struct ImageExportResult {
     sha256: String,
 }
 
+fn write_png_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
 fn image_export_op(cx: &mut ExternalContext, input: ImageExportInput) -> Result<ImageExportResult> {
     if cx.is_in_project(&input.output) {
         return Err(Error::new(
@@ -973,22 +986,14 @@ fn image_export_op(cx: &mut ExternalContext, input: ImageExportInput) -> Result<
         )
         .hint("pass overwrite: true or choose another output path"));
     }
-    let io_err = |msg: String| Error::new(Code::ProjectIo, "/output", msg);
     let out_label = quoted(&input.output.to_string_lossy());
-    if let Some(parent) = input.output.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent)
-            .map_err(|e| io_err(format!("cannot create parent folder: {e}")))?;
-    }
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&input.output)
-        .map_err(|e| io_err(format!("cannot write {out_label}: {e}")))?;
-    file.write_all(&bytes)
-        .map_err(|e| io_err(format!("cannot write {out_label}: {e}")))?;
-    file.sync_all()
-        .map_err(|e| io_err(format!("cannot sync {out_label}: {e}")))?;
+    write_png_file(&input.output, &bytes).map_err(|e| {
+        Error::new(
+            Code::ProjectIo,
+            "/output",
+            format!("cannot write {out_label}: {e}"),
+        )
+    })?;
 
     Ok(ImageExportResult {
         image: input.image,

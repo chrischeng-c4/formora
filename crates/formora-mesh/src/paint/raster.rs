@@ -27,8 +27,16 @@ fn build_uv_triangles(mesh: &Mesh, uvs: &[[f64; 2]], width: u32, height: u32) ->
         let uv0 = uvs[corners[0].index()];
         let uv1 = uvs[corners[1].index()];
         let uv2 = uvs[corners[2].index()];
+        if !uv0
+            .iter()
+            .chain(uv1.iter())
+            .chain(uv2.iter())
+            .all(|v| v.is_finite())
+        {
+            continue;
+        }
         let det = (uv1[0] - uv0[0]) * (uv2[1] - uv0[1]) - (uv2[0] - uv0[0]) * (uv1[1] - uv0[1]);
-        if det.abs() <= UV_AREA_EPS {
+        if !det.is_finite() || det.abs() <= UV_AREA_EPS {
             continue;
         }
         let min_u = uv0[0].min(uv1[0]).min(uv2[0]);
