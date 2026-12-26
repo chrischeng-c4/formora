@@ -585,12 +585,14 @@ fn is_canonical_number(raw: &[u8]) -> bool {
     if unsigned.is_empty() || !unsigned[0].is_ascii_digit() {
         return false;
     }
-    if raw.iter().any(|&b| b == b'E') || raw.windows(2).any(|w| w == b"e+") {
-        return false;
+    if raw.contains(&b'e') || raw.contains(&b'E') {
+        let Ok(num) = serde_json::from_slice::<serde_json::Number>(raw) else {
+            return false;
+        };
+        return serde_json::to_vec(&num).ok().as_deref() == Some(raw);
     }
     if let Some(dot) = raw.iter().position(|&b| b == b'.') {
-        let exp = raw.iter().position(|&b| b == b'e');
-        let frac = &raw[dot + 1..exp.unwrap_or(raw.len())];
+        let frac = &raw[dot + 1..];
         if frac.is_empty() {
             return false;
         }
@@ -602,19 +604,7 @@ fn is_canonical_number(raw: &[u8]) -> bool {
         if frac.len() > 1 && *frac.last().unwrap() == b'0' {
             return false;
         }
-        // For scientific notation, verify exact serde_json round-trip.
-        if exp.is_some() {
-            let Ok(num) = serde_json::from_slice::<serde_json::Number>(raw) else {
-                return false;
-            };
-            return serde_json::to_vec(&num).ok().as_deref() == Some(raw);
-        }
         true
-    } else if raw.contains(&b'e') {
-        let Ok(num) = serde_json::from_slice::<serde_json::Number>(raw) else {
-            return false;
-        };
-        serde_json::to_vec(&num).ok().as_deref() == Some(raw)
     } else {
         // Plain integer: reject leading zeros and `-0`.
         if unsigned == b"0" {
