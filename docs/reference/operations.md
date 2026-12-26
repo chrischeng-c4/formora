@@ -103,6 +103,10 @@
 | [`paint.vertex_color`](#paintvertex_color) | edit | Fill or brush linear RGBA colors onto a mesh corner Vec4 layer |
 | [`paint.weight`](#paintweight) | edit | Set or blend vertex group weights by fill, explicit map, 3D gradient, or strokes |
 | [`paint.weight_normalize`](#paintweight_normalize) | edit | Cap vertex group influences per vertex and normalize positive sums to 1.0 |
+| [`pcg.clear`](#pcgclear) | edit | Remove generated chunk assets and metadata for a PCG graph |
+| [`pcg.generate`](#pcggenerate) | edit | Evaluate a PCG graph over a terrain or mesh and store chunked instance assets |
+| [`pcg.graph_set`](#pcggraph_set) | edit | Create or replace a PCG DAG after cycle and port-type validation |
+| [`pcg.query`](#pcgquery) | query | Query generated PCG instances and stats by region and prototype with pagination |
 | [`physics.body_set`](#physicsbody_set) | edit | Set or remove a rigid body on an entity |
 | [`physics.collider_set`](#physicscollider_set) | edit | Set or remove a collider shape, layers and material on an entity body |
 | [`physics.field_set`](#physicsfield_set) | edit | Create, update or remove a uniform, point, vortex, turbulence or drag force field |
@@ -2691,6 +2695,123 @@ formora ops run paint.weight --project room.formora --input '{"group":"bend","me
 formora ops run paint.weight_normalize --project room.formora --input '{"max_influences":4,"mesh":"seat"}'
 ```
 
+### pcg.clear
+
+Remove generated chunk assets and metadata for a PCG graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `graph` | string | required | PCG graph ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cleared_chunks` | integer |  |
+| `cleared_instances` | integer |  |
+| `graph` | string |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":10.0,"id":"land","noise":"fbm","seed":7,"size_m":128.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run pcg.graph_set --project room.formora --input '{"edges":[{"from":"pts","to":"sp"}],"graph":"forest","nodes":[{"id":"pts","params":{"density":0.01,"mode":"jitter_grid"},"type":"surface_points"},{"id":"sp","params":{"prototypes":[{"id":"tree","weight":1.0}]},"type":"spawn"}]}'
+formora ops run pcg.generate --project room.formora --input '{"graph":"forest","seed":7,"terrain":"land"}'
+formora ops run pcg.clear --project room.formora --input '{"graph":"forest"}'
+```
+
+### pcg.generate
+
+Evaluate a PCG graph over a terrain or mesh and store chunked instance assets.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `chunk_size_m` | number | `64.0` | Spatial chunk edge length in meters. Defaults to 64.0. |
+| `graph` | string | required | PCG graph ID. |
+| `instance_limit` | integer | `2000000` | Maximum total generated instances before aborting without writes. Defaults to 2,000,000. |
+| `mesh` | string | - | Target scene entity or mesh asset ID (mutually exclusive with `terrain`). |
+| `region` | list of 4 numbers | - | Optional inclusive world region `[min_x, min_y, max_x, max_y]` in meters. |
+| `respect_exclusions` | boolean | `true` | Automatically exclude all `scene.exclusion_shapes`. Defaults to true. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `terrain` | string | - | Target terrain ID (mutually exclusive with `mesh`). |
+| `threads` | integer | `1` | Worker thread count (`1..=32`). Defaults to 1. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `chunk_count` | integer |  |
+| `chunk_size_m` | number |  |
+| `graph` | string |  |
+| `instance_count` | integer |  |
+| `max_influence_radius_m` | number |  |
+| `prototype_counts` | object |  |
+| `prototypes` | list of strings |  |
+| `recomputed_chunks` | integer |  |
+| `reused_chunks` | integer |  |
+| `seed` | integer |  |
+| `source_id` | string |  |
+| `source_kind` | "terrain" or "entity" or "mesh" |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":10.0,"id":"land","noise":"fbm","seed":7,"size_m":128.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run pcg.graph_set --project room.formora --input '{"edges":[{"from":"pts","to":"sp"}],"graph":"forest","nodes":[{"id":"pts","params":{"density":0.01,"mode":"jitter_grid"},"type":"surface_points"},{"id":"sp","params":{"prototypes":[{"id":"tree","weight":1.0}]},"type":"spawn"}]}'
+formora ops run pcg.generate --project room.formora --input '{"graph":"forest","seed":7,"terrain":"land"}'
+```
+
+### pcg.graph_set
+
+Create or replace a PCG DAG after cycle and port-type validation.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `edges` | list of objects | `[]` | Directed edges connecting node outputs to inputs. |
+| `graph` | string | required | PCG graph ID. |
+| `nodes` | list of objects | required | DAG nodes. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `edge_count` | integer |  |
+| `graph` | string |  |
+| `max_influence_radius_m` | number |  |
+| `node_count` | integer |  |
+| `prototypes` | list of strings |  |
+
+```sh
+formora ops run pcg.graph_set --project room.formora --input '{"edges":[{"from":"pts","to":"sp"}],"graph":"forest","nodes":[{"id":"pts","params":{"density":0.01,"mode":"jitter_grid"},"type":"surface_points"},{"id":"sp","params":{"prototypes":[{"id":"tree","weight":1.0}]},"type":"spawn"}]}'
+```
+
+### pcg.query
+
+Query generated PCG instances and stats by region and prototype with pagination.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `graph` | string | required | PCG graph ID. |
+| `limit` | integer | `100` | Maximum instances returned (`0..=10_000`). Defaults to 100. |
+| `offset` | integer | `0` | Starting result offset for pagination. Defaults to 0. |
+| `prototype` | string | - | Optional prototype ID filter. |
+| `region` | list of 4 numbers | - | Optional inclusive world region `[min_x, min_y, max_x, max_y]` in meters. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `chunk_count` | integer |  |
+| `graph` | string |  |
+| `instances` | list of objects |  |
+| `limit` | integer |  |
+| `offset` | integer |  |
+| `prototype_counts` | object |  |
+| `total` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":10.0,"id":"land","noise":"fbm","seed":7,"size_m":128.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run pcg.graph_set --project room.formora --input '{"edges":[{"from":"pts","to":"sp"}],"graph":"forest","nodes":[{"id":"pts","params":{"density":0.01,"mode":"jitter_grid"},"type":"surface_points"},{"id":"sp","params":{"prototypes":[{"id":"tree","weight":1.0}]},"type":"spawn"}]}'
+formora ops run pcg.generate --project room.formora --input '{"graph":"forest","seed":7,"terrain":"land"}'
+formora ops run pcg.query --project room.formora --input '{"graph":"forest","limit":10}'
+```
+
 ### physics.body_set
 
 Set or remove a rigid body on an entity.
@@ -4719,6 +4840,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `physics.body_exists` | A rigid body already has this ID. |
 | `physics.body_not_found` | No rigid body has this ID. |
 | `physics.dynamic_trimesh` | A dynamic body cannot have a trimesh collider. |
+| `pcg.cycle` | A PCG graph contains a circular dependency. |
+| `pcg.instance_limit` | PCG generation exceeded the configured instance limit. |
+| `pcg.invalid_parameter` | A PCG graph node parameter or operation option is invalid. |
+| `pcg.not_found` | No PCG graph, terrain, mesh, or exclusion shape has this ID. |
+| `pcg.type_mismatch` | A PCG graph edge connects incompatible port types or omits a required input. |
+| `pcg.unknown_node` | A PCG graph references an unknown node type. |
 | `physics.entity_not_found` | No entity has this ID for a physics operation. |
 | `physics.field_not_found` | No force field has this ID. |
 | `physics.invalid_value` | A physics value is not finite, too large or out of range, or an ID is invalid. |

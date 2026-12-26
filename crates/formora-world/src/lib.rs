@@ -5,3 +5,4 @@ pub mod erosion;
 pub mod grid;
 pub mod noise;
 pub mod operations;
+pub mod pcg;

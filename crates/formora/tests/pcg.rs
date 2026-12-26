@@ -93,7 +93,15 @@ impl Workspace {
         loop {
             let offset_s = offset.to_string();
             let mut args = vec![
-                "pcg", "query", "--project", p, "--graph", graph, "--offset", &offset_s, "--limit",
+                "pcg",
+                "query",
+                "--project",
+                p,
+                "--graph",
+                graph,
+                "--offset",
+                &offset_s,
+                "--limit",
                 "1000",
             ];
             if let Some(r) = region {
@@ -225,7 +233,11 @@ fn ac1_jitter_grid_density_100x100() {
         verify_chunk_asset_sha256(&proj, hash);
     }
     // project.json must not embed raw instance arrays.
-    assert!(doc["pcg_graphs"]["forest"]["generated"].get("instances").is_none());
+    assert!(
+        doc["pcg_graphs"]["forest"]["generated"]
+            .get("instances")
+            .is_none()
+    );
 }
 
 #[test]
@@ -280,7 +292,11 @@ fn ac2_poisson_min_distance_across_chunks() {
     ]);
 
     let instances = ws.query_all(&proj, "forest", None);
-    assert!(instances.len() > 200, "too few poisson points: {}", instances.len());
+    assert!(
+        instances.len() > 200,
+        "too few poisson points: {}",
+        instances.len()
+    );
 
     let mut has_neg_x = false;
     let mut has_pos_x = false;
@@ -688,7 +704,10 @@ fn ac6_terrain_edit_preserves_distant_chunk_hashes() {
         "7",
     ]);
     let after = chunk_hashes(&ws.doc(&proj), "forest");
-    assert_eq!(before.keys().collect::<Vec<_>>(), after.keys().collect::<Vec<_>>());
+    assert_eq!(
+        before.keys().collect::<Vec<_>>(),
+        after.keys().collect::<Vec<_>>()
+    );
 
     let mut changed = 0usize;
     let mut unchanged_far = 0usize;
@@ -709,7 +728,10 @@ fn ac6_terrain_edit_preserves_distant_chunk_hashes() {
             unchanged_far += 1;
         }
     }
-    assert!(changed >= 1, "expected at least one chunk near sculpt to change");
+    assert!(
+        changed >= 1,
+        "expected at least one chunk near sculpt to change"
+    );
     assert!(unchanged_far >= 4, "expected distant chunks to be checked");
     assert!(
         regen["result"]["reused_chunks"].as_u64().unwrap() > 0,

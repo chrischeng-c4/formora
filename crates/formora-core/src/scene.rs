@@ -8,6 +8,7 @@ use crate::json::pointer;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::motion::{RigData, SkinBinding};
 use crate::operation;
+use crate::pcg::{ExclusionShapeDoc, PcgGraphDoc};
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
@@ -390,6 +391,20 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub terrains: BTreeMap<String, TerrainData>,
+    /// Named 2D exclusion shapes shared by PCG scattering and road corridors. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub exclusion_shapes: BTreeMap<String, ExclusionShapeDoc>,
+    /// Procedural content generation (PCG) graphs keyed by graph ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub pcg_graphs: BTreeMap<String, PcgGraphDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -476,6 +491,8 @@ impl Default for Scene {
             ragdolls: BTreeMap::new(),
             constraints: BTreeMap::new(),
             terrains: BTreeMap::new(),
+            exclusion_shapes: BTreeMap::new(),
+            pcg_graphs: BTreeMap::new(),
         }
     }
 }
@@ -801,6 +818,7 @@ impl Scene {
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
         crate::terrain::validate(self)?;
+        crate::pcg::validate(self)?;
         crate::anim::validate(self)
     }
 

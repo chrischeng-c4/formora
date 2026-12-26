@@ -538,11 +538,14 @@ name = "formora-world"
 version = "0.1.0"
 dependencies = [
  "formora-core",
+ "formora-mesh",
+ "glam",
  "libm",
  "png",
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

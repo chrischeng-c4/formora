@@ -3771,7 +3771,7 @@
    "version": "0.7",
    "title": "Procedural content graph",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Geometry Nodes",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/index.html"
@@ -3780,18 +3780,27 @@
     "feature": "PCG Biome Core Overview",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/procedural-content-generation-pcg-biome-core-and-sample-plugins-overview-guide-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A JSON node graph, type checks, deterministic evaluation and local regeneration.",
+   "today": "JSON DAG definition (surface_points, filter_slope, filter_height, filter_layer, exclude_shape, noise_density, random_transform, align_to_normal, merge, spawn) with cycle detection, port type checking, deterministic evaluation, and incremental dirty-tile regeneration (docs/pcg.md).",
+   "gap": "",
    "issue": 184,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "pcg.graph_set",
+    "pcg.generate",
+    "pcg.clear"
+   ],
+   "tests": [
+    "crates/formora/tests/pcg.rs::ac4_region_equals_global_subset",
+    "crates/formora/tests/pcg.rs::ac5_threads_1_vs_8_identical_hashes",
+    "crates/formora/tests/pcg.rs::ac6_terrain_edit_preserves_distant_chunk_hashes",
+    "crates/formora/tests/pcg.rs::ac7_cycle_unknown_node_and_type_mismatch"
+   ]
   },
   {
    "id": "pcg.scatter",
    "version": "0.7",
    "title": "Vegetation and object scattering",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Scatter on Surface Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/scatter_on_surface.html"
@@ -3800,18 +3809,25 @@
     "feature": "PCG Biome",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/procedural-content-generation-pcg-biome-core-and-sample-plugins-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Density, minimum distance, filters by slope and layer, and exclusion zones.",
+   "today": "Deterministic coordinate-hashed jitter_grid and R-round local priority MIS poisson scattering across terrain/mesh chunks with slope/height/layer filters, noise density, transforms, normal alignment, weighted prototypes, and shared exclusion shapes (docs/pcg.md).",
+   "gap": "",
    "issue": 184,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "pcg.generate"
+   ],
+   "tests": [
+    "crates/formora/tests/pcg.rs::ac1_jitter_grid_density_100x100",
+    "crates/formora/tests/pcg.rs::ac2_poisson_min_distance_across_chunks",
+    "crates/formora/tests/pcg.rs::ac3_filter_slope_max_30_degrees",
+    "crates/formora/tests/pcg.rs::exclusion_shapes_corridor_and_clear"
+   ]
   },
   {
    "id": "pcg.instancing",
    "version": "0.7",
    "title": "Storage and query of many instances",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Instance on Points Node",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/instances/instance_on_points.html"
@@ -3820,11 +3836,19 @@
     "feature": "Nanite Foliage",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-foliage?application_version=5.8"
    },
-   "today": "",
-   "gap": "Instances are stored as a binary asset, not expanded into project.json.",
+   "today": "Per-chunk (64 m) canonical little-endian binary assets (FMPCGC01) storing f32 positions relative to f64 chunk origins, quaternions, scales, and prototype indices, with instance_limit enforcement and paged region/prototype querying (docs/pcg.md).",
+   "gap": "",
    "issue": 184,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "pcg.generate",
+    "pcg.query",
+    "pcg.clear"
+   ],
+   "tests": [
+    "crates/formora/tests/pcg.rs::ac1_jitter_grid_density_100x100",
+    "crates/formora/tests/pcg.rs::ac8_instance_limit_aborts_without_writing",
+    "crates/formora/tests/pcg.rs::exclusion_shapes_corridor_and_clear"
+   ]
   },
   {
    "id": "stream.partition",

@@ -392,6 +392,16 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.terrains =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "exclusion_shapes" => {
+                            mark!(30, "exclusion_shapes");
+                            scene.exclusion_shapes =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "pcg_graphs" => {
+                            mark!(31, "pcg_graphs");
+                            scene.pcg_graphs =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -586,10 +596,12 @@ fn is_omittable_map(field: &str) -> bool {
             | "collections"
             | "constraints"
             | "drivers"
+            | "exclusion_shapes"
             | "game"
             | "images"
             | "mesh_assets"
             | "mesh_selections"
+            | "pcg_graphs"
             | "physics_bodies"
             | "physics_colliders"
             | "physics_fields"

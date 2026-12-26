@@ -8,6 +8,7 @@ use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::mesh::MeshHandle;
 use crate::motion::{RigData, SkinBinding};
+use crate::pcg::{ExclusionShapeDoc, PcgGraphDoc};
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
@@ -51,6 +52,8 @@ pub(crate) struct SceneDelta {
     pub ragdolls: BTreeSet<String>,
     pub constraints: BTreeSet<String>,
     pub terrains: BTreeSet<String>,
+    pub exclusion_shapes: BTreeSet<String>,
+    pub pcg_graphs: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -137,6 +140,8 @@ pub(crate) struct SceneUndo {
     pub ragdolls: BTreeMap<String, Option<RagdollData>>,
     pub constraints: BTreeMap<String, Option<Constraint>>,
     pub terrains: BTreeMap<String, Option<TerrainData>>,
+    pub exclusion_shapes: BTreeMap<String, Option<ExclusionShapeDoc>>,
+    pub pcg_graphs: BTreeMap<String, Option<PcgGraphDoc>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -163,6 +168,8 @@ pub(crate) struct SceneUndo {
     pub was_empty_ragdolls: Option<bool>,
     pub was_empty_constraints: Option<bool>,
     pub was_empty_terrains: Option<bool>,
+    pub was_empty_exclusion_shapes: Option<bool>,
+    pub was_empty_pcg_graphs: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -390,6 +397,8 @@ impl SceneUndo {
         restore_map(&mut scene.ragdolls, &self.ragdolls);
         restore_map(&mut scene.constraints, &self.constraints);
         restore_map(&mut scene.terrains, &self.terrains);
+        restore_map(&mut scene.exclusion_shapes, &self.exclusion_shapes);
+        restore_map(&mut scene.pcg_graphs, &self.pcg_graphs);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -521,6 +530,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if !delta.terrains.is_empty() {
         crate::terrain::validate(scene)?;
+    }
+    if !delta.exclusion_shapes.is_empty() || !delta.pcg_graphs.is_empty() {
+        crate::pcg::validate(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1167,6 +1179,20 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         terrains,
         true,
         undo.was_empty_terrains,
+        to_sorted_value
+    );
+    diff_map!(
+        "exclusion_shapes",
+        exclusion_shapes,
+        true,
+        undo.was_empty_exclusion_shapes,
+        to_sorted_value
+    );
+    diff_map!(
+        "pcg_graphs",
+        pcg_graphs,
+        true,
+        undo.was_empty_pcg_graphs,
         to_sorted_value
     );
     if let Some(old_t) = undo.time_seconds {

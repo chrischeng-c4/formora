@@ -9,11 +9,14 @@ description = "Tiled terrain heightfields, layers, painting, and erosion for For
 
 [dependencies]
 formora-core.workspace = true
+formora-mesh.workspace = true
+glam.workspace = true
 libm.workspace = true
 png.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true
