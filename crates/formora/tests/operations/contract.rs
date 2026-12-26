@@ -1696,6 +1696,56 @@ fn material_failures(table: &mut Table) {
             "params": {"missing_param": 0.5}
         }),
     );
+
+    // Texture error codes (#149).
+    let bad_tex = mg.path("bad.png");
+    std::fs::write(&bad_tex, b"corrupt bytes").unwrap();
+    mg.ok(&[
+        "ops",
+        "run",
+        "texture.generate",
+        "--project",
+        PROJECT,
+        "--input",
+        &json!({"id": "t_ok", "type": "checker", "size": [4, 4], "scale": 2.0}).to_string(),
+    ]);
+    table.run(
+        "texture.exists",
+        &mg,
+        "texture.generate",
+        &json!({"id": "t_ok", "type": "checker", "size": [4, 4], "scale": 2.0}),
+    );
+    table.run(
+        "texture.not_found",
+        &mg,
+        "texture.info",
+        &json!({"id": "no_such_tex"}),
+    );
+    table.run(
+        "texture.invalid_value",
+        &mg,
+        "texture.generate",
+        &json!({"id": "t_bad_scale", "type": "noise", "size": [4, 4], "scale": -1.0}),
+    );
+    table.run(
+        "texture.size_limit",
+        &mg,
+        "texture.generate",
+        &json!({"id": "t_big", "type": "checker", "size": [20000, 20000], "scale": 2.0}),
+    );
+    table.run(
+        "texture.decode_failed",
+        &mg,
+        "texture.import",
+        &json!({"id": "t_corrupt", "file": bad_tex.to_str().unwrap()}),
+    );
+    let udim_missing = mg.path("missing_{udim}.png");
+    table.run(
+        "texture.udim_missing",
+        &mg,
+        "texture.import",
+        &json!({"id": "t_udim", "file": udim_missing.to_str().unwrap()}),
+    );
 }
 
 fn model_failures(table: &mut Table) {
