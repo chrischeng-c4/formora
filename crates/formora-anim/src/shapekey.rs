@@ -630,12 +630,9 @@ fn remove(cx: &mut EditContext, input: RemoveInput) -> Result<RemoveResult> {
     }
 
     let scene = cx.scene_mut();
-    let empty = if let Some(mesh_keys) = scene.shape_keys.get_mut(&input.mesh) {
-        mesh_keys.keys.remove(&input.key);
-        mesh_keys.keys.is_empty()
-    } else {
-        false
-    };
+    let mesh_keys = scene.shape_keys.get_mut(&input.mesh).expect("checked");
+    mesh_keys.keys.remove(&input.key);
+    let empty = mesh_keys.keys.is_empty();
     if empty {
         scene.shape_keys.remove(&input.mesh);
     }
@@ -1185,5 +1182,68 @@ mod tests {
             .code,
             Code::ShapekeyVertexOutOfRange
         );
+        // query on missing mesh, missing action, and mesh without shape keys (include_vertices: true).
+        assert_eq!(
+            r.run(
+                "shapekey.query",
+                json!({"mesh": "missing"}),
+                Some(Project::of(&s)),
+            )
+            .unwrap_err()
+            .code,
+            Code::MeshNotFound
+        );
+        assert_eq!(
+            r.run(
+                "shapekey.query",
+                json!({"mesh": "m", "action": "missing"}),
+                Some(Project::of(&s)),
+            )
+            .unwrap_err()
+            .code,
+            Code::AnimActionNotFound
+        );
+        s.mesh_assets.insert("plain".into(), sample_tri(0.0).into());
+        let plain_q = r
+            .run(
+                "shapekey.query",
+                json!({"mesh": "plain", "include_vertices": true}),
+                Some(Project::of(&s)),
+            )
+            .unwrap();
+        assert_eq!(plain_q.result["vertices"].as_array().unwrap().len(), 3);
+        // Missing target_mesh on create and missing mesh on set.
+        assert_eq!(
+            r.run(
+                "shapekey.create",
+                json!({"mesh": "plain", "key": "k", "target_mesh": "nope"}),
+                Some(Project::of(&s)),
+            )
+            .unwrap_err()
+            .code,
+            Code::MeshNotFound
+        );
+        assert_eq!(
+            r.run(
+                "shapekey.set",
+                json!({"mesh": "nope", "key": "k", "value": 0.5}),
+                Some(Project::of(&s)),
+            )
+            .unwrap_err()
+            .code,
+            Code::MeshNotFound
+        );
+        // evaluate_scene skips meshes absent from evaluated.meshes cleanly.
+        let mut empty_eval = EvaluatedScene {
+            elements: BTreeMap::new(),
+            meshes: BTreeMap::new(),
+            materials: BTreeMap::new(),
+            active_camera: None,
+            annotations: Vec::new(),
+            volumes: BTreeMap::new(),
+            particles: BTreeMap::new(),
+            strokes: BTreeMap::new(),
+        };
+        assert!(evaluate_scene(&s, &mut empty_eval).is_ok());
     }
 }
