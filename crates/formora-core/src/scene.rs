@@ -1,6 +1,7 @@
 //! Versioned scene data and transactional authoring commands.
 use crate::anim::{Action, Driver};
 use crate::constraints::Constraint;
+use crate::curve::Curve;
 use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
 use crate::image::ImageAsset;
@@ -382,6 +383,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub constraints: BTreeMap<String, Constraint>,
+    /// Poly and Bezier curves keyed by curve ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub curves: BTreeMap<String, Curve>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -467,6 +475,7 @@ impl Default for Scene {
             characters: BTreeMap::new(),
             ragdolls: BTreeMap::new(),
             constraints: BTreeMap::new(),
+            curves: BTreeMap::new(),
         }
     }
 }
@@ -791,6 +800,7 @@ impl Scene {
         crate::image::validate(self)?;
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
+        crate::curve::validate(self)?;
         crate::anim::validate(self)
     }
 
