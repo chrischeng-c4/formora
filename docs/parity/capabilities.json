@@ -1458,7 +1458,7 @@
    "version": "0.3",
    "title": "Texture import, sampling and color spaces",
    "required": true,
-   "status": "present",
+   "status": "done",
    "blender": {
     "feature": "Image Texture Node",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/textures/image.html"
@@ -1490,7 +1490,7 @@
    "version": "0.3",
    "title": "Procedural textures",
    "required": true,
-   "status": "present",
+   "status": "done",
    "blender": {
     "feature": "Noise Texture Node",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/textures/noise.html"

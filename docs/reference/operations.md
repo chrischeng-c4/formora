@@ -3696,7 +3696,7 @@ Effect: edit. Needs `--project`.
 | `id` | string | required | Texture asset ID. |
 | `lacunarity` | number | `2.0` | fBM frequency multiplier per octave (default `2.0`). |
 | `octaves` | integer | `4` | Number of fBM octaves (`1..=16`, default `4`). |
-| `scale` | number | `4.0` | Pattern scale (default `4.0`). |
+| `scale` | number | - | Pattern scale (default `1.0` for `gradient`, `4.0` otherwise). |
 | `seed` | integer | `0` | Deterministic PRNG seed (default `0`). |
 | `size` | list of 2 integers | `[256,256]` | Output dimensions `[width, height]`. |
 | `type` | "noise" or "fbm" or "voronoi" or "checker" or "gradient" | required | Procedural generator type. |

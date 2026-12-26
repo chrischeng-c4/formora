@@ -601,11 +601,16 @@ fn emit_node_expr(
             } else {
                 "in.uv".to_owned()
             };
+            let default_scale = if node.node_type == "gradient" {
+                1.0
+            } else {
+                4.0
+            };
             let scale = node
                 .params
                 .get("scale")
                 .and_then(Value::as_f64)
-                .unwrap_or(4.0);
+                .unwrap_or(default_scale);
             let seed = node.params.get("seed").and_then(Value::as_u64).unwrap_or(0) as u32;
             let octaves = node
                 .params

@@ -528,11 +528,18 @@ fn decode_jpeg(
                 for c in 0..ncomp {
                     let base = 6 + c * 3;
                     let samp = seg[base + 1];
+                    let qt = usize::from(seg[base + 2]);
+                    if qt >= 4 {
+                        return Err(decode_err(
+                            path,
+                            "JPEG quantization table index out of range",
+                        ));
+                    }
                     comps.push(JpegComp {
                         id: seg[base],
                         h_samp: (samp >> 4).max(1),
                         v_samp: (samp & 0x0f).max(1),
-                        qtable: usize::from(seg[base + 2]) & 3,
+                        qtable: qt,
                         dc_table: 0,
                         ac_table: 0,
                     });
@@ -556,9 +563,14 @@ fn decode_jpeg(
                 for s in 0..n {
                     let cid = seg[1 + s * 2];
                     let tbl = seg[2 + s * 2];
+                    let dc_id = usize::from(tbl >> 4);
+                    let ac_id = usize::from(tbl & 0x0f);
+                    if dc_id >= 4 || ac_id >= 4 {
+                        return Err(decode_err(path, "JPEG Huffman table index out of range"));
+                    }
                     if let Some(comp) = comps.iter_mut().find(|c| c.id == cid) {
-                        comp.dc_table = usize::from(tbl >> 4) & 3;
-                        comp.ac_table = usize::from(tbl & 0x0f) & 3;
+                        comp.dc_table = dc_id;
+                        comp.ac_table = ac_id;
                     }
                 }
                 sos_start = Some(pos);
@@ -571,6 +583,12 @@ fn decode_jpeg(
     let scan_start = sos_start.ok_or_else(|| decode_err(path, "JPEG missing SOS segment"))?;
     if width == 0 || height == 0 || comps.is_empty() {
         return Err(decode_err(path, "JPEG missing SOF0 header"));
+    }
+    // Validate Huffman tables exist BEFORE allocating pixel buffer.
+    for comp in &comps {
+        if dc_tables[comp.dc_table].is_none() || ac_tables[comp.ac_table].is_none() {
+            return Err(decode_err(path, "JPEG missing required Huffman table"));
+        }
     }
     let max_h = comps
         .iter()
@@ -616,10 +634,14 @@ fn decode_jpeg(
                         let s = dc_t
                             .decode(&mut br)
                             .ok_or_else(|| decode_err(path, "JPEG invalid DC Huffman code"))?;
+                        let diff_bits = s & 0x0f;
+                        if diff_bits > 11 {
+                            return Err(decode_err(path, "JPEG DC category out of range"));
+                        }
                         let diff = br
-                            .receive_extend(s & 0x0f)
+                            .receive_extend(diff_bits)
                             .ok_or_else(|| decode_err(path, "JPEG truncated DC value"))?;
-                        dc_pred[ci] += diff;
+                        dc_pred[ci] = dc_pred[ci].wrapping_add(diff);
                         coeffs[0] = f64::from(dc_pred[ci]) * f64::from(qt[0]);
 
                         let mut k = 1usize;
@@ -766,6 +788,15 @@ fn decode_hdr(bytes: &[u8], path: &str) -> Result<FloatImage, Error> {
 
     let w = width as usize;
     let h = height as usize;
+    // Reject tiny files claiming huge dimensions before allocating the pixel buffer.
+    let remaining = bytes.len().saturating_sub(pos);
+    let min_bytes = h.saturating_mul(4);
+    if remaining < min_bytes {
+        return Err(decode_err(
+            path,
+            "HDR file is too short for declared dimensions",
+        ));
+    }
     let mut pixels = vec![0.0_f32; w * h * 4];
     let mut scanline = vec![0u8; w * 4];
 
@@ -895,6 +926,14 @@ fn decode_exr(bytes: &[u8], path: &str) -> Result<FloatImage, Error> {
     if bytes.len() < 8 {
         return Err(decode_err(path, "EXR file truncated"));
     }
+    let version_field = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+    // Version must be 2; reject tiled (0x200), long names (0x400 accepted or not), deep (0x800), multipart (0x1000).
+    if (version_field & 0xff) != 2 || (version_field & (0x200 | 0x800 | 0x1000)) != 0 {
+        return Err(decode_err(
+            path,
+            "EXR only single-part flat scanline v2 files are supported",
+        ));
+    }
     let mut pos = 8usize;
     let mut channels: Vec<ExrChannel> = Vec::new();
     let mut compression = 0u8;
@@ -908,9 +947,10 @@ fn decode_exr(bytes: &[u8], path: &str) -> Result<FloatImage, Error> {
         }
         let _attr_type = read_cstr(bytes, &mut pos)
             .ok_or_else(|| decode_err(path, "EXR truncated attribute type"))?;
-        if pos + 4 > bytes.len() {
-            return Err(decode_err(path, "EXR truncated attribute size"));
-        }
+        let size_end = pos
+            .checked_add(4)
+            .filter(|&e| e <= bytes.len())
+            .ok_or_else(|| decode_err(path, "EXR truncated attribute size"))?;
         let size = usize::try_from(u32::from_le_bytes([
             bytes[pos],
             bytes[pos + 1],
@@ -918,12 +958,13 @@ fn decode_exr(bytes: &[u8], path: &str) -> Result<FloatImage, Error> {
             bytes[pos + 3],
         ]))
         .map_err(|_| decode_err(path, "EXR attribute size overflow"))?;
-        pos += 4;
-        if pos + size > bytes.len() {
-            return Err(decode_err(path, "EXR truncated attribute payload"));
-        }
-        let payload = &bytes[pos..pos + size];
-        pos += size;
+        pos = size_end;
+        let payload_end = pos
+            .checked_add(size)
+            .filter(|&e| e <= bytes.len())
+            .ok_or_else(|| decode_err(path, "EXR truncated attribute payload"))?;
+        let payload = &bytes[pos..payload_end];
+        pos = payload_end;
 
         match name.as_str() {
             "channels" => {
@@ -931,16 +972,35 @@ fn decode_exr(bytes: &[u8], path: &str) -> Result<FloatImage, Error> {
                 while cp < payload.len() && payload[cp] != 0 {
                     let ch_name = read_cstr(payload, &mut cp)
                         .ok_or_else(|| decode_err(path, "EXR invalid channel name"))?;
-                    if cp + 16 > payload.len() {
-                        return Err(decode_err(path, "EXR truncated channel entry"));
-                    }
+                    let entry_end = cp
+                        .checked_add(16)
+                        .filter(|&e| e <= payload.len())
+                        .ok_or_else(|| decode_err(path, "EXR truncated channel entry"))?;
                     let pixel_type = u32::from_le_bytes([
                         payload[cp],
                         payload[cp + 1],
                         payload[cp + 2],
                         payload[cp + 3],
                     ]);
-                    cp += 16;
+                    let x_samp = i32::from_le_bytes([
+                        payload[cp + 8],
+                        payload[cp + 9],
+                        payload[cp + 10],
+                        payload[cp + 11],
+                    ]);
+                    let y_samp = i32::from_le_bytes([
+                        payload[cp + 12],
+                        payload[cp + 13],
+                        payload[cp + 14],
+                        payload[cp + 15],
+                    ]);
+                    if x_samp != 1 || y_samp != 1 {
+                        return Err(decode_err(
+                            path,
+                            "EXR subsampled channels (sampling != 1) are not supported",
+                        ));
+                    }
+                    cp = entry_end;
                     channels.push(ExrChannel {
                         name: ch_name,
                         pixel_type,
@@ -987,15 +1047,57 @@ fn decode_exr(bytes: &[u8], path: &str) -> Result<FloatImage, Error> {
         return Err(decode_err(path, "EXR missing channels attribute"));
     }
 
-    // Read scanline offset table (height * 8 bytes).
+    // Validate minimum byte size for offset table + all uncompressed scanlines BEFORE allocating.
     let w = width as usize;
     let h = height as usize;
+    let mut row_bytes = 0usize;
+    for ch in &channels {
+        let eb = match ch.pixel_type {
+            1 => 2usize,
+            2 => 4usize,
+            other => {
+                return Err(decode_err(
+                    path,
+                    format!("EXR unsupported pixel type {other}"),
+                ));
+            }
+        };
+        let cb = w
+            .checked_mul(eb)
+            .ok_or_else(|| decode_err(path, "EXR row size overflow"))?;
+        row_bytes = row_bytes
+            .checked_add(cb)
+            .ok_or_else(|| decode_err(path, "EXR row size overflow"))?;
+    }
+    let table_bytes = h
+        .checked_mul(8)
+        .ok_or_else(|| decode_err(path, "EXR offset table size overflow"))?;
+    let table_end = pos
+        .checked_add(table_bytes)
+        .filter(|&e| e <= bytes.len())
+        .ok_or_else(|| decode_err(path, "EXR truncated offset table"))?;
+    let scanline_block_bytes = row_bytes
+        .checked_add(8)
+        .and_then(|b| b.checked_mul(h))
+        .ok_or_else(|| decode_err(path, "EXR scanline size overflow"))?;
+    let min_total = table_end
+        .checked_add(scanline_block_bytes)
+        .ok_or_else(|| decode_err(path, "EXR file size overflow"))?;
+    if bytes.len() < min_total {
+        return Err(decode_err(
+            path,
+            "EXR file is too short for declared uncompressed scanlines",
+        ));
+    }
+
     let mut offsets = Vec::with_capacity(h);
     for _ in 0..h {
-        if pos + 8 > bytes.len() {
-            return Err(decode_err(path, "EXR truncated offset table"));
-        }
-        let off = u64::from_le_bytes(bytes[pos..pos + 8].try_into().unwrap()) as usize;
+        let chunk = &bytes[pos..pos + 8];
+        let off_u64 = u64::from_le_bytes([
+            chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+        ]);
+        let off = usize::try_from(off_u64)
+            .map_err(|_| decode_err(path, "EXR scanline offset overflow"))?;
         offsets.push(off);
         pos += 8;
     }
@@ -1005,15 +1107,33 @@ fn decode_exr(bytes: &[u8], path: &str) -> Result<FloatImage, Error> {
         p[3] = 1.0;
     }
 
-    for (row_idx, &off) in offsets.iter().enumerate() {
-        if off + 8 > bytes.len() {
-            return Err(decode_err(path, "EXR truncated scanline header"));
+    for &off in &offsets {
+        let hdr_end = off
+            .checked_add(8)
+            .filter(|&e| e <= bytes.len())
+            .ok_or_else(|| decode_err(path, "EXR truncated scanline header"))?;
+        let scan_y =
+            i32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]);
+        if scan_y < y0 || scan_y > y1 {
+            return Err(decode_err(
+                path,
+                format!("EXR scanline y={scan_y} outside dataWindow [{y0}, {y1}]"),
+            ));
         }
-        let _y = i32::from_le_bytes(bytes[off..off + 4].try_into().unwrap());
-        let data_size = u32::from_le_bytes(bytes[off + 4..off + 8].try_into().unwrap()) as usize;
-        let mut dp = off + 8;
-        if dp + data_size > bytes.len() {
-            return Err(decode_err(path, "EXR truncated scanline data"));
+        let row_idx = (i64::from(scan_y) - i64::from(y0)) as usize;
+        let data_size = u32::from_le_bytes([
+            bytes[off + 4],
+            bytes[off + 5],
+            bytes[off + 6],
+            bytes[off + 7],
+        ]) as usize;
+        let mut dp = hdr_end;
+        let data_end = dp
+            .checked_add(data_size)
+            .filter(|&e| e <= bytes.len())
+            .ok_or_else(|| decode_err(path, "EXR truncated scanline data"))?;
+        if data_size < row_bytes {
+            return Err(decode_err(path, "EXR scanline payload shorter than row"));
         }
         for ch in &channels {
             let lane = match ch.name.as_str() {
@@ -1025,17 +1145,15 @@ fn decode_exr(bytes: &[u8], path: &str) -> Result<FloatImage, Error> {
             };
             let elem_bytes = match ch.pixel_type {
                 1 => 2usize,
-                2 => 4usize,
-                other => {
-                    return Err(decode_err(
-                        path,
-                        format!("EXR unsupported pixel type {other}"),
-                    ));
-                }
+                _ => 4usize,
             };
-            if dp + w * elem_bytes > bytes.len() {
-                return Err(decode_err(path, "EXR truncated channel data"));
-            }
+            let ch_len = w
+                .checked_mul(elem_bytes)
+                .ok_or_else(|| decode_err(path, "EXR channel length overflow"))?;
+            let ch_end = dp
+                .checked_add(ch_len)
+                .filter(|&e| e <= data_end)
+                .ok_or_else(|| decode_err(path, "EXR truncated channel data"))?;
             for x in 0..w {
                 let val = if ch.pixel_type == 1 {
                     f16_to_f32(u16::from_le_bytes([bytes[dp], bytes[dp + 1]]))
@@ -1047,6 +1165,7 @@ fn decode_exr(bytes: &[u8], path: &str) -> Result<FloatImage, Error> {
                     pixels[(row_idx * w + x) * 4 + l] = val;
                 }
             }
+            debug_assert_eq!(dp, ch_end);
         }
     }
 

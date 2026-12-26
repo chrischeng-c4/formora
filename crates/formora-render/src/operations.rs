@@ -1535,9 +1535,10 @@ fn material_evaluate(
         normal: input.normal,
         vertex_color: input.vertex_color,
     };
-    let ev = material_graph::evaluate_material(
+    let ev = material_graph::eval::evaluate_material_with_textures(
         &scene.materials,
         &scene.material_graphs,
+        &scene.textures,
         &input.id,
         &ctx,
     )?;
@@ -1745,13 +1746,47 @@ fn texture_import(cx: &mut EditContext, input: TextureImportInput) -> Result<Tex
     let mut primary_h = 0u32;
 
     for (udim, path) in tile_paths {
-        let raw = std::fs::read(&path).map_err(|e| {
+        let max_bytes = formora_core::project::MAX_ASSET_BYTES;
+        let meta = std::fs::metadata(&path).map_err(|e| {
+            Error::new(
+                Code::TextureDecodeFailed,
+                "/file",
+                format!("cannot stat texture file {}: {e}", path.display()),
+            )
+        })?;
+        if meta.len() > max_bytes {
+            return Err(Error::new(
+                Code::TextureSizeLimit,
+                "/file",
+                format!(
+                    "texture file size ({} bytes) exceeds maximum {max_bytes} bytes",
+                    meta.len()
+                ),
+            ));
+        }
+        let file = std::fs::File::open(&path).map_err(|e| {
             Error::new(
                 Code::TextureDecodeFailed,
                 "/file",
                 format!("cannot read texture file {}: {e}", path.display()),
             )
         })?;
+        let mut raw = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(file, max_bytes + 1), &mut raw)
+            .map_err(|e| {
+                Error::new(
+                    Code::TextureDecodeFailed,
+                    "/file",
+                    format!("cannot read texture file {}: {e}", path.display()),
+                )
+            })?;
+        if raw.len() as u64 > max_bytes {
+            return Err(Error::new(
+                Code::TextureSizeLimit,
+                "/file",
+                format!("texture file exceeds maximum {max_bytes} bytes"),
+            ));
+        }
         // Precheck header & decode to validate format and size limits before storing.
         let decoded = crate::texture::codecs::decode_image(&raw, input.color_space, "/file")?;
         if primary_format.is_none() {
@@ -1792,9 +1827,9 @@ struct TextureGenerateInput {
     /// Output dimensions `[width, height]`.
     #[serde(default = "default_gen_size")]
     size: [u32; 2],
-    /// Pattern scale (default `4.0`).
-    #[serde(default = "default_gen_scale")]
-    scale: f64,
+    /// Pattern scale (default `1.0` for `gradient`, `4.0` otherwise).
+    #[serde(default)]
+    scale: Option<f64>,
     /// Number of fBM octaves (`1..=16`, default `4`).
     #[serde(default = "default_gen_octaves")]
     octaves: u32,
@@ -1826,9 +1861,6 @@ struct TextureGenerateInput {
 
 fn default_gen_size() -> [u32; 2] {
     [256, 256]
-}
-fn default_gen_scale() -> f64 {
-    4.0
 }
 fn default_gen_octaves() -> u32 {
     4
@@ -1867,10 +1899,14 @@ fn texture_generate(
             format!("texture \"{}\" already exists", input.id),
         ));
     }
+    let scale = input.scale.unwrap_or(match input.kind {
+        formora_core::texture::ProceduralKind::Gradient => 1.0,
+        _ => 4.0,
+    });
     let spec = formora_core::texture::ProceduralSpec {
         kind: input.kind,
         size: input.size,
-        scale: input.scale,
+        scale,
         octaves: input.octaves,
         lacunarity: input.lacunarity,
         gain: input.gain,
@@ -1965,6 +2001,25 @@ fn texture_sample(cx: &mut QueryContext, input: TextureSampleInput) -> Result<Te
             format!("texture \"{}\" does not exist", input.id),
         )
     })?;
+    if input.mip >= asset.mip_count {
+        return Err(Error::new(
+            Code::TextureInvalidValue,
+            "/mip",
+            format!(
+                "mip level {} out of range for texture \"{}\" (0..{})",
+                input.mip, input.id, asset.mip_count
+            ),
+        ));
+    }
+    if let Some(lod) = input.lod {
+        if !lod.is_finite() || lod < 0.0 {
+            return Err(Error::new(
+                Code::TextureInvalidValue,
+                "/lod",
+                format!("lod must be finite and >= 0.0, got {lod}"),
+            ));
+        }
+    }
     let tiles = crate::texture::decode_texture_tiles(asset, "/id")?;
     let (udim_tile, linear) = crate::texture::sample::sample_udim(
         &tiles,

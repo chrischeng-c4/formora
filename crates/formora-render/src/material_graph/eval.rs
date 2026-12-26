@@ -166,20 +166,42 @@ pub fn schlick_fresnel_ior(n: [f64; 3], v: [f64; 3], ior: f64) -> f64 {
     f0 + (1.0 - f0) * libm::pow((1.0 - ndotv).clamp(0.0, 1.0), 5.0)
 }
 
-/// Resolve and evaluate a material by ID at `ctx`.
+/// Resolve and evaluate a material by ID at `ctx` with no scene texture bindings.
 pub fn evaluate_material(
     materials: &BTreeMap<String, Material>,
     graphs: &BTreeMap<String, MaterialDef>,
     id: &str,
     ctx: &EvalContext,
 ) -> Result<EvaluatedMaterial, Error> {
-    let resolved = formora_core::material_graph::resolve_material(materials, graphs, id)?;
-    evaluate_graph(&resolved, ctx)
+    let empty_textures = BTreeMap::new();
+    evaluate_material_with_textures(materials, graphs, &empty_textures, id, ctx)
 }
 
-/// Evaluate an already-resolved material graph on the CPU.
+/// Resolve and evaluate a material by ID at `ctx`, sampling referenced `scene.textures`.
+pub fn evaluate_material_with_textures(
+    materials: &BTreeMap<String, Material>,
+    graphs: &BTreeMap<String, MaterialDef>,
+    textures: &BTreeMap<String, formora_core::texture::TextureAsset>,
+    id: &str,
+    ctx: &EvalContext,
+) -> Result<EvaluatedMaterial, Error> {
+    let resolved = formora_core::material_graph::resolve_material(materials, graphs, id)?;
+    evaluate_graph_with_textures(&resolved, textures, ctx)
+}
+
+/// Evaluate an already-resolved material graph on the CPU with no scene texture bindings.
 pub fn evaluate_graph(
     resolved: &ResolvedMaterial,
+    ctx: &EvalContext,
+) -> Result<EvaluatedMaterial, Error> {
+    let empty_textures = BTreeMap::new();
+    evaluate_graph_with_textures(resolved, &empty_textures, ctx)
+}
+
+/// Evaluate an already-resolved material graph on the CPU with scene texture bindings.
+pub fn evaluate_graph_with_textures(
+    resolved: &ResolvedMaterial,
+    textures: &BTreeMap<String, formora_core::texture::TextureAsset>,
     ctx: &EvalContext,
 ) -> Result<EvaluatedMaterial, Error> {
     let empty_args = BTreeMap::new();
@@ -190,6 +212,7 @@ pub fn evaluate_graph(
         &empty_args,
         &resolved.validated,
         &resolved.params,
+        textures,
         ctx,
     )?;
 
@@ -251,6 +274,7 @@ fn eval_scope(
     fn_args: &BTreeMap<String, DynVal>,
     validated: &formora_core::material_graph::ValidatedGraph,
     params: &BTreeMap<String, ParamValue>,
+    textures: &BTreeMap<String, formora_core::texture::TextureAsset>,
     ctx: &EvalContext,
 ) -> Result<BTreeMap<String, DynVal>, Error> {
     let mut vals: BTreeMap<String, DynVal> = BTreeMap::new();
@@ -455,11 +479,39 @@ fn eval_scope(
                 } else {
                     ctx.uv
                 };
-                // Pure-graph fallback evaluation without external texture bindings returns deterministic UV-keyed gray.
-                let _ = uv;
+                let tex_id = node
+                    .params
+                    .get("texture")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        Error::new(
+                            Code::MaterialMissingInput,
+                            format!("/nodes/{id}/params/texture"),
+                            "texture node requires string parameter \"texture\"",
+                        )
+                    })?;
+                let asset = textures.get(tex_id).ok_or_else(|| {
+                    Error::new(
+                        Code::TextureNotFound,
+                        format!("/nodes/{id}/params/texture"),
+                        format!("texture \"{tex_id}\" does not exist"),
+                    )
+                })?;
+                let tiles = crate::texture::decode_texture_tiles(
+                    asset,
+                    &format!("/nodes/{id}/params/texture"),
+                )?;
+                let (_, rgba) = crate::texture::sample::sample_udim(
+                    &tiles,
+                    uv,
+                    0,
+                    None,
+                    asset.filter,
+                    asset.wrap,
+                );
                 DynVal {
                     ty: ValueType::Vec4,
-                    data: [0.5, 0.5, 0.5, 1.0],
+                    data: rgba,
                 }
             }
             "noise" | "fbm" | "voronoi" | "checker" | "gradient" => {
@@ -469,11 +521,16 @@ fn eval_scope(
                 } else {
                     ctx.uv
                 };
+                let default_scale = if node.node_type == "gradient" {
+                    1.0
+                } else {
+                    4.0
+                };
                 let scale = node
                     .params
                     .get("scale")
                     .and_then(Value::as_f64)
-                    .unwrap_or(4.0);
+                    .unwrap_or(default_scale);
                 let seed = node.params.get("seed").and_then(Value::as_u64).unwrap_or(0);
                 let octaves = node
                     .params
@@ -559,6 +616,7 @@ fn eval_scope(
                     &call_args,
                     validated,
                     params,
+                    textures,
                     ctx,
                 )?;
                 if let Some(arg) = func.output.strip_prefix("arg:") {

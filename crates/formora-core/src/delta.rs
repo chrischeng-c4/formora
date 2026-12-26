@@ -539,7 +539,7 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     for id in &delta.textures {
         if let Some(tex) = scene.textures.get(id) {
-            crate::texture::check_texture_dimensions(tex.width, tex.height, 4, id)?;
+            crate::texture::check_texture_dimensions(tex.width, tex.height, 16, id)?;
         }
     }
     // Parent hierarchy check only when any parent link changed or entity was removed.

@@ -1165,6 +1165,15 @@ fn validate_scope(
                         ));
                     }
                 }
+                if let Some(seed_v) = node.params.get("seed") {
+                    if seed_v.as_u64().is_none() {
+                        return Err(Error::new(
+                            Code::MaterialTypeMismatch,
+                            format!("{np}/params/seed"),
+                            "seed parameter must be a non-negative integer",
+                        ));
+                    }
+                }
                 if node.node_type == "fbm" {
                     if let Some(oct_v) = node.params.get("octaves") {
                         let o = oct_v.as_u64().ok_or_else(|| {
@@ -1179,6 +1188,50 @@ fn validate_scope(
                                 Code::TextureInvalidValue,
                                 format!("{np}/params/octaves"),
                                 "octaves parameter must be in 1..=16",
+                            ));
+                        }
+                    }
+                    if let Some(lac_v) = node.params.get("lacunarity") {
+                        let lac = lac_v.as_f64().ok_or_else(|| {
+                            Error::new(
+                                Code::MaterialTypeMismatch,
+                                format!("{np}/params/lacunarity"),
+                                "lacunarity parameter must be a finite positive number",
+                            )
+                        })?;
+                        if !lac.is_finite() || lac <= 0.0 {
+                            return Err(Error::new(
+                                Code::TextureInvalidValue,
+                                format!("{np}/params/lacunarity"),
+                                "lacunarity parameter must be finite and > 0",
+                            ));
+                        }
+                    }
+                    if let Some(gain_v) = node.params.get("gain") {
+                        let gain = gain_v.as_f64().ok_or_else(|| {
+                            Error::new(
+                                Code::MaterialTypeMismatch,
+                                format!("{np}/params/gain"),
+                                "gain parameter must be a finite number in 0.0..=1.0",
+                            )
+                        })?;
+                        if !gain.is_finite() || !(0.0..=1.0).contains(&gain) {
+                            return Err(Error::new(
+                                Code::TextureInvalidValue,
+                                format!("{np}/params/gain"),
+                                "gain parameter must be finite and in 0.0..=1.0",
+                            ));
+                        }
+                    }
+                }
+                for key in ["color_a", "color_b"] {
+                    if let Some(cv) = node.params.get(key) {
+                        let pv = ParamValue::from_json(cv, &format!("{np}/params/{key}"))?;
+                        if !pv.is_finite() {
+                            return Err(Error::new(
+                                Code::TextureInvalidValue,
+                                format!("{np}/params/{key}"),
+                                format!("{key} components must be finite"),
                             ));
                         }
                     }

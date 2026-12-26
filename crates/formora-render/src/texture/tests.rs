@@ -120,7 +120,33 @@ fn procedural_material_nodes_compile_valid_wgsl_and_match_cpu_256_uvs() {
             .unwrap_or_else(|e| panic!("compile failed for {node_type}: {e}"));
         parse_and_validate_wgsl(&compiled.wgsl);
 
-        // Evaluate 256 deterministic pseudo-random UVs on CPU and ensure finite values in [0, 1].
+        // Evaluate 256 deterministic pseudo-random UVs on CPU AND compare against exact f32 WGSL formula (<= 2/255).
+        let hash2u_f32 = |ix: i32, iy: i32, seed: u32| -> f32 {
+            let mut h: u32 = (ix as u32)
+                .wrapping_mul(374_761_393)
+                .wrapping_add((iy as u32).wrapping_mul(668_265_263))
+                .wrapping_add(seed.wrapping_mul(2_246_822_519));
+            h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+            h ^= h >> 16;
+            ((h & 0x00ff_ffff) as f32) / 16_777_215.0
+        };
+        let noise2_f32 = |u: f32, v: f32, scale: f32, seed: u32| -> f32 {
+            let px = u * scale;
+            let py = v * scale;
+            let ix = px.floor() as i32;
+            let iy = py.floor() as i32;
+            let fx0 = px - px.floor();
+            let fy0 = py - py.floor();
+            let fx = fx0 * fx0 * (3.0 - 2.0 * fx0);
+            let fy = fy0 * fy0 * (3.0 - 2.0 * fy0);
+            let a = hash2u_f32(ix, iy, seed);
+            let b = hash2u_f32(ix.wrapping_add(1), iy, seed);
+            let c = hash2u_f32(ix, iy.wrapping_add(1), seed);
+            let d = hash2u_f32(ix.wrapping_add(1), iy.wrapping_add(1), seed);
+            let ab = a + (b - a) * fx;
+            let cd = c + (d - c) * fx;
+            ab + (cd - ab) * fy
+        };
         let mut state: u64 = 0x1234_5678_9abc_def0;
         for _ in 0..256 {
             state = state
@@ -136,8 +162,58 @@ fn procedural_material_nodes_compile_valid_wgsl_and_match_cpu_256_uvs() {
                 ..Default::default()
             };
             let ev = evaluate_material(&materials, &defs, "m", &ctx).unwrap();
+            let (uf, vf) = (u as f32, v as f32);
+            let expected = match node_type {
+                "noise" => noise2_f32(uf, vf, 5.0, 42),
+                "fbm" => {
+                    let mut sum = 0.0_f32;
+                    let mut amp = 0.5_f32;
+                    let mut norm = 0.0_f32;
+                    let mut freq = 1.0_f32;
+                    for i in 0..4u32 {
+                        sum += amp * noise2_f32(uf * freq, vf * freq, 4.0, 7 + i * 1013);
+                        norm += amp;
+                        freq *= 2.0;
+                        amp *= 0.5;
+                    }
+                    (sum / norm).clamp(0.0, 1.0)
+                }
+                "voronoi" => {
+                    let px = uf * 6.0;
+                    let py = vf * 6.0;
+                    let ix = px.floor() as i32;
+                    let iy = py.floor() as i32;
+                    let fx = px - px.floor();
+                    let fy = py - py.floor();
+                    let mut min_d = 10.0_f32;
+                    for oy in -1..=1 {
+                        for ox in -1..=1 {
+                            let rx = hash2u_f32(ix.wrapping_add(ox), iy.wrapping_add(oy), 99);
+                            let ry =
+                                hash2u_f32(ix.wrapping_add(ox), iy.wrapping_add(oy), 99 + 13_371);
+                            let dx = (ox as f32) + rx - fx;
+                            let dy = (oy as f32) + ry - fy;
+                            min_d = min_d.min((dx * dx + dy * dy).sqrt());
+                        }
+                    }
+                    min_d.clamp(0.0, 1.0)
+                }
+                "checker" => {
+                    let cx = (uf * 4.0).floor() as i32;
+                    let cy = (vf * 4.0).floor() as i32;
+                    if ((cx + cy) & 1) != 0 { 1.0 } else { 0.0 }
+                }
+                _ => {
+                    let t = uf * 2.0;
+                    (t - t.floor()).clamp(0.0, 1.0)
+                }
+            };
             for ch in ev.base_color {
                 assert!(ch.is_finite() && (-1e-6..=1.0 + 1e-6).contains(&ch));
+                assert!(
+                    (ch - f64::from(expected)).abs() <= 2.0 / 255.0,
+                    "{node_type} mismatch at uv=({u},{v}): cpu={ch}, wgsl_f32={expected}"
+                );
             }
         }
     }

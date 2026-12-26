@@ -24,18 +24,26 @@ fn smoothstep(t: f64) -> f64 {
 
 /// 2D value noise in `[0, 1]`. Matches WGSL `mg_noise2`.
 pub fn noise2(uv: [f64; 2], scale: f64, seed: u64) -> f64 {
+    if !uv[0].is_finite() || !uv[1].is_finite() || !scale.is_finite() {
+        return 0.0;
+    }
     let s = (seed & 0xffff_ffff) as u32;
     let px = uv[0] * scale;
     let py = uv[1] * scale;
+    if !px.is_finite() || !py.is_finite() {
+        return 0.0;
+    }
     let ix = libm::floor(px) as i32;
     let iy = libm::floor(py) as i32;
     let fx = smoothstep(px - libm::floor(px));
     let fy = smoothstep(py - libm::floor(py));
 
+    let ix1 = ix.wrapping_add(1);
+    let iy1 = iy.wrapping_add(1);
     let a = hash2u(ix, iy, s);
-    let b = hash2u(ix + 1, iy, s);
-    let c = hash2u(ix, iy + 1, s);
-    let d = hash2u(ix + 1, iy + 1, s);
+    let b = hash2u(ix1, iy, s);
+    let c = hash2u(ix, iy1, s);
+    let d = hash2u(ix1, iy1, s);
 
     let ab = a + (b - a) * fx;
     let cd = c + (d - c) * fx;
@@ -69,9 +77,15 @@ pub fn fbm2(uv: [f64; 2], scale: f64, octaves: u32, lacunarity: f64, gain: f64, 
 
 /// 2D Voronoi cellular distance (F1) in `[0, 1]`. Matches WGSL `mg_voronoi2`.
 pub fn voronoi2(uv: [f64; 2], scale: f64, seed: u64) -> f64 {
+    if !uv[0].is_finite() || !uv[1].is_finite() || !scale.is_finite() {
+        return 0.0;
+    }
     let s = (seed & 0xffff_ffff) as u32;
     let px = uv[0] * scale;
     let py = uv[1] * scale;
+    if !px.is_finite() || !py.is_finite() {
+        return 0.0;
+    }
     let ix = libm::floor(px) as i32;
     let iy = libm::floor(py) as i32;
     let fx = px - libm::floor(px);
@@ -80,8 +94,10 @@ pub fn voronoi2(uv: [f64; 2], scale: f64, seed: u64) -> f64 {
     let mut min_d = 10.0_f64;
     for oy in -1..=1 {
         for ox in -1..=1 {
-            let rx = hash2u(ix + ox, iy + oy, s);
-            let ry = hash2u(ix + ox, iy + oy, s.wrapping_add(13_371));
+            let hx = ix.wrapping_add(ox);
+            let hy = iy.wrapping_add(oy);
+            let rx = hash2u(hx, hy, s);
+            let ry = hash2u(hx, hy, s.wrapping_add(13_371));
             let dx = f64::from(ox) + rx - fx;
             let dy = f64::from(oy) + ry - fy;
             let d = libm::sqrt(dx * dx + dy * dy);
@@ -98,9 +114,17 @@ pub fn voronoi2(uv: [f64; 2], scale: f64, seed: u64) -> f64 {
 /// For `scale = 4` on a `512x512` image, `[0, 1)^2` is partitioned into a `4x4` grid
 /// of `128x128` cells, producing exactly `131_072` white and `131_072` black pixels.
 pub fn checker2(uv: [f64; 2], scale: f64) -> f64 {
-    let cx = libm::floor(uv[0] * scale) as i64;
-    let cy = libm::floor(uv[1] * scale) as i64;
-    if (cx + cy).rem_euclid(2) == 0 {
+    if !uv[0].is_finite() || !uv[1].is_finite() || !scale.is_finite() {
+        return 0.0;
+    }
+    let px = uv[0] * scale;
+    let py = uv[1] * scale;
+    if !px.is_finite() || !py.is_finite() {
+        return 0.0;
+    }
+    let cx = libm::floor(px) as i64;
+    let cy = libm::floor(py) as i64;
+    if cx.wrapping_add(cy).rem_euclid(2) == 0 {
         0.0
     } else {
         1.0
@@ -109,7 +133,13 @@ pub fn checker2(uv: [f64; 2], scale: f64) -> f64 {
 
 /// Horizontal linear gradient in `[0, 1]`. Matches WGSL `mg_gradient2`.
 pub fn gradient2(uv: [f64; 2], scale: f64) -> f64 {
+    if !uv[0].is_finite() || !scale.is_finite() {
+        return 0.0;
+    }
     let t = uv[0] * scale;
+    if !t.is_finite() {
+        return 0.0;
+    }
     (t - libm::floor(t)).clamp(0.0, 1.0)
 }
 
@@ -162,7 +192,22 @@ pub fn eval_procedural(
 /// Generates an 8-bit RGBA PNG buffer from a validated `ProceduralSpec`.
 pub fn generate_rgba8_png(spec: &ProceduralSpec) -> Result<Vec<u8>, Error> {
     let [w, h] = spec.size;
-    check_texture_dimensions(w, h, 4, "/size")?;
+    // Match the 16 bpp decoded linear RGBA f32 budget enforced by `codecs` and `FloatImage`.
+    check_texture_dimensions(w, h, 16, "/size")?;
+    if !spec.color_a.iter().all(|c| c.is_finite()) {
+        return Err(Error::new(
+            Code::TextureInvalidValue,
+            "/color_a",
+            "color_a components must be finite",
+        ));
+    }
+    if !spec.color_b.iter().all(|c| c.is_finite()) {
+        return Err(Error::new(
+            Code::TextureInvalidValue,
+            "/color_b",
+            "color_b components must be finite",
+        ));
+    }
     if !spec.scale.is_finite() || spec.scale <= 0.0 {
         return Err(Error::new(
             Code::TextureInvalidValue,
