@@ -13,6 +13,7 @@ use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
 use crate::project::history::{self, Change, Key};
+use crate::retarget::RetargetMap;
 use crate::scene::{
     Annotation, Collection, Door, Entity, EntityKind, Geometry, Material, NamedSelection,
     RenderSettings, Result, Scene, SceneError, fail, valid_id,
@@ -52,6 +53,7 @@ pub(crate) struct SceneDelta {
     pub constraints: BTreeSet<String>,
     pub nla_tracks: BTreeSet<String>,
     pub anim_graphs: BTreeSet<String>,
+    pub retarget_maps: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -139,6 +141,7 @@ pub(crate) struct SceneUndo {
     pub constraints: BTreeMap<String, Option<Constraint>>,
     pub nla_tracks: BTreeMap<String, Option<Vec<NlaTrack>>>,
     pub anim_graphs: BTreeMap<String, Option<AnimGraph>>,
+    pub retarget_maps: BTreeMap<String, Option<RetargetMap>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -166,6 +169,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_constraints: Option<bool>,
     pub was_empty_nla_tracks: Option<bool>,
     pub was_empty_anim_graphs: Option<bool>,
+    pub was_empty_retarget_maps: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -394,6 +398,7 @@ impl SceneUndo {
         restore_map(&mut scene.constraints, &self.constraints);
         restore_map(&mut scene.nla_tracks, &self.nla_tracks);
         restore_map(&mut scene.anim_graphs, &self.anim_graphs);
+        restore_map(&mut scene.retarget_maps, &self.retarget_maps);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -529,6 +534,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         || !delta.actions.is_empty()
     {
         crate::anim_graph::validate(scene)?;
+    }
+    if !delta.retarget_maps.is_empty() || !delta.rigs.is_empty() {
+        crate::retarget::validate(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1167,6 +1175,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         ragdolls,
         true,
         undo.was_empty_ragdolls,
+        to_sorted_value
+    );
+    diff_map!(
+        "retarget_maps",
+        retarget_maps,
+        true,
+        undo.was_empty_retarget_maps,
         to_sorted_value
     );
     diff_map!("rigs", rigs, true, undo.was_empty_rigs, to_sorted_value);

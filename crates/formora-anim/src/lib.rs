@@ -6,5 +6,6 @@ pub mod curve;
 pub mod driver;
 pub mod eval;
 pub mod operations;
+pub mod retarget;
 pub mod rig;
 pub mod shapekey;

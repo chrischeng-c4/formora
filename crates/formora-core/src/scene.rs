@@ -12,6 +12,7 @@ use crate::operation;
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
+use crate::retarget::RetargetMap;
 use crate::shapekey::MeshShapeKeys;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};
@@ -397,6 +398,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub anim_graphs: BTreeMap<String, AnimGraph>,
+    /// Skeletal retarget maps keyed by map ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub retarget_maps: BTreeMap<String, RetargetMap>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -484,6 +492,7 @@ impl Default for Scene {
             constraints: BTreeMap::new(),
             nla_tracks: BTreeMap::new(),
             anim_graphs: BTreeMap::new(),
+            retarget_maps: BTreeMap::new(),
         }
     }
 }
@@ -809,6 +818,7 @@ impl Scene {
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
         crate::anim_graph::validate(self)?;
+        crate::retarget::validate(self)?;
         crate::anim::validate(self)
     }
 

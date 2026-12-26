@@ -2420,34 +2420,50 @@
    "version": "0.4",
    "title": "Animation retargeting",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "The inventory has no page for retargeting. The Blender manual has no page for a built-in feature.",
+   "today": "World-space rest-pose delta retargeting (T/A-pose alignment), normalized bone auto-mapping, arc-length chain rotation distribution, leg-length-ratio hip scaling, IK foot tracking, and contact foot_lock in crates/formora-anim/src/retarget/.",
+   "gap": "",
    "issue": 164,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "retarget.map_set",
+    "retarget.apply"
+   ],
+   "tests": [
+    "crates/formora/tests/retargeting.rs::identical_rigs_preserve_joint_rotations_within_1e6_rad",
+    "crates/formora/tests/retargeting.rs::double_scale_rig_doubles_hip_displacement_and_keeps_rotations",
+    "crates/formora/tests/retargeting.rs::a_pose_target_matches_t_pose_upper_arm_world_direction_within_0_1_deg",
+    "crates/formora/tests/retargeting.rs::foot_lock_keeps_slide_below_5mm_at_0_6_leg_ratio",
+    "crates/formora/tests/retargeting.rs::missing_left_leg_mapping_returns_chain_missing_without_revision_change"
+   ]
   },
   {
    "id": "anim.root_motion",
    "version": "0.4",
    "title": "Root motion extraction and application",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "The inventory has no page for root motion.",
+   "today": "World-space root-motion extraction (with CycleOffset looping) and removal (in_place and merge_to_hips round-trip) preserving z bob on hips in crates/formora-anim/src/retarget/root_motion.rs.",
+   "gap": "",
    "issue": 164,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "anim.root_motion_extract",
+    "anim.root_motion_remove"
+   ],
+   "tests": [
+    "crates/formora/tests/retargeting.rs::root_motion_extract_loops_4_2m_in_3s_and_roundtrips_within_1e5_m",
+    "crates/formora/tests/retargeting.rs::root_motion_extract_preserves_vertical_z_bob_on_hips",
+    "crates/formora/tests/retargeting.rs::root_motion_errors_when_root_missing_or_action_exists"
+   ]
   },
   {
    "id": "io.gltf_animation",
