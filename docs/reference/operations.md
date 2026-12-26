@@ -347,7 +347,7 @@ Effect: edit. Needs `--project`.
 | `duration` | number | required | Duration of one full cycle in seconds (> 0). |
 | `forward_offset` | number | `0.0` | Optional constant forward offset relative to the hips in metres. |
 | `fps` | number | `30.0` | Action playback FPS metadata (1..=240, default 30). |
-| `heel_pitch_degrees` | number | required | Toe-up pitch magnitude at heel strike in degrees (0..=90). |
+| `heel_pitch_degrees` | number | `15.0` | Toe-up pitch magnitude at heel strike in degrees (0..=90, default 15). |
 | `lift` | number | required | Maximum foot swing clearance above ground in metres (>= 0). |
 | `overwrite` | boolean | `false` | Replace an existing action with the same ID. |
 | `phase_offset_r` | number | `0.5` | Phase offset in cycles for the right foot (default 0.5). |
@@ -355,7 +355,7 @@ Effect: edit. Needs `--project`.
 | `samples` | integer | `30` | Number of keyframe intervals across [0, duration] (4..=240, default 30). |
 | `stance` | number | required | Fraction of the cycle each foot stays planted on the ground, strictly in (0, 1). |
 | `stride` | number | required | Signed forward travel per cycle in metres. |
-| `toe_pitch_degrees` | number | required | Toe-down pitch magnitude at toe-off in degrees (0..=90). |
+| `toe_pitch_degrees` | number | `25.0` | Toe-down pitch magnitude at toe-off in degrees (0..=90, default 25). |
 
 | Result | Type | Meaning |
 |---|---|---|

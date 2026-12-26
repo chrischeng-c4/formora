@@ -245,9 +245,17 @@ pub(crate) struct IoAnimChannel {
 }
 
 #[derive(Debug, Clone)]
+pub(crate) struct IoAnimEvent {
+    pub name: String,
+    pub from: f64,
+    pub to: f64,
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct IoAnimation {
     pub name: String,
     pub channels: Vec<IoAnimChannel>,
+    pub events: Vec<IoAnimEvent>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -848,6 +856,28 @@ fn sanitize_id(raw: &str, fallback: &str) -> String {
     }
     let trimmed = out.trim_matches('_');
     if trimmed.is_empty() {
+        fallback.to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Sanitize a bone name preserving `.` (allowed by `docs/rig.md`, e.g. `foot.L`, `foot.R`).
+/// Rejects `"."` and `".."` by falling back to `fallback`.
+fn sanitize_bone_name(raw: &str, fallback: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(96));
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || ch == '.' {
+            out.push(ch);
+        } else if !out.is_empty() && !out.ends_with('_') {
+            out.push('_');
+        }
+        if out.len() >= 96 {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('_');
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
         fallback.to_owned()
     } else {
         trimmed.to_owned()

@@ -1,11 +1,12 @@
 //! Bridge converting skins, morph targets, and animations between `formora_core::scene::Scene`
 //! and `crate::IoScene`, including baking of non-glTF drivers, constraints, and state machines.
 use crate::{
-    IoAnimChannel, IoAnimInterp, IoAnimPath, IoAnimation, IoMesh, IoMorphTarget, IoNode, IoScene,
-    IoSkin, norm_f64,
+    IoAnimChannel, IoAnimEvent, IoAnimInterp, IoAnimPath, IoAnimation, IoMesh, IoMorphTarget,
+    IoNode, IoScene, IoSkin, norm_f64,
 };
 use formora_core::anim::{
-    Action, Channel, Extrapolation, Interpolation, Keyframe, PropertyTarget, parse_target,
+    Action, ActionEvent, Channel, Extrapolation, Interpolation, Keyframe, PropertyTarget,
+    parse_target,
 };
 use formora_core::error::{Code, Error, quoted};
 use formora_core::mesh::topology::{AttributeType, Domain, Mesh, Value as Attr};
@@ -276,7 +277,7 @@ pub(crate) fn import_skins_morphs_anims(
                 .get(node_idx)
                 .map(|n| n.name.as_str())
                 .unwrap_or("bone");
-            let base = crate::sanitize_id(raw, &format!("bone_{ji}"));
+            let base = crate::sanitize_bone_name(raw, &format!("bone_{ji}"));
             let bname = crate::unique_id(&base, &mut used_bones);
             joint_bone_names.insert(node_idx, bname.clone());
             ordered_bone_names.push(bname);
@@ -751,6 +752,15 @@ pub(crate) fn import_skins_morphs_anims(
                 start = 0.0;
                 end = 0.0;
             }
+            let events: Vec<ActionEvent> = anim
+                .events
+                .iter()
+                .map(|e| ActionEvent {
+                    name: e.name.clone(),
+                    from: e.from,
+                    to: e.to,
+                })
+                .collect();
             scene.actions.insert(
                 action_id.clone(),
                 Action {
@@ -759,7 +769,7 @@ pub(crate) fn import_skins_morphs_anims(
                     end,
                     loop_playback: false,
                     channels,
-                    events: Vec::new(),
+                    events,
                 },
             );
             imported_actions.push(action_id);
@@ -1317,10 +1327,11 @@ pub(crate) fn export_skins_morphs_anims(
             )
         })?;
         let duration = (action.end - action.start).max(0.0);
+        let eff_fps = bake_fps.max(action.fps).clamp(1.0, 240.0);
         let sample_count = if duration <= 0.0 {
             1usize
         } else {
-            (libm::ceil(duration * bake_fps) as usize).max(1) + 1
+            (libm::ceil(duration * eff_fps) as usize).max(1) + 1
         };
         let times: Vec<f64> = if sample_count == 1 {
             vec![action.start]
@@ -1593,9 +1604,19 @@ pub(crate) fn export_skins_morphs_anims(
             });
         }
 
+        let events: Vec<IoAnimEvent> = action
+            .events
+            .iter()
+            .map(|e| IoAnimEvent {
+                name: e.name.clone(),
+                from: e.from,
+                to: e.to,
+            })
+            .collect();
         io.animations.push(IoAnimation {
             name: action_name.clone(),
             channels: io_channels,
+            events,
         });
     }
 

@@ -1113,10 +1113,9 @@ fn regression_e2e_04_bone_dots_events_and_gait_defaults() {
         bones.keys().collect::<Vec<_>>()
     );
 
-    let rdoc: Value = serde_json::from_str(
-        &std::fs::read_to_string(reopened.join("project.json")).unwrap(),
-    )
-    .unwrap();
+    let rdoc: Value =
+        serde_json::from_str(&std::fs::read_to_string(reopened.join("project.json")).unwrap())
+            .unwrap();
     let events = rdoc["actions"]["run"]["events"]
         .as_array()
         .expect("reopened run events");

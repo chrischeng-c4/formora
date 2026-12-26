@@ -30,6 +30,14 @@ fn default_forward_offset() -> f64 {
     0.0
 }
 
+fn default_heel_pitch_degrees() -> f64 {
+    15.0
+}
+
+fn default_toe_pitch_degrees() -> f64 {
+    25.0
+}
+
 fn gait_invalid(path: &str, msg: impl Into<String>) -> Error {
     Error::new(Code::AnimGaitInvalid, path, msg)
         .hint("ensure stride/forward_offset are finite, duration > 0, 0 < stance < 1, lift >= 0, and pitches are in 0..=90 degrees")
@@ -51,9 +59,11 @@ struct GaitGenerateInput {
     stance: f64,
     /// Maximum foot swing clearance above ground in metres (>= 0).
     lift: f64,
-    /// Toe-up pitch magnitude at heel strike in degrees (0..=90).
+    /// Toe-up pitch magnitude at heel strike in degrees (0..=90, default 15).
+    #[serde(default = "default_heel_pitch_degrees")]
     heel_pitch_degrees: f64,
-    /// Toe-down pitch magnitude at toe-off in degrees (0..=90).
+    /// Toe-down pitch magnitude at toe-off in degrees (0..=90, default 25).
+    #[serde(default = "default_toe_pitch_degrees")]
     toe_pitch_degrees: f64,
     /// Optional constant forward offset relative to the hips in metres.
     #[serde(default = "default_forward_offset")]
@@ -337,15 +347,29 @@ fn gait_generate_op(cx: &mut EditContext, input: GaitGenerateInput) -> Result<Ga
     let l2 = (ankle_rest - knee_rest).length();
     let reach = l1 + l2;
     let dz_rest = (hip_rest.z - ankle_rest.z).abs();
-    let dx_max = 0.5 * input.stance * input.stride.abs() + input.forward_offset.abs();
     let safe_reach = reach * 0.98;
     let has_hips = idx.contains_key("hips");
-    let hips_drop_z = if has_hips && dx_max < safe_reach {
-        let needed_dz = libm::sqrt((safe_reach * safe_reach - dx_max * dx_max).max(0.0));
-        let drop = (needed_dz - dz_rest).min(0.0);
-        drop.max(-0.30 * reach)
-    } else if has_hips {
-        -0.30 * reach
+    let hips_drop_z = if has_hips {
+        let mut min_drop = 0.0_f64;
+        for si in 0..input.samples {
+            let cycle = (si as f64 / input.samples as f64) as f32;
+            if let Some(sample) = gait.sample(cycle, 0.0) {
+                let dx = f64::from(sample.forward).abs();
+                let dz_target = (dz_rest - f64::from(sample.lift)).max(0.0);
+                let needed_dz = if dx < safe_reach {
+                    libm::sqrt((safe_reach * safe_reach - dx * dx).max(0.0))
+                } else {
+                    0.0
+                };
+                if dx * dx + dz_target * dz_target > safe_reach * safe_reach {
+                    let drop = (f64::from(sample.lift) + needed_dz - dz_rest).min(0.0);
+                    if drop < min_drop {
+                        min_drop = drop;
+                    }
+                }
+            }
+        }
+        min_drop.max(-0.45 * reach)
     } else {
         0.0
     };

@@ -1,6 +1,6 @@
 //! Pure safe Rust glTF 2.0 (`.gltf` and `.glb`) reader and writer.
 use crate::{
-    Format, IoAnimChannel, IoAnimInterp, IoAnimPath, IoAnimation, IoMaterial, IoMesh,
+    Format, IoAnimChannel, IoAnimEvent, IoAnimInterp, IoAnimPath, IoAnimation, IoMaterial, IoMesh,
     IoMorphTarget, IoNode, IoScene, IoSkin, MAX_FILE_BYTES, MAX_JSON_BYTES, MAX_NODE_DEPTH,
     contain_path, norm_f32, norm_f64, normalize_vec3, pos_key_f64, read_file_bounded,
     triangulate_io_mesh,
@@ -979,7 +979,51 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                     values,
                 });
             }
-            scene.animations.push(IoAnimation { name, channels });
+            let mut events = Vec::new();
+            if let Some(ev_arr) = anim_obj
+                .get("extras")
+                .and_then(|e| e.get("formora_events"))
+                .and_then(Value::as_array)
+            {
+                if ev_arr.len() > 100_000 {
+                    return Err(invalid(format!(
+                        "animation {ai} has too many formora_events ({})",
+                        ev_arr.len()
+                    )));
+                }
+                for (ei, ev_obj) in ev_arr.iter().enumerate() {
+                    let ev_name = ev_obj
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            invalid(format!(
+                                "animation {ai} formora_events[{ei}] missing non-empty name"
+                            ))
+                        })?;
+                    let from = ev_obj.get("from").and_then(Value::as_f64).ok_or_else(|| {
+                        invalid(format!("animation {ai} formora_events[{ei}] missing from"))
+                    })?;
+                    let to = ev_obj.get("to").and_then(Value::as_f64).ok_or_else(|| {
+                        invalid(format!("animation {ai} formora_events[{ei}] missing to"))
+                    })?;
+                    if !from.is_finite() || !to.is_finite() || from < 0.0 || to < from {
+                        return Err(invalid(format!(
+                            "animation {ai} formora_events[{ei}] has invalid interval [{from}, {to}]"
+                        )));
+                    }
+                    events.push(IoAnimEvent {
+                        name: ev_name.to_owned(),
+                        from: norm_f64(from),
+                        to: norm_f64(to),
+                    });
+                }
+            }
+            scene.animations.push(IoAnimation {
+                name,
+                channels,
+                events,
+            });
         }
     }
 
@@ -1941,11 +1985,25 @@ fn build_gltf_document(
                 "target": {"node": ch.target_node, "path": path_str}
             }));
         }
-        animations_json.push(json!({
-            "name": anim.name,
-            "samplers": samplers_json,
-            "channels": channels_json
-        }));
+        let mut anim_obj = serde_json::Map::new();
+        anim_obj.insert("name".into(), json!(anim.name));
+        anim_obj.insert("samplers".into(), Value::Array(samplers_json));
+        anim_obj.insert("channels".into(), Value::Array(channels_json));
+        if !anim.events.is_empty() {
+            let ev_json: Vec<Value> = anim
+                .events
+                .iter()
+                .map(|e| {
+                    json!({
+                        "name": e.name,
+                        "from": norm_f64(e.from),
+                        "to": norm_f64(e.to),
+                    })
+                })
+                .collect();
+            anim_obj.insert("extras".into(), json!({"formora_events": ev_json}));
+        }
+        animations_json.push(Value::Object(anim_obj));
     }
 
     pad4(&mut bin, 0);
