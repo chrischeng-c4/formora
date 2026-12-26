@@ -1784,24 +1784,32 @@
    "version": "0.3",
    "title": "Normal, AO and curvature baking",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Render Baking",
     "url": "https://docs.blender.org/manual/en/5.2/render/cycles/baking.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "High-to-low projection, a cage and edge padding.",
+   "today": "bake.run bakes tangent-space +Y-up normal maps (clean-room MikkTSpace-compatible basis), cosine-weighted hemisphere ray-traced AO, discrete Meyer et al. mean curvature, and world-space position maps with cage/max-distance and edge margin dilation into content-addressed Scene.textures assets.",
+   "gap": "",
    "issue": 153,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "bake.run"
+   ],
+   "tests": [
+    "crates/formora/tests/baking.rs::ac1_identical_plane_normal_bake_is_flat_128_128_255",
+    "crates/formora/tests/baking.rs::ac2_hemisphere_normal_bake_matches_analytical_within_2_deg",
+    "crates/formora/tests/baking.rs::ac3_ao_unoccluded_plane_and_tall_wall_foot",
+    "crates/formora/tests/baking.rs::ac4_sphere_r2_mean_curvature_is_half_within_5_pct",
+    "crates/formora/tests/baking.rs::ac6_determinism_and_missing_uv_error"
+   ]
   },
   {
    "id": "bake.lightmap",
    "version": "0.3",
    "title": "Lightmap baking",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Render Baking",
     "url": "https://docs.blender.org/manual/en/5.2/render/cycles/baking.html"
@@ -1810,11 +1818,16 @@
     "feature": "GPU Lightmass Global Illumination",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gpu-lightmass-global-illumination-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Write static indirect light to a lightmap. The real-time renderer reads it back.",
+   "today": "bake.lightmap reuses the SAH BVH and physical light evaluator to bake direct and indirect irradiance into linear HDR OpenEXR texture assets bound on Scene.lightmaps and exposed via ExtractedScene for real-time rendering.",
+   "gap": "",
    "issue": 153,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "bake.lightmap"
+   ],
+   "tests": [
+    "crates/formora/tests/baking.rs::ac5_lightmap_perpendicular_sun_pi_irradiance",
+    "crates/formora/tests/baking.rs::ac6_determinism_and_missing_uv_error"
+   ]
   },
   {
    "id": "output.passes",

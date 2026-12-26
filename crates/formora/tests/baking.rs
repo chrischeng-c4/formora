@@ -1,4 +1,4 @@
-use formora::exr_io::{decode_exr, f16_to_f32};
+use formora_render::exr_io::decode_exr;
 use serde_json::{Value, json};
 use std::f64::consts::PI;
 use std::fs;
@@ -82,13 +82,14 @@ fn read_asset_bytes(project: &Path, sha256: &str) -> Vec<u8> {
 fn decode_png_rgba8(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
     let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     let mut reader = decoder.read_info().expect("png info");
-    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let mut buf = vec![0u8; reader.output_buffer_size().expect("png buf size")];
     let info = reader.next_frame(&mut buf).expect("png frame");
     assert_eq!(info.color_type, png::ColorType::Rgba);
     buf.truncate(info.buffer_size());
     (info.width, info.height, buf)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn add_mesh_entity(
     project: &Path,
     entity_id: &str,
@@ -99,9 +100,9 @@ fn add_mesh_entity(
     uv_layer: &str,
     translation: [f64; 3],
 ) {
-    let mut mesh_input = json!({
-        "id": mesh_id,
-        "vertices": vertices,
+    let mesh_input = json!({
+        "mesh": mesh_id,
+        "positions": vertices,
         "faces": faces,
     });
     let (code, res) = run_op(project, "mesh.create", mesh_input);
@@ -123,19 +124,18 @@ fn add_mesh_entity(
         );
         assert_eq!(code, 0, "uv.project {mesh_id} failed: {res}");
     }
-    let _ = &mut mesh_input;
 
     let (code, res) = run_op(
         project,
-        "scene.add_entity",
+        "scene.create",
         json!({
             "id": entity_id,
-            "name": entity_id,
+            "kind": "mesh",
             "mesh": mesh_id,
             "translation": translation,
         }),
     );
-    assert_eq!(code, 0, "scene.add_entity {entity_id} failed: {res}");
+    assert_eq!(code, 0, "scene.create {entity_id} failed: {res}");
 }
 
 fn build_plane_mesh(
@@ -156,8 +156,8 @@ fn build_plane_mesh(
         project,
         "mesh.create",
         json!({
-            "id": mesh_id,
-            "vertices": verts,
+            "mesh": mesh_id,
+            "positions": verts,
             "faces": faces,
         }),
     );
@@ -177,14 +177,14 @@ fn build_plane_mesh(
     }
     let (code, res) = run_op(
         project,
-        "scene.add_entity",
+        "scene.create",
         json!({
             "id": entity_id,
-            "name": entity_id,
+            "kind": "mesh",
             "mesh": mesh_id,
         }),
     );
-    assert_eq!(code, 0, "scene.add_entity {entity_id} failed: {res}");
+    assert_eq!(code, 0, "scene.create {entity_id} failed: {res}");
 }
 
 fn build_hemisphere_mesh(project: &Path, mesh_id: &str, entity_id: &str, radius: f64) {
@@ -196,11 +196,11 @@ fn build_hemisphere_mesh(project: &Path, mesh_id: &str, entity_id: &str, radius:
     // Bottom ring (z=0) up to near pole, then pole vertex.
     for s in 0..stacks {
         let phi = (s as f64 / stacks as f64) * (PI * 0.5);
-        let z = radius * libm::sin(phi);
-        let r = radius * libm::cos(phi);
+        let z = radius * phi.sin();
+        let r = radius * phi.cos();
         for k in 0..slices {
             let theta = (k as f64 / slices as f64) * (2.0 * PI);
-            verts.push([r * libm::cos(theta), r * libm::sin(theta), z]);
+            verts.push([r * theta.cos(), r * theta.sin(), z]);
         }
     }
     let pole = verts.len();
@@ -227,22 +227,22 @@ fn build_hemisphere_mesh(project: &Path, mesh_id: &str, entity_id: &str, radius:
         project,
         "mesh.create",
         json!({
-            "id": mesh_id,
-            "vertices": verts,
+            "mesh": mesh_id,
+            "positions": verts,
             "faces": faces,
         }),
     );
     assert_eq!(code, 0, "mesh.create hemisphere failed: {res}");
     let (code, res) = run_op(
         project,
-        "scene.add_entity",
+        "scene.create",
         json!({
             "id": entity_id,
-            "name": entity_id,
+            "kind": "mesh",
             "mesh": mesh_id,
         }),
     );
-    assert_eq!(code, 0, "scene.add_entity hemisphere failed: {res}");
+    assert_eq!(code, 0, "scene.create hemisphere failed: {res}");
 }
 
 fn build_sphere_mesh(project: &Path, mesh_id: &str, entity_id: &str, radius: f64) {
@@ -255,11 +255,11 @@ fn build_sphere_mesh(project: &Path, mesh_id: &str, entity_id: &str, radius: f64
     verts.push([0.0, 0.0, -radius]);
     for s in 1..stacks {
         let phi = -PI * 0.5 + (s as f64 / stacks as f64) * PI;
-        let z = radius * libm::sin(phi);
-        let r = radius * libm::cos(phi);
+        let z = radius * phi.sin();
+        let r = radius * phi.cos();
         for k in 0..slices {
             let theta = (k as f64 / slices as f64) * (2.0 * PI);
-            verts.push([r * libm::cos(theta), r * libm::sin(theta), z]);
+            verts.push([r * theta.cos(), r * theta.sin(), z]);
         }
     }
     let north = verts.len();
@@ -287,8 +287,8 @@ fn build_sphere_mesh(project: &Path, mesh_id: &str, entity_id: &str, radius: f64
         project,
         "mesh.create",
         json!({
-            "id": mesh_id,
-            "vertices": verts,
+            "mesh": mesh_id,
+            "positions": verts,
             "faces": faces,
         }),
     );
@@ -307,14 +307,14 @@ fn build_sphere_mesh(project: &Path, mesh_id: &str, entity_id: &str, radius: f64
     assert_eq!(code, 0, "uv.project sphere failed: {res}");
     let (code, res) = run_op(
         project,
-        "scene.add_entity",
+        "scene.create",
         json!({
             "id": entity_id,
-            "name": entity_id,
+            "kind": "mesh",
             "mesh": mesh_id,
         }),
     );
-    assert_eq!(code, 0, "scene.add_entity sphere failed: {res}");
+    assert_eq!(code, 0, "scene.create sphere failed: {res}");
 }
 
 #[test]
@@ -389,14 +389,14 @@ fn ac2_hemisphere_normal_bake_matches_analytical_within_2_deg() {
         let nx = (px[i] as f64 / 255.0) * 2.0 - 1.0;
         let ny = (px[i + 1] as f64 / 255.0) * 2.0 - 1.0;
         let nz = (px[i + 2] as f64 / 255.0) * 2.0 - 1.0;
-        let len = libm::sqrt(nx * nx + ny * ny + nz * nz);
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
         [nx / len, ny / len, nz / len]
     };
 
     // Center texel: u = 0.5, v = 0.5 -> +Z
     let n_center = decode_n(64, 64);
     let dot_c = n_center[2].clamp(-1.0, 1.0);
-    let angle_c = libm::acos(dot_c) * 180.0 / PI;
+    let angle_c = dot_c.acos() * 180.0 / PI;
     assert!(
         angle_c <= 2.0,
         "center normal {n_center:?} differs from +Z by {angle_c:.3} deg"
@@ -404,10 +404,10 @@ fn ac2_hemisphere_normal_bake_matches_analytical_within_2_deg() {
 
     // Offset +0.25 m along X: x = 0.25 -> u = 0.625, px = 0.625 * 128 = 80
     let n_off = decode_n(80, 64);
-    let expected = [0.5_f64, 0.0_f64, libm::sqrt(0.75)];
-    let dot_o = (n_off[0] * expected[0] + n_off[1] * expected[1] + n_off[2] * expected[2])
-        .clamp(-1.0, 1.0);
-    let angle_o = libm::acos(dot_o) * 180.0 / PI;
+    let expected = [0.5_f64, 0.0_f64, (0.75_f64).sqrt()];
+    let dot_o =
+        (n_off[0] * expected[0] + n_off[1] * expected[1] + n_off[2] * expected[2]).clamp(-1.0, 1.0);
+    let angle_o = dot_o.acos() * 180.0 / PI;
     assert!(
         angle_o <= 2.0,
         "offset normal {n_off:?} differs from {expected:?} by {angle_o:.3} deg"
@@ -555,7 +555,7 @@ fn ac5_lightmap_perpendicular_sun_pi_irradiance() {
             "id": "sun",
             "type": "directional",
             "color": [1.0, 1.0, 1.0],
-            "intensity": PI,
+            "irradiance": PI,
             "direction": [0.0, 0.0, -1.0],
         }),
     );
@@ -586,7 +586,6 @@ fn ac5_lightmap_perpendicular_sun_pi_irradiance() {
     }
     let mean_irr = sum / count as f64;
     let rel_err = (mean_irr - PI).abs() / PI;
-    let _ = f16_to_f32(0); // ensure helper import used
     assert!(
         rel_err <= 0.02,
         "lightmap irradiance expected {PI:.4} (+-2%), got {mean_irr:.4} (rel_err={rel_err:.4})"

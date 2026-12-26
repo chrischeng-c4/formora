@@ -406,6 +406,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             mark!(31, "environment");
                             scene.environment = map.next_value()?;
                         }
+                        "lightmaps" => {
+                            mark!(33, "lightmaps");
+                            scene.lightmaps =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -617,6 +622,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "shape_keys"
             | "skin_bindings"
             | "textures"
+            | "lightmaps"
     )
 }
 

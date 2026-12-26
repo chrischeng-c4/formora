@@ -240,6 +240,16 @@ pub struct NamedSelection {
     pub ids: Vec<String>,
 }
 
+/// Binds a baked linear HDR OpenEXR lightmap texture asset to a static entity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LightmapBinding {
+    /// Texture asset ID in `scene.textures`.
+    pub texture: String,
+    /// Corner `Vec2` UV layer name used for lightmap sampling.
+    pub uv_layer: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
@@ -407,6 +417,13 @@ pub struct Scene {
     /// Optional HDRI or solid-color environment lighting settings. Omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<crate::lighting::EnvironmentDef>,
+    /// Baked static lightmap bindings keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub lightmaps: BTreeMap<String, LightmapBinding>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -496,6 +513,7 @@ impl Default for Scene {
             lights: BTreeMap::new(),
             environment: None,
             textures: BTreeMap::new(),
+            lightmaps: BTreeMap::new(),
         }
     }
 }

@@ -289,6 +289,32 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             [("texture.generate", json!({"id": "n1", "type": "checker", "size": [16, 16], "scale": 2.0}))],
             json!({"id": "n1", "uv": [0.25, 0.75], "mip": 0}),
         ),
+        Operation::edit(
+            "bake.run",
+            "Bake normal, AO, curvature, or position maps onto a target UV layout into a texture asset",
+            bake_run,
+        )
+        .example_after(
+            [
+                ("mesh.create", json!({"mesh": "low_m", "positions": [[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]], "faces": [[0, 1, 2, 3]]})),
+                ("uv.project", json!({"mesh": "low_m", "method": "planar", "axis": "z", "layer": "uv"})),
+                ("scene.create", json!({"id": "low", "kind": "mesh", "mesh": "low_m"})),
+            ],
+            json!({"target": "low", "type": "normal", "size": 16, "output_texture": "low_n"}),
+        ),
+        Operation::edit(
+            "bake.lightmap",
+            "Bake direct and indirect irradiance into linear HDR EXR lightmaps bound on static entities",
+            bake_lightmap,
+        )
+        .example_after(
+            [
+                ("mesh.create", json!({"mesh": "floor_m", "positions": [[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]], "faces": [[0, 1, 2, 3]]})),
+                ("uv.project", json!({"mesh": "floor_m", "method": "planar", "axis": "z", "layer": "uv:lightmap"})),
+                ("scene.create", json!({"id": "floor", "kind": "mesh", "mesh": "floor_m"})),
+            ],
+            json!({"ids": ["floor"], "size": 16, "spp": 16, "seed": 1, "uv_layer": "uv:lightmap"}),
+        ),
     ] {
         registry.add(operation)?;
     }
@@ -2934,6 +2960,240 @@ fn texture_sample(cx: &mut QueryContext, input: TextureSampleInput) -> Result<Te
         color_space: asset.color_space,
         linear,
         srgb,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Baking operations (`bake.run`, `bake.lightmap`)
+// ---------------------------------------------------------------------------
+
+fn default_bake_margin() -> u32 {
+    8
+}
+
+fn default_bake_max_distance() -> f64 {
+    1.0
+}
+
+fn default_bake_uv_layer() -> String {
+    "uv".to_owned()
+}
+
+fn default_bake_samples() -> u32 {
+    128
+}
+
+fn default_lightmap_uv_layer() -> String {
+    "lightmap".to_owned()
+}
+
+fn default_lightmap_spp() -> u32 {
+    256
+}
+
+fn default_lightmap_bounces() -> u32 {
+    4
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct BakeRunInput {
+    /// Target (low-poly) mesh entity ID.
+    target: String,
+    /// Optional high-poly source mesh entity ID for ray-cast baking.
+    #[serde(default)]
+    source: Option<String>,
+    /// Map type to bake: normal, ao, curvature, or position.
+    #[serde(rename = "type")]
+    map_type: crate::bake::BakeMapType,
+    /// Output square texture resolution in pixels (16..=8192).
+    size: u32,
+    /// Outward ray-origin cage offset in metres (>= 0).
+    #[serde(default)]
+    cage: f64,
+    /// Maximum ray-cast distance in metres (> 0).
+    #[serde(default = "default_bake_max_distance")]
+    max_distance: f64,
+    /// Edge dilation margin in pixels outside UV islands (default 8).
+    #[serde(default = "default_bake_margin")]
+    margin: u32,
+    /// Destination texture asset ID in Scene.textures.
+    output_texture: String,
+    /// Corner Vec2 UV layer name on the target mesh (default "uv").
+    #[serde(default = "default_bake_uv_layer")]
+    uv_layer: String,
+    /// Hemisphere ray samples per texel for ao (default 128).
+    #[serde(default = "default_bake_samples")]
+    samples: u32,
+    /// Deterministic RNG seed for ao (default 0).
+    #[serde(default)]
+    seed: u64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct BakeRunOutput {
+    output_texture: String,
+    format: formora_core::texture::TextureFormat,
+    sha256: String,
+    size: u32,
+    covered_texels: u64,
+    missed_texels: u64,
+    warnings: Vec<String>,
+}
+
+fn bake_run(cx: &mut EditContext, input: BakeRunInput) -> Result<BakeRunOutput> {
+    if !formora_core::texture::is_valid_texture_id(&input.output_texture) {
+        return Err(Error::new(
+            Code::BakeInvalidValue,
+            "/output_texture",
+            format!("invalid texture ID \"{}\"", input.output_texture),
+        ));
+    }
+    let opts = crate::bake::maps::BakeMapOptions {
+        target: input.target,
+        source: input.source,
+        map_type: input.map_type,
+        size: input.size,
+        cage: input.cage,
+        max_distance: input.max_distance,
+        margin: input.margin,
+        uv_layer: input.uv_layer,
+        samples: input.samples,
+        seed: input.seed,
+    };
+    let baked = crate::bake::maps::bake_map(cx.scene(), &opts)?;
+    let handle = formora_core::texture::TextureBlobHandle::from_bytes(baked.bytes);
+    let sha256 = handle.id().to_string();
+    let mut tiles = BTreeMap::new();
+    tiles.insert(formora_core::texture::UDIM_BASE, handle);
+
+    let asset = formora_core::texture::TextureAsset {
+        format: baked.format,
+        color_space: baked.color_space,
+        filter: formora_core::texture::TextureFilter::Linear,
+        wrap: formora_core::texture::TextureWrap::Clamp,
+        width: baked.size,
+        height: baked.size,
+        mip_count: formora_core::texture::mip_count_for(baked.size, baked.size),
+        tiles,
+        source: formora_core::texture::TextureSourceKind::Procedural,
+        procedural: None,
+    };
+    cx.scene_mut()
+        .textures
+        .insert(input.output_texture.clone(), asset);
+    for w in &baked.warnings {
+        cx.warn(formora_core::operation::Warning {
+            code: Code::BakeMissedTexels,
+            message: w.clone(),
+            path: String::new(),
+        });
+    }
+    Ok(BakeRunOutput {
+        output_texture: input.output_texture,
+        format: baked.format,
+        sha256,
+        size: baked.size,
+        covered_texels: baked.covered_texels,
+        missed_texels: baked.missed_texels,
+        warnings: baked.warnings,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct BakeLightmapInput {
+    /// Static mesh entity IDs to bake.
+    ids: Vec<String>,
+    /// Output square lightmap resolution per entity in pixels (16..=8192).
+    size: u32,
+    /// Cosine-weighted hemisphere indirect GI samples per texel (default 256).
+    #[serde(default = "default_lightmap_spp")]
+    spp: u32,
+    /// Deterministic RNG seed (default 0).
+    #[serde(default)]
+    seed: u64,
+    /// Secondary corner Vec2 UV layer name (default "lightmap").
+    #[serde(default = "default_lightmap_uv_layer")]
+    uv_layer: String,
+    /// Edge dilation margin in pixels (default 8).
+    #[serde(default = "default_bake_margin")]
+    margin: u32,
+    /// Maximum indirect bounce depth (default 4).
+    #[serde(default = "default_lightmap_bounces")]
+    max_bounces: u32,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct BakedLightmapInfo {
+    entity_id: String,
+    texture_id: String,
+    sha256: String,
+    size: u32,
+    covered_texels: u64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct BakeLightmapOutput {
+    textures: Vec<BakedLightmapInfo>,
+    uv_layer: String,
+    spp: u32,
+    seed: u64,
+}
+
+fn bake_lightmap(cx: &mut EditContext, input: BakeLightmapInput) -> Result<BakeLightmapOutput> {
+    let opts = crate::bake::lightmap::BakeLightmapOptions {
+        ids: input.ids,
+        size: input.size,
+        spp: input.spp,
+        seed: input.seed,
+        uv_layer: input.uv_layer.clone(),
+        margin: input.margin,
+        max_bounces: input.max_bounces,
+    };
+    let entries = crate::bake::lightmap::bake_lightmaps(cx.scene(), &opts)?;
+    let mut textures = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let handle = formora_core::texture::TextureBlobHandle::from_bytes(entry.bytes);
+        let sha256 = handle.id().to_string();
+        let mut tiles = BTreeMap::new();
+        tiles.insert(formora_core::texture::UDIM_BASE, handle);
+
+        let asset = formora_core::texture::TextureAsset {
+            format: formora_core::texture::TextureFormat::Exr,
+            color_space: formora_core::texture::TextureColorSpace::Linear,
+            filter: formora_core::texture::TextureFilter::Linear,
+            wrap: formora_core::texture::TextureWrap::Clamp,
+            width: entry.size,
+            height: entry.size,
+            mip_count: formora_core::texture::mip_count_for(entry.size, entry.size),
+            tiles,
+            source: formora_core::texture::TextureSourceKind::Procedural,
+            procedural: None,
+        };
+        cx.scene_mut()
+            .textures
+            .insert(entry.texture_id.clone(), asset);
+        cx.scene_mut().lightmaps.insert(
+            entry.entity_id.clone(),
+            formora_core::scene::LightmapBinding {
+                texture: entry.texture_id.clone(),
+                uv_layer: input.uv_layer.clone(),
+            },
+        );
+        textures.push(BakedLightmapInfo {
+            entity_id: entry.entity_id,
+            texture_id: entry.texture_id,
+            sha256,
+            size: entry.size,
+            covered_texels: entry.covered_texels,
+        });
+    }
+    Ok(BakeLightmapOutput {
+        textures,
+        uv_layer: input.uv_layer,
+        spp: input.spp,
+        seed: input.seed,
     })
 }
 
