@@ -35,12 +35,6 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ runner.temp }}/formora-release-target
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@1.85.0
-        with:
-          targets: ${{ matrix.target }}
-
       - name: Resolve and validate release tag
         id: meta
         shell: bash
@@ -56,6 +50,14 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "archive_name=formora-${TAG}-${TARGET}.${ARCHIVE_EXT}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.meta.outputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@1.85.0
+        with:
+          targets: ${{ matrix.target }}
 
       - name: Build release binary
         shell: bash
@@ -124,7 +126,7 @@ jobs:
         run: |
           set -euo pipefail
           ls -la
-          sha256sum -- *.tar.gz *.zip > SHA256SUMS.txt
+          LC_ALL=C sha256sum -- *.tar.gz *.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload assets to GitHub Release
