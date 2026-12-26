@@ -18,6 +18,8 @@ pub(crate) enum Referrer<'a> {
     CameraRig(&'a str),
     /// The position in `annotations`.
     Annotation(usize),
+    Action(&'a str),
+    Driver(&'a str),
     ActiveCamera,
 }
 
@@ -34,6 +36,8 @@ impl fmt::Display for Referrer<'_> {
             Self::StateMachine(id) => write!(f, "state_machine/{id}"),
             Self::CameraRig(id) => write!(f, "camera_rig/{id}"),
             Self::Annotation(index) => write!(f, "annotation/{index}"),
+            Self::Action(id) => write!(f, "action/{id}"),
+            Self::Driver(target) => write!(f, "driver/{target}"),
             Self::ActiveCamera => f.write_str("active_camera"),
         }
     }
@@ -123,8 +127,9 @@ macro_rules! references {
 }
 
 /// Calls `visit` with each referrer, the kind of what it names, and the name.
-pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Named, &'a String)) {
+pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Named, &'a str)) {
     references!(scene, visit, iter, members);
+    crate::anim::visit_references(scene, visit);
 }
 
 /// [`each`] with names that can be changed.

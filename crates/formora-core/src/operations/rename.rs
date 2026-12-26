@@ -1,6 +1,7 @@
 //! `scene.rename` and `scene.rename_many`. See `docs/scene.md`.
 use super::query::{Filters, KindOf, matching_ids};
 use super::{invalid, require_collection, require_entity, require_material};
+use crate::anim;
 use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::operation::{EditContext, Result};
 use crate::references::{self, Named};
@@ -108,6 +109,7 @@ fn apply_id_renames(
                     states.insert(new_id, state);
                 }
             }
+            anim::rename_entity_targets(scene, renames);
         }
         KindOf::Meshes => {
             move_keys(&mut scene.mesh_assets, renames);
@@ -143,6 +145,7 @@ fn apply_id_renames(
                     }
                 }
             }
+            anim::rename_material_targets(scene, renames);
         }
         KindOf::Collections => {
             move_keys(&mut scene.collections, renames);

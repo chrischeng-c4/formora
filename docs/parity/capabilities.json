@@ -138,8 +138,8 @@
    "status": "partial",
    "blender": null,
    "unreal": null,
-   "today": "Five crates: formora-core, formora-mesh, formora-render, formora-physics and formora. tools/tests/test_workspace.py enforces the dependency DAG. No operation reports the module list.",
-   "gap": "Remaining docs/architecture.md crates (formora-anim, formora-world, formora-audio, formora-game, formora-media, formora-io, formora-plugin) arrive with versions 0.2–0.9; core.modular remains partial under parity-check.md because done rows require a registered operation.",
+   "today": "Seven crates: formora-core, formora-mesh, formora-anim, formora-render, formora-physics, formora-game and formora. tools/tests/test_workspace.py enforces the dependency DAG. No operation reports the module list.",
+   "gap": "Remaining docs/architecture.md crates (formora-world, formora-audio, formora-media, formora-io, formora-plugin) arrive with versions 0.2–0.9; core.modular remains partial under parity-check.md because done rows require a registered operation.",
    "issue": 124,
    "operations": [],
    "tests": []
@@ -1793,7 +1793,7 @@
    "version": "0.4",
    "title": "Keyframes and animation data",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Keyframes",
     "url": "https://docs.blender.org/manual/en/5.2/animation/keyframes/introduction.html"
@@ -1802,18 +1802,29 @@
     "feature": "Keyframing",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/creating-animation-keyframes-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No data or operations for actions, channels or keyframes.",
+   "today": "Actions, channels and keyframes live in formora-core/src/anim.rs and are evaluated by formora-anim with anim.action_create, anim.key_set, anim.key_remove, anim.query and anim.sample. Un-animated project.json files omit actions/drivers so they stay byte-identical. Entity/material references are wired into rename, duplicate and delete.",
+   "gap": "",
    "issue": 159,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "anim.action_create",
+    "anim.key_set",
+    "anim.key_remove",
+    "anim.query",
+    "anim.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/animation.rs::ac1_linear_interpolation",
+    "crates/formora/tests/animation.rs::ac6_hundred_samples_exact_after_reopen",
+    "crates/formora/tests/animation.rs::ac7_undo_key_set_restores_project_json_except_revision",
+    "crates/formora/tests/animation.rs::rotation_mode_conflict_and_errors_and_references"
+   ]
   },
   {
    "id": "anim.curves",
    "version": "0.4",
    "title": "Curve interpolation, tangents and extrapolation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Graph Editor Channels",
     "url": "https://docs.blender.org/manual/en/5.2/editors/graph_editor/channels/introduction.html"
@@ -1822,18 +1833,26 @@
     "feature": "Curve Editor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/animation-curve-editor-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Needs constant, linear and Bezier interpolation and cyclic extrapolation.",
+   "today": "formora-anim supports constant, linear and 2D cubic Bezier interpolation with clamped [dt, dv] tangents and automatic Catmull-Rom tangents, shortest-arc normalized quaternion sampling, and hold, cycle and cycle_offset extrapolation using libm.",
+   "gap": "",
    "issue": 159,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "anim.key_set",
+    "anim.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/animation.rs::ac1_linear_interpolation",
+    "crates/formora/tests/animation.rs::ac2_bezier_horizontal_tangents",
+    "crates/formora/tests/animation.rs::ac3_cycle_and_cycle_offset_extrapolation",
+    "crates/formora-anim/src/curve.rs::quaternion_shortest_arc_and_normalization"
+   ]
   },
   {
    "id": "anim.drivers",
    "version": "0.4",
    "title": "Drivers (link properties with expressions)",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Drivers",
     "url": "https://docs.blender.org/manual/en/5.2/animation/drivers/introduction.html"
@@ -1842,11 +1861,20 @@
     "feature": "Pose Driver",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/pose-driver-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Needs an own safe expression language and cycle detection. Pose driver interpolation is not in this version.",
+   "today": "formora-anim evaluates safe expression drivers (+, -, *, /, parentheses, min, max, abs, clamp, libm sin/cos in radians; max 1024 chars, depth 32) in deterministic topological order with cycle detection via anim.driver_set, anim.driver_remove and anim.sample.",
+   "gap": "",
    "issue": 159,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "anim.driver_set",
+    "anim.driver_remove",
+    "anim.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/animation.rs::ac4_driver_clamp_expression",
+    "crates/formora/tests/animation.rs::ac5_driver_cycle_rejected_without_changing_revision",
+    "crates/formora-anim/src/driver.rs::rejects_invalid_expressions_with_offset",
+    "crates/formora-anim/src/driver.rs::rejects_division_by_zero_and_non_finite"
+   ]
   },
   {
    "id": "rig.skeleton",

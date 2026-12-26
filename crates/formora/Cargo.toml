@@ -14,6 +14,7 @@ preview = ["render", "formora-render/preview", "dep:arboard", "dep:pollster", "d
 
 [dependencies]
 arboard = { workspace = true, optional = true }
+formora-anim.workspace = true
 formora-core.workspace = true
 formora-game.workspace = true
 formora-mesh.workspace = true
