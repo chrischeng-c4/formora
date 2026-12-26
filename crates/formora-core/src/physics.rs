@@ -565,6 +565,7 @@ pub(crate) fn validate(scene: &Scene) -> Result<(), SceneError> {
                 || !bounded_vec(&bone.tail)
                 || !positive(bone.radius)
                 || !positive(bone.length)
+                || bone.length < 2.0 * bone.radius
                 || !positive(bone.mass)
                 || !(0.0..=180.0).contains(&bone.swing_degrees)
                 || !(0.0..=180.0).contains(&bone.twist_degrees)
@@ -577,6 +578,17 @@ pub(crate) fn validate(scene: &Scene) -> Result<(), SceneError> {
                         "invalid ragdoll bone parent {id}/{name} -> {parent}"
                     ));
                 }
+            }
+        }
+        // Reject multi-bone parent cycles on untrusted project.json files.
+        for start in ragdoll.bones.keys() {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut cur = Some(start.as_str());
+            while let Some(name) = cur {
+                if !seen.insert(name) {
+                    return fail(format!("ragdoll parent cycle detected in {id} at {name}"));
+                }
+                cur = ragdoll.bones.get(name).and_then(|b| b.parent.as_deref());
             }
         }
     }

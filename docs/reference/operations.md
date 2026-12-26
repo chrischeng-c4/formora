@@ -2459,6 +2459,7 @@ Effect: query. Needs `--project`.
 | `frames` | integer | required | Number of fixed frames to simulate (0 to 100000). |
 | `gravity` | list of 3 numbers | - | Gravity vector in m/s^2 (default [0, 0, -9.81]). |
 | `impulses` | list of objects | - | Optional per-bone linear impulses in N·s. |
+| `pose` | object | - | Optional initial FK bone pose overrides; defaults to the rig's current pose. |
 | `ragdoll` | string | required | Ragdoll ID. |
 | `substeps` | integer | `8` | Substeps per frame (default 8, range 1..=32). |
 

@@ -64,12 +64,13 @@ Ragdoll definitions live in `Scene::ragdolls` (keyed by ragdoll ID, defaulting t
   - Capsule straight half-height is `(0.5 * L - radius).max(1e-6)`, so total capsule height `2 * (half_height + radius)` equals `L`.
   - Mass is distributed proportionally to bone length so the sum equals `total_mass` (default `70.0` kg).
   - Default joint limits: `swing_degrees = 45.0`, `twist_degrees = 30.0`.
-- `ragdoll.configure` overrides per-bone `radius`, `length`, `mass`, `swing_degrees` (`0..=180`), and `twist_degrees` (`0..=180`). Invalid values fail with `ragdoll.invalid_value`.
+- `ragdoll.configure` overrides per-bone `radius`, `length`, `mass`, `swing_degrees` (`0..=180`), and `twist_degrees` (`0..=180`). Capsule overrides must satisfy `length >= 2.0 * radius`; invalid values fail with `ragdoll.invalid_value` without changing the revision.
 
 ### Simulation (`ragdoll.simulate`)
 
+- Initializes each bone capsule from the rig's current FK pose (or an optional `pose` override on `ragdoll.simulate`), transforming rest positions/orientations by `W_pose[b] * W_rest[b].inverse()` while keeping joint limits rest-relative.
 - Builds a deterministic `formora_physics::World` (`rapier3d-f64` with `enhanced-determinism`) containing scene static/kinematic colliders plus one dynamic capsule body per ragdoll bone (with explicit mass, friction `0.8`, restitution `0.0`, and linear/angular damping).
-- Parent-child pairs are connected by spherical (`Point`) joints anchored at the child bone's rest `head` (self-collision disabled between jointed bones; ragdoll bones collide against environment layers).
+- Parent-child pairs are connected by spherical (`Point`) joints anchored at the child bone's posed `head` (self-collision disabled between ragdoll bones via dedicated internal bit `1 << 31`; ragdoll bones collide against environment layers `0..=30`).
 - Substeps (default `8`, range `1..=32`) run per frame alongside exact quaternion **swing-twist limit enforcement** around each child bone's rest `+Z` axis and positional anchor correction so:
   - joint anchor separation stays `< 0.02` m,
   - angular swing/twist limit violation stays `< 2°`,

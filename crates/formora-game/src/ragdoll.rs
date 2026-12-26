@@ -1,7 +1,7 @@
 //! Articulated capsule ragdolls (`ragdoll.create`, `ragdoll.configure`, `ragdoll.simulate`).
 //! See `docs/character.md`.
 use formora_core::error::{Code, Error, quoted};
-use formora_core::motion::Bone;
+use formora_core::motion::{Bone, BonePose, Rig};
 use formora_core::operation::{
     EditContext, Operation, QueryContext, RegistrationError, Registry, Result, Warning,
 };
@@ -11,9 +11,10 @@ use formora_core::physics::{
     RagdollBone, RagdollData,
 };
 use formora_core::scene::check_new_id;
+use formora_core::transforms::decompose;
 use formora_physics::operations::build_world_desc;
 use formora_physics::{Body, BodyKind, Collider, Joint, JointKind, Settings, Shape, World};
-use glam::{DQuat, DVec3};
+use glam::{DMat4, DQuat, DVec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -22,8 +23,8 @@ use std::f64::consts::PI;
 
 const DEG_TO_RAD: f64 = PI / 180.0;
 const RAGDOLL_BODY_PREFIX: &str = "__ragdoll_bone__";
-const RAGDOLL_LAYER: u32 = 1 << 1;
-const WORLD_LAYER: u32 = 1;
+const RAGDOLL_LAYER: u32 = 1u32 << 31;
+const RAGDOLL_COLLIDE_MASK: u32 = u32::MAX ^ RAGDOLL_LAYER;
 const RAGDOLL_FRICTION: f64 = 0.8;
 const RAGDOLL_RESTITUTION: f64 = 0.0;
 const RAGDOLL_LINEAR_DAMPING: f64 = 0.8;
@@ -462,12 +463,19 @@ fn ragdoll_configure(
             ),
         )
     })?;
-    if let Some(r) = input.radius {
-        bone.radius = r;
+    let new_radius = input.radius.unwrap_or(bone.radius);
+    let new_length = input.length.unwrap_or(bone.length);
+    if new_length < 2.0 * new_radius {
+        return Err(invalid_value(
+            "/length",
+            format!(
+                "capsule total length ({new_length}) must be at least 2 * radius ({})",
+                2.0 * new_radius
+            ),
+        ));
     }
-    if let Some(l) = input.length {
-        bone.length = l;
-    }
+    bone.radius = new_radius;
+    bone.length = new_length;
     if let Some(m) = input.mass {
         bone.mass = m;
     }
@@ -520,6 +528,8 @@ struct RagdollSimulateInput {
     substeps: u32,
     /// Gravity vector in m/s^2 (default [0, 0, -9.81]).
     gravity: Option<[f64; 3]>,
+    /// Optional initial FK bone pose overrides; defaults to the rig's current pose.
+    pose: Option<BTreeMap<String, BonePose>>,
 }
 
 /// Per-bone simulated state at a frame.
@@ -683,28 +693,70 @@ fn ragdoll_simulate(
     let mut rest_rot: BTreeMap<String, DQuat> = BTreeMap::new();
     let mut bone_order: Vec<String> = Vec::with_capacity(ragdoll.bones.len());
 
-    // Deterministic parent-before-child order over ragdoll bones.
+    // Deterministic parent-before-child order over ragdoll bones with cycle guard.
     {
         let mut seen = BTreeSet::new();
+        let mut visiting = BTreeSet::new();
         fn push_bone(
             name: &str,
             map: &BTreeMap<String, RagdollBone>,
             seen: &mut BTreeSet<String>,
+            visiting: &mut BTreeSet<String>,
             out: &mut Vec<String>,
-        ) {
+        ) -> Result<()> {
             if seen.contains(name) {
-                return;
+                return Ok(());
+            }
+            if !visiting.insert(name.to_owned()) {
+                return Err(Error::new(
+                    Code::RigParentCycle,
+                    format!("/bones/{name}"),
+                    format!("ragdoll bone {} is part of a parent cycle", quoted(name)),
+                ));
             }
             if let Some(parent) = map.get(name).and_then(|b| b.parent.as_deref()) {
                 if map.contains_key(parent) {
-                    push_bone(parent, map, seen, out);
+                    push_bone(parent, map, seen, visiting, out)?;
                 }
             }
+            visiting.remove(name);
             seen.insert(name.to_owned());
             out.push(name.to_owned());
+            Ok(())
         }
         for name in ragdoll.bones.keys() {
-            push_bone(name, &ragdoll.bones, &mut seen, &mut bone_order);
+            push_bone(
+                name,
+                &ragdoll.bones,
+                &mut seen,
+                &mut visiting,
+                &mut bone_order,
+            )?;
+        }
+    }
+
+    // Compute per-bone rest-to-posed transform deltas M[b] = W_pose[b] * W_rest[b].inverse()
+    // from the rig's current FK pose (or caller's optional pose override).
+    let mut pose_deltas: BTreeMap<String, DMat4> = BTreeMap::new();
+    if let Some(rig_data) = scene.rigs.get(&ragdoll.rig) {
+        if !rig_data.bones.is_empty() {
+            let (rig_solver, bone_names) = Rig::from_bones(&rig_data.bones)?;
+            let active_pose = input.pose.as_ref().unwrap_or(&rig_data.pose);
+            let mut local_deltas = Vec::with_capacity(bone_names.len());
+            for name in &bone_names {
+                let mat = if let Some(bp) = active_pose.get(name) {
+                    bp.local_matrix()?
+                } else {
+                    DMat4::IDENTITY
+                };
+                local_deltas.push(mat);
+            }
+            let posed_worlds = rig_solver.posed_world_matrices_f64(&local_deltas)?;
+            let rest_worlds = rig_solver.rest_world_matrices();
+            for (idx, name) in bone_names.iter().enumerate() {
+                let delta = posed_worlds[idx] * rest_worlds[idx].inverse();
+                pose_deltas.insert(name.clone(), delta);
+            }
         }
     }
 
@@ -717,6 +769,15 @@ fn ragdoll_simulate(
         rest_mid.insert(name.clone(), mid);
         rest_rot.insert(name.clone(), rot);
 
+        // Starting pose follows the rig's current FK pose (rest pose when unposed or missing).
+        let (start_mid, start_rot) = if let Some(delta) = pose_deltas.get(name) {
+            let start_p = delta.transform_point3(mid);
+            let (_, delta_rot, _) = decompose(*delta, DVec3::ONE);
+            (start_p, (delta_rot * rot).normalize())
+        } else {
+            (mid, rot)
+        };
+
         let half_height = capsule_half_height(bone.length, bone.radius);
         let mut collider = Collider::new(Shape::Capsule {
             radius: bone.radius,
@@ -725,11 +786,11 @@ fn ragdoll_simulate(
         collider.friction = RAGDOLL_FRICTION;
         collider.restitution = RAGDOLL_RESTITUTION;
         collider.layers = RAGDOLL_LAYER;
-        collider.mask = WORLD_LAYER;
+        collider.mask = RAGDOLL_COLLIDE_MASK;
 
         let mut body = Body::new(bone_body_id(name), BodyKind::Dynamic);
-        body.position = mid.to_array();
-        body.rotation = rot.to_array();
+        body.position = start_mid.to_array();
+        body.rotation = start_rot.to_array();
         body.mass = Some(bone.mass);
         body.can_sleep = true;
         body.colliders.push(collider);
@@ -745,12 +806,15 @@ fn ragdoll_simulate(
         };
         let parent_bone = &ragdoll.bones[parent_name];
         let anchor_world = DVec3::from_array(bone.head);
+        let posed_anchor = pose_deltas
+            .get(name)
+            .map_or(anchor_world, |d| d.transform_point3(anchor_world));
         let joint_id = format!("{RAGDOLL_BODY_PREFIX}_j_{parent_name}__{name}");
         desc.joints.push(Joint {
             id: joint_id,
             a: bone_body_id(parent_name),
             b: bone_body_id(name),
-            anchor: Some(anchor_world.to_array()),
+            anchor: Some(posed_anchor.to_array()),
             kind: JointKind::Point,
         });
         let q_p0 = rest_rot[parent_name];

@@ -1856,6 +1856,34 @@ mod tests {
         let mut bad_rag = s.clone();
         bad_rag.ragdolls.get_mut("hero_rig").unwrap().total_mass = 0.0;
         assert!(validate(&bad_rag, &u.delta).is_err());
+        let mut bad_cap = s.clone();
+        bad_cap
+            .ragdolls
+            .get_mut("hero_rig")
+            .unwrap()
+            .bones
+            .get_mut("hips")
+            .unwrap()
+            .length = 0.05;
+        assert!(validate(&bad_cap, &u.delta).is_err());
+        let mut cyc_rag = s.clone();
+        let rb = &mut cyc_rag.ragdolls.get_mut("hero_rig").unwrap().bones;
+        rb.get_mut("hips").unwrap().parent = Some("chest".into());
+        rb.insert(
+            "chest".into(),
+            crate::physics::RagdollBone {
+                name: "chest".into(),
+                parent: Some("hips".into()),
+                head: [0.0, 0.0, 1.2],
+                tail: [0.0, 0.0, 1.6],
+                radius: 0.04,
+                length: 0.4,
+                mass: 10.0,
+                swing_degrees: 45.0,
+                twist_degrees: 30.0,
+            },
+        );
+        assert!(validate(&cyc_rag, &u.delta).is_err());
         u.rollback(&mut s);
         assert!(s.characters.is_empty());
         assert!(s.ragdolls.is_empty());
