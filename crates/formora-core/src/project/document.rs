@@ -1488,5 +1488,30 @@ mod tests {
                 "patch_bytes must reject {label}"
             );
         }
+
+        // Cover `is_canonical_escape`, `is_canonical_number`, and `raw_key_gt` directly.
+        assert!(is_canonical_escape(br"\n", 0).is_some());
+        assert!(is_canonical_escape(br"\u0001", 0).is_some());
+        assert!(is_canonical_escape(br"\u000a", 0).is_none());
+        assert!(is_canonical_escape(br"\u0041", 0).is_none());
+        assert!(is_canonical_escape(br"\u0100", 0).is_none());
+        assert!(is_canonical_escape(br"\u000G", 0).is_none());
+        assert!(is_canonical_escape(br"\x", 0).is_none());
+        assert!(!is_canonical_number(b""));
+        assert!(!is_canonical_number(b"-"));
+        assert!(!is_canonical_number(b"-0"));
+        assert!(!is_canonical_number(b"1."));
+        assert!(!is_canonical_number(b"01.5"));
+        assert!(!is_canonical_number(b"1e0"));
+        assert!(is_canonical_number(b"0"));
+        assert!(is_canonical_number(b"1.0"));
+        assert!(is_canonical_number(b"-0.0"));
+        assert!(is_canonical_number(b"5e-324"));
+        assert!(is_canonical_number(b"1e300"));
+        assert_eq!(raw_key_gt(br#""a\nb""#, br#""b""#, true, false), Some(true));
+        assert_eq!(
+            raw_key_gt(br#""b""#, br#""a\nb""#, false, true),
+            Some(false)
+        );
     }
 }
