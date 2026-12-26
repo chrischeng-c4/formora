@@ -181,7 +181,7 @@ fn a_done_row_with_real_operations_and_tests_passes_and_is_counted() {
 fn a_done_row_needs_an_operation_that_the_binary_has() {
     for operations in [
         json!([]),
-        json!(["mesh.bevel"]),
+        json!(["mesh.unregistered_op"]),
         json!(["scene"]),
         json!(["scene.create", "scene.create "]),
         // The old commands and MCP tools are not operations.

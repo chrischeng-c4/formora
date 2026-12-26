@@ -989,12 +989,11 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 12] = [
+const WARNINGS: [&str; 11] = [
     "anim.ik_unreachable",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
-    "mesh.non_manifold",
     "mesh.not_closed",
     "mesh.selection_empty",
     "mesh.self_intersecting_polygon",
@@ -1275,6 +1274,67 @@ fn scene_failures(table: &mut Table) {
                 "mesh.primitive_cylinder",
                 json!({"mesh": "bad_cyl", "segments": 2}),
             )],
+        ),
+        (
+            "mesh.bevel_overlap",
+            vec![
+                step(
+                    "mesh.primitive_cube",
+                    json!({"mesh": "bcube", "size": [1, 1, 1]}),
+                ),
+                step(
+                    "mesh.bevel",
+                    json!({"mesh": "bcube", "select": "all", "width": 0.6}),
+                ),
+            ],
+        ),
+        (
+            "mesh.loop_mismatch",
+            vec![
+                step(
+                    "mesh.create",
+                    json!({
+                        "mesh": "lm",
+                        "positions": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [0.5, 1, 1]],
+                        "faces": [[0, 1, 2, 3], [4, 5, 6]]
+                    }),
+                ),
+                step(
+                    "mesh.bridge",
+                    json!({
+                        "mesh": "lm",
+                        "loop_a": {"domain": "edge", "where": {"box": {"min": [-1, -1, -0.1], "max": [2, 2, 0.1]}}},
+                        "loop_b": {"domain": "edge", "where": {"box": {"min": [-1, -1, 0.9], "max": [2, 2, 1.1]}}}
+                    }),
+                ),
+            ],
+        ),
+        (
+            "mesh.not_a_loop",
+            vec![
+                step(
+                    "mesh.primitive_plane",
+                    json!({"mesh": "nl", "size": [1, 1]}),
+                ),
+                step("mesh.fill", json!({"mesh": "nl", "select": ["e0"]})),
+            ],
+        ),
+        (
+            "mesh.non_manifold",
+            vec![
+                step(
+                    "mesh.create",
+                    json!({
+                        "mesh": "nm_mod",
+                        "positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1]],
+                        "faces": [[0, 1, 2], [1, 0, 3], [0, 1, 4]]
+                    }),
+                ),
+                step(
+                    "mesh.bevel",
+                    json!({"mesh": "nm_mod", "select": ["e0"], "width": 0.1}),
+                ),
+            ],
         ),
         (
             "uv.island_not_found",
