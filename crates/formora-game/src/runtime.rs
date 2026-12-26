@@ -912,6 +912,16 @@ impl Runtime {
     pub fn restore_state(&mut self, tick: u64, state: &RuntimeSaveState) -> Result<()> {
         self.completed_ticks = tick;
         for (id, saved) in &state.entities {
+            if saved.base_tick > tick {
+                return Err(Error::new(
+                    Code::SaveChecksumMismatch,
+                    "",
+                    format!(
+                        "saved entity {id:?} has base_tick {} after save tick {tick}",
+                        saved.base_tick
+                    ),
+                ));
+            }
             if let Some(ent) = self.entities.get_mut(id) {
                 ent.position = saved.position.map(normalize_f64);
                 ent.rotation = saved.rotation.map(normalize_f64);
@@ -1167,7 +1177,7 @@ fn integrate_all_entities(
         if spatial.has_character(id) {
             continue;
         }
-        let elapsed_steps = (completed - state.base_tick) as f64;
+        let elapsed_steps = completed.saturating_sub(state.base_tick) as f64;
         for axis in 0..3 {
             if state.linear_velocity[axis] != 0.0 {
                 let disp = (state.linear_velocity[axis] * elapsed_steps) / f64::from(tick_rate);

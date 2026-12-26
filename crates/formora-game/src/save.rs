@@ -427,14 +427,14 @@ pub fn write_save_atomic(path: &Path, bytes: &[u8], overwrite: bool) -> Result<(
 pub fn verify_save_matches_scene(save: &GameSave, scene: &Scene, field: &str) -> Result<()> {
     let expected_id = compute_project_id(scene);
     if save.project_id != expected_id || save.revision != scene.revision {
+        let saved_prefix: String = save.project_id.chars().take(12).collect();
+        let expected_prefix: String = expected_id.chars().take(12).collect();
         return Err(Error::new(
             Code::SaveProjectMismatch,
             field,
             format!(
-                "save belongs to project {} (revision {}), but current project is {} (revision {})",
-                &save.project_id[..save.project_id.len().min(12)],
+                "save belongs to project {saved_prefix} (revision {}), but current project is {expected_prefix} (revision {})",
                 save.revision,
-                &expected_id[..expected_id.len().min(12)],
                 scene.revision
             ),
         )
