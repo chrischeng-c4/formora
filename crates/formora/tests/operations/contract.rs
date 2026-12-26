@@ -1176,6 +1176,19 @@ fn scene_failures(table: &mut Table) {
     );
     for (code, steps) in [
         (
+            "transform.singular",
+            vec![
+                step(
+                    "scene.create",
+                    json!({"id": "flat", "kind": "cube", "scale": [1, 0, 1]}),
+                ),
+                step(
+                    "scene.set_transform",
+                    json!({"id": "flat", "translation": [1, 0, 0], "space": "local"}),
+                ),
+            ],
+        ),
+        (
             "mesh.invalid_face",
             vec![step(
                 "mesh.create",

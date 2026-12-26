@@ -277,9 +277,21 @@ fn ac2_proportional_linear_falloff() {
     );
     let verts = p.vertex_positions("line");
     let get = |id: &str| verts.iter().find(|(vid, _)| vid == id).unwrap().1;
-    assert!(dist(get("v0"), [1.0, 0.0, 0.0]) < 1e-12, "v0={:?}", get("v0"));
-    assert!(dist(get("v1"), [1.5, 0.0, 0.0]) < 1e-12, "v1={:?}", get("v1"));
-    assert!(dist(get("v2"), [3.0, 0.0, 0.0]) < 1e-12, "v2={:?}", get("v2"));
+    assert!(
+        dist(get("v0"), [1.0, 0.0, 0.0]) < 1e-12,
+        "v0={:?}",
+        get("v0")
+    );
+    assert!(
+        dist(get("v1"), [1.5, 0.0, 0.0]) < 1e-12,
+        "v1={:?}",
+        get("v1")
+    );
+    assert!(
+        dist(get("v2"), [3.0, 0.0, 0.0]) < 1e-12,
+        "v2={:?}",
+        get("v2")
+    );
 }
 
 #[test]
@@ -370,7 +382,10 @@ fn ac3_individual_pivot_scales_disjoint_faces_in_place() {
 #[test]
 fn ac4_set_origin_preserves_world_positions() {
     let p = TempProject::new("ac4");
-    p.run_ok("mesh.primitive_cube", json!({"mesh": "box", "size": [2, 3, 4]}));
+    p.run_ok(
+        "mesh.primitive_cube",
+        json!({"mesh": "box", "size": [2, 3, 4]}),
+    );
     p.run_ok(
         "scene.create",
         json!({
@@ -408,7 +423,10 @@ fn ac4_set_origin_preserves_world_positions() {
 #[test]
 fn ac5_apply_transform_negative_determinant_flips_winding() {
     let p = TempProject::new("ac5");
-    p.run_ok("mesh.primitive_cube", json!({"mesh": "box", "size": [2, 2, 2]}));
+    p.run_ok(
+        "mesh.primitive_cube",
+        json!({"mesh": "box", "size": [2, 2, 2]}),
+    );
     p.run_ok(
         "scene.create",
         json!({
@@ -419,7 +437,10 @@ fn ac5_apply_transform_negative_determinant_flips_winding() {
         }),
     );
     let vol_before = p.signed_volume("box");
-    assert!(vol_before > 0.0, "expected positive cube volume, got {vol_before}");
+    assert!(
+        vol_before > 0.0,
+        "expected positive cube volume, got {vol_before}"
+    );
 
     let res = p.run_ok(
         "object.apply_transform",
@@ -472,7 +493,10 @@ fn ac6_mesh_snap_vertex_grid_edge_face_and_max_distance() {
     let v0 = verts.iter().find(|(id, _)| id == "v0").unwrap().1;
     let v1 = verts.iter().find(|(id, _)| id == "v1").unwrap().1;
     assert!(dist(v0, [1.0, 0.0, 0.0]) < 1e-12, "v0={v0:?}");
-    assert!(dist(v1, [50.0, 0.0, 0.0]) < 1e-12, "out-of-range v1 moved: {v1:?}");
+    assert!(
+        dist(v1, [50.0, 0.0, 0.0]) < 1e-12,
+        "out-of-range v1 moved: {v1:?}"
+    );
     assert!(!res["warnings"].as_array().unwrap().is_empty());
 
     // Grid snap default 0.1 m
@@ -500,7 +524,10 @@ fn ac6_mesh_snap_vertex_grid_edge_face_and_max_distance() {
 #[test]
 fn ac7_singular_scale_local_space_returns_error_and_preserves_revision() {
     let p = TempProject::new("ac7");
-    p.run_ok("mesh.primitive_cube", json!({"mesh": "box", "size": [1, 1, 1]}));
+    p.run_ok(
+        "mesh.primitive_cube",
+        json!({"mesh": "box", "size": [1, 1, 1]}),
+    );
     p.run_ok(
         "scene.create",
         json!({

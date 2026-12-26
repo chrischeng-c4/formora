@@ -13,6 +13,7 @@ pub mod queries;
 pub mod selection;
 pub mod surfaces;
 mod tessellation;
+pub mod transform;
 pub mod uv;
 
 /// Compiles and runs the example of the page.

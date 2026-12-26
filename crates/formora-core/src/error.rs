@@ -210,6 +210,7 @@ codes! {
     ShapekeyVertexOutOfRange "shapekey.vertex_out_of_range" "A vertex index is outside the basis mesh.",
     StateMachineInvalidCondition "state_machine.invalid_condition" "A state machine transition condition is invalid.",
     StateMachineUnknownState "state_machine.unknown_state" "A state machine references a state that does not exist.",
+    TransformSingular "transform.singular" "The transform matrix is singular and cannot be inverted.",
     TriggerInvalidShape "trigger.invalid_shape" "A trigger volume has an unknown shape or invalid dimensions.",
     UsdCornerColorsNotShaded "usd.corner_colors_not_shaded" "The corner colors are in the file, but its material does not use them.",
     UsdIgnored "usd.ignored" "The file does not hold this part of the scene.",

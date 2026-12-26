@@ -487,6 +487,104 @@ pub fn world_matrix(scene: &Scene, id: &str) -> Result<DMat4> {
         .ok_or_else(|| SceneError(format!("unknown entity: {id}")))
 }
 
+/// Minimum absolute determinant before an affine transform is considered singular.
+pub const SINGULAR_DET_EPS: f64 = 1e-15;
+
+/// Named coordinate space for object and mesh transforms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NamedSpace {
+    /// World coordinate axes (identity basis).
+    World,
+    /// Orthonormalized axes of the entity's world transform.
+    Local,
+    /// Orthonormalized axes of the parent entity's world transform.
+    Parent,
+    /// Orthonormal basis aligned with the average normal of selected elements.
+    Normal,
+}
+
+/// Custom right-handed orthonormal coordinate basis.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CustomBasis {
+    pub x: [f64; 3],
+    pub y: [f64; 3],
+    pub z: [f64; 3],
+}
+
+/// Coordinate space accepted by `scene.set_transform` and `mesh.transform`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum TransformSpace {
+    /// Named space: `world`, `local`, `parent`, or `normal`.
+    Named(NamedSpace),
+    /// Custom right-handed orthonormal basis `{ x, y, z }`.
+    Custom(CustomBasis),
+}
+
+/// Validates a custom right-handed orthonormal basis and returns its 3x3 column matrix.
+pub fn custom_basis_mat3(basis: &CustomBasis) -> std::result::Result<DMat3, String> {
+    let x = DVec3::from_array(basis.x);
+    let y = DVec3::from_array(basis.y);
+    let z = DVec3::from_array(basis.z);
+    if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+        return Err("custom basis vectors must be finite".into());
+    }
+    let tol = 1e-6;
+    if (x.length() - 1.0).abs() > tol
+        || (y.length() - 1.0).abs() > tol
+        || (z.length() - 1.0).abs() > tol
+    {
+        return Err("custom basis vectors must have unit length".into());
+    }
+    if x.dot(y).abs() > tol || x.dot(z).abs() > tol || y.dot(z).abs() > tol {
+        return Err("custom basis vectors must be mutually orthogonal".into());
+    }
+    let mat = DMat3::from_cols(x, y, z);
+    if mat.determinant() <= 0.0 {
+        return Err("custom basis must be right-handed (determinant > 0)".into());
+    }
+    Ok(mat)
+}
+
+/// Returns `true` if the upper-left 3x3 of `matrix` is singular or non-finite.
+pub fn is_singular(matrix: DMat4) -> bool {
+    if !matrix.is_finite() {
+        return true;
+    }
+    let m3 = DMat3::from_cols(
+        matrix.x_axis.truncate(),
+        matrix.y_axis.truncate(),
+        matrix.z_axis.truncate(),
+    );
+    m3.determinant().abs() <= SINGULAR_DET_EPS
+}
+
+/// Inverts an affine matrix, returning `None` if it is singular or non-finite.
+pub fn invert_affine(matrix: DMat4) -> Option<DMat4> {
+    if is_singular(matrix) {
+        return None;
+    }
+    let inv = matrix.inverse();
+    inv.is_finite().then_some(inv)
+}
+
+/// Extracts an orthonormal right-handed 3x3 basis from a non-singular transform matrix.
+/// Returns `None` if the matrix is singular.
+pub fn orthonormal_basis_from_mat4(matrix: DMat4) -> Option<DMat3> {
+    if is_singular(matrix) {
+        return None;
+    }
+    let x = matrix.x_axis.truncate().normalize();
+    let y_raw = matrix.y_axis.truncate();
+    let y_proj = y_raw - x * y_raw.dot(x);
+    let y = unit(y_proj)?;
+    let z = unit(x.cross(y))?;
+    let basis = DMat3::from_cols(x, y, z);
+    basis.is_finite().then_some(basis)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
