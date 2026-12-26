@@ -660,6 +660,7 @@ dependencies = [
  "formora-anim",
  "formora-core",
  "formora-game",
+ "formora-io",
  "formora-mesh",
  "formora-physics",
  "formora-render",
@@ -714,6 +715,20 @@ dependencies = [
  "sha2",
  "wasmi",
  "wat",
+]
+
+[[package]]
+name = "formora-io"
+version = "0.0.0"
+dependencies = [
+ "formora-core",
+ "formora-mesh",
+ "glam",
+ "libm",
+ "png",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

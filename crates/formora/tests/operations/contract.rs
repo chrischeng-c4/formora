@@ -2144,6 +2144,57 @@ fn anim_failures(table: &mut Table) {
     }
 }
 
+fn io_failures(table: &mut Table) {
+    let room = Workspace::room();
+    room.write("taken.glb", "x");
+    table.run(
+        "io.output_exists",
+        &room,
+        "io.export",
+        &json!({"output": "taken.glb"}),
+    );
+    table.run(
+        "io.invalid_file",
+        &room,
+        "io.inspect",
+        &json!({"file": "absent.glb"}),
+    );
+    room.write(
+        "escape.gltf",
+        json!({
+            "asset": {"version": "2.0"},
+            "buffers": [{"uri": "../secret.bin", "byteLength": 4}]
+        })
+        .to_string(),
+    );
+    table.run(
+        "io.path_escape",
+        &room,
+        "io.inspect",
+        &json!({"file": "escape.gltf"}),
+    );
+    room.write(
+        "draco.gltf",
+        json!({
+            "asset": {"version": "2.0"},
+            "extensionsRequired": ["KHR_draco_mesh_compression"]
+        })
+        .to_string(),
+    );
+    table.run(
+        "io.unsupported_feature",
+        &room,
+        "io.inspect",
+        &json!({"file": "draco.gltf"}),
+    );
+    table.run(
+        "input.invalid",
+        &room,
+        "io.export",
+        &json!({"output": format!("{PROJECT}/inside.glb")}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -2156,6 +2207,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     model_failures(&mut table);
     physics_failures(&mut table);
     game_failures(&mut table);
+    io_failures(&mut table);
     call_failures(&mut table);
     let mut covered = table.0;
     covered.extend(WARNINGS.iter().chain(&NOT_RUN).map(ToString::to_string));

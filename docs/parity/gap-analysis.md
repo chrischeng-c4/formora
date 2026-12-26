@@ -28,7 +28,7 @@ A test keeps this table equal to the data.
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
-| 0.2 Modeling | 4 | 5 | 21 | 30 | 1 |
+| 0.2 Modeling | 5 | 5 | 20 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
 | 0.4 Animation and characters | 3 | 6 | 17 | 26 | 6 |
 | 0.5 Physics and effects | 7 | 3 | 17 | 27 | 5 |
@@ -36,7 +36,7 @@ A test keeps this table equal to the data.
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 44 | 33 | 158 | 235 | 42 |
+| All | 45 | 33 | 157 | 235 | 42 |
 
 ## What works today
 
@@ -53,12 +53,12 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   (`scene.query`), measured (`measure.geometry`), validated (`validate.data`) and compared across revisions
   or PNG images (`diff.revisions`). Headless rendering draws multiple views, contact sheets,
   and auxiliary passes (`color`, `depth`, `normal`, `object_id`, `wireframe`) on GPU or CPU (`render.views`, `render.aux-passes`).
-  The code is in seven crates (`formora-core`, `formora-mesh`, `formora-anim`, `formora-render`, `formora-physics`, `formora-game`, and `formora`) with checked dependencies (`core.modular`); the remaining domain crates described in [docs/architecture.md](../architecture.md) arrive in versions 0.2–0.9.
+  The code is in eight crates (`formora-core`, `formora-mesh`, `formora-io`, `formora-anim`, `formora-render`, `formora-physics`, `formora-game`, and `formora`) with checked dependencies (`core.modular`); the remaining domain crates described in [docs/architecture.md](../architecture.md) arrive in versions 0.2–0.9.
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
   that the caller supplies (`mesh.normals`, `uv.unwrap`), vertex groups and weights as stored data
   (`paint.vertex-weight`), cubes and planes (`mesh.primitives`), quaternion, Euler, axis-angle and delta transforms
-  and vertex moves (`mesh.transform`), conditional selection with combinators and named selections (`mesh.selection`), and import of one static model package profile (`io.d25-package`).
+  and vertex moves (`mesh.transform`), conditional selection with combinators and named selections (`mesh.selection`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and import of one static model package profile (`io.d25-package`).
 - **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
   (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
   (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
@@ -100,8 +100,7 @@ This is the largest distance from Blender. Missing: proportional editing and sna
 `mesh.boolean`); cleanup and symmetry (`mesh.cleanup`, `mesh.symmetrize`); modifiers and procedural graphs
 (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`, `procedural.graph`); curves, text and volumes
 (`curve.mesh`, `text.mesh`, `volume.mesh`); sculpting and painting (`sculpt.stroke`, `sculpt.multires`,
-`paint.texture`); UV packing (`uv.pack-check`); and glTF, OBJ, STL and PLY exchange
-(`io.interchange`).
+`paint.texture`); and UV packing (`uv.pack-check`).
 
 ### 0.3 Materials and rendering
 
