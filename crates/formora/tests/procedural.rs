@@ -517,3 +517,210 @@ fn cli_alias_set_graph_from_file_and_limits_enforced() {
     let err = tp.ops_err("procedural.evaluate", &json!({"graph": "over_inst"}));
     assert_eq!(err["code"], "procedural.limit_exceeded");
 }
+
+#[test]
+fn review_noise_large_scale_does_not_overflow_or_nan() {
+    let tp = TempProject::new("rev-noise-overflow");
+    let graph = json!({
+        "graph": "big_noise",
+        "version": 1,
+        "inputs": {},
+        "outputs": { "geometry": { "type": "geometry" } },
+        "nodes": [
+            { "id": "p", "type": "plane" },
+            { "id": "n", "type": "noise_texture", "inputs": { "scale": 1e20, "detail": 8, "seed": 7 } },
+            { "id": "comb", "type": "combine_xyz" },
+            { "id": "sp", "type": "set_position" },
+            { "id": "out", "type": "group_output" }
+        ],
+        "links": [
+            { "from_node": "p", "from_socket": "geometry", "to_node": "sp", "to_socket": "geometry" },
+            { "from_node": "n", "from_socket": "fac", "to_node": "comb", "to_socket": "z" },
+            { "from_node": "comb", "from_socket": "vector", "to_node": "sp", "to_socket": "offset" },
+            { "from_node": "sp", "from_socket": "geometry", "to_node": "out", "to_socket": "geometry" }
+        ]
+    });
+    tp.ops_ok("procedural.set_graph", &graph);
+    let eval = tp.ops_ok("procedural.evaluate", &json!({"graph": "big_noise"}));
+    assert_eq!(eval["result"]["vertices"], 4);
+}
+
+#[test]
+fn review_repeat_array_caps_point_cloud_before_allocation() {
+    let tp = TempProject::new("rev-repeat-pts");
+    let graph = json!({
+        "graph": "rep_pts",
+        "version": 1,
+        "inputs": {},
+        "outputs": { "geometry": { "type": "geometry" } },
+        "nodes": [
+            { "id": "p", "type": "plane" },
+            { "id": "d", "type": "distribute_points_on_faces", "inputs": { "count": 2000, "seed": 1 } },
+            { "id": "r", "type": "repeat", "inputs": { "iterations": 600, "mode": "array", "translation": [1.0, 0.0, 0.0] } },
+            { "id": "out", "type": "group_output" }
+        ],
+        "links": [
+            { "from_node": "p", "from_socket": "geometry", "to_node": "d", "to_socket": "geometry" },
+            { "from_node": "d", "from_socket": "points", "to_node": "r", "to_socket": "geometry" },
+            { "from_node": "r", "from_socket": "geometry", "to_node": "out", "to_socket": "geometry" }
+        ]
+    });
+    tp.ops_ok("procedural.set_graph", &graph);
+    let err = tp.ops_err("procedural.evaluate", &json!({"graph": "rep_pts"}));
+    assert_eq!(err["code"], "procedural.limit_exceeded");
+}
+
+#[test]
+fn review_params_validate_unknown_keys_and_types_with_path() {
+    let tp = TempProject::new("rev-params");
+    let graph = json!({
+        "graph": "pg",
+        "version": 1,
+        "inputs": { "count": { "type": "int", "default": 4 } },
+        "outputs": { "geometry": { "type": "geometry" } },
+        "nodes": [
+            { "id": "c", "type": "cube" },
+            { "id": "out", "type": "group_output" }
+        ],
+        "links": [
+            { "from_node": "c", "from_socket": "geometry", "to_node": "out", "to_socket": "geometry" }
+        ]
+    });
+    tp.ops_ok("procedural.set_graph", &graph);
+
+    let err_unknown = tp.ops_err(
+        "procedural.evaluate",
+        &json!({"graph": "pg", "params": {"bogus": 1}}),
+    );
+    assert_eq!(err_unknown["code"], "procedural.invalid_graph");
+    assert_eq!(err_unknown["path"], "/params/bogus");
+
+    // Declared param not even linked to a graph_input node must still be type-checked.
+    let err_type = tp.ops_err(
+        "procedural.evaluate",
+        &json!({"graph": "pg", "params": {"count": "not_an_int"}}),
+    );
+    assert_eq!(err_type["code"], "procedural.type_mismatch");
+    assert_eq!(err_type["path"], "/params/count");
+}
+
+#[test]
+fn review_chained_point_attrs_and_realize_preserves_wire_edges_and_attrs() {
+    let tp = TempProject::new("rev-attrs-wire");
+    tp.ops_ok("scene.create", &json!({"id": "wire", "kind": "empty"}));
+    let wire_graph = json!({
+        "graph": "wire_g",
+        "version": 1,
+        "inputs": {},
+        "outputs": { "geometry": { "type": "geometry" } },
+        "nodes": [
+            { "id": "l", "type": "line", "inputs": { "count": 5, "start": [0.0, 0.0, 0.0], "end": [0.0, 0.0, 4.0] } },
+            { "id": "st", "type": "store_named_attribute", "inputs": { "name": "weight", "domain": "vertex", "data_type": "float", "value": 2.5 } },
+            { "id": "out", "type": "group_output" }
+        ],
+        "links": [
+            { "from_node": "l", "from_socket": "geometry", "to_node": "st", "to_socket": "geometry" },
+            { "from_node": "st", "from_socket": "geometry", "to_node": "out", "to_socket": "geometry" }
+        ]
+    });
+    tp.ops_ok("procedural.set_graph", &wire_graph);
+    tp.ops_ok(
+        "procedural.bind",
+        &json!({"entity": "wire", "graph": "wire_g"}),
+    );
+    let realized = tp.ops_ok("procedural.realize", &json!({"entity": "wire"}));
+    assert_eq!(realized["result"]["vertices"], 5);
+    assert_eq!(realized["result"]["edges"], 4);
+    let scene = tp.load_scene();
+    let (mesh, _) = scene.mesh_assets["wire"].topology().unwrap();
+    assert!(
+        mesh.layers().iter().any(|l| l.name == "weight"),
+        "realize must preserve stored attribute layers"
+    );
+
+    // Chained point attributes: store "dz" = 3.0 on points, read it back in store_named_attribute and translate_instances.
+    let pt_attr_graph = json!({
+        "graph": "pt_attr",
+        "version": 1,
+        "inputs": {},
+        "outputs": { "geometry": { "type": "geometry" } },
+        "nodes": [
+            { "id": "p", "type": "plane" },
+            { "id": "pts", "type": "mesh_to_points" },
+            { "id": "st1", "type": "store_named_attribute", "inputs": { "name": "dz", "domain": "point", "data_type": "float", "value": 3.0 } },
+            { "id": "na", "type": "named_attribute", "inputs": { "name": "dz", "data_type": "float" } },
+            { "id": "c", "type": "cube", "inputs": { "size": [1.0, 1.0, 1.0] } },
+            { "id": "inst", "type": "instance_on_points" },
+            { "id": "comb", "type": "combine_xyz" },
+            { "id": "tr", "type": "translate_instances" },
+            { "id": "out", "type": "group_output" }
+        ],
+        "links": [
+            { "from_node": "p", "from_socket": "geometry", "to_node": "pts", "to_socket": "geometry" },
+            { "from_node": "pts", "from_socket": "points", "to_node": "st1", "to_socket": "geometry" },
+            { "from_node": "st1", "from_socket": "geometry", "to_node": "inst", "to_socket": "points" },
+            { "from_node": "c", "from_socket": "geometry", "to_node": "inst", "to_socket": "instance" },
+            { "from_node": "inst", "from_socket": "instances", "to_node": "tr", "to_socket": "instances" },
+            { "from_node": "na", "from_socket": "attribute", "to_node": "comb", "to_socket": "z" },
+            { "from_node": "comb", "from_socket": "vector", "to_node": "tr", "to_socket": "translation" },
+            { "from_node": "tr", "from_socket": "instances", "to_node": "out", "to_socket": "geometry" }
+        ]
+    });
+    tp.ops_ok("procedural.set_graph", &pt_attr_graph);
+    let eval = tp.ops_ok("procedural.evaluate", &json!({"graph": "pt_attr"}));
+    let min_z = eval["result"]["bounds"][0][2].as_f64().unwrap();
+    assert!(
+        (min_z - 2.5).abs() < 1e-9,
+        "expected instance min_z=2.5 (3.0 - 0.5), got {min_z}"
+    );
+}
+
+#[test]
+fn review_bind_instance_only_clears_old_mesh_and_realize_guards_overwrite() {
+    let tp = TempProject::new("rev-bind-realize");
+    tp.ops_ok("scene.create", &json!({"id": "holder", "kind": "cube"}));
+    tp.ops_ok(
+        "mesh.primitive_cube",
+        &json!({"mesh": "other_mesh", "size": [1.0, 1.0, 1.0]}),
+    );
+    let inst_only = json!({
+        "graph": "inst_only",
+        "version": 1,
+        "inputs": {},
+        "outputs": { "geometry": { "type": "geometry" } },
+        "nodes": [
+            { "id": "g", "type": "grid", "inputs": { "vertices_x": 2, "vertices_y": 2 } },
+            { "id": "c", "type": "cube", "inputs": { "size": [0.2, 0.2, 0.2] } },
+            { "id": "i", "type": "instance_on_points" },
+            { "id": "out", "type": "group_output" }
+        ],
+        "links": [
+            { "from_node": "g", "from_socket": "geometry", "to_node": "i", "to_socket": "points" },
+            { "from_node": "c", "from_socket": "geometry", "to_node": "i", "to_socket": "instance" },
+            { "from_node": "i", "from_socket": "instances", "to_node": "out", "to_socket": "geometry" }
+        ]
+    });
+    tp.ops_ok("procedural.set_graph", &inst_only);
+    tp.ops_ok(
+        "procedural.bind",
+        &json!({"entity": "holder", "graph": "inst_only"}),
+    );
+
+    let scene = tp.load_scene();
+    let reg = registry().unwrap();
+    let evaluated = reg.evaluate(&scene).unwrap();
+    assert!(
+        matches!(
+            evaluated.elements["holder"].content,
+            formora::scene::EntityKind::Empty
+        ),
+        "instance-only graph must clear pre-binding mesh on entity"
+    );
+
+    let err = tp.ops_err(
+        "procedural.realize",
+        &json!({"entity": "holder", "mesh": "other_mesh"}),
+    );
+    assert_eq!(err["code"], "mesh.already_exists");
+    assert_eq!(err["path"], "/mesh");
+}
