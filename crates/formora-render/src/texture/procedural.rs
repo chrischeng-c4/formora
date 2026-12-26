@@ -144,6 +144,7 @@ pub fn gradient2(uv: [f64; 2], scale: f64) -> f64 {
 }
 
 /// Evaluate a procedural node specification at `uv` returning linear RGBA.
+#[allow(clippy::too_many_arguments)]
 pub fn eval_procedural(
     kind: ProceduralKind,
     uv: [f64; 2],

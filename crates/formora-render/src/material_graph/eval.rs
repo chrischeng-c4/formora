@@ -267,6 +267,7 @@ pub fn evaluate_graph_with_textures(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn eval_scope(
     graph: &MaterialGraph,
     nodes: &BTreeMap<String, GraphNode>,

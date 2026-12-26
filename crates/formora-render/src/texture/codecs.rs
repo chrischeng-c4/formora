@@ -804,8 +804,7 @@ fn decode_hdr(bytes: &[u8], path: &str) -> Result<FloatImage, Error> {
         if pos + 4 > bytes.len() {
             return Err(decode_err(path, "HDR truncated scanline"));
         }
-        let is_new_rle = w >= 8
-            && w <= 0x7fff
+        let is_new_rle = (8..=0x7fff).contains(&w)
             && bytes[pos] == 2
             && bytes[pos + 1] == 2
             && bytes[pos + 2] & 0x80 == 0;
