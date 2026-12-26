@@ -44,6 +44,9 @@
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
 | [`io.inspect`](#ioinspect) | query | Inspect a glTF, GLB, OBJ, STL or PLY file and report lossy features |
+| [`lod.build`](#lodbuild) | edit | Build a crack-free cluster LOD DAG asset for a mesh without modifying the mesh |
+| [`lod.cut`](#lodcut) | query | Select a view-dependent cluster LOD cut and report topology and optional raster diff |
+| [`lod.info`](#lodinfo) | query | Report per-level cluster counts, triangle counts, error bounds, and monotonicity |
 | [`material.import`](#materialimport) | external | Check a material project and copy it to a new folder |
 | [`material.inspect`](#materialinspect) | query | Check a material project and the hashes of its files |
 | [`material.sample`](#materialsample) | query | Read texture colors at UV points of a material project |
@@ -1039,6 +1042,111 @@ Effect: query. Works without a project.
 
 ```sh
 formora ops run io.inspect --input '{"file":"triangle.glb"}'
+```
+
+### lod.build
+
+Build a crack-free cluster LOD DAG asset for a mesh without modifying the mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cluster_triangles` | integer | `128` | Maximum triangles per cluster (32..=256). Defaults to 128. |
+| `mesh` | string | required | Existing mesh asset ID (base mesh is never modified). |
+| `threads` | integer | `1` | Deterministic worker count hint (1..=64). Output SHA-256 is identical for any value. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `base_triangles` | integer |  |
+| `cluster_triangles` | integer |  |
+| `clusters` | integer |  |
+| `level_summaries` | list of objects |  |
+| `levels` | integer |  |
+| `max_cluster_triangles` | integer |  |
+| `mesh` | string |  |
+| `monotonic_violations` | integer |  |
+| `source_mesh_asset` | string |  |
+| `threads` | integer |  |
+
+```sh
+formora ops run mesh.primitive_ico_sphere --project room.formora --input '{"level":3,"mesh":"statue","radius":1.0}'
+formora ops run lod.build --project room.formora --input '{"cluster_triangles":64,"mesh":"statue"}'
+```
+
+### lod.cut
+
+Select a view-dependent cluster LOD cut and report topology and optional raster diff.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `compare_full_res` | boolean | `false` | Rasterize both the selected cut and level 0 in memory to compare silhouette and normals. |
+| `entity` | string | - | Optional entity ID whose world transform positions the mesh. |
+| `height` | integer | `1024` | Viewport height in pixels (16..=8192). Defaults to 1024. |
+| `mesh` | string | required | Mesh asset ID with an existing cluster LOD asset. |
+| `pixel_error` | number | `1.0` | Maximum allowed projected screen-space error in pixels (>= 0, finite). Defaults to 1.0. |
+| `view` | string | - | View specification: `front`, `back`, `left`, `right`, `top`, `bottom`, `iso`, or `camera:<id>`. |
+| `width` | integer | `1024` | Viewport width in pixels (16..=8192). Defaults to 1024. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `base_triangles` | integer |  |
+| `boundary_edges` | integer |  |
+| `cluster_ids` | list of integers |  |
+| `comparison` | object |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `height` | integer |  |
+| `levels_used` | object |  |
+| `mesh` | string |  |
+| `non_manifold_edges` | integer |  |
+| `pixel_error` | number |  |
+| `projected_span_px` | number |  |
+| `selected_clusters` | integer |  |
+| `total_triangles` | integer |  |
+| `triangle_ratio` | number |  |
+| `vertices` | integer |  |
+| `view` | string |  |
+| `width` | integer |  |
+
+```sh
+formora ops run mesh.primitive_ico_sphere --project room.formora --input '{"level":3,"mesh":"statue","radius":1.0}'
+formora ops run lod.build --project room.formora --input '{"cluster_triangles":64,"mesh":"statue"}'
+formora ops run lod.cut --project room.formora --input '{"mesh":"statue","pixel_error":1.0,"view":"front"}'
+```
+
+### lod.info
+
+Report per-level cluster counts, triangle counts, error bounds, and monotonicity.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID with an existing cluster LOD asset. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `base_triangles` | integer |  |
+| `bounds` | list of 2 list of 3 numbers |  |
+| `cluster_triangles` | integer |  |
+| `clusters` | integer |  |
+| `level_summaries` | list of objects |  |
+| `levels` | integer |  |
+| `max_cluster_triangles` | integer |  |
+| `mesh` | string |  |
+| `monotonic_violations` | integer |  |
+| `source_mesh_asset` | string |  |
+
+```sh
+formora ops run mesh.primitive_ico_sphere --project room.formora --input '{"level":3,"mesh":"statue","radius":1.0}'
+formora ops run lod.build --project room.formora --input '{"cluster_triangles":64,"mesh":"statue"}'
+formora ops run lod.info --project room.formora --input '{"mesh":"statue"}'
 ```
 
 ### material.import
@@ -3832,6 +3940,10 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `io.path_escape` | An external URI or companion file path leaves the source folder. |
 | `io.unsupported_feature` | The file requires an extension or feature that is not supported. |
 | `limit.exceeded` | The input is larger than a stated limit. |
+| `lod.not_found` | No cluster LOD asset exists for this mesh. |
+| `lod.stale` | The mesh asset changed after its cluster LOD was built. |
+| `lod.triangle_limit` | The mesh exceeds the cluster LOD limit of 20,000,000 triangles. |
+| `lod.unsupported_mesh` | The mesh is empty, degenerate, or non-manifold and cannot build a cluster LOD. |
 | `material.closure_mismatch` | The material project does not name exactly the files that it uses. |
 | `material.exists` | A material already has this ID. |
 | `material.hash_mismatch` | A file of the material project has another SHA-256. |

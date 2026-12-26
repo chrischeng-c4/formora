@@ -6,6 +6,7 @@ use serde::Serialize;
 
 pub mod check;
 pub mod feedback;
+pub mod lod;
 pub mod operations;
 pub mod paint;
 pub mod primitives;

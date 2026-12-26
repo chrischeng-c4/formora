@@ -241,14 +241,14 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
             ) -> std::result::Result<Self::Value, A::Error> {
                 let mut scene = Scene::default();
                 let mut version: Option<RawVersion> = None;
-                let mut seen: u32 = 0;
+                let mut seen: u64 = 0;
 
                 macro_rules! mark {
                     ($bit:expr, $key:expr) => {
-                        if seen & (1 << $bit) != 0 {
+                        if seen & (1u64 << $bit) != 0 {
                             return Err(de::Error::custom(format!("duplicate JSON key: {}", $key)));
                         }
-                        seen |= 1 << $bit;
+                        seen |= 1u64 << $bit;
                     };
                 }
 
@@ -387,6 +387,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.constraints =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "lod_assets" => {
+                            mark!(29, "lod_assets");
+                            scene.lod_assets =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -394,7 +399,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                 }
 
                 // Required fields that `Scene` does not default when deserialized normally.
-                const REQUIRED: [(u32, &str); 7] = [
+                const REQUIRED: [(u64, &str); 7] = [
                     (1, "revision"),
                     (2, "time_seconds"),
                     (3, "entities"),
@@ -404,7 +409,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                     (15, "annotations"),
                 ];
                 for (bit, name) in REQUIRED {
-                    if seen & (1 << bit) == 0 {
+                    if seen & (1u64 << bit) == 0 {
                         return Err(de::Error::custom(format!("missing field `{name}`")));
                     }
                 }
@@ -428,6 +433,7 @@ pub(super) fn from_bytes(bytes: &[u8], folder: &Arc<Path>) -> Result<Scene> {
             Some(RawVersion::U64(v)) if v == u64::from(SCHEMA_VERSION) => {
                 crate::shapekey::attach_folders(&mut scene, folder);
                 crate::image::attach_folders(&mut scene, folder);
+                crate::lod::attach_folders(&mut scene, folder);
                 Ok(scene)
             }
             _ => fallback_from_bytes(bytes, folder),
@@ -497,6 +503,7 @@ pub(super) fn to_scene(mut document: Value, folder: &Arc<Path>) -> Result<Scene>
     }
     crate::shapekey::attach_folders(&mut scene, folder);
     crate::image::attach_folders(&mut scene, folder);
+    crate::lod::attach_folders(&mut scene, folder);
     Ok(scene)
 }
 
@@ -583,6 +590,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "drivers"
             | "game"
             | "images"
+            | "lod_assets"
             | "mesh_assets"
             | "mesh_selections"
             | "physics_bodies"
