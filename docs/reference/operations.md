@@ -93,6 +93,10 @@
 | [`mesh.validate`](#meshvalidate) | query | Report non-manifold edges, winding, zero-area, duplicate and loose elements |
 | [`model.import`](#modelimport) | external | Check a static model package and copy it to a new folder |
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
+| [`net.configure`](#netconfigure) | edit | Configure multiplayer replication scope, snapshot rate, interpolation delay, and input speed clamp |
+| [`net.join`](#netjoin) | external | Connect to a net.serve UDP server, send inputs, predict/reconcile, and report replicated state hash |
+| [`net.serve`](#netserve) | external | Run an authoritative UDP server on loopback (no encryption; do not expose to the public internet) |
+| [`net.simulate`](#netsimulate) | query | Run a deterministic single-process simulation of an authoritative server, clients, and simulated network |
 | [`object.apply_transform`](#objectapply_transform) | edit | Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant |
 | [`object.set_origin`](#objectset_origin) | edit | Move an object's origin without changing world-space vertex positions |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
@@ -2418,6 +2422,167 @@ Result: One JSON Schema for each document of a model package.
 formora ops run model.schema --input '{}'
 ```
 
+### net.configure
+
+Configure multiplayer replication scope, snapshot rate, interpolation delay, and input speed clamp.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `interpolation_ms` | integer | - | Remote entity interpolation delay in milliseconds (0..=5000). Defaults to existing value or 100. |
+| `max_clients` | integer | - | Maximum simultaneous clients (1..=16). Defaults to existing value or 16. |
+| `max_input_speed` | number | - | Optional server-side clamp on client input speed in metres/second. |
+| `replicated_components` | list of strings | - | Replicated entity components (position, rotation, linear_velocity, angular_velocity, variables). |
+| `replicated_entities` | list of strings | - | Optional allow-list of entity IDs to replicate. |
+| `replicated_variables` | list of strings | - | Optional allow-list of global game variable names to replicate. |
+| `snapshot_rate` | integer | - | Snapshot broadcast rate in Hz (1..=240). Defaults to existing value or 20. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `interpolation_ms` | integer |  |
+| `max_clients` | integer |  |
+| `max_input_speed` | number |  |
+| `replicated_components` | list of strings |  |
+| `replicated_entities` | list of strings |  |
+| `replicated_variables` | list of strings |  |
+| `snapshot_rate` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.configure --project room.formora --input '{"interpolation_ms":100,"snapshot_rate":20}'
+```
+
+### net.join
+
+Connect to a net.serve UDP server, send inputs, predict/reconcile, and report replicated state hash.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `input_log` | string | - | Optional path to a standard `InputLog` JSON file. |
+| `protocol_version` | integer | `1` | Protocol version sent in handshake. Defaults to 1. |
+| `server` | string | `"127.0.0.1:47600"` | Server UDP address to connect to. Defaults to `127.0.0.1:47600`. |
+| `timeout_ms` | integer | `5000` | Handshake and session timeout in ms (100..=60000). Defaults to 5000. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `client_id` | integer |  |
+| `corrections` | integer |  |
+| `owned_entity` | string |  |
+| `packets_dropped` | integer |  |
+| `packets_received` | integer |  |
+| `packets_sent` | integer |  |
+| `project_sha256` | string |  |
+| `server` | string |  |
+| `state_sha256` | string |  |
+| `tick_rate` | integer |  |
+| `ticks` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.join --project room.formora --input '{"server":"127.0.0.1:47600","timeout_ms":100}'
+```
+
+### net.serve
+
+Run an authoritative UDP server on loopback (no encryption; do not expose to the public internet).
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bind` | string | `"127.0.0.1:47600"` | UDP bind address. Defaults to `127.0.0.1:47600` (loopback only; no encryption). |
+| `expect_clients` | integer | `1` | Number of clients to wait for before starting simulation (1..=16). Defaults to 1. |
+| `interpolation_ms` | integer | - | Optional interpolation delay override in ms. |
+| `protocol_version` | integer | `1` | Protocol version for handshake checks. Defaults to 1. |
+| `ready_file` | string | - | Optional path to write JSON `{"addr":"...","project_sha256":"..."}` once bound. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `snapshot_rate` | integer | - | Optional snapshot rate override in Hz. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | `60` | Number of fixed ticks to run after expected clients connect. Defaults to 60. |
+| `timeout_ms` | integer | `5000` | Handshake and final acknowledgement timeout in ms (100..=60000). Defaults to 5000. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `addr` | string |  |
+| `bytes_sent` | integer |  |
+| `clamped_inputs` | integer |  |
+| `clients` | integer |  |
+| `completed_ticks` | integer |  |
+| `fragments_sent` | integer |  |
+| `packets_dropped` | integer |  |
+| `packets_received` | integer |  |
+| `packets_sent` | integer |  |
+| `project_sha256` | string |  |
+| `snapshot_rate` | integer |  |
+| `state_sha256` | string |  |
+| `tick_rate` | integer |  |
+| `ticks` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.serve --project room.formora --input '{"bind":"127.0.0.1:0","expect_clients":1,"ticks":1,"timeout_ms":100}'
+```
+
+### net.simulate
+
+Run a deterministic single-process simulation of an authoritative server, clients, and simulated network.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clients` | integer | `2` | Number of simulated clients (1..=16). Defaults to 2. |
+| `fuzz_packets` | integer | `0` | Optional count of seeded random malformed packets to feed through the server decoder (0..=100,000). |
+| `input_log` | string | - | Optional path to an input log JSON file (events may include optional `client` index 0..15). |
+| `interpolation_ms` | integer | - | Optional interpolation delay override in ms (0..=5000). Defaults to project `game.net.interpolation_ms` or 100. |
+| `jitter_ms` | integer | `0` | Simulated one-way latency jitter in milliseconds (+/- jitter, 0..=5,000). Defaults to 0. |
+| `latency_ms` | integer | `0` | Simulated one-way network latency in milliseconds (0..=10,000). Defaults to 0. |
+| `loss` | number | `0.0` | Simulated packet drop probability in 0.0..=1.0. Defaults to 0.0. |
+| `seed` | integer | `0` | Explicit PRNG seed for deterministic network timing and loss. Defaults to 0. |
+| `server_events` | list of objects | `[]` | Optional inline authoritative server-only events (e.g. `teleport`). |
+| `snapshot_rate` | integer | - | Optional snapshot rate override in Hz (1..=240). Defaults to project `game.net.snapshot_rate` or 20. |
+| `tick_rate` | integer | `60` | Fixed simulation tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | `60` | Number of fixed ticks to simulate (0..=1,000,000). Defaults to 60. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes_sent` | integer |  |
+| `clamped_inputs` | integer |  |
+| `client_diagnostics` | list of objects |  |
+| `client_state_sha256` | list of strings |  |
+| `clients` | integer |  |
+| `code` | string |  |
+| `corrections` | list of integers |  |
+| `fragments_sent` | integer |  |
+| `fuzz_dropped_packets` | integer |  |
+| `interpolation_ms` | integer |  |
+| `jitter_ms` | integer |  |
+| `latency_ms` | integer |  |
+| `loss` | number |  |
+| `max_client_position_error` | number |  |
+| `max_datagram_bytes` | integer |  |
+| `max_server_tick_displacement` | number |  |
+| `packets_dropped` | integer |  |
+| `packets_received` | integer |  |
+| `packets_sent` | integer |  |
+| `passed` | boolean |  |
+| `seed` | integer |  |
+| `server_entity_positions` | object |  |
+| `server_state_sha256` | string |  |
+| `snapshot_rate` | integer |  |
+| `teleport_convergence` | list of objects |  |
+| `tick_rate` | integer |  |
+| `ticks` | integer |  |
+| `total_corrections` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.simulate --project room.formora --input '{"clients":2,"jitter_ms":10,"latency_ms":50,"loss":0.05,"seed":7,"ticks":60}'
+```
+
 ### object.apply_transform
 
 Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant.
@@ -4546,6 +4711,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `model.unsupported_scene_state` | The scene has content that the profile excludes. |
 | `model.unsupported_schema` | The schema version is not supported. |
 | `model.unsupported_units` | The units or axes are not supported. |
+| `net.bind_failed` | Failed to bind the UDP socket on the requested address. |
+| `net.desync` | Final replicated state hashes disagreed between server and clients. |
+| `net.project_mismatch` | Client project content hash differs from the server's project content hash. |
+| `net.server_full` | The server has reached its maximum client capacity. |
+| `net.timeout` | Handshake or server communication timed out. |
+| `net.version_mismatch` | Client protocol version differs from the server's protocol version. |
 | `op.not_found` | No operation has this name. |
 | `paint.image_exists` | An image with this ID already exists. |
 | `paint.image_not_found` | No image with this ID exists in the project. |

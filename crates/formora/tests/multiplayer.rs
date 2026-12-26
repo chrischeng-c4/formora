@@ -136,7 +136,10 @@ fn udp_loopback_send_permitted() -> std::result::Result<(), ErrorKind> {
     let sender = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.kind())?;
     let receiver = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.kind())?;
     let target = receiver.local_addr().map_err(|e| e.kind())?;
-    sender.send_to(b"p", target).map(|_| ()).map_err(|e| e.kind())
+    sender
+        .send_to(b"p", target)
+        .map(|_| ())
+        .map_err(|e| e.kind())
 }
 
 #[test]
@@ -319,9 +322,13 @@ fn ac4_server_teleport_converges_within_rtt_plus_two_snapshot_intervals() {
     assert_eq!(code, 0, "{body}");
     let r = &body["result"];
     assert_eq!(r["passed"], true, "{r}");
-    let conv = r["teleport_convergence"].as_array().expect("teleport_convergence");
+    let conv = r["teleport_convergence"]
+        .as_array()
+        .expect("teleport_convergence");
     assert_eq!(conv.len(), 1, "{r}");
-    let ticks_to_converge = conv[0]["ticks_to_converge"].as_u64().expect("ticks_to_converge");
+    let ticks_to_converge = conv[0]["ticks_to_converge"]
+        .as_u64()
+        .expect("ticks_to_converge");
     assert!(
         ticks_to_converge <= 12,
         "expected convergence <= 12 ticks (RTT 6 + 2*3), got {ticks_to_converge}: {conv:?}"
@@ -425,7 +432,7 @@ fn net_simulate_desync_exits_with_code_2_and_server_full_rejects_17_clients() {
     assert_eq!(code, 1, "{body}");
     assert_eq!(body["error"]["code"], "net.server_full");
 
-    // 100% loss prevents final reliable snapshot convergence -> net.desync (exit 2, ok: true, passed: false)
+    // 100% loss prevents final reliable snapshot convergence after authoritative state change -> net.desync (exit 2)
     let log_path = dir.write_json("net_inputs.json", &two_player_inputs());
     let (code, body) = ops_run(
         "net.simulate",
@@ -436,7 +443,10 @@ fn net_simulate_desync_exits_with_code_2_and_server_full_rejects_17_clients() {
             "latency_ms": 50,
             "loss": 1.0,
             "seed": 9,
-            "input_log": log_path.to_str().unwrap()
+            "input_log": log_path.to_str().unwrap(),
+            "server_events": [
+                {"tick": 10, "action": "teleport", "entity": "p0", "value": [3.0, 0.0, 0.0]}
+            ]
         }),
     );
     assert_eq!(code, 2, "expected exit 2 on net.desync: {body}");
@@ -450,12 +460,12 @@ fn replicated_hash_excludes_non_replicated_variables_and_large_snapshots_fragmen
     let dir = TempDir::new("replicated");
     let proj = init_two_player_project(&dir, "rep.formora");
 
-    // Add 60 extra entities so full snapshot exceeds 1200 bytes and must fragment.
+    // Add 60 extra entities clear of p0/p1 so full snapshot exceeds 1200 bytes and must fragment.
     for i in 0..60 {
         let (c, b) = ops_run(
             "scene.create",
             &proj,
-            &json!({"id": format!("prop_{i:02}"), "kind": "cube", "translation": [i as f64, 0.0, 0.0]}),
+            &json!({"id": format!("prop_{i:02}"), "kind": "cube", "translation": [i as f64 + 10.0, 10.0, 0.0]}),
         );
         assert_eq!(c, 0, "{b}");
     }
@@ -486,7 +496,10 @@ fn replicated_hash_excludes_non_replicated_variables_and_large_snapshots_fragmen
         r1["result"]["max_datagram_bytes"].as_u64().unwrap() <= 1200,
         "UDP payload exceeded 1200 bytes: {r1}"
     );
-    let h1 = r1["result"]["server_state_sha256"].as_str().unwrap().to_owned();
+    let h1 = r1["result"]["server_state_sha256"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     // Mutate non-replicated variable `local_only` -> hash must stay identical.
     let (c, b) = ops_run(
@@ -501,7 +514,10 @@ fn replicated_hash_excludes_non_replicated_variables_and_large_snapshots_fragmen
         &json!({"clients": 2, "ticks": 60, "seed": 7}),
     );
     assert_eq!(code, 0, "{r2}");
-    assert_eq!(r2["result"]["server_state_sha256"].as_str(), Some(h1.as_str()));
+    assert_eq!(
+        r2["result"]["server_state_sha256"].as_str(),
+        Some(h1.as_str())
+    );
 
     // Mutate replicated variable `score` -> hash must change.
     let (c, b) = ops_run(
@@ -516,7 +532,10 @@ fn replicated_hash_excludes_non_replicated_variables_and_large_snapshots_fragmen
         &json!({"clients": 2, "ticks": 60, "seed": 7}),
     );
     assert_eq!(code, 0, "{r3}");
-    assert_ne!(r3["result"]["server_state_sha256"].as_str(), Some(h1.as_str()));
+    assert_ne!(
+        r3["result"]["server_state_sha256"].as_str(),
+        Some(h1.as_str())
+    );
 }
 
 #[test]
@@ -707,9 +726,24 @@ fn ac7_udp_loopback_serve_and_two_joins_and_project_mismatch() {
     let out_s = srv.wait_with_output().expect("wait serve");
     let out_0 = j0.wait_with_output().expect("wait join 0");
     let out_1 = j1.wait_with_output().expect("wait join 1");
-    assert_eq!(out_s.status.code(), Some(0), "serve failed: {}", String::from_utf8_lossy(&out_s.stdout));
-    assert_eq!(out_0.status.code(), Some(0), "join0 failed: {}", String::from_utf8_lossy(&out_0.stdout));
-    assert_eq!(out_1.status.code(), Some(0), "join1 failed: {}", String::from_utf8_lossy(&out_1.stdout));
+    assert_eq!(
+        out_s.status.code(),
+        Some(0),
+        "serve failed: {}",
+        String::from_utf8_lossy(&out_s.stdout)
+    );
+    assert_eq!(
+        out_0.status.code(),
+        Some(0),
+        "join0 failed: {}",
+        String::from_utf8_lossy(&out_0.stdout)
+    );
+    assert_eq!(
+        out_1.status.code(),
+        Some(0),
+        "join1 failed: {}",
+        String::from_utf8_lossy(&out_1.stdout)
+    );
 
     let js: Value = serde_json::from_slice(&out_s.stdout).unwrap();
     let j0v: Value = serde_json::from_slice(&out_0.stdout).unwrap();

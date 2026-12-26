@@ -1005,7 +1005,7 @@ const WARNINGS: [&str; 12] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 13] = [
+const NOT_RUN: [&str; 15] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -1029,6 +1029,10 @@ const NOT_RUN: [&str; 13] = [
     "physics.snapshot_invalid",
     "physics.snapshot_unsupported",
     "physics.wrong_kind",
+    // Handshake rejection codes require two peers over DatagramIo (covered by
+    // formora_game::net::transport::tests and tests/multiplayer.rs AC7 on CI).
+    "net.project_mismatch",
+    "net.version_mismatch",
 ];
 
 #[derive(Default)]
@@ -2097,6 +2101,43 @@ fn game_failures(table: &mut Table) {
         "play.run",
         &json!({"ticks": 1, "input_log": sp_ws.path("bad_val.json")}),
     );
+
+    // #182: net.* codes.
+    table.run(
+        "net.bind_failed",
+        &sp_ws,
+        "net.serve",
+        &json!({"bind": "not-an-address", "ticks": 1, "expect_clients": 1, "timeout_ms": 100}),
+    );
+    table.run(
+        "net.server_full",
+        &sp_ws,
+        "net.simulate",
+        &json!({"clients": 17, "ticks": 1, "seed": 1}),
+    );
+    table.run(
+        "net.timeout",
+        &sp_ws,
+        "net.serve",
+        &json!({"bind": "127.0.0.1:0", "ticks": 1, "expect_clients": 1, "timeout_ms": 100}),
+    );
+    let desync = sp_ws.call(
+        "net.simulate",
+        &json!({
+            "clients": 1,
+            "ticks": 20,
+            "latency_ms": 50,
+            "loss": 1.0,
+            "seed": 1,
+            "server_events": [{"tick": 5, "action": "teleport", "entity": "floor", "value": [3.0, 0.0, 0.0]}]
+        }),
+        &[],
+        2,
+    );
+    assert_eq!(desync["ok"], true, "{desync}");
+    assert_eq!(desync["result"]["passed"], false, "{desync}");
+    assert_eq!(desync["result"]["code"], "net.desync", "{desync}");
+    table.0.insert("net.desync".into());
 
     let blk_ws = Workspace::room();
     blk_ws.call(
