@@ -159,8 +159,9 @@ fn add_hero_entity(ws: &Workspace, p: &str, pos: [f64; 3]) {
 
 /// Builds a 15-bone humanoid skeleton standing with feet at `z = base_z`.
 fn build_humanoid_15(ws: &Workspace, p: &str, rig_id: &str, base_z: f64) {
+    type BoneSpec = (&'static str, Option<&'static str>, [f64; 3], [f64; 3]);
     ws.ok("rig.create", p, &json!({"rig": rig_id}));
-    let bones: &[(&str, Option<&str>, [f64; 3], [f64; 3])] = &[
+    let bones: &[BoneSpec] = &[
         ("hips", None, [0.0, 0.0, 0.90], [0.0, 0.0, 1.05]),
         ("spine", Some("hips"), [0.0, 0.0, 1.05], [0.0, 0.0, 1.25]),
         ("chest", Some("spine"), [0.0, 0.0, 1.25], [0.0, 0.0, 1.48]),

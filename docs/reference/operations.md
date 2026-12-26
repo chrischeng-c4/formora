@@ -18,6 +18,8 @@
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
+| [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
+| [`character.simulate`](#charactersimulate) | query | Simulate kinematic capsule movement over N frames without modifying the project |
 | [`collection.create`](#collectioncreate) | edit | Make an empty collection |
 | [`collection.delete`](#collectiondelete) | edit | Delete a collection; its entities stay |
 | [`collection.link`](#collectionlink) | edit | Add entities to a collection or take them out |
@@ -93,6 +95,9 @@
 | [`project.info`](#projectinfo) | query | Show the version, revision and sizes of a project, also of a damaged one |
 | [`project.init`](#projectinit) | edit | Make a new project without entities |
 | [`project.migrate`](#projectmigrate) | edit | Make a new project from a scene file of version 1, which stays as it is |
+| [`ragdoll.configure`](#ragdollconfigure) | edit | Override per-bone capsule dimensions, mass, or swing/twist limits on a ragdoll |
+| [`ragdoll.create`](#ragdollcreate) | edit | Generate capsule rigid bodies and swing/twist joint limits from a skeletal rig |
+| [`ragdoll.simulate`](#ragdollsimulate) | query | Simulate an articulated capsule ragdoll against scene colliders without mutating the project |
 | [`render.contact_sheet`](#rendercontact_sheet) | external | Render multiple views of the scene into a grid PNG contact sheet |
 | [`render.glb`](#renderglb) | external | Render a GLB file with sun, sky and shadows to a PNG file |
 | [`render.image`](#renderimage) | external | Render one view and pass of the scene to a PNG file |
@@ -358,6 +363,58 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run batch.run --project room.formora --input '{"operations":[{"input":{"id":"floor","kind":"cube"},"operation":"scene.create"},{"input":{"entity":{"$ref":"/results/0/id"},"text":"check the floor"},"operation":"annotation.add"}]}'
+```
+
+### character.set
+
+Configure or remove a kinematic capsule character controller on an entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Target entity ID. |
+| `gravity` | list of 3 numbers | - | Gravity vector in m/s^2 (default [0, 0, -9.81]). |
+| `height` | number | `1.8` | Total capsule height in metres including both hemisphere caps (default 1.8). |
+| `max_slope_degrees` | number | `45.0` | Maximum walkable slope angle in degrees (default 45.0, range 0.0..=89.9). |
+| `radius` | number | `0.35` | Capsule radius in metres (default 0.35). |
+| `remove` | boolean | `false` | Remove the character controller from the entity. |
+| `step_height` | number | `0.35` | Maximum auto-step obstacle height in metres (default 0.35, range 0.0..=height). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `config` | object |  |
+| `entity` | string |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"hero","kind":"empty"}'
+formora ops run character.set --project room.formora --input '{"entity":"hero","height":1.8,"max_slope_degrees":45.0,"radius":0.35,"step_height":0.35}'
+```
+
+### character.simulate
+
+Simulate kinematic capsule movement over N frames without modifying the project.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Entity ID configured with `character.set`. |
+| `fps` | number | `60.0` | Simulation frame rate in Hz (default 60.0, range 1.0..=1000.0). |
+| `frames` | integer | required | Number of fixed frames to simulate (0 to 100000). |
+| `inputs` | list of objects | - | Strictly frame-ordered movement/jump inputs. |
+| `start_position` | list of 3 numbers | - | Optional start position override `[x, y, z]` (foot point). Defaults to entity world pose. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `events` | list of objects |  |
+| `frames` | list of objects |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"hero","kind":"empty"}'
+formora ops run character.set --project room.formora --input '{"entity":"hero","height":1.8,"radius":0.35}'
+formora ops run character.simulate --project room.formora --input '{"entity":"hero","frames":10,"inputs":[{"frame":0,"move":[1.0,0.0],"speed":5.0}]}'
 ```
 
 ### collection.create
@@ -2333,6 +2390,91 @@ Effect: edit. Makes the folder that `--project` names.
 formora ops run project.migrate --project room.formora --input '{"file":"v1/demo-room.scene.json"}'
 ```
 
+### ragdoll.configure
+
+Override per-bone capsule dimensions, mass, or swing/twist limits on a ragdoll.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bone` | string | required | Bone name inside the ragdoll. |
+| `length` | number | - | Optional total capsule length override in metres. |
+| `mass` | number | - | Optional bone mass override in kilograms. |
+| `radius` | number | - | Optional capsule radius override in metres. |
+| `ragdoll` | string | required | Ragdoll ID. |
+| `swing_degrees` | number | - | Optional swing cone half-angle limit in degrees (0..=180). |
+| `twist_degrees` | number | - | Optional twist angle magnitude limit in degrees (0..=180). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bone` | object |  |
+| `ragdoll` | string |  |
+| `total_mass` | number |  |
+
+```sh
+formora ops run rig.create --project room.formora --input '{"rig":"hero_rig"}'
+formora ops run rig.bone_set --project room.formora --input '{"bone":"hips","head":[0.0,0.0,1.0],"rig":"hero_rig","tail":[0.0,0.0,1.2]}'
+formora ops run rig.bone_set --project room.formora --input '{"bone":"chest","head":[0.0,0.0,1.2],"parent":"hips","rig":"hero_rig","tail":[0.0,0.0,1.6]}'
+formora ops run ragdoll.create --project room.formora --input '{"rig":"hero_rig","total_mass":70.0}'
+formora ops run ragdoll.configure --project room.formora --input '{"bone":"chest","ragdoll":"hero_rig","swing_degrees":30.0,"twist_degrees":20.0}'
+```
+
+### ragdoll.create
+
+Generate capsule rigid bodies and swing/twist joint limits from a skeletal rig.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | - | Optional ragdoll ID (defaults to `rig`). |
+| `rig` | string | required | Source rig ID in `Scene::rigs`. |
+| `total_mass` | number | `70.0` | Total mass in kilograms distributed proportionally by bone length (default 70.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bones` | object |  |
+| `id` | string |  |
+| `merged_into` | object |  |
+| `rig` | string |  |
+| `total_mass` | number |  |
+
+```sh
+formora ops run rig.create --project room.formora --input '{"rig":"hero_rig"}'
+formora ops run rig.bone_set --project room.formora --input '{"bone":"hips","head":[0.0,0.0,1.0],"rig":"hero_rig","tail":[0.0,0.0,1.2]}'
+formora ops run rig.bone_set --project room.formora --input '{"bone":"chest","head":[0.0,0.0,1.2],"parent":"hips","rig":"hero_rig","tail":[0.0,0.0,1.6]}'
+formora ops run ragdoll.create --project room.formora --input '{"rig":"hero_rig","total_mass":70.0}'
+```
+
+### ragdoll.simulate
+
+Simulate an articulated capsule ragdoll against scene colliders without mutating the project.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `fps` | number | `60.0` | Simulation frame rate in Hz (default 60.0, range 1.0..=1000.0). |
+| `frames` | integer | required | Number of fixed frames to simulate (0 to 100000). |
+| `gravity` | list of 3 numbers | - | Gravity vector in m/s^2 (default [0, 0, -9.81]). |
+| `impulses` | list of objects | - | Optional per-bone linear impulses in N·s. |
+| `ragdoll` | string | required | Ragdoll ID. |
+| `substeps` | integer | `8` | Substeps per frame (default 8, range 1..=32). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `frames` | list of objects |  |
+| `ragdoll` | string |  |
+
+```sh
+formora ops run rig.create --project room.formora --input '{"rig":"hero_rig"}'
+formora ops run rig.bone_set --project room.formora --input '{"bone":"hips","head":[0.0,0.0,1.0],"rig":"hero_rig","tail":[0.0,0.0,1.2]}'
+formora ops run rig.bone_set --project room.formora --input '{"bone":"chest","head":[0.0,0.0,1.2],"parent":"hips","rig":"hero_rig","tail":[0.0,0.0,1.6]}'
+formora ops run ragdoll.create --project room.formora --input '{"rig":"hero_rig","total_mass":70.0}'
+formora ops run ragdoll.simulate --project room.formora --input '{"frames":10,"impulses":[{"bone":"chest","impulse":[10.0,0.0,0.0]}],"ragdoll":"hero_rig"}'
+```
+
 ### render.contact_sheet
 
 Render multiple views of the scene into a grid PNG contact sheet.
@@ -3487,6 +3629,8 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
 | `camera.not_found` | No camera entity has this ID. |
 | `camera.target_not_found` | The camera target entity does not exist. |
+| `character.invalid_capsule` | The character capsule dimensions or movement parameters are invalid. |
+| `character.invalid_input` | Character simulation inputs are invalid or not strictly increasing by frame. |
 | `character.start_blocked` | The character starts overlapping a solid obstacle. |
 | `cli.usage` | The command line is wrong. |
 | `collection.exists` | A collection already has this ID. |
@@ -3604,6 +3748,10 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `project.locked` | Another process is writing the project. |
 | `project.not_found` | There is no project at this path. |
 | `project.required` | The operation needs a project and got none. |
+| `ragdoll.invalid_value` | A ragdoll definition, bone override, mass, angle limit, or impulse value is invalid. |
+| `ragdoll.not_found` | No ragdoll has this ID. |
+| `ragdoll.short_bone_merged` | A bone shorter than 0.02 m was merged into its parent bone. |
+| `ragdoll.skeleton_not_found` | No rig with this ID exists for ragdoll creation. |
 | `render.empty_scene` | The scene has no visible geometry to render. |
 | `render.failed` | The renderer could not draw or save the image. |
 | `render.input_invalid` | The file to draw is absent, damaged or not supported. |
