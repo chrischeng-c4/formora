@@ -32,14 +32,12 @@ jobs:
             target: x86_64-pc-windows-msvc
             archive_ext: zip
     runs-on: ${{ matrix.os }}
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/formora-release-target
     steps:
       - name: Resolve and validate release tag
         id: meta
         shell: bash
         env:
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
           TARGET: ${{ matrix.target }}
           ARCHIVE_EXT: ${{ matrix.archive_ext }}
         run: |
@@ -61,12 +59,15 @@ jobs:
 
       - name: Build release binary
         shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/formora-release-target
         run: cargo build --release --locked -p formora
 
       - name: Package archive (Unix)
         if: runner.os != 'Windows'
         shell: bash
         env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/formora-release-target
           ARCHIVE_NAME: ${{ steps.meta.outputs.archive_name }}
         run: |
           set -euo pipefail
@@ -80,6 +81,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/formora-release-target
           ARCHIVE_NAME: ${{ steps.meta.outputs.archive_name }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -106,7 +108,7 @@ jobs:
       - name: Validate release tag
         shell: bash
         env:
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: |
           set -euo pipefail
           if [[ -z "$TAG" || ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -135,7 +137,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: |
           set -euo pipefail
           gh release upload "$TAG" --clobber -- *.tar.gz *.zip SHA256SUMS.txt
