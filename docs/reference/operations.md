@@ -35,6 +35,9 @@
 | [`history.redo`](#historyredo) | edit | Do edits again that were undone |
 | [`history.undo`](#historyundo) | edit | Undo the last edits. Each edit and each batch is one step |
 | [`input.set_map`](#inputset_map) | edit | Define logical action and axis mappings to keyboard, mouse, and gamepad codes |
+| [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
+| [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
+| [`io.inspect`](#ioinspect) | query | Inspect a glTF, GLB, OBJ, STL or PLY file and report lossy features |
 | [`material.import`](#materialimport) | external | Check a material project and copy it to a new folder |
 | [`material.inspect`](#materialinspect) | query | Check a material project and the hashes of its files |
 | [`material.sample`](#materialsample) | query | Read texture colors at UV points of a material project |
@@ -727,6 +730,92 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run input.set_map --project room.formora --input '{"actions":{"attack":{"keyboard":["KeyJ"],"mouse":["MouseLeft"]}},"axes":{"move_forward":{"gamepad":["LeftStickY"],"keyboard":["KeyW","KeyS"]}}}'
+```
+
+### io.export
+
+Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `ascii` | boolean | `false` | Write ASCII instead of binary little-endian (STL and PLY only). |
+| `format` | "auto" or "gltf" or "glb" or "obj" or "stl" or "ply" | `"auto"` | Output format; auto infers from output extension. |
+| `ids` | list of strings | - | Optional entity IDs to export (includes descendants and referenced meshes). Omit for whole scene. |
+| `output` | string | required | Destination file path outside the project folder. |
+| `overwrite` | boolean | `false` | Allow overwriting an existing output file (and companion .bin/.mtl file). |
+| `scale` | number | `1.0` | Uniform scale factor applied to exported positions and translations. Must be finite and > 0. |
+| `up_axis` | "auto" or "y" or "z" | `"auto"` | Target up axis; auto uses y for glTF/GLB and z for OBJ/STL/PLY. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes` | integer | Total bytes written across the primary file and any companion file. |
+| `entities` | integer | Number of exported entities. |
+| `faces` | integer | Total exported faces (before triangulation for quad/n-gon formats). |
+| `format` | string | Selected or inferred format. |
+| `loss_report` | list of objects | Features or details that were dropped or converted during export. |
+| `output` | string | Path of the primary written output file. |
+| `triangles` | integer | Total exported triangles (after triangulation for formats that require it). |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run io.export --project room.formora --input '{"ids":["box"],"output":"box.glb"}'
+```
+
+### io.import
+
+Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the input file (.gltf, .glb, .obj, .stl, .ply). Max size 1 GiB. |
+| `format` | "auto" or "gltf" or "glb" or "obj" or "stl" or "ply" | `"auto"` | Input format; auto infers from extension. |
+| `prefix` | string | - | Optional ID prefix for imported entities, meshes, and materials. |
+| `scale` | number | `1.0` | Uniform scale factor applied to imported positions and translations. Must be finite and > 0. |
+| `up_axis` | "auto" or "y" or "z" | `"auto"` | Source up axis; auto uses y for glTF/GLB and z for OBJ/STL/PLY. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entities` | list of strings | IDs of imported entities. |
+| `format` | string | Detected or selected format. |
+| `loss_report` | list of objects | Features or details that were dropped or converted during import. |
+| `materials` | list of strings | IDs of imported materials. |
+| `meshes` | list of strings | IDs of imported mesh assets. |
+
+```sh
+formora ops run io.import --project room.formora --input '{"file":"triangle.glb"}'
+```
+
+### io.inspect
+
+Inspect a glTF, GLB, OBJ, STL or PLY file and report lossy features.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the file to inspect (.gltf, .glb, .obj, .stl, .ply). Max size 1 GiB. |
+| `format` | "auto" or "gltf" or "glb" or "obj" or "stl" or "ply" | `"auto"` | Input format; auto infers from extension. |
+| `scale` | number | `1.0` | Uniform scale factor for inspection. Must be finite and > 0. |
+| `up_axis` | "auto" or "y" or "z" | `"auto"` | Source up axis; auto uses y for glTF/GLB and z for OBJ/STL/PLY. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entities` | integer | Number of scene nodes / objects / entities. |
+| `extensions_required` | list of strings | glTF extensionsRequired entries, empty for other formats. |
+| `extensions_used` | list of strings | glTF extensionsUsed entries, empty for other formats. |
+| `faces` | integer | Total faces across meshes. |
+| `format` | string | Detected or selected format. |
+| `loss_report` | list of objects | Features or details that are dropped or converted on import. |
+| `materials` | integer | Number of materials. |
+| `meshes` | integer | Number of meshes. |
+| `vertices` | integer | Total vertices across meshes. |
+
+```sh
+formora ops run io.inspect --input '{"file":"triangle.glb"}'
 ```
 
 ### material.import
@@ -2666,6 +2755,10 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `input.unknown_field` | The input has a field that the operation does not know. |
 | `input.unsupported` | The operation cannot be used in this way. |
 | `input.value_out_of_range` | An input action or axis value is outside -1.0 to 1.0. |
+| `io.invalid_file` | The file is absent, truncated, malformed or breaks format rules. |
+| `io.output_exists` | The output file already exists and overwrite was not set. |
+| `io.path_escape` | An external URI or companion file path leaves the source folder. |
+| `io.unsupported_feature` | The file requires an extension or feature that is not supported. |
 | `limit.exceeded` | The input is larger than a stated limit. |
 | `material.closure_mismatch` | The material project does not name exactly the files that it uses. |
 | `material.exists` | A material already has this ID. |
