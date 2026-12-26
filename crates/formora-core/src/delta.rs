@@ -4,6 +4,7 @@
 //! validated, serialized into `changes` and `history::Step`, and spliced into `project.json`.
 use crate::anim::{Action, Driver};
 use crate::game::GameData;
+use crate::image::ImageAsset;
 use crate::mesh::MeshHandle;
 use crate::physics::{PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint};
 use crate::project::history::{self, Change, Key};
@@ -38,6 +39,7 @@ pub(crate) struct SceneDelta {
     pub actions: BTreeSet<String>,
     pub drivers: BTreeSet<String>,
     pub shape_keys: BTreeSet<String>,
+    pub images: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub active_camera: bool,
@@ -116,6 +118,7 @@ pub(crate) struct SceneUndo {
     pub actions: BTreeMap<String, Option<Action>>,
     pub drivers: BTreeMap<String, Option<Driver>>,
     pub shape_keys: BTreeMap<String, Option<MeshShapeKeys>>,
+    pub images: BTreeMap<String, Option<ImageAsset>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -134,6 +137,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_actions: Option<bool>,
     pub was_empty_drivers: Option<bool>,
     pub was_empty_shape_keys: Option<bool>,
+    pub was_empty_images: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -215,6 +219,13 @@ impl SceneUndo {
         record_map_key!(self, scene, shape_keys, was_empty_shape_keys, mesh_id);
         self.delta.shape_keys.insert(mesh_id.to_owned());
         self.step_delta.shape_keys.insert(mesh_id.to_owned());
+    }
+
+    #[cfg(test)]
+    pub fn record_image(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(self, scene, images, was_empty_images, id);
+        self.delta.images.insert(id.to_owned());
+        self.step_delta.images.insert(id.to_owned());
     }
 
     pub fn record_collection(&mut self, scene: &Scene, id: &str) {
@@ -328,6 +339,7 @@ impl SceneUndo {
         restore_map(&mut scene.actions, &self.actions);
         restore_map(&mut scene.drivers, &self.drivers);
         restore_map(&mut scene.shape_keys, &self.shape_keys);
+        restore_map(&mut scene.images, &self.images);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -426,6 +438,11 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     for mesh_id in &delta.shape_keys {
         if let Some(mesh_keys) = scene.shape_keys.get(mesh_id) {
             crate::shapekey::validate_entry(scene, mesh_id, mesh_keys)?;
+        }
+    }
+    for id in &delta.images {
+        if let Some(image) = scene.images.get(id) {
+            crate::image::validate_entry(id, image)?;
         }
     }
     // Parent hierarchy check only when any parent link changed or entity was removed.
@@ -916,6 +933,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changes.insert("game".into(), diff.clone());
         }
     }
+    diff_map!(
+        "images",
+        images,
+        true,
+        undo.was_empty_images,
+        to_sorted_value
+    );
     diff_map!("materials", materials, false, None::<bool>, to_sorted_value);
     diff_map!(
         "mesh_assets",
@@ -1665,6 +1689,26 @@ mod tests {
         );
         assert!(validate(&s, &sk_undo.delta).is_ok());
         assert_matches_oracle(&sk_before, &s, &sk_undo);
+
+        // Images add, validate, rollback, and oracle match.
+        let img_handle = crate::image::ImageHandle::from_rgba8(1, 1, &[255, 0, 0, 255]).unwrap();
+        let mut img_undo = SceneUndo::default();
+        let img_before = s.clone();
+        img_undo.record_image(&s, "wood");
+        s.images.insert(
+            "wood".into(),
+            ImageAsset {
+                asset: img_handle,
+                width: 1,
+                height: 1,
+                color_space: crate::image::ImageColorSpace::Srgb,
+            },
+        );
+        assert!(validate(&s, &img_undo.delta).is_ok());
+        assert_matches_oracle(&img_before, &s, &img_undo);
+        let mut rolled = s.clone();
+        img_undo.rollback_tracked(&mut rolled);
+        assert!(rolled.images.is_empty());
 
         // Removing mesh while shape_keys still present must fail validation.
         let mut rm_d = SceneDelta::default();

@@ -354,6 +354,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.shape_keys =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "images" => {
+                            mark!(22, "images");
+                            scene.images =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -394,6 +399,7 @@ pub(super) fn from_bytes(bytes: &[u8], folder: &Arc<Path>) -> Result<Scene> {
         Ok((mut scene, version)) if de.end().is_ok() => match version {
             Some(RawVersion::U64(v)) if v == u64::from(SCHEMA_VERSION) => {
                 crate::shapekey::attach_folders(&mut scene, folder);
+                crate::image::attach_folders(&mut scene, folder);
                 Ok(scene)
             }
             _ => fallback_from_bytes(bytes, folder),
@@ -462,6 +468,7 @@ pub(super) fn to_scene(mut document: Value, folder: &Arc<Path>) -> Result<Scene>
         scene.mesh_assets.insert(id, mesh);
     }
     crate::shapekey::attach_folders(&mut scene, folder);
+    crate::image::attach_folders(&mut scene, folder);
     Ok(scene)
 }
 
@@ -545,6 +552,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "collections"
             | "drivers"
             | "game"
+            | "images"
             | "mesh_assets"
             | "mesh_selections"
             | "physics_bodies"

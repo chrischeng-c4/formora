@@ -2,6 +2,7 @@
 use crate::anim::{Action, Driver};
 use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
+use crate::image::ImageAsset;
 use crate::json::pointer;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::operation;
@@ -332,6 +333,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub shape_keys: BTreeMap<String, MeshShapeKeys>,
+    /// Content-addressed 8-bit sRGB RGBA PNG image assets keyed by image ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub images: BTreeMap<String, ImageAsset>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -410,6 +418,7 @@ impl Default for Scene {
             actions: BTreeMap::new(),
             drivers: BTreeMap::new(),
             shape_keys: BTreeMap::new(),
+            images: BTreeMap::new(),
         }
     }
 }
@@ -705,6 +714,7 @@ impl Scene {
         crate::game::validate(self)?;
         instances::check(self)?;
         crate::shapekey::validate(self)?;
+        crate::image::validate(self)?;
         crate::anim::validate(self)
     }
 

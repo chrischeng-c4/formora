@@ -304,6 +304,7 @@ struct Known<'a> {
     edges: Integers<'a>,
     polygons: Integers<'a>,
     triangles: Integers<'a>,
+    weights: Vec<(&'a str, &'a [[f64; 1]])>,
 }
 
 /// Attribute name, layer name and values.
@@ -333,6 +334,9 @@ impl<'a> Known<'a> {
                 }
                 (Some(("triangle", x)), Face, I64(values)) => {
                     known.triangles.push((x, name, values));
+                }
+                (Some(("weight", group)), Vertex, F64(values)) => {
+                    known.weights.push((group, values));
                 }
                 (None, _, _) => match (name.as_str(), domain, column) {
                     ("normal", Domain::Corner, Vec3(values)) => known.normal = Some(values),
@@ -484,6 +488,28 @@ impl Mesh {
             triangles: old_integers("triangle", &known.triangles, &triangles)?,
         };
         asset.integer_attributes = (integers != IntegerAttributes::default()).then_some(integers);
+        if !known.weights.is_empty() {
+            let mut weights = asset.vertex_weights.take().unwrap_or_default();
+            for (group, values) in &known.weights {
+                if !asset.vertex_groups.iter().any(|g| g == group) {
+                    asset.vertex_groups.push((*group).to_owned());
+                }
+                for (place, vid) in &vertices {
+                    let w = values[*place as usize][0];
+                    if w != 0.0 {
+                        weights
+                            .0
+                            .entry((*vid).to_owned())
+                            .or_default()
+                            .0
+                            .insert((*group).to_owned(), w);
+                    }
+                }
+            }
+            if !weights.0.is_empty() {
+                asset.vertex_weights = Some(weights);
+            }
+        }
         // The older format has rules that a mesh does not have, for example unit normals.
         match asset.validate() {
             Ok(()) => Ok(asset),

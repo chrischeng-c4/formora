@@ -216,7 +216,11 @@ fn ac2_linear_falloff_half_radius_and_outside_bit_identical() {
         }),
     );
     let init = [0.0, 0.0, 0.0, 1.0];
-    ws.ok(&p, "paint.vertex_color", json!({"mesh": "strip", "color": init}));
+    ws.ok(
+        &p,
+        "paint.vertex_color",
+        json!({"mesh": "strip", "color": init}),
+    );
     ws.ok(
         &p,
         "paint.vertex_color",
@@ -242,7 +246,9 @@ fn ac2_linear_falloff_half_radius_and_outside_bit_identical() {
         match vid {
             "v0" => assert!((r - 1.0).abs() <= 1e-6, "v0 got {r}"),
             "v1" => assert!((r - 0.5).abs() <= 1e-6, "v1 (d=r/2) got {r}"),
-            "v2" | "v3" | "v4" => assert_eq!(r.to_bits(), 0.0_f64.to_bits(), "{vid} changed to {r}"),
+            "v2" | "v3" | "v4" => {
+                assert_eq!(r.to_bits(), 0.0_f64.to_bits(), "{vid} changed to {r}")
+            }
             _ => panic!("unexpected vertex {vid}"),
         }
     }
@@ -583,7 +589,7 @@ fn paint_errors_and_undo_redo_preserve_assets() {
         ws.err(
             &p,
             "paint.texture",
-            json!({"mesh": "pl", "image": "img", "layer": "uv", "color": [1, 0, 0, 1]}),
+            json!({"mesh": "pl", "image": "img", "layer": "missing_uv", "color": [1, 0, 0, 1]}),
         ),
         "uv.layer_not_found"
     );
@@ -627,6 +633,36 @@ fn paint_errors_and_undo_redo_preserve_assets() {
             json!({"image": "img", "output": blue_png.to_str().unwrap()}),
         ),
         "io.output_exists"
+    );
+    // Exporting inside project folder is refused.
+    assert_eq!(
+        ws.err(
+            &p,
+            "paint.image_export",
+            json!({"image": "img", "output": p.join("inside.png").to_str().unwrap()}),
+        ),
+        "input.invalid"
+    );
+    // Overwrite and nested parent directory creation succeed.
+    let nested_png = ws.path("sub/dir/blue.png");
+    ws.ok(
+        &p,
+        "paint.image_export",
+        json!({"image": "img", "output": nested_png.to_str().unwrap()}),
+    );
+    ws.ok(
+        &p,
+        "paint.image_export",
+        json!({"image": "img", "output": blue_png.to_str().unwrap(), "overwrite": true}),
+    );
+    // Exporting to an existing directory fails with project.io.
+    assert_eq!(
+        ws.err(
+            &p,
+            "paint.image_export",
+            json!({"image": "img", "output": ws.path("sub").to_str().unwrap(), "overwrite": true}),
+        ),
+        "project.io"
     );
 
     // Undo restores the original white PNG asset intact!
