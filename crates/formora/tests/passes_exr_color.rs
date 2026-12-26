@@ -885,11 +885,33 @@ fn regression_realtime_aovs_reflect_physical_lighting() {
         ]);
     }
 
-    let dim_ml = decode_multilayer_exr(&std::fs::read(&dim_exr).unwrap(), &dim_exr, "/a", MAX_IMAGE_PIXELS).unwrap();
-    let bright_ml = decode_multilayer_exr(&std::fs::read(&bright_exr).unwrap(), &bright_exr, "/b", MAX_IMAGE_PIXELS).unwrap();
+    let dim_ml = decode_multilayer_exr(
+        &std::fs::read(&dim_exr).unwrap(),
+        &dim_exr,
+        "/a",
+        MAX_IMAGE_PIXELS,
+    )
+    .unwrap();
+    let bright_ml = decode_multilayer_exr(
+        &std::fs::read(&bright_exr).unwrap(),
+        &bright_exr,
+        "/b",
+        MAX_IMAGE_PIXELS,
+    )
+    .unwrap();
     let center = 16 * 32 + 16;
-    let dim_r = dim_ml.layers[0].channels.iter().find(|c| c.name == "R").unwrap().data[center];
-    let bright_r = bright_ml.layers[0].channels.iter().find(|c| c.name == "R").unwrap().data[center];
+    let dim_r = dim_ml.layers[0]
+        .channels
+        .iter()
+        .find(|c| c.name == "R")
+        .unwrap()
+        .data[center];
+    let bright_r = bright_ml.layers[0]
+        .channels
+        .iter()
+        .find(|c| c.name == "R")
+        .unwrap()
+        .data[center];
     assert!(
         bright_r > dim_r * 5.0,
         "expected bright EXR center ({bright_r}) >> dim ({dim_r})"
@@ -938,10 +960,21 @@ fn regression_path_single_pass_png_uses_requested_pass() {
 
     let (_, _, c_rgba) = decode_png_rgba8(&color_png);
     let (_, _, e_rgba) = decode_png_rgba8(&em_png);
-    let max_c = c_rgba.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).max().unwrap_or(0);
-    let max_e = e_rgba.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).max().unwrap_or(0);
+    let max_c = c_rgba
+        .chunks_exact(4)
+        .map(|p| p[0].max(p[1]).max(p[2]))
+        .max()
+        .unwrap_or(0);
+    let max_e = e_rgba
+        .chunks_exact(4)
+        .map(|p| p[0].max(p[1]).max(p[2]))
+        .max()
+        .unwrap_or(0);
     assert!(max_c > 0, "expected lit pixels in color.png");
-    assert_eq!(max_e, 0, "expected zero emission in emission.png for non-emissive cubes, got {max_e}");
+    assert_eq!(
+        max_e, 0,
+        "expected zero emission in emission.png for non-emissive cubes, got {max_e}"
+    );
 }
 
 /// Regression test (#182): duplicate --passes entries must be rejected with input.invalid.
