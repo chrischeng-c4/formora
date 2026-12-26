@@ -392,6 +392,15 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.material_graphs =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "lights" => {
+                            mark!(30, "lights");
+                            scene.lights =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "environment" => {
+                            mark!(31, "environment");
+                            scene.environment = map.next_value()?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -588,6 +597,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "drivers"
             | "game"
             | "images"
+            | "lights"
             | "material_graphs"
             | "mesh_assets"
             | "mesh_selections"
@@ -606,7 +616,11 @@ fn is_omittable_map(field: &str) -> bool {
 fn is_omittable_opt(field: &str) -> bool {
     matches!(
         field,
-        "authoring_context" | "object_context" | "previous_time_seconds" | "render_settings"
+        "authoring_context"
+            | "environment"
+            | "object_context"
+            | "previous_time_seconds"
+            | "render_settings"
     )
 }
 

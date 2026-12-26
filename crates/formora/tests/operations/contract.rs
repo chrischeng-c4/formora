@@ -2809,6 +2809,35 @@ fn constraint_failures(table: &mut Table) {
     }
 }
 
+fn light_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "light.invalid_value",
+        &ws,
+        "light.add",
+        &json!({"id": "bad", "type": "point", "power": -10.0}),
+    );
+    table.run(
+        "light.not_found",
+        &ws,
+        "light.set",
+        &json!({"id": "missing", "power": 10.0}),
+    );
+    let mut ops = Vec::new();
+    for i in 0..17 {
+        ops.push(step(
+            "light.add",
+            json!({"id": format!("sh_{i}"), "type": "point", "power": 10.0, "cast_shadows": true}),
+        ));
+    }
+    table.run(
+        "light.limit_exceeded",
+        &ws,
+        "batch.run",
+        &json!({"operations": ops}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -2822,6 +2851,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     usd_failures(&mut table);
     render_failures(&mut table);
     material_failures(&mut table);
+    light_failures(&mut table);
     model_failures(&mut table);
     physics_failures(&mut table);
     game_failures(&mut table);

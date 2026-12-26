@@ -148,6 +148,8 @@ pub struct RenderLight {
 pub struct RenderScene {
     pub triangles: Vec<RenderTriangle>,
     pub lights: Vec<RenderLight>,
+    pub physical_lights: Vec<(String, formora_core::lighting::LightDef)>,
+    pub environment: Option<formora_core::lighting::EnvironmentDef>,
     pub bounds: [DVec3; 2],
     pub object_ids: BTreeMap<String, String>,
 }
@@ -363,9 +365,18 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
         .hint("add at least one visible mesh, cube, or plane before rendering"));
     };
 
+    let physical_lights: Vec<(String, formora_core::lighting::LightDef)> = evaluated
+        .lights
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let environment = evaluated.environment.clone();
+
     Ok(RenderScene {
         triangles,
         lights,
+        physical_lights,
+        environment,
         bounds: [min_b, max_b],
         object_ids,
     })
@@ -790,6 +801,26 @@ pub fn rasterize_cpu(
     let raw_dir = DVec3::new(0.4, -0.6, 0.7);
     let fixed_light = raw_dir / libm::sqrt(raw_dir.length_squared());
 
+    let use_physical_lighting = pass == RenderPass::Color
+        && (!scene.physical_lights.is_empty() || scene.environment.is_some());
+    let physical_shadows = if use_physical_lighting {
+        crate::lighting::shadows::build_shadow_maps(
+            &scene.physical_lights,
+            &scene.triangles,
+            scene.bounds,
+        )
+    } else {
+        Vec::new()
+    };
+    let physical_env_sh = if use_physical_lighting {
+        scene
+            .environment
+            .as_ref()
+            .map(|env| crate::lighting::build_environment_map(env).build_sh_irradiance())
+    } else {
+        None
+    };
+
     for tri in &scene.triangles {
         let cv = [0, 1, 2].map(|i| {
             let pos = tri.positions[i];
@@ -1012,7 +1043,23 @@ pub fn rasterize_cpu(
                                 if !front_facing {
                                     n = -n;
                                 }
-                                if scene.lights.is_empty() {
+                                if use_physical_lighting {
+                                    let world_pos =
+                                        va.world_pos * p0 + vb.world_pos * p1 + vc.world_pos * p2;
+                                    let albedo = [
+                                        base[0].clamp(0.0, 1.0) as f64,
+                                        base[1].clamp(0.0, 1.0) as f64,
+                                        base[2].clamp(0.0, 1.0) as f64,
+                                    ];
+                                    crate::lighting::shade_surface_linear(
+                                        world_pos,
+                                        n,
+                                        albedo,
+                                        &scene.physical_lights,
+                                        &physical_shadows,
+                                        physical_env_sh.as_ref(),
+                                    )
+                                } else if scene.lights.is_empty() {
                                     let ndl = n.dot(fixed_light).max(0.0) as f32;
                                     let shade = 0.25 + 0.75 * ndl;
                                     [base[0] * shade, base[1] * shade, base[2] * shade]
