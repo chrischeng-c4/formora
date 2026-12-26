@@ -1,14 +1,12 @@
 //! Integration and acceptance tests for issue #157: TAA, bloom, depth of field, motion blur.
-use formora::postfx::{
-    BloomSettings, CameraLens, DofSettings, MotionBlurSettings, TaaSettings,
-};
+use formora::postfx::{BloomSettings, CameraLens, DofSettings, MotionBlurSettings, TaaSettings};
 use formora::render_postfx::{
     bloom::apply_bloom,
     dof::{apply_dof, coc_diameter_px},
     motion_blur::apply_motion_blur,
     taa::{accumulate_taa, halton_jitter},
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -80,27 +78,30 @@ fn run_err(args: &[&str], expected_code: &str) -> Value {
 
 fn build_camera_cube_project(dir: &TempDir) -> PathBuf {
     let proj = dir.project("scene.formora");
-    let batch = json!({
-        "operations": [
-            {"operation": "scene.create", "input": {"id": "cube", "kind": "cube"}},
-            {"operation": "scene.create", "input": {
-                "id": "main",
-                "kind": "camera",
-                "translation": [0.0, -4.0, 0.0],
-                "rotation": [1.5707963267948966, 0.0, 0.0]
-            }},
-            {"operation": "scene.set_active_camera", "input": {"id": "main"}}
-        ]
-    });
-    run_ok(&["project", "new", "--project", proj.to_str().unwrap()]);
-    let batch_path = dir.path().join("batch.json");
-    fs::write(&batch_path, serde_json::to_string(&batch).unwrap()).unwrap();
+    run_ok(&["project", "init", "--project", proj.to_str().unwrap()]);
     run_ok(&[
-        "batch",
+        "scene",
+        "create",
         "--project",
         proj.to_str().unwrap(),
         "--input",
-        batch_path.to_str().unwrap(),
+        r#"{"id":"cube","kind":"cube"}"#,
+    ]);
+    run_ok(&[
+        "scene",
+        "create",
+        "--project",
+        proj.to_str().unwrap(),
+        "--input",
+        r#"{"id":"main","kind":"camera","translation":[0.0,-4.0,0.0],"rotation":[0.7071067811865476,0.0,0.0,0.7071067811865476]}"#,
+    ]);
+    run_ok(&[
+        "scene",
+        "set-active-camera",
+        "--project",
+        proj.to_str().unwrap(),
+        "--input",
+        r#"{"id":"main"}"#,
     ]);
     proj
 }

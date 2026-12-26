@@ -400,6 +400,13 @@ pub struct Scene {
     /// Optional HDRI or solid-color environment lighting settings. Omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<crate::lighting::EnvironmentDef>,
+    /// Physical camera lens and shutter parameters keyed by camera entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub camera_lens: BTreeMap<String, crate::postfx::CameraLens>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -430,6 +437,18 @@ pub struct RenderSettings {
     pub ssao: bool,
     #[serde(default = "default_true")]
     pub shadows: bool,
+    /// Temporal Anti-Aliasing settings. Omitted when unset (defaults to disabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taa: Option<crate::postfx::TaaSettings>,
+    /// Bright-pass bloom settings. Omitted when unset (defaults to disabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bloom: Option<crate::postfx::BloomSettings>,
+    /// Thin-lens depth-of-field settings. Omitted when unset (defaults to disabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dof: Option<crate::postfx::DofSettings>,
+    /// Motion blur settings. Omitted when unset (defaults to disabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_blur: Option<crate::postfx::MotionBlurSettings>,
 }
 
 impl Default for RenderSettings {
@@ -439,15 +458,25 @@ impl Default for RenderSettings {
             exposure: 0.0,
             ssao: true,
             shadows: true,
+            taa: None,
+            bloom: None,
+            dof: None,
+            motion_blur: None,
         }
     }
 }
 
 impl RenderSettings {
-    /// Validate exposure bounds (`-20.0..=20.0`, finite).
+    /// Validate exposure and post-processing settings bounds.
     pub fn validate(&self) -> Result<()> {
         if !self.exposure.is_finite() || !(-20.0..=20.0).contains(&self.exposure) {
             return fail("render_settings.exposure must be finite and between -20 and 20");
+        }
+        if let Some(taa) = &self.taa {
+            taa.validate().map_err(|e| SceneError(e.message))?;
+        }
+        if let Some(bloom) = &self.bloom {
+            bloom.validate().map_err(|e| SceneError(e.message))?;
         }
         Ok(())
     }
@@ -488,6 +517,7 @@ impl Default for Scene {
             material_graphs: BTreeMap::new(),
             lights: BTreeMap::new(),
             environment: None,
+            camera_lens: BTreeMap::new(),
         }
     }
 }
@@ -686,6 +716,20 @@ impl Scene {
         }
         if let Some(settings) = &self.render_settings {
             settings.validate()?;
+        }
+        for (cam_id, lens) in &self.camera_lens {
+            if !valid_id(cam_id) {
+                return fail(format!("invalid camera_lens entity ID: {cam_id}"));
+            }
+            match self.entities.get(cam_id).map(|e| &e.content) {
+                Some(EntityKind::Camera { .. }) => {}
+                _ => {
+                    return fail(format!(
+                        "camera_lens refers to missing or non-camera entity: {cam_id}"
+                    ));
+                }
+            }
+            lens.validate().map_err(|e| SceneError(e.message))?;
         }
         for (id, asset) in &self.mesh_assets {
             if !valid_id(id) {

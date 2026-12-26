@@ -19,6 +19,7 @@ pub mod material_renderer;
 pub mod operations;
 #[cfg(feature = "preview")]
 pub mod pbr_renderer;
+pub mod postfx;
 #[cfg(feature = "preview")]
 pub mod preview;
 pub mod suite;

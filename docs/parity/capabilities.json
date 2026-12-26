@@ -1650,7 +1650,7 @@
    "version": "0.3",
    "title": "Temporal anti-aliasing",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Sampling",
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/sampling.html"
@@ -1659,18 +1659,22 @@
     "feature": "Anti-Aliasing and Upscaling",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/anti-aliasing-and-upscaling-in-unreal-engine?application_version=5.8"
    },
-   "today": "render-glb uses 4x MSAA. It has no temporal anti-aliasing.",
-   "gap": "TAA. No super resolution.",
+   "today": "Stateless Halton (2, 3) sub-pixel jitter accumulation for TAA via render.settings (disabled by default).",
+   "gap": "",
    "issue": 157,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.settings"
+   ],
+   "tests": [
+    "crates/formora/tests/postfx.rs::ac3_taa_halton_reduces_slanted_edge_rmse"
+   ]
   },
   {
    "id": "realtime.lens-effects",
    "version": "0.3",
    "title": "Bloom, depth of field and motion blur",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Motion Blur",
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/motion_blur.html"
@@ -1679,11 +1683,19 @@
     "feature": "Post Process Effects",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/post-process-effects-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Camera lens parameters and the three post effects.",
+   "today": "Physical thin-lens depth of field, bright-pass Gaussian bloom (byte-identical no-op when disabled, intensity=0, or threshold>=max), screen-space motion blur driven by EvaluatedScene previous transforms, and camera.set lens parameters.",
+   "gap": "",
    "issue": 157,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.settings",
+    "camera.set"
+   ],
+   "tests": [
+    "crates/formora/tests/postfx.rs::ac1_dof_bokeh_diameter_matches_thin_lens",
+    "crates/formora/tests/postfx.rs::ac2_motion_blur_streak_length",
+    "crates/formora/tests/postfx.rs::ac4_bloom_byte_identical_when_noop",
+    "crates/formora/tests/postfx.rs::ac5_invalid_settings_rejected_without_revision_change"
+   ]
   },
   {
    "id": "offline.path-tracer",

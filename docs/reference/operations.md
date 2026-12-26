@@ -18,6 +18,7 @@
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
+| [`camera.set`](#cameraset) | edit | Set physical lens and shutter parameters on a camera entity |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
 | [`character.simulate`](#charactersimulate) | query | Simulate kinematic capsule movement over N frames without modifying the project |
 | [`collection.create`](#collectioncreate) | edit | Make an empty collection |
@@ -378,6 +379,34 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run batch.run --project room.formora --input '{"operations":[{"input":{"id":"floor","kind":"cube"},"operation":"scene.create"},{"input":{"entity":{"$ref":"/results/0/id"},"text":"check the floor"},"operation":"annotation.add"}]}'
+```
+
+### camera.set
+
+Set physical lens and shutter parameters on a camera entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `f_stop` | number | - | Relative aperture f-number (finite, > 0.0). |
+| `focal_mm` | number | - | Lens focal length in millimetres (finite, > 0.0). |
+| `focus_m` | number | - | Focus distance in metres (finite, > focal_mm / 1000.0). |
+| `id` | string | required | Existing camera entity ID. |
+| `sensor_width_mm` | number | - | Horizontal sensor width in millimetres (finite, > 0.0). Defaults to 36.0 mm. |
+| `shutter_degrees` | number | - | Shutter angle in degrees (finite, 0.0..=360.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `f_stop` | number | Relative aperture f-number (finite, > 0.0). |
+| `focal_mm` | number | Lens focal length in millimetres (finite, > 0.0). |
+| `focus_m` | number | Focus distance in metres (finite, > focal_mm / 1000.0). |
+| `sensor_width_mm` | number | Horizontal sensor width in millimetres (finite, > 0.0). Defaults to 36.0 mm. |
+| `shutter_degrees` | number | Shutter angle in degrees (finite, 0.0..=360.0). |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"main","kind":"camera"}'
+formora ops run camera.set --project room.formora --input '{"f_stop":2.0,"focal_mm":50.0,"focus_m":2.0,"id":"main","shutter_degrees":180.0}'
 ```
 
 ### character.set
@@ -3026,17 +3055,25 @@ Effect: edit. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `bloom` | object | - | Bright-pass bloom settings. |
+| `dof` | object | - | Thin-lens depth-of-field settings. |
 | `exposure` | number | - | Exposure offset in EV stops (-20.0 to 20.0). |
+| `motion_blur` | object | - | Velocity-based motion blur settings. |
 | `quality` | "low" or "medium" or "high" or "ultra" | - | Quality preset: low, medium, high, or ultra. |
 | `shadows` | boolean | - | Enable directional shadows when supported. |
 | `ssao` | boolean | - | Enable screen-space ambient occlusion when supported. |
+| `taa` | object | - | Temporal Anti-Aliasing settings. |
 
 | Result | Type | Meaning |
 |---|---|---|
+| `bloom` | object | Bright-pass bloom settings. Omitted when unset (defaults to disabled). |
+| `dof` | object | Thin-lens depth-of-field settings. Omitted when unset (defaults to disabled). |
 | `exposure` | number | Exposure offset in EV stops (`-20.0..=20.0`). |
+| `motion_blur` | object | Motion blur settings. Omitted when unset (defaults to disabled). |
 | `quality` | "low" or "medium" or "high" or "ultra" |  |
 | `shadows` | boolean |  |
 | `ssao` | boolean |  |
+| `taa` | object | Temporal Anti-Aliasing settings. Omitted when unset (defaults to disabled). |
 
 ```sh
 formora ops run render.settings --project room.formora --input '{"exposure":-0.5,"quality":"high","shadows":true,"ssao":true}'
@@ -4235,6 +4272,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `render.empty_scene` | The scene has no visible geometry to render. |
 | `render.failed` | The renderer could not draw or save the image. |
 | `render.input_invalid` | The file to draw is absent, damaged or not supported. |
+| `render.invalid_setting` | A render or camera lens setting is invalid or out of range. |
 | `render.no_adapter` | There is no graphics adapter. |
 | `render.output_exists` | The output exists and overwrite is not true. |
 | `render.pass_unsupported` | This version writes only one render pass per call. |

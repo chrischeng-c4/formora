@@ -185,6 +185,7 @@ codes! {
     RenderEmptyScene "render.empty_scene" "The scene has no visible geometry to render.",
     RenderFailed "render.failed" "The renderer could not draw or save the image.",
     RenderInputInvalid "render.input_invalid" "The file to draw is absent, damaged or not supported.",
+    RenderInvalidSetting "render.invalid_setting" "A render or camera lens setting is invalid or out of range.",
     RenderNoAdapter "render.no_adapter" "There is no graphics adapter.",
     RenderOutputExists "render.output_exists" "The output exists and overwrite is not true.",
     RenderPassUnsupported "render.pass_unsupported" "This version writes only one render pass per call.",

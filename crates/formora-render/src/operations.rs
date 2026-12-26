@@ -16,7 +16,8 @@ use formora_core::material_graph::{
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
-use formora_core::scene::{RenderQuality, RenderSettings, check_new_id};
+use formora_core::postfx::{CameraLens, DofSettings, MotionBlurSettings};
+use formora_core::scene::{EntityKind, RenderQuality, RenderSettings, check_new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -67,6 +68,15 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             render_settings,
         )
         .example(json!({"quality": "high", "exposure": -0.5, "ssao": true, "shadows": true})),
+        Operation::edit(
+            "camera.set",
+            "Set physical lens and shutter parameters on a camera entity",
+            camera_set,
+        )
+        .example_after(
+            [("scene.create", json!({"id": "main", "kind": "camera"}))],
+            json!({"id": "main", "focal_mm": 50.0, "f_stop": 2.0, "focus_m": 2.0, "shutter_degrees": 180.0}),
+        ),
         Operation::external(
             "render.glb",
             "Render a GLB file with sun, sky and shadows to a PNG file",
@@ -644,7 +654,50 @@ fn render_image_buffer(
         "/view",
     )?;
     let backend = ResolvedBackend::acquire(engine)?;
-    let buffer = backend.render(&render_scene, &camera, width, height, pass)?;
+    let mut buffer = backend.render(&render_scene, &camera, width, height, pass)?;
+    if pass == RenderPass::Color {
+        let lens = match &view_spec {
+            ViewSpec::Camera(id) => evaluated.camera_lens.get(id),
+            _ => None,
+        };
+        let postfx_cfg = crate::postfx::PostFxConfig::from_settings(
+            evaluated.render_settings.as_ref(),
+            lens,
+            false,
+        );
+        if postfx_cfg.has_pixel_postfx() {
+            if let RasterBuffer::Rgba8 {
+                width: bw,
+                height: bh,
+                data: ref mut pixels,
+            } = buffer
+            {
+                let hdr_color: Vec<[f32; 4]> = pixels
+                    .chunks_exact(4)
+                    .map(|p| {
+                        [
+                            srgb_u8_to_linear(p[0]),
+                            srgb_u8_to_linear(p[1]),
+                            srgb_u8_to_linear(p[2]),
+                            f32::from(p[3]) / 255.0,
+                        ]
+                    })
+                    .collect();
+                let depth = vec![f32::INFINITY; hdr_color.len()];
+                let velocity = vec![[0.0_f32, 0.0]; hdr_color.len()];
+                let frame = crate::postfx::HdrFrame {
+                    width: bw,
+                    height: bh,
+                    color: hdr_color,
+                    depth,
+                    velocity,
+                };
+                if let Some(modified) = crate::postfx::apply_pixel_postfx(&frame, &postfx_cfg) {
+                    *pixels = crate::postfx::encode_srgb_rgba8(&modified);
+                }
+            }
+        }
+    }
     Ok((
         buffer,
         ImageMeta {
@@ -1120,6 +1173,49 @@ fn render_info(_: &mut QueryContext, _: Nothing) -> Result<InfoReport> {
     }
 }
 
+fn srgb_u8_to_linear(v: u8) -> f32 {
+    let s = f64::from(v) / 255.0;
+    let lin = if s <= 0.040_45 {
+        s / 12.92
+    } else {
+        libm::pow((s + 0.055) / 1.055, 2.4)
+    };
+    lin as f32
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TaaPatch {
+    /// Enable TAA sub-pixel jitter accumulation. Defaults to true when this object is provided.
+    #[serde(default)]
+    enabled: Option<bool>,
+    /// Number of Halton (2, 3) sub-pixel samples (1..=256).
+    #[serde(default)]
+    samples: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct BloomPatch {
+    /// Enable bright-pass bloom. Defaults to true when this object is provided.
+    #[serde(default)]
+    enabled: Option<bool>,
+    /// Additive bloom intensity (finite, >= 0.0).
+    #[serde(default)]
+    intensity: Option<f64>,
+    /// Linear HDR luminance threshold (finite, >= 0.0).
+    #[serde(default)]
+    threshold: Option<f64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TogglePatch {
+    /// Enable or disable this effect. Defaults to true when this object is provided.
+    #[serde(default)]
+    enabled: Option<bool>,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RenderSettingsInput {
@@ -1135,6 +1231,18 @@ struct RenderSettingsInput {
     /// Enable directional shadows when supported.
     #[serde(default)]
     shadows: Option<bool>,
+    /// Temporal Anti-Aliasing settings.
+    #[serde(default)]
+    taa: Option<TaaPatch>,
+    /// Bright-pass bloom settings.
+    #[serde(default)]
+    bloom: Option<BloomPatch>,
+    /// Thin-lens depth-of-field settings.
+    #[serde(default)]
+    dof: Option<TogglePatch>,
+    /// Velocity-based motion blur settings.
+    #[serde(default)]
+    motion_blur: Option<TogglePatch>,
 }
 
 fn render_settings(cx: &mut EditContext, input: RenderSettingsInput) -> Result<RenderSettings> {
@@ -1147,8 +1255,7 @@ fn render_settings(cx: &mut EditContext, input: RenderSettingsInput) -> Result<R
             ));
         }
     }
-    let scene = cx.scene_mut();
-    let mut settings = scene.render_settings.clone().unwrap_or_default();
+    let mut settings = cx.scene().render_settings.clone().unwrap_or_default();
     if let Some(q) = input.quality {
         settings.quality = q;
     }
@@ -1161,8 +1268,108 @@ fn render_settings(cx: &mut EditContext, input: RenderSettingsInput) -> Result<R
     if let Some(sh) = input.shadows {
         settings.shadows = sh;
     }
-    scene.render_settings = Some(settings.clone());
+    if let Some(patch) = input.taa {
+        let mut taa = settings.taa.clone().unwrap_or_default();
+        taa.enabled = patch.enabled.unwrap_or(true);
+        if let Some(samples) = patch.samples {
+            taa.samples = samples;
+        }
+        taa.validate()?;
+        settings.taa = Some(taa);
+    }
+    if let Some(patch) = input.bloom {
+        let mut bloom = settings.bloom.clone().unwrap_or_default();
+        bloom.enabled = patch.enabled.unwrap_or(true);
+        if let Some(intensity) = patch.intensity {
+            bloom.intensity = intensity;
+        }
+        if let Some(threshold) = patch.threshold {
+            bloom.threshold = threshold;
+        }
+        bloom.validate()?;
+        settings.bloom = Some(bloom);
+    }
+    if let Some(patch) = input.dof {
+        settings.dof = Some(DofSettings {
+            enabled: patch.enabled.unwrap_or(true),
+        });
+    }
+    if let Some(patch) = input.motion_blur {
+        settings.motion_blur = Some(MotionBlurSettings {
+            enabled: patch.enabled.unwrap_or(true),
+        });
+    }
+    cx.scene_mut().render_settings = Some(settings.clone());
     Ok(settings)
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CameraSetInput {
+    /// Existing camera entity ID.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Lens focal length in millimetres (finite, > 0.0).
+    #[serde(default)]
+    focal_mm: Option<f64>,
+    /// Relative aperture f-number (finite, > 0.0).
+    #[serde(default)]
+    f_stop: Option<f64>,
+    /// Focus distance in metres (finite, > focal_mm / 1000.0).
+    #[serde(default)]
+    focus_m: Option<f64>,
+    /// Shutter angle in degrees (finite, 0.0..=360.0).
+    #[serde(default)]
+    shutter_degrees: Option<f64>,
+    /// Horizontal sensor width in millimetres (finite, > 0.0). Defaults to 36.0 mm.
+    #[serde(default)]
+    sensor_width_mm: Option<f64>,
+}
+
+fn camera_set(cx: &mut EditContext, input: CameraSetInput) -> Result<CameraLens> {
+    let scene = cx.scene();
+    match scene.entities.get(&input.id).map(|e| &e.content) {
+        Some(EntityKind::Camera { .. }) => {}
+        Some(_) => {
+            return Err(Error::new(
+                Code::InputInvalid,
+                "/id",
+                format!("entity \"{}\" is not a camera", input.id),
+            )
+            .hint("pass the ID of a camera entity"));
+        }
+        None => {
+            return Err(Error::new(
+                Code::CameraNotFound,
+                "/id",
+                format!("camera \"{}\" does not exist", input.id),
+            )
+            .hint("create the camera with scene.create before calling camera.set"));
+        }
+    }
+    let mut lens = scene
+        .camera_lens
+        .get(&input.id)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(v) = input.focal_mm {
+        lens.focal_mm = v;
+    }
+    if let Some(v) = input.f_stop {
+        lens.f_stop = v;
+    }
+    if let Some(v) = input.focus_m {
+        lens.focus_m = v;
+    }
+    if let Some(v) = input.shutter_degrees {
+        lens.shutter_degrees = v;
+    }
+    if let Some(v) = input.sensor_width_mm {
+        lens.sensor_width_mm = v;
+    }
+    lens.validate()?;
+    cx.scene_mut().camera_lens.insert(input.id, lens.clone());
+    Ok(lens)
 }
 
 // ---- material projects ----
