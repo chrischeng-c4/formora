@@ -160,10 +160,7 @@ fn ops_no_project_ok(op: &str, input: &Value) -> Value {
 #[test]
 fn grid_10x10_instances_100_cubes_and_realizes_800_vertices() {
     let tp = TempProject::new("grid-cubes");
-    tp.ops_ok(
-        "scene.create",
-        &json!({"id": "fence", "kind": "empty"}),
-    );
+    tp.ops_ok("scene.create", &json!({"id": "fence", "kind": "empty"}));
 
     let graph = json!({
         "graph": "fence",
@@ -315,7 +312,7 @@ fn set_position_z_equals_sin_x_within_1e_12() {
         "inputs": {},
         "outputs": { "geometry": { "type": "geometry" } },
         "nodes": [
-            { "id": "grid", "type": "grid", "inputs": { "size_x": 6.283185307179586, "size_y": 2.0, "vertices_x": 17, "vertices_y": 5 } },
+            { "id": "grid", "type": "grid", "inputs": { "size_x": std::f64::consts::TAU, "size_y": 2.0, "vertices_x": 17, "vertices_y": 5 } },
             { "id": "pos", "type": "position" },
             { "id": "sep", "type": "separate_xyz" },
             { "id": "sin_x", "type": "math", "inputs": { "operation": "sin" } },

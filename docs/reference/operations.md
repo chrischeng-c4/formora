@@ -56,6 +56,7 @@
 | [`mesh.attribute_remove`](#meshattribute_remove) | edit | Remove a named attribute layer from a mesh |
 | [`mesh.attribute_set`](#meshattribute_set) | edit | Create a named attribute layer or update values on a mesh |
 | [`mesh.bevel`](#meshbevel) | edit | Bevel selected edges or vertices with configurable width, segments, profile, and clamping |
+| [`mesh.boolean`](#meshboolean) | edit | Compute union, difference, or intersect of two closed orientable meshes |
 | [`mesh.bridge`](#meshbridge) | edit | Connect two closed simple edge loops with a strip of quad faces |
 | [`mesh.create`](#meshcreate) | edit | Create or replace a mesh from vertex positions and face index lists |
 | [`mesh.delete_asset`](#meshdelete_asset) | edit | Delete a mesh asset that no entity uses |
@@ -76,6 +77,7 @@
 | [`mesh.select`](#meshselect) | edit | Select mesh vertices, edges, or faces by condition and optionally save by name |
 | [`mesh.selection_combine`](#meshselection_combine) | edit | Combine two selections or invert one using union, intersection, difference, or invert |
 | [`mesh.selection_grow`](#meshselection_grow) | edit | Expand, shrink, or collect connected elements from a selection |
+| [`mesh.self_union`](#meshself_union) | edit | Resolve self-intersections inside a single closed orientable mesh |
 | [`mesh.set_asset`](#meshset_asset) | edit | Create or replace a mesh asset with its vertices, faces and attributes |
 | [`mesh.set_vertices`](#meshset_vertices) | edit | Move vertices of a mesh asset by their IDs |
 | [`mesh.subdivide`](#meshsubdivide) | edit | Subdivide selected faces planarly without altering shape or volume |
@@ -104,6 +106,11 @@
 | [`play.run`](#playrun) | external | Run fixed ticks without modifying the project and optionally record a replay file |
 | [`play.state`](#playstate) | query | Query entities, game variables, and system snapshots at a given tick with filtering and pagination |
 | [`play.window`](#playwindow) | external | Open a read-only play window reading keyboard, mouse, and gamepad input |
+| [`procedural.bind`](#proceduralbind) | edit | Bind an entity to a procedural node graph for evaluated geometry and instances |
+| [`procedural.evaluate`](#proceduralevaluate) | query | Evaluate a procedural node graph with parameter overrides and return stats |
+| [`procedural.nodes`](#proceduralnodes) | query | List procedural node types, sockets, defaults, and executable examples |
+| [`procedural.realize`](#proceduralrealize) | edit | Realize an entity's bound procedural geometry and instances into a mesh asset |
+| [`procedural.set_graph`](#proceduralset_graph) | edit | Create or replace a validated procedural JSON node graph |
 | [`project.info`](#projectinfo) | query | Show the version, revision and sizes of a project, also of a damaged one |
 | [`project.init`](#projectinit) | edit | Make a new project without entities |
 | [`project.migrate`](#projectmigrate) | edit | Make a new project from a scene file of version 1, which stays as it is |
@@ -1370,6 +1377,39 @@ formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"sea
 formora ops run mesh.bevel --project room.formora --input '{"mesh":"seat","segments":1,"select":{"all":[]},"width":0.1}'
 ```
 
+### mesh.boolean
+
+Compute union, difference, or intersect of two closed orientable meshes.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Target mesh asset ID. Result overwrites this mesh in target local space. |
+| `mode` | "union" or "difference" or "intersect" | required | Boolean operation mode: union, difference, or intersect. |
+| `tool` | string | required | Tool mesh asset ID. Left unchanged. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners in the result. |
+| `edges` | integer | Number of edges in the result. |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces in the result. |
+| `mesh` | string | Target mesh asset ID. |
+| `mode` | "union" or "difference" or "intersect" | Boolean mode executed. |
+| `non_manifold_edges` | integer | Count of edges with more than two incident face sides. |
+| `non_manifold_vertices` | integer | Count of vertices with disconnected incident face fans. |
+| `tool` | string | Tool mesh asset ID. |
+| `vertices` | integer | Number of vertices in the result. |
+| `volume` | number | Absolute enclosed volume in cubic metres (0.0 when empty). |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1.0,1.0,1.0],"translation":[0.0,0.0,0.0]}'
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"hole","size":[1.0,1.0,1.0],"translation":[0.5,0.0,0.0]}'
+formora ops run mesh.boolean --project room.formora --input '{"mesh":"seat","mode":"difference","tool":"hole"}'
+```
+
 ### mesh.bridge
 
 Connect two closed simple edge loops with a strip of quad faces.
@@ -1928,6 +1968,34 @@ Effect: edit. Needs `--project`.
 formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
 formora ops run mesh.select --project room.formora --input '{"domain":"face","mesh":"tri","save_as":"all_tris","where":{"sides":3}}'
 formora ops run mesh.selection_grow --project room.formora --input '{"mesh":"tri","mode":"grow","selection":"all_tris","steps":1}'
+```
+
+### mesh.self_union
+
+Resolve self-intersections inside a single closed orientable mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID to resolve self-intersections on. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners in the result. |
+| `edges` | integer | Number of edges in the result. |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces in the result. |
+| `mesh` | string | Mesh asset ID. |
+| `non_manifold_edges` | integer | Count of edges with more than two incident face sides. |
+| `non_manifold_vertices` | integer | Count of vertices with disconnected incident face fans. |
+| `vertices` | integer | Number of vertices in the result. |
+| `volume` | number | Absolute enclosed volume in cubic metres (0.0 when empty). |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1.0,1.0,1.0],"translation":[0.0,0.0,0.0]}'
+formora ops run mesh.self_union --project room.formora --input '{"mesh":"seat"}'
 ```
 
 ### mesh.set_asset
@@ -2707,6 +2775,139 @@ Effect: external. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run play.window --project room.formora --input '{"window":true}'
+```
+
+### procedural.bind
+
+Bind an entity to a procedural node graph for evaluated geometry and instances.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Entity ID to bind. |
+| `graph` | string | required | Procedural graph ID to bind. |
+| `params` | object | `{}` | Optional parameter overrides keyed by graph input name. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `faces` | integer |  |
+| `graph` | string |  |
+| `instances` | integer |  |
+| `sha256` | string |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"fence","kind":"empty"}'
+formora ops run procedural.set_graph --project room.formora --input '{"graph":"fence","inputs":{},"links":[{"from_node":"grid","from_socket":"geometry","to_node":"inst","to_socket":"points"},{"from_node":"cube","from_socket":"geometry","to_node":"inst","to_socket":"instance"},{"from_node":"inst","from_socket":"instances","to_node":"out","to_socket":"geometry"}],"nodes":[{"id":"grid","inputs":{"size_x":4.0,"size_y":4.0,"vertices_x":3,"vertices_y":3},"type":"grid"},{"id":"cube","inputs":{"size":[0.5,0.5,0.5]},"type":"cube"},{"id":"inst","type":"instance_on_points"},{"id":"out","type":"group_output"}],"outputs":{"geometry":{"type":"geometry"}},"version":1}'
+formora ops run procedural.bind --project room.formora --input '{"entity":"fence","graph":"fence"}'
+```
+
+### procedural.evaluate
+
+Evaluate a procedural node graph with parameter overrides and return stats.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `graph` | string | required | ID of the stored procedural graph. |
+| `params` | object | `{}` | Optional parameter overrides keyed by graph input name. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bounds` | list of 2 list of 3 numbers |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `faces` | integer |  |
+| `graph` | string |  |
+| `instances` | integer |  |
+| `points` | integer |  |
+| `sha256` | string |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run procedural.set_graph --project room.formora --input '{"graph":"fence","inputs":{},"links":[{"from_node":"grid","from_socket":"geometry","to_node":"inst","to_socket":"points"},{"from_node":"cube","from_socket":"geometry","to_node":"inst","to_socket":"instance"},{"from_node":"inst","from_socket":"instances","to_node":"out","to_socket":"geometry"}],"nodes":[{"id":"grid","inputs":{"size_x":4.0,"size_y":4.0,"vertices_x":3,"vertices_y":3},"type":"grid"},{"id":"cube","inputs":{"size":[0.5,0.5,0.5]},"type":"cube"},{"id":"inst","type":"instance_on_points"},{"id":"out","type":"group_output"}],"outputs":{"geometry":{"type":"geometry"}},"version":1}'
+formora ops run procedural.evaluate --project room.formora --input '{"graph":"fence"}'
+```
+
+### procedural.nodes
+
+List procedural node types, sockets, defaults, and executable examples.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `category` | string | - | Optional exact category filter. |
+| `search` | string | - | Case-insensitive substring filter across node type, category, and summary. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `nodes` | list of objects |  |
+| `total` | integer |  |
+
+```sh
+formora ops run procedural.nodes --input '{"search":"scatter"}'
+```
+
+### procedural.realize
+
+Realize an entity's bound procedural geometry and instances into a mesh asset.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Bound entity ID to realize. |
+| `mesh` | string | - | Optional output mesh asset ID (defaults to `entity`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `entity` | string |  |
+| `faces` | integer |  |
+| `mesh` | string |  |
+| `realized_instances` | integer |  |
+| `sha256` | string |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"fence","kind":"empty"}'
+formora ops run procedural.set_graph --project room.formora --input '{"graph":"fence","inputs":{},"links":[{"from_node":"grid","from_socket":"geometry","to_node":"inst","to_socket":"points"},{"from_node":"cube","from_socket":"geometry","to_node":"inst","to_socket":"instance"},{"from_node":"inst","from_socket":"instances","to_node":"out","to_socket":"geometry"}],"nodes":[{"id":"grid","inputs":{"size_x":4.0,"size_y":4.0,"vertices_x":3,"vertices_y":3},"type":"grid"},{"id":"cube","inputs":{"size":[0.5,0.5,0.5]},"type":"cube"},{"id":"inst","type":"instance_on_points"},{"id":"out","type":"group_output"}],"outputs":{"geometry":{"type":"geometry"}},"version":1}'
+formora ops run procedural.bind --project room.formora --input '{"entity":"fence","graph":"fence"}'
+formora ops run procedural.realize --project room.formora --input '{"entity":"fence"}'
+```
+
+### procedural.set_graph
+
+Create or replace a validated procedural JSON node graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `graph` | string | required | Graph ID (1..=128 of `A-Z a-z 0-9 _ -`). |
+| `inputs` | object | `{}` | Exposed input parameter definitions. |
+| `links` | list of objects | `[]` | Directed socket links connecting nodes. |
+| `nodes` | list of objects | required | Node definitions in the graph. |
+| `outputs` | object | `{}` | Exposed output definitions. |
+| `version` | integer | required | Graph format version (must be 1). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `graph` | string |  |
+| `input_count` | integer |  |
+| `link_count` | integer |  |
+| `node_count` | integer |  |
+| `output_count` | integer |  |
+| `version` | integer |  |
+
+```sh
+formora ops run procedural.set_graph --project room.formora --input '{"graph":"fence","inputs":{},"links":[{"from_node":"grid","from_socket":"geometry","to_node":"inst","to_socket":"points"},{"from_node":"cube","from_socket":"geometry","to_node":"inst","to_socket":"instance"},{"from_node":"inst","from_socket":"instances","to_node":"out","to_socket":"geometry"}],"nodes":[{"id":"grid","inputs":{"size_x":4.0,"size_y":4.0,"vertices_x":3,"vertices_y":3},"type":"grid"},{"id":"cube","inputs":{"size":[0.5,0.5,0.5]},"type":"cube"},{"id":"inst","type":"instance_on_points"},{"id":"out","type":"group_output"}],"outputs":{"geometry":{"type":"geometry"}},"version":1}'
 ```
 
 ### project.info
@@ -4101,6 +4302,8 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.attribute_mismatch` | The value or element does not match the domain or type of the layer. |
 | `mesh.attribute_not_found` | No layer has this name. |
 | `mesh.bevel_overlap` | Bevel width causes adjacent bevels or faces to overlap or self-intersect. |
+| `mesh.boolean_empty` | The boolean operation produced an empty mesh with zero faces. |
+| `mesh.boolean_not_closed` | A boolean input mesh is not closed or consistently orientable. |
 | `mesh.collapsed_polygon_corners` | Some corners of a polygon are in no triangle. |
 | `mesh.degenerate_polygon` | A polygon has no area. |
 | `mesh.element_in_use` | An edge or face still uses the element. |
@@ -4163,6 +4366,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `play.replay_mismatch` | A replay checkpoint hash did not match the recorded hash. |
 | `play.revision_mismatch` | The replay was recorded for a different project revision. |
 | `play.tick_limit` | The requested tick count exceeds the runtime limit of 1,000,000. |
+| `procedural.cycle` | The procedural node graph contains a dependency cycle. |
+| `procedural.invalid_graph` | The procedural node graph JSON or binding is malformed or references a missing node, socket, or graph. |
+| `procedural.limit_exceeded` | A procedural repeat count, face count, or instance count exceeded its limit. |
+| `procedural.not_found` | No procedural node graph has this ID. |
+| `procedural.type_mismatch` | A link connects sockets with incompatible data types. |
+| `procedural.unknown_node` | A node references an unknown procedural node type. |
 | `project.corrupt` | The project document is not a scene, or an asset is damaged. |
 | `project.exists` | Something is already at the path of the new project. |
 | `project.io` | The file system refused to read or save the project. |

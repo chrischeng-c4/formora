@@ -11,6 +11,7 @@ use crate::motion::{RigData, SkinBinding};
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
+use crate::procedural::{ProceduralBinding, ProceduralGraph};
 use crate::project::history::{self, Change, Key};
 use crate::scene::{
     Annotation, Collection, Door, Entity, EntityKind, Geometry, Material, NamedSelection,
@@ -49,6 +50,8 @@ pub(crate) struct SceneDelta {
     pub characters: BTreeSet<String>,
     pub ragdolls: BTreeSet<String>,
     pub constraints: BTreeSet<String>,
+    pub procedural_graphs: BTreeSet<String>,
+    pub procedural_bindings: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -134,6 +137,8 @@ pub(crate) struct SceneUndo {
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
     pub ragdolls: BTreeMap<String, Option<RagdollData>>,
     pub constraints: BTreeMap<String, Option<Constraint>>,
+    pub procedural_graphs: BTreeMap<String, Option<ProceduralGraph>>,
+    pub procedural_bindings: BTreeMap<String, Option<ProceduralBinding>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -159,6 +164,8 @@ pub(crate) struct SceneUndo {
     pub was_empty_characters: Option<bool>,
     pub was_empty_ragdolls: Option<bool>,
     pub was_empty_constraints: Option<bool>,
+    pub was_empty_procedural_graphs: Option<bool>,
+    pub was_empty_procedural_bindings: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -385,6 +392,8 @@ impl SceneUndo {
         restore_map(&mut scene.characters, &self.characters);
         restore_map(&mut scene.ragdolls, &self.ragdolls);
         restore_map(&mut scene.constraints, &self.constraints);
+        restore_map(&mut scene.procedural_graphs, &self.procedural_graphs);
+        restore_map(&mut scene.procedural_bindings, &self.procedural_bindings);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -749,6 +758,12 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         instances::check(scene)?;
     }
     if !delta.entities_removed.is_empty()
+        || !delta.procedural_graphs.is_empty()
+        || !delta.procedural_bindings.is_empty()
+    {
+        crate::procedural::validate(scene)?;
+    }
+    if !delta.entities_removed.is_empty()
         || !delta.materials_removed.is_empty()
         || !delta.mesh_assets_removed.is_empty()
         || !delta.shape_keys.is_empty()
@@ -1096,6 +1111,20 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         physics_joints,
         true,
         undo.was_empty_physics_joints,
+        to_sorted_value
+    );
+    diff_map!(
+        "procedural_bindings",
+        procedural_bindings,
+        true,
+        undo.was_empty_procedural_bindings,
+        to_sorted_value
+    );
+    diff_map!(
+        "procedural_graphs",
+        procedural_graphs,
+        true,
+        undo.was_empty_procedural_graphs,
         to_sorted_value
     );
     if let Some(ref old_rs) = undo.render_settings {

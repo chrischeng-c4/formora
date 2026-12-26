@@ -22,6 +22,7 @@ pub(crate) enum Referrer<'a> {
     Action(&'a str),
     Driver(&'a str),
     SkinBinding(&'a str),
+    ProceduralBinding(&'a str),
     ActiveCamera,
 }
 
@@ -42,6 +43,7 @@ impl fmt::Display for Referrer<'_> {
             Self::Action(id) => write!(f, "action/{id}"),
             Self::Driver(target) => write!(f, "driver/{target}"),
             Self::SkinBinding(id) => write!(f, "skin_binding/{id}"),
+            Self::ProceduralBinding(id) => write!(f, "procedural_binding/{id}"),
             Self::ActiveCamera => f.write_str("active_camera"),
         }
     }
@@ -135,6 +137,7 @@ pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Nam
     references!(scene, visit, iter, members);
     crate::anim::visit_references(scene, &mut visit);
     crate::constraints::visit_references(scene, &mut visit);
+    crate::procedural::visit_references(scene, &mut visit);
     crate::motion::visit_references(scene, visit);
 }
 

@@ -1075,7 +1075,7 @@
    "version": "0.2",
    "title": "Procedural node graph",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Geometry Nodes",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/introduction.html"
@@ -1084,11 +1084,26 @@
     "feature": "PCG Editor Mode",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/pcg-editor-mode-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No JSON node graph, fields or instances.",
+   "today": "JSON procedural node graphs with 37 deterministic nodes, domain-evaluated fields, noise/random with explicit seeds, repeat up to 1,000, EvaluatedScene Modifier-stage binding, and mesh realization.",
+   "gap": "None for #141; simulation zones and terrain scatter are intentionally excluded.",
    "issue": 141,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "procedural.set_graph",
+    "procedural.nodes",
+    "procedural.evaluate",
+    "procedural.bind",
+    "procedural.realize"
+   ],
+   "tests": [
+    "crates/formora/tests/procedural.rs::grid_10x10_instances_100_cubes_and_realizes_800_vertices",
+    "crates/formora/tests/procedural.rs::distribute_points_seed_determinism",
+    "crates/formora/tests/procedural.rs::changing_count_param_doubles_instance_count",
+    "crates/formora/tests/procedural.rs::set_position_z_equals_sin_x_within_1e_12",
+    "crates/formora/tests/procedural.rs::cycle_graph_fails_without_changing_revision",
+    "crates/formora/tests/procedural.rs::vec3_to_bool_type_mismatch_points_to_exact_link",
+    "crates/formora/tests/procedural.rs::every_node_in_catalog_has_executable_example_that_passes",
+    "crates/formora/tests/procedural.rs::cli_alias_set_graph_from_file_and_limits_enforced"
+   ]
   },
   {
    "id": "curve.mesh",
