@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::f64::consts::PI;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -44,7 +44,7 @@ impl Workspace {
         project
     }
 
-    fn ops_run(&self, project: &PathBuf, op: &str, input: Value) -> (i32, Value) {
+    fn ops_run(&self, project: &Path, op: &str, input: Value) -> (i32, Value) {
         let out = self.run(&[
             "ops",
             "run",
@@ -85,7 +85,7 @@ impl Drop for Workspace {
     }
 }
 
-fn find_cube_seven_seams(ws: &Workspace, project: &PathBuf, mesh: &str) -> Vec<String> {
+fn find_cube_seven_seams(ws: &Workspace, project: &Path, mesh: &str) -> Vec<String> {
     // Query faces (6 quads) and edges (12 edges) and pick 5 spanning-tree edges; remaining 7 are seams.
     let (code, q_edges) = ws.ops_run(
         project,
@@ -402,8 +402,8 @@ fn ac5_pack_enforces_pairwise_margin() {
             a[2].as_f64().unwrap(),
             a[3].as_f64().unwrap(),
         );
-        for j in (i + 1)..stats.len() {
-            let b = stats[j]["bounds"].as_array().unwrap();
+        for (j, b_stat) in stats.iter().enumerate().skip(i + 1) {
+            let b = b_stat["bounds"].as_array().unwrap();
             let (bx0, by0, bx1, by1) = (
                 b[0].as_f64().unwrap(),
                 b[1].as_f64().unwrap(),
