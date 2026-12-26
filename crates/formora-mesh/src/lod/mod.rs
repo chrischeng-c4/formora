@@ -980,4 +980,112 @@ mod tests {
             Code::LodUnsupportedMesh
         );
     }
+
+    #[test]
+    fn review_open_mesh_boundary_edges_stay_locked_across_levels() {
+        // 16x16 open grid = 289 verts, 512 tris, 64 boundary edges.
+        let n = 16usize;
+        let mut positions = Vec::with_capacity((n + 1) * (n + 1));
+        for y in 0..=n {
+            for x in 0..=n {
+                positions.push([x as f64 / n as f64, y as f64 / n as f64, 0.0]);
+            }
+        }
+        let mut tris = Vec::with_capacity(n * n * 2);
+        let idx = |x: usize, y: usize| (y * (n + 1) + x) as u32;
+        for y in 0..n {
+            for x in 0..n {
+                let a = idx(x, y);
+                let b = idx(x + 1, y);
+                let c = idx(x + 1, y + 1);
+                let d = idx(x, y + 1);
+                tris.push([a, b, c]);
+                tris.push([a, c, d]);
+            }
+        }
+        let lod = build_lod_from_raw(
+            AssetId::of(b"open-grid"),
+            &positions,
+            &tris,
+            None,
+            None,
+            None,
+            0,
+            32,
+            1,
+        )
+        .unwrap();
+
+        let edge_set_of = |level: u32| -> std::collections::BTreeSet<([u64; 3], [u64; 3])> {
+            let mut counts: std::collections::BTreeMap<([u64; 3], [u64; 3]), usize> =
+                std::collections::BTreeMap::new();
+            let norm = |p: [f64; 3]| {
+                [
+                    (if p[0] == 0.0 { 0.0 } else { p[0] }).to_bits(),
+                    (if p[1] == 0.0 { 0.0 } else { p[1] }).to_bits(),
+                    (if p[2] == 0.0 { 0.0 } else { p[2] }).to_bits(),
+                ]
+            };
+            for c in lod.clusters.iter().filter(|c| c.level == level) {
+                let s = c.tri_offset as usize;
+                for t in &lod.triangles[s..s + c.tri_count as usize] {
+                    let ps = t.v.map(|vid| norm(lod.vertices[vid as usize].position));
+                    for (u, v) in [(ps[0], ps[1]), (ps[1], ps[2]), (ps[2], ps[0])] {
+                        let key = if u < v { (u, v) } else { (v, u) };
+                        *counts.entry(key).or_insert(0) += 1;
+                    }
+                }
+            }
+            counts
+                .into_iter()
+                .filter_map(|(k, cnt)| (cnt == 1).then_some(k))
+                .collect()
+        };
+
+        let b0 = edge_set_of(0);
+        assert_eq!(b0.len(), 64);
+        let b_last = edge_set_of(lod.level_count - 1);
+        assert_eq!(
+            b_last, b0,
+            "open-mesh boundary edges must remain bit-exact at coarsest level"
+        );
+    }
+
+    #[test]
+    fn review_concave_ngon_uses_proper_triangulation() {
+        // Concave arrow/chevron quad/pentagon in XY with CCW winding (+Z normal):
+        // (0,0) -> (4,0) -> (2,1) -> (4,4) -> (0,4) -> wait:
+        // Use a clear concave L-shape (6 verts, CCW, area = 8 + 4 = 12):
+        let pts = [
+            [0.0, 0.0, 0.0],
+            [4.0, 0.0, 0.0],
+            [4.0, 2.0, 0.0],
+            [2.0, 2.0, 0.0],
+            [2.0, 4.0, 0.0],
+            [0.0, 4.0, 0.0],
+        ];
+        // Start fan from reflex corner index 3 so naive fan [3,4,5],[3,5,0],[3,0,1],[3,1,2]
+        // emits inverted or outside triangles!
+        let faces = [vec![3u32, 4, 5, 0, 1, 2]];
+        // Actually check [2,3,4,5,0,1] where index 2 is (4,2) -> [2,3,4] has negative Z area!
+        let _ = faces;
+        let mesh = Mesh::from_faces(&pts, &[vec![2u32, 3, 4, 5, 0, 1]]).unwrap();
+        let handle = MeshHandle::from_topology(mesh, None);
+        let lod = build_lod_from_handle(&handle, 32, 1).unwrap();
+        assert_eq!(lod.base_triangles(), 4);
+        let mut area_sum = 0.0;
+        for c in lod.clusters.iter().filter(|c| c.level == 0) {
+            let s = c.tri_offset as usize;
+            for t in &lod.triangles[s..s + c.tri_count as usize] {
+                let [p0, p1, p2] = t.v.map(|vid| lod.vertices[vid as usize].position);
+                let cross_z = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
+                assert!(
+                    cross_z > 0.0,
+                    "concave n-gon emitted inverted triangle with cross_z = {cross_z}: {p0:?} {p1:?} {p2:?}"
+                );
+                area_sum += 0.5 * cross_z;
+            }
+        }
+        assert!((area_sum - 12.0).abs() < 1e-9, "expected area 12, got {area_sum}");
+    }
 }

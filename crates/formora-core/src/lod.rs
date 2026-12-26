@@ -940,6 +940,36 @@ mod tests {
     }
 
     #[test]
+    fn review_decode_rejects_empty_dag_and_zero_tri_cluster() {
+        // Craft minimal 120-byte headers with zero counts.
+        for field_offset in [100usize, 108, 112, 116] {
+            let mut bytes = vec![0u8; LOD_HEADER_BYTES];
+            bytes[..8].copy_from_slice(LOD_MAGIC);
+            bytes[8..12].copy_from_slice(&LOD_VERSION.to_le_bytes());
+            bytes[12..16].copy_from_slice(&64u32.to_le_bytes());
+            bytes[100..104].copy_from_slice(&3u32.to_le_bytes()); // vertex_count
+            bytes[108..112].copy_from_slice(&1u32.to_le_bytes()); // cluster_count
+            bytes[112..116].copy_from_slice(&1u32.to_le_bytes()); // level_count
+            bytes[116..120].copy_from_slice(&1u32.to_le_bytes()); // triangle_count
+            bytes[field_offset..field_offset + 4].copy_from_slice(&0u32.to_le_bytes());
+            assert_eq!(
+                LodData::decode(&bytes, "empty").unwrap_err().code,
+                Code::ProjectCorrupt,
+                "expected reject for zeroed header field at offset {field_offset}"
+            );
+        }
+
+        // Valid layout except cluster 0 has tri_count == 0.
+        let mut lod = sample_lod();
+        lod.clusters[0].tri_count = 0;
+        let bytes = lod.encode().unwrap();
+        assert_eq!(
+            LodData::decode(&bytes, "zero-tri").unwrap_err().code,
+            Code::ProjectCorrupt
+        );
+    }
+
+    #[test]
     fn merged_sphere_encloses_both_inputs() {
         let a = LodSphere {
             center: [0.0, 0.0, 0.0],
