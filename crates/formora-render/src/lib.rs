@@ -5,6 +5,7 @@ use formora_core::{json, mesh, scene, scene_store, transforms};
 
 pub mod core;
 pub mod cpu_raster;
+pub mod exr_io;
 pub mod geometry;
 #[cfg(feature = "preview")]
 pub mod glb;
@@ -18,3 +19,4 @@ pub mod operations;
 pub mod pbr_renderer;
 #[cfg(feature = "preview")]
 pub mod preview;
+pub mod suite;
