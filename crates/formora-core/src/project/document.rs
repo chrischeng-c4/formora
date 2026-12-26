@@ -1507,7 +1507,8 @@ mod tests {
         assert!(is_canonical_number(b"1.0"));
         assert!(is_canonical_number(b"-0.0"));
         assert!(is_canonical_number(b"5e-324"));
-        assert!(is_canonical_number(b"1e300"));
+        let big = serde_json::to_vec(&json!(1e300)).unwrap();
+        assert!(is_canonical_number(&big));
         assert_eq!(raw_key_gt(br#""a\nb""#, br#""b""#, true, false), Some(true));
         assert_eq!(
             raw_key_gt(br#""b""#, br#""a\nb""#, false, true),
