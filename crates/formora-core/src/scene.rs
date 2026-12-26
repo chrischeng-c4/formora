@@ -454,6 +454,15 @@ pub struct RenderSettings {
     pub ssao: bool,
     #[serde(default = "default_true")]
     pub shadows: bool,
+    /// Real-time irradiance probe grid global illumination settings (omitted when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gi: Option<crate::gi_settings::GiSettings>,
+    /// Real-time screen-space reflection settings (omitted when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflections: Option<crate::gi_settings::ReflectionSettings>,
+    /// Real-time exponential height and froxel volumetric fog settings (omitted when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fog: Option<crate::gi_settings::FogSettings>,
 }
 
 impl Default for RenderSettings {
@@ -463,15 +472,27 @@ impl Default for RenderSettings {
             exposure: 0.0,
             ssao: true,
             shadows: true,
+            gi: None,
+            reflections: None,
+            fog: None,
         }
     }
 }
 
 impl RenderSettings {
-    /// Validate exposure bounds (`-20.0..=20.0`, finite).
+    /// Validate exposure bounds (`-20.0..=20.0`, finite) and optional GI/SSR/fog settings.
     pub fn validate(&self) -> Result<()> {
         if !self.exposure.is_finite() || !(-20.0..=20.0).contains(&self.exposure) {
             return fail("render_settings.exposure must be finite and between -20 and 20");
+        }
+        if let Some(gi) = &self.gi {
+            gi.validate()?;
+        }
+        if let Some(reflections) = &self.reflections {
+            reflections.validate()?;
+        }
+        if let Some(fog) = &self.fog {
+            fog.validate()?;
         }
         Ok(())
     }

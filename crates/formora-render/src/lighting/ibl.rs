@@ -32,7 +32,7 @@ impl Sh9 {
 
 /// Real orthonormal spherical harmonics basis `Y_00 .. Y_22` (Z up).
 #[inline]
-fn sh_basis(d: DVec3) -> [f64; 9] {
+pub(crate) fn sh_basis(d: DVec3) -> [f64; 9] {
     let x = d.x;
     let y = d.y;
     let z = d.z;

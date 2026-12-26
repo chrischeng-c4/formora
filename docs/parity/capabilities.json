@@ -1630,7 +1630,7 @@
    "version": "0.3",
    "title": "Real-time GI and reflections",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Raytracing",
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/raytracing.html"
@@ -1639,18 +1639,26 @@
     "feature": "Lumen Global Illumination and Reflections",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine?application_version=5.8"
    },
-   "today": "render-glb has screen-space ambient occlusion and sky light. It has no indirect light between surfaces and no scene reflections.",
-   "gap": "Probe-based diffuse GI, SSR and an environment reflection fallback. No hardware ray tracing.",
+   "today": "Irradiance probe grid GI over the scene SAH BVH with 9-band SH multi-bounce propagation and backface invalidity detection, plus SSR with binary-search refinement and environment/probe fallback, individually toggleable via render.settings with byte-identical toggle-off.",
+   "gap": "",
    "issue": 151,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.settings",
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/realtime_gi.rs::acceptance_1_cornell_box_gi_matches_4096_spp_and_beats_no_gi",
+    "crates/formora/tests/realtime_gi.rs::acceptance_3_planar_mirror_ssr_centroid_within_2px",
+    "crates/formora/tests/realtime_gi.rs::acceptance_4_toggling_gi_ssr_fog_off_is_byte_identical",
+    "crates/formora/tests/realtime_gi.rs::gi_validation_and_probe_limit_errors"
+   ]
   },
   {
    "id": "realtime.volumetric-fog",
    "version": "0.3",
    "title": "Volumetric fog",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Principled Volume",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/shader/volume_principled.html"
@@ -1659,11 +1667,18 @@
     "feature": "Volumetric Fog",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/volumetric-fog-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Height fog and lit froxel volumetric fog.",
+   "today": "Exponential height fog and camera-aligned froxel volumetric fog with extinction density (1/m), height falloff, linear albedo, and Henyey-Greenstein phase anisotropy (-0.9..=0.9), toggleable via render.settings with byte-identical toggle-off.",
+   "gap": "",
    "issue": 151,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.settings",
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/realtime_gi.rs::acceptance_2_uniform_zero_scatter_fog_matches_beer_lambert",
+    "crates/formora/tests/realtime_gi.rs::acceptance_4_toggling_gi_ssr_fog_off_is_byte_identical",
+    "crates/formora/tests/realtime_gi.rs::gi_validation_and_probe_limit_errors"
+   ]
   },
   {
    "id": "realtime.anti-aliasing",
