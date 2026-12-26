@@ -192,8 +192,17 @@ fn extrude_unit_cube_top_face_matches_exact_topology_and_volume() {
     assert_eq!(doc["result"]["vertices"], 12);
     assert_eq!(doc["result"]["edges"], 20);
     assert_eq!(doc["result"]["faces"], 10);
-    assert_eq!(doc["result"]["created"]["vertices"].as_array().unwrap().len(), 4);
-    assert_eq!(doc["result"]["created"]["faces"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        doc["result"]["created"]["vertices"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    assert_eq!(
+        doc["result"]["created"]["faces"].as_array().unwrap().len(),
+        5
+    );
 
     let (mesh, _) = ws.mesh_and_sha("cube");
     assert_eq!(mesh.count(Domain::Vertex), 12);
@@ -280,11 +289,20 @@ fn inset_unit_plane_preserves_total_area_and_exact_inner_area() {
     let (mesh, _) = ws.mesh_and_sha("plane");
     assert!(validate(&mesh, 100).passed());
     let total = total_area(&mesh);
-    assert!((total - 1.0).abs() < 1e-12, "expected total area 1.0, got {total}");
+    assert!(
+        (total - 1.0).abs() < 1e-12,
+        "expected total area 1.0, got {total}"
+    );
 
-    let areas: Vec<f64> = mesh.faces().map(|f| face_area(&mesh, &mesh.id(f))).collect();
+    let areas: Vec<f64> = mesh
+        .faces()
+        .map(|f| face_area(&mesh, &mesh.id(f)))
+        .collect();
     let inner = areas.iter().copied().fold(0.0, f64::max);
-    assert!((inner - 0.64).abs() < 1e-12, "expected inner area 0.64, got {inner}, all={areas:?}");
+    assert!(
+        (inner - 0.64).abs() < 1e-12,
+        "expected inner area 0.64, got {inner}, all={areas:?}"
+    );
 }
 
 #[test]
@@ -300,6 +318,11 @@ fn inset_with_depth_and_error_on_excess_thickness() {
             "save_as": "top"
         }),
     );
+    ws.op_error(
+        "mesh.inset",
+        &json!({"mesh": "cube", "select": "top", "thickness": 0.9}),
+        "mesh.invalid_edit",
+    );
     ws.op_ok(
         "mesh.inset",
         &json!({"mesh": "cube", "select": "top", "thickness": 0.1, "depth": 0.2}),
@@ -310,12 +333,9 @@ fn inset_with_depth_and_error_on_excess_thickness() {
     // V = 1.0 + (0.2 / 3) * (1.0 + 0.64 + sqrt(0.64)) = 1.0 + (0.2/3) * 2.44 = 1.1626666666666667
     let expected = 1.0 + (0.2 / 3.0) * (1.0 + 0.64 + 0.8);
     let vol = signed_volume(&mesh);
-    assert!((vol - expected).abs() < 1e-12, "expected {expected}, got {vol}");
-
-    ws.op_error(
-        "mesh.inset",
-        &json!({"mesh": "cube", "select": "top", "thickness": 0.9}),
-        "mesh.invalid_edit",
+    assert!(
+        (vol - expected).abs() < 1e-12,
+        "expected {expected}, got {vol}"
     );
 }
 
@@ -355,7 +375,10 @@ fn bevel_overlap_fails_without_mutating_and_clamp_succeeds_with_warning() {
         "mesh.bevel_overlap",
     );
     let (_, sha_after) = ws.mesh_and_sha("cube");
-    assert_eq!(sha_before, sha_after, "asset SHA-256 must not change on mesh.bevel_overlap");
+    assert_eq!(
+        sha_before, sha_after,
+        "asset SHA-256 must not change on mesh.bevel_overlap"
+    );
 
     let doc = ws.op_ok(
         "mesh.bevel",
@@ -391,7 +414,8 @@ fn bevel_segments_profile_partial_and_vertex_bevel() {
         &json!({"mesh": "c_one", "select": ["e0"], "width": 0.1, "segments": 1}),
     );
     let (m_one, _) = ws.mesh_and_sha("c_one");
-    assert!(validate(&m_one, 100).passed());
+    let v_one = validate(&m_one, 100);
+    assert!(v_one.passed(), "m_one validation failed: {v_one:?}");
     assert_eq!(m_one.count(Domain::Face), 7);
 
     // Vertex bevel on all 8 corners of a cube
@@ -406,7 +430,8 @@ fn bevel_segments_profile_partial_and_vertex_bevel() {
         }),
     );
     let (m_vert, _) = ws.mesh_and_sha("c_vert");
-    assert!(validate(&m_vert, 100).passed());
+    let v_vert = validate(&m_vert, 100);
+    assert!(v_vert.passed(), "m_vert validation failed: {v_vert:?}");
     assert_eq!(m_vert.count(Domain::Vertex), 24);
     assert_eq!(m_vert.count(Domain::Face), 14); // 6 octagons + 8 triangles
 
@@ -545,9 +570,19 @@ fn bridge_two_aligned_16_edge_circles_creates_16_quads() {
     for i in 0..n {
         let next = (i + 1) % n;
         // bottom rim from z=-0.2 to z=0.0 (boundary at z=0.0)
-        faces.push(vec![(2 * n + i) as u32, (2 * n + next) as u32, next as u32, i as u32]);
+        faces.push(vec![
+            (2 * n + i) as u32,
+            (2 * n + next) as u32,
+            next as u32,
+            i as u32,
+        ]);
         // top rim from z=1.0 to z=1.2 (boundary at z=1.0)
-        faces.push(vec![(n + i) as u32, (n + next) as u32, (3 * n + next) as u32, (3 * n + i) as u32]);
+        faces.push(vec![
+            (n + i) as u32,
+            (n + next) as u32,
+            (3 * n + next) as u32,
+            (3 * n + i) as u32,
+        ]);
     }
     ws.op_ok(
         "mesh.create",
@@ -563,7 +598,11 @@ fn bridge_two_aligned_16_edge_circles_creates_16_quads() {
         }),
     );
     let created_faces = doc["result"]["created"]["faces"].as_array().unwrap();
-    assert_eq!(created_faces.len(), 16, "expected 16 bridge quads, got {doc}");
+    assert_eq!(
+        created_faces.len(),
+        16,
+        "expected 16 bridge quads, got {doc}"
+    );
 
     let (mesh, _) = ws.mesh_and_sha("tube");
     assert!(validate(&mesh, 100).passed());
@@ -661,7 +700,13 @@ fn fill_closed_loop_ngon_and_triangles_and_reject_open_loop() {
             "mode": "triangles"
         }),
     );
-    assert_eq!(t_doc["result"]["created"]["faces"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        t_doc["result"]["created"]["faces"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
 }
 
 #[test]
@@ -724,5 +769,57 @@ fn non_manifold_inputs_rejected_and_attributes_interpolated() {
     }
     assert!(saw_half, "expected interpolated weight 0.5 on new vertices");
     // UV layer preserved on new corners
-    assert!(m.layers().iter().any(|l| l.name == "uv" && l.domain == Domain::Corner && l.kind == AttributeType::Vec2));
+    assert!(
+        m.layers()
+            .iter()
+            .any(|l| l.name == "uv" && l.domain == Domain::Corner && l.kind == AttributeType::Vec2)
+    );
+}
+
+#[test]
+fn modeling_is_deterministic_and_supports_cli_aliases() {
+    let ws1 = Workspace::init();
+    create_unit_cube(&ws1, "c");
+    let doc1 = ws1.ok(&[
+        "mesh",
+        "loop-cut",
+        "--project",
+        PROJECT,
+        "--mesh",
+        "c",
+        "--edge",
+        "e0",
+        "--cuts",
+        "2",
+        "--slide",
+        "0.25",
+    ]);
+    let b1 = ws1.op_ok(
+        "mesh.bevel",
+        &json!({"mesh": "c", "select": "all", "width": 0.05, "segments": 2, "profile": 0.5}),
+    );
+
+    let ws2 = Workspace::init();
+    create_unit_cube(&ws2, "c");
+    let doc2 = ws2.ok(&[
+        "mesh",
+        "loop-cut",
+        "--project",
+        PROJECT,
+        "--mesh",
+        "c",
+        "--edge",
+        "e0",
+        "--cuts",
+        "2",
+        "--slide",
+        "0.25",
+    ]);
+    let b2 = ws2.op_ok(
+        "mesh.bevel",
+        &json!({"mesh": "c", "select": "all", "width": 0.05, "segments": 2, "profile": 0.5}),
+    );
+
+    assert_eq!(doc1["result"]["asset"], doc2["result"]["asset"]);
+    assert_eq!(b1["result"]["asset"], b2["result"]["asset"]);
 }

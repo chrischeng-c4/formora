@@ -51,8 +51,15 @@
 | [`measure.mesh`](#measuremesh) | query | Measure world-space surface area, volume, counts and Euler characteristic of meshes |
 | [`mesh.attribute_remove`](#meshattribute_remove) | edit | Remove a named attribute layer from a mesh |
 | [`mesh.attribute_set`](#meshattribute_set) | edit | Create a named attribute layer or update values on a mesh |
+| [`mesh.bevel`](#meshbevel) | edit | Bevel selected edges or vertices with configurable width, segments, profile, and clamping |
+| [`mesh.bridge`](#meshbridge) | edit | Connect two closed simple edge loops with a strip of quad faces |
 | [`mesh.create`](#meshcreate) | edit | Create or replace a mesh from vertex positions and face index lists |
 | [`mesh.delete_asset`](#meshdelete_asset) | edit | Delete a mesh asset that no entity uses |
+| [`mesh.extrude`](#meshextrude) | edit | Extrude selected faces, edges, or vertices along a normal or direction |
+| [`mesh.fill`](#meshfill) | edit | Fill a closed simple edge loop with an n-gon or triangulated cap |
+| [`mesh.inset`](#meshinset) | edit | Inset selected faces inward with uniform thickness and optional depth |
+| [`mesh.knife`](#meshknife) | edit | Cut mesh faces with a plane or a 3D polyline projected along an explicit direction |
+| [`mesh.loop_cut`](#meshloop_cut) | edit | Insert parallel edge loops along a quad edge ring with optional slide |
 | [`mesh.primitive_circle`](#meshprimitive_circle) | edit | Create a centered XY circle mesh (ngon, triangle fan, or wire) and matching scene entity |
 | [`mesh.primitive_cone`](#meshprimitive_cone) | edit | Create a centered Z-up cone or frustum mesh and matching scene entity |
 | [`mesh.primitive_cube`](#meshprimitive_cube) | edit | Create a centered axis-aligned box mesh and matching scene entity |
@@ -67,6 +74,7 @@
 | [`mesh.selection_grow`](#meshselection_grow) | edit | Expand, shrink, or collect connected elements from a selection |
 | [`mesh.set_asset`](#meshset_asset) | edit | Create or replace a mesh asset with its vertices, faces and attributes |
 | [`mesh.set_vertices`](#meshset_vertices) | edit | Move vertices of a mesh asset by their IDs |
+| [`mesh.subdivide`](#meshsubdivide) | edit | Subdivide selected faces planarly without altering shape or volume |
 | [`mesh.validate`](#meshvalidate) | query | Report non-manifold edges, winding, zero-area, duplicate and loose elements |
 | [`model.import`](#modelimport) | external | Check a static model package and copy it to a new folder |
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
@@ -1191,6 +1199,66 @@ formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"
 formora ops run mesh.attribute_set --project room.formora --input '{"domain":"face","mesh":"tri","name":"smooth","type":"bool","values":{"f0":true}}'
 ```
 
+### mesh.bevel
+
+Bevel selected edges or vertices with configurable width, segments, profile, and clamping.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clamp` | boolean | `false` | When true, clamp width to the maximum non-overlapping width and emit a warning. |
+| `mesh` | string | required | Mesh asset ID. |
+| `profile` | number | `0.5` | Profile curvature in `[0.0, 1.0]` (default `0.5` circular arc). |
+| `segments` | integer | `1` | Number of bevel profile segments, from 1 to 32 (default `1`). |
+| `select` | string or list of strings or object or any JSON | required | Edges or vertices to bevel (default domain: `edge`). |
+| `width` | number | required | Offset width in metres along adjacent faces (`> 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.bevel --project room.formora --input '{"mesh":"seat","segments":1,"select":{"all":[]},"width":0.1}'
+```
+
+### mesh.bridge
+
+Connect two closed simple edge loops with a strip of quad faces.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `loop_a` | string or list of strings or object or any JSON | required | First closed simple edge loop selector (default domain: `edge`). |
+| `loop_b` | string or list of strings or object or any JSON | required | Second closed simple edge loop selector (default domain: `edge`). |
+| `mesh` | string | required | Mesh asset ID. |
+| `twist` | integer | `0` | Optional rotational shift applied when pairing vertices (default `0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,3,2,1],[4,5,6,7]],"mesh":"tube","positions":[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]]}'
+formora ops run mesh.bridge --project room.formora --input '{"loop_a":{"domain":"edge","where":{"box":{"max":[1.1,1.1,0.1],"min":[-0.1,-0.1,-0.1]}}},"loop_b":{"domain":"edge","where":{"box":{"max":[1.1,1.1,1.1],"min":[-0.1,-0.1,0.9]}}},"mesh":"tube"}'
+```
+
 ### mesh.create
 
 Create or replace a mesh from vertex positions and face index lists.
@@ -1234,6 +1302,152 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
 formora ops run mesh.delete_asset --project room.formora --input '{"mesh":"tri"}'
+```
+
+### mesh.extrude
+
+Extrude selected faces, edges, or vertices along a normal or direction.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `direction` | list of 3 numbers | - | Optional finite non-zero direction vector overriding the automatic normal. |
+| `distance` | number | - | Signed displacement distance in metres along the extrusion normal or unit direction. |
+| `mesh` | string | required | Mesh asset ID. |
+| `mode` | "region" or "individual" or "along_normals" | `"region"` | Face extrusion mode: `region` (default), `individual`, or `along_normals`. |
+| `select` | string or list of strings or object or any JSON | required | Elements to extrude (default domain: `face`; supports `face`, `edge`, or `vertex`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.extrude --project room.formora --input '{"distance":0.5,"mesh":"seat","mode":"region","select":{"domain":"face","where":{"normal":{"angle_degrees":1,"direction":[0,0,1]}}}}'
+```
+
+### mesh.fill
+
+Fill a closed simple edge loop with an n-gon or triangulated cap.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID. |
+| `mode` | "ngon" or "triangles" | `"ngon"` | Fill mode: `ngon` (default) or `triangles`. |
+| `select` | string or list of strings or object or any JSON | required | Edges forming a single closed simple loop (default domain: `edge`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,3,2,1],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]],"mesh":"box","positions":[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]]}'
+formora ops run mesh.fill --project room.formora --input '{"mesh":"box","mode":"ngon","select":{"domain":"edge","where":{"boundary":true}}}'
+```
+
+### mesh.inset
+
+Inset selected faces inward with uniform thickness and optional depth.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `depth` | number | `0.0` | Optional outward displacement along the face normal in metres (default `0.0`). |
+| `individual` | boolean | `false` | If true, inset each selected face independently. |
+| `mesh` | string | required | Mesh asset ID. |
+| `select` | string or list of strings or object or any JSON | required | Faces to inset (default domain: `face`). |
+| `thickness` | number | required | Uniform inward border thickness in metres (finite, `>= 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_plane --project room.formora --input '{"mesh":"seat","size":[1,1]}'
+formora ops run mesh.inset --project room.formora --input '{"mesh":"seat","select":"all","thickness":0.1}'
+```
+
+### mesh.knife
+
+Cut mesh faces with a plane or a 3D polyline projected along an explicit direction.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID. |
+| `plane` | object | - | Infinite cutting plane `{ point, normal }`. Mutually exclusive with `polyline`. |
+| `polyline` | object | - | 3D polyline with explicit projection direction. Mutually exclusive with `plane`. |
+| `select` | string or list of strings or object or any JSON | - | Optional face selector limiting which faces are cut (defaults to all faces). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.knife --project room.formora --input '{"mesh":"seat","plane":{"normal":[1,0,0],"point":[0,0,0]}}'
+```
+
+### mesh.loop_cut
+
+Insert parallel edge loops along a quad edge ring with optional slide.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cuts` | integer | `1` | Number of parallel cuts to insert, from 1 to 1000. |
+| `edge` | string | required | Starting edge ID defining the quad edge ring. |
+| `mesh` | string | required | Mesh asset ID. |
+| `slide` | number | `0.0` | Slide factor in `[-1.0, 1.0]` shifting cuts along the ring edges (default `0.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.loop_cut --project room.formora --input '{"cuts":1,"edge":"e0","mesh":"seat","slide":0.0}'
 ```
 
 ### mesh.primitive_circle
@@ -1613,6 +1827,34 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
 formora ops run mesh.set_vertices --project room.formora --input '{"mesh":"tri","positions":{"c":[0,2,0]}}'
+```
+
+### mesh.subdivide
+
+Subdivide selected faces planarly without altering shape or volume.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cuts` | integer | `1` | Number of cuts per edge, from 1 to 16 (default `1`). |
+| `mesh` | string | required | Mesh asset ID. |
+| `select` | string or list of strings or object or any JSON | required | Faces to subdivide (default domain: `face`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.subdivide --project room.formora --input '{"cuts":1,"mesh":"seat","select":"all"}'
 ```
 
 ### mesh.validate
@@ -3684,6 +3926,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.attribute_exists` | A layer already has this name. |
 | `mesh.attribute_mismatch` | The value or element does not match the domain or type of the layer. |
 | `mesh.attribute_not_found` | No layer has this name. |
+| `mesh.bevel_overlap` | Bevel width causes adjacent bevels or faces to overlap or self-intersect. |
 | `mesh.collapsed_polygon_corners` | Some corners of a polygon are in no triangle. |
 | `mesh.degenerate_polygon` | A polygon has no area. |
 | `mesh.element_in_use` | An edge or face still uses the element. |
@@ -3697,6 +3940,9 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.invalid_selector` | The selection condition is unknown, malformed, too deep or does not apply to this domain. |
 | `mesh.invalid_value` | A number is not finite or out of range, or a name or text has a wrong length. |
 | `mesh.limit_exceeded` | A limit of a mesh was exceeded. |
+| `mesh.loop_mismatch` | The two edge loops have different edge counts or cannot be bridged. |
+| `mesh.non_manifold` | The input contains non-manifold topology unsupported by this operation. |
+| `mesh.not_a_loop` | The selected edges do not form a closed simple boundary loop. |
 | `mesh.not_closed` | The mesh is not closed, so its volume is not defined. |
 | `mesh.not_found` | No mesh asset has this ID. |
 | `mesh.not_representable` | The older mesh asset format cannot hold the mesh. |
