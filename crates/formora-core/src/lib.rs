@@ -11,6 +11,7 @@ pub mod color_mgmt;
 pub mod composite;
 pub mod constraints;
 pub(crate) mod delta;
+pub mod edit_timeline;
 pub mod error;
 pub mod evaluated;
 pub mod files;

@@ -19,6 +19,7 @@
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
 | [`audio.import`](#audioimport) | edit | Validate and import a WAV sound file into content-addressed project assets |
 | [`audio.measure`](#audiomeasure) | query | Measure per-channel peak dBFS, RMS dBFS, and dominant Hz over a WAV window |
+| [`audio.mixdown`](#audiomixdown) | external | Mix all audio tracks of an edit timeline into a stereo WAV and report peak, RMS, and clipped samples |
 | [`audio.render`](#audiorender) | external | Run headless play and mix triggered audio events into a 48 kHz stereo WAV |
 | [`audio.set_bus`](#audioset_bus) | edit | Configure an audio mixing bus parent and gain in dB |
 | [`audio.set_event`](#audioset_event) | edit | Bind a game event name to a sound asset, bus, attenuation, and voice limit |
@@ -45,6 +46,12 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
+| [`edit.add_clip`](#editadd_clip) | edit | Place a video or audio clip onto an edit timeline track |
+| [`edit.add_transition`](#editadd_transition) | edit | Add a cross, wipe, or audio_crossfade transition between two clips on the same track |
+| [`edit.create`](#editcreate) | edit | Create a multi-track video/audio edit timeline with FPS, dimensions, and sample rate |
+| [`edit.render`](#editrender) | external | Composite video tracks, mix audio tracks, and render an edit timeline to an AVI file |
+| [`edit.split_clip`](#editsplit_clip) | edit | Split a timeline clip into two contiguous clips at a timeline frame |
+| [`edit.update_clip`](#editupdate_clip) | edit | Trim, move, or update speed, gain, pan, and fades on an edit clip |
 | [`environment.set`](#environmentset) | edit | Set the scene environment to an HDRI texture or solid linear color |
 | [`game.set_camera`](#gameset_camera) | edit | Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode |
 | [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition) |
@@ -80,6 +87,7 @@
 | [`measure.bounds`](#measurebounds) | query | Compute the world-space axis-aligned bounding box of entities |
 | [`measure.distance`](#measuredistance) | query | Measure exact f64 distance between two entities or two 3D points |
 | [`measure.mesh`](#measuremesh) | query | Measure world-space surface area, volume, counts and Euler characteristic of meshes |
+| [`media.import`](#mediaimport) | edit | Import an AVI video or ordered PNG/EXR frame sequence into content-addressed assets |
 | [`mesh.attribute_remove`](#meshattribute_remove) | edit | Remove a named attribute layer from a mesh |
 | [`mesh.attribute_set`](#meshattribute_set) | edit | Create a named attribute layer or update values on a mesh |
 | [`mesh.bevel`](#meshbevel) | edit | Bevel selected edges or vertices with configurable width, segments, profile, and clamping |
@@ -471,6 +479,35 @@ Effect: query. Works without a project.
 
 ```sh
 formora ops run audio.measure --input '{"duration":0.05,"file":"audio/beep.wav","start":0.0}'
+```
+
+### audio.mixdown
+
+Mix all audio tracks of an edit timeline into a stereo WAV and report peak, RMS, and clipped samples.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `edit` | string | required | Existing edit timeline ID. |
+| `output` | string | required | Output `.wav` file path. |
+| `overwrite` | boolean | `false` | Replace an existing output file (default `false`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channels` | integer |  |
+| `clipped` | integer |  |
+| `output` | string |  |
+| `peak` | number |  |
+| `rms` | number |  |
+| `sample_rate` | integer |  |
+| `samples` | integer |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":2,"id":"c1","media":"beep","source_start":0,"track":"a1"}'
+formora ops run audio.mixdown --project room.formora --input '{"edit":"cut","output":"mixdown_out.wav"}'
 ```
 
 ### audio.render
@@ -1141,6 +1178,191 @@ Effect: edit. Needs `--project`.
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run door.create --project room.formora --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
 formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
+```
+
+### edit.add_clip
+
+Place a video or audio clip onto an edit timeline track.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at` | integer | required | Zero-based timeline start frame. |
+| `edit` | string | required | Existing edit timeline ID. |
+| `fade_in_frames` | integer | `0` | Linear fade-in duration in timeline frames (default `0`). |
+| `fade_out_frames` | integer | `0` | Linear fade-out duration in timeline frames (default `0`). |
+| `frames` | integer | - | Clip duration on the timeline in frames (defaults to remaining source duration). |
+| `gain_db` | number | `0.0` | Audio gain in dB (`-96.0..=24.0`, default `0.0`). |
+| `id` | string | - | Optional explicit clip ID (auto-generated deterministically as `c1`, `c2`, ... if omitted). |
+| `media` | string | required | Media clip ID (from `media.import`) or audio sound ID (from `audio.import`). |
+| `pan` | number | `0.0` | Equal-power stereo pan (`-1.0..=1.0`, default `0.0`). |
+| `source_start` | integer | `0` | Zero-based source start offset in timeline frames (default `0`). |
+| `speed` | number | `1.0` | Constant playback speed multiplier (`0.1..=10.0`, default `1.0`). |
+| `track` | string | required | Track name (`v*` for video tracks, `a*` for audio tracks). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `clip` | object |  |
+| `edit` | string |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run media.import --project room.formora --input '{"file":"video/frames","id":"shot_a"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":1,"id":"c1","media":"shot_a","source_start":0,"track":"v1"}'
+```
+
+### edit.add_transition
+
+Add a cross, wipe, or audio_crossfade transition between two clips on the same track.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `edit` | string | required | Existing edit timeline ID. |
+| `frames` | integer | required | Transition length in frames (`>= 1`). |
+| `from` | string | required | Earlier clip ID on the track. |
+| `kind` | "cross" or "wipe" or "audio_crossfade" | required | Transition kind: `cross`, `wipe`, or `audio_crossfade`. |
+| `to` | string | required | Later clip ID on the same track. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `edit` | string |  |
+| `end_frame` | integer |  |
+| `frames` | integer |  |
+| `from` | string |  |
+| `id` | string |  |
+| `kind` | "cross" or "wipe" or "audio_crossfade" |  |
+| `start_frame` | integer |  |
+| `to` | string |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":1,"id":"a1","media":"beep","track":"a1"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":1,"edit":"cut","frames":1,"id":"a2","media":"beep","track":"a1"}'
+formora ops run edit.add_transition --project room.formora --input '{"edit":"cut","frames":1,"from":"a1","kind":"audio_crossfade","to":"a2"}'
+```
+
+### edit.create
+
+Create a multi-track video/audio edit timeline with FPS, dimensions, and sample rate.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `fps_den` | integer | `1` | Rational frame rate denominator (default `1`). |
+| `fps_num` | integer | `24` | Rational frame rate numerator (default `24`). |
+| `height` | integer | `360` | Output height in pixels (`1..=8192`, default `360`). |
+| `id` | string | required | New edit timeline ID. |
+| `sample_rate` | integer | `48000` | Audio mix sample rate in Hz (`1..=384000`, default `48000`). |
+| `width` | integer | `640` | Output width in pixels (`1..=8192`, default `640`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `sample_rate` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":24,"height":360,"id":"cut","sample_rate":48000,"width":640}'
+```
+
+### edit.render
+
+Composite video tracks, mix audio tracks, and render an edit timeline to an AVI file.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `codec` | string | `"png"` | Video codec (`png` or `mjpeg`, default `png`). |
+| `edit` | string | required | Existing edit timeline ID. |
+| `output` | string | required | Output `.avi` file path. |
+| `overwrite` | boolean | `false` | Replace an existing output file (default `false`). |
+| `quality` | integer | `90` | JPEG quality (`1..=100`, default `90`, used for `mjpeg`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes` | integer |  |
+| `clipped` | integer |  |
+| `codec` | string |  |
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `frames` | integer |  |
+| `has_audio` | boolean |  |
+| `height` | integer |  |
+| `output` | string |  |
+| `sample_rate` | integer |  |
+| `samples` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run media.import --project room.formora --input '{"file":"video/frames","id":"shot_a"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":1,"id":"v1","media":"shot_a","track":"v1"}'
+formora ops run edit.render --project room.formora --input '{"codec":"png","edit":"cut","output":"edit_out.avi"}'
+```
+
+### edit.split_clip
+
+Split a timeline clip into two contiguous clips at a timeline frame.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | Existing clip ID to split. |
+| `edit` | string | required | Existing edit timeline ID. |
+| `frame` | integer | required | Timeline frame strictly inside `(clip.at, clip.at + clip.frames)`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `edit` | string |  |
+| `left` | object |  |
+| `right` | object |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":2,"id":"c1","media":"beep","source_start":0,"track":"a1"}'
+formora ops run edit.split_clip --project room.formora --input '{"clip":"c1","edit":"cut","frame":1}'
+```
+
+### edit.update_clip
+
+Trim, move, or update speed, gain, pan, and fades on an edit clip.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at` | integer | - | New timeline start frame. |
+| `clip` | string | required | Existing clip ID. |
+| `edit` | string | required | Existing edit timeline ID. |
+| `fade_in_frames` | integer | - | New linear fade-in length in timeline frames. |
+| `fade_out_frames` | integer | - | New linear fade-out length in timeline frames. |
+| `frames` | integer | - | New timeline duration in frames. |
+| `gain_db` | number | - | New audio gain in dB (`-96.0..=24.0`). |
+| `pan` | number | - | New equal-power stereo pan (`-1.0..=1.0`). |
+| `source_start` | integer | - | New source start offset in timeline frames. |
+| `speed` | number | - | New constant playback speed multiplier (`0.1..=10.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `clip` | object |  |
+| `edit` | string |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":2,"id":"c1","media":"beep","source_start":0,"track":"a1"}'
+formora ops run edit.update_clip --project room.formora --input '{"clip":"c1","edit":"cut","fade_in_frames":1,"gain_db":-6.0}'
 ```
 
 ### environment.set
@@ -2105,6 +2327,33 @@ Effect: query. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[4,3,0.1]}'
 formora ops run measure.mesh --project room.formora --input '{"ids":["floor"]}'
+```
+
+### media.import
+
+Import an AVI video or ordered PNG/EXR frame sequence into content-addressed assets.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to an AVI file (`MJPG`/`MPNG`) or a directory of ordered PNG/EXR frames. |
+| `id` | string | required | New media clip ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `assets` | list of strings |  |
+| `frame_format` | "png" or "exr" |  |
+| `frames` | integer |  |
+| `has_audio` | boolean |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `kind` | "avi" or "frame_sequence" |  |
+| `size_bytes` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run media.import --project room.formora --input '{"file":"video/frames","id":"shot_a"}'
 ```
 
 ### mesh.attribute_remove
@@ -5826,6 +6075,12 @@ formora ops run video.probe --input '{"file":"video/sample.avi"}'
 | `constraint.target_not_found` | A constraint target or pole reference does not exist. |
 | `door.exists` | A door already has this ID. |
 | `door.not_found` | No door has this ID. |
+| `edit.clip_not_found` | No clip with this ID exists in the edit timeline. |
+| `edit.exists` | An edit timeline already has this ID. |
+| `edit.invalid_parameter` | An edit timeline, clip, track, or transition parameter is invalid or out of range. |
+| `edit.not_found` | No edit timeline has this ID. |
+| `edit.overlap` | Two clips overlap on the same track without a transition. |
+| `edit.source_out_of_range` | The clip source range exceeds the length of its media or audio asset. |
 | `entity.exists` | An entity already has this ID. |
 | `entity.not_found` | No entity has this ID. |
 | `event.cascade_limit` | Event processing exceeded the per-tick cascade limit of 64. |
@@ -5879,6 +6134,9 @@ formora ops run video.probe --input '{"file":"video/sample.avi"}'
 | `material.unsupported_producer` | The producer of the material project is not supported. |
 | `material.unsupported_profile` | The profile of the material project is not supported. |
 | `material.unsupported_scene_state` | The scene has content that the profile excludes. |
+| `media.exists` | A media clip already has this ID. |
+| `media.not_found` | No media clip has this ID. |
+| `media.unsupported_format` | The imported media format is not supported (use an AVI file or a PNG/EXR frame directory). |
 | `mesh.already_exists` | A mesh asset already has this ID. |
 | `mesh.attribute_exists` | A layer already has this name. |
 | `mesh.attribute_mismatch` | The value or element does not match the domain or type of the layer. |

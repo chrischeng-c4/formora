@@ -441,6 +441,20 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub masks: BTreeMap<String, crate::tracking_mask::SplineMaskDoc>,
+    /// Imported video/frame-sequence media clips keyed by media ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub media_clips: BTreeMap<String, crate::edit_timeline::MediaAssetDoc>,
+    /// Video/audio edit timelines keyed by edit ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub edits: BTreeMap<String, crate::edit_timeline::EditTimelineDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -558,6 +572,8 @@ impl Default for Scene {
             tracking_clips: BTreeMap::new(),
             masks: BTreeMap::new(),
             color_view: None,
+            media_clips: BTreeMap::new(),
+            edits: BTreeMap::new(),
         }
     }
 }
@@ -906,6 +922,7 @@ impl Scene {
         crate::composite::validate(self)?;
         crate::tracking_mask::validate_clips(self)?;
         crate::tracking_mask::validate_masks(self)?;
+        crate::edit_timeline::validate(self)?;
         crate::anim::validate(self)
     }
 

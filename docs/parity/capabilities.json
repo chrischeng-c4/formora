@@ -4601,7 +4601,7 @@
    "version": "0.8",
    "title": "Edit tracks, cutting and trimming",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Editing Strips",
     "url": "https://docs.blender.org/manual/en/5.2/video_editing/edit/montage/editing.html"
@@ -4610,18 +4610,30 @@
     "feature": "Sequencer Editor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sequencer-cinematic-editor-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No tracks, clips, cut, trim or move.",
+   "today": "Multi-track video/audio edit timelines with content-addressed AVI and PNG/EXR frame-sequence import, add/split/update clips, alpha-over compositing, overlap rejection, and AVI rendering.",
+   "gap": "",
    "issue": 192,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "edit.create",
+    "media.import",
+    "edit.add_clip",
+    "edit.split_clip",
+    "edit.update_clip",
+    "edit.render"
+   ],
+   "tests": [
+    "crates/formora/tests/video_editing.rs::ac1_split_48_frame_clip_produces_identical_frame_hashes",
+    "crates/formora/tests/video_editing.rs::ac7_same_track_overlap_returns_error_and_preserves_revision",
+    "crates/formora/tests/video_editing.rs::exr_overlay_alpha_over_gap_black_clipping_warning_and_errors",
+    "crates/formora/tests/video_editing.rs::epic_08_steps_7_to_10_end_to_end_96_frames_4s"
+   ]
   },
   {
    "id": "edit.transitions",
    "version": "0.8",
    "title": "Transitions and speed changes",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Cross Strip",
     "url": "https://docs.blender.org/manual/en/5.2/video_editing/edit/montage/strips/transitions/cross.html"
@@ -4630,18 +4642,26 @@
     "feature": "Subsequences Track",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-subscequences-track-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No cross dissolve, wipe or constant speed change.",
+   "today": "Linear-light cross dissolve, horizontal wipe, equal-power audio crossfade transitions, and constant 0.1x-10x speed resampling (nearest frame video, linear interpolation audio).",
+   "gap": "",
    "issue": 192,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "edit.add_transition",
+    "edit.update_clip",
+    "edit.render"
+   ],
+   "tests": [
+    "crates/formora/tests/video_editing.rs::ac2_cross_dissolve_white_to_black_linear_luminance",
+    "crates/formora/tests/video_editing.rs::ac6_speed_2x_doubles_frequency",
+    "crates/formora/tests/video_editing.rs::avi_import_wipe_transition_audio_crossfade_and_equal_power_pan"
+   ]
   },
   {
    "id": "audio.mix",
    "version": "0.8",
    "title": "Audio tracks, volume curves and mixing",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Sound Strip",
     "url": "https://docs.blender.org/manual/en/5.2/video_editing/edit/montage/strips/sound.html"
@@ -4650,11 +4670,20 @@
     "feature": "Audio Track",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-audio-track-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No audio import, volume, pan, fades or mix output.",
+   "today": "Deterministic f32 stereo mixdown at configurable sample rate with exact rational frame-to-sample timing, dB gain, unity-center equal-power panning, linear fades, clipping detection (audio.clipped warning), and peak/RMS/clipped reporting.",
+   "gap": "",
    "issue": 192,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "edit.add_clip",
+    "edit.update_clip",
+    "audio.mixdown"
+   ],
+   "tests": [
+    "crates/formora/tests/video_editing.rs::ac3_gain_minus_6_0206_db_halves_peak",
+    "crates/formora/tests/video_editing.rs::ac4_summing_doubles_peak_and_inversion_cancels",
+    "crates/formora/tests/video_editing.rs::ac5_exact_sample_count_and_offset",
+    "crates/formora/tests/video_editing.rs::exr_overlay_alpha_over_gap_black_clipping_warning_and_errors"
+   ]
   },
   {
    "id": "audio.effects",
