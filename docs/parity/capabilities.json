@@ -1702,7 +1702,7 @@
    "version": "0.3",
    "title": "Offline path tracer",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Cycles",
     "url": "https://docs.blender.org/manual/en/5.2/render/cycles/index.html"
@@ -1711,18 +1711,27 @@
     "feature": "Path Tracer",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/path-tracer-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A deterministic CPU path tracer with BVH and MIS.",
+   "today": "Deterministic CPU path tracer with SAH BVH, NEE, Power Heuristic MIS, VNDF GGX sampling, Russian roulette, and non-finite sample rejection via render.image --engine path.",
+   "gap": "",
    "issue": 152,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/pathtracer.rs::acceptance_1_white_furnace_sphere_in_uniform_environment",
+    "crates/formora/tests/pathtracer.rs::acceptance_2_point_and_directional_lights_match_analytical_radiance",
+    "crates/formora/tests/pathtracer.rs::acceptance_3_threads_1_and_8_are_bit_identical",
+    "crates/formora/tests/pathtracer.rs::acceptance_4_and_5_cornell_box_convergence_and_denoise",
+    "crates/formora/tests/pathtracer.rs::acceptance_7_max_bounces_zero_ceiling_is_black",
+    "crates/formora-render/src/pathtracer/bvh.rs::acceptance_6_million_triangle_bvh_matches_brute_force"
+   ]
   },
   {
    "id": "offline.denoise",
    "version": "0.3",
    "title": "Denoising",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Denoise Node",
     "url": "https://docs.blender.org/manual/en/5.2/compositing/types/filter/denoise.html"
@@ -1731,11 +1740,16 @@
     "feature": "NNE Denoiser",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nne-denoiser-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A denoiser without neural networks, guided by albedo and normals.",
+   "today": "Non-neural guide-filtered edge-avoiding a-trous wavelet denoiser guided by albedo and normal AOVs (embedded in EXR or explicit files) via image.denoise.",
+   "gap": "",
    "issue": 152,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "image.denoise"
+   ],
+   "tests": [
+    "crates/formora/tests/pathtracer.rs::acceptance_4_and_5_cornell_box_convergence_and_denoise",
+    "crates/formora-render/src/pathtracer/denoise.rs::denoise_reduces_gaussian_noise_and_preserves_mean_luminance"
+   ]
   },
   {
    "id": "offline.gpu-tracing",
@@ -1799,7 +1813,7 @@
    "version": "0.3",
    "title": "Render passes and AOVs",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Passes",
     "url": "https://docs.blender.org/manual/en/5.2/render/layers/passes.html"
@@ -1808,18 +1822,24 @@
     "feature": "Render Passes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-render-passes-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "color, depth, normal, albedo, object ID, direct light and indirect light.",
+   "today": "render.image outputs multi-layer AOV passes (color, unlit, depth, normal, albedo, object_id, position, direct, indirect, emission, wireframe) to 32-bit float OpenEXR or single-pass PNG.",
+   "gap": "",
    "issue": 154,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/passes_exr_color.rs::ac3_path_energy_decomposition",
+    "crates/formora/tests/passes_exr_color.rs::ac4_realtime_vs_path_depth_and_normal_agreement",
+    "crates/formora/tests/passes_exr_color.rs::ac6_object_id_pass_distinct_count_and_lookup_table"
+   ]
   },
   {
    "id": "output.exr",
    "version": "0.3",
    "title": "EXR output",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "OpenEXR",
     "url": "https://docs.blender.org/manual/en/5.2/files/media/image_formats.html#files-images-openexr"
@@ -1828,18 +1848,24 @@
     "feature": "Movie Render Pipeline",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
    },
-   "today": "render and render-glb write only PNG.",
-   "gap": "Multilayer floating-point EXR. Video sequences are left to 0.8.",
+   "today": "render.image and image.convert read/write uncompressed scanline multi-layer 32-bit float OpenEXR with Rec.709 chromaticities, preserved layer names/order, and bit-identical f32 round-tripping.",
+   "gap": "Video sequences are left to 0.8.",
    "issue": 154,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.image",
+    "image.convert",
+    "image.info"
+   ],
+   "tests": [
+    "crates/formora/tests/passes_exr_color.rs::ac2_multilayer_exr_bit_identical_round_trip_and_layer_order"
+   ]
   },
   {
    "id": "color.management",
    "version": "0.3",
    "title": "Color management and view transforms",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Displays and Views",
     "url": "https://docs.blender.org/manual/en/5.2/render/color_management/displays_views.html"
@@ -1848,11 +1874,19 @@
     "feature": "Color Management with OpenColorIO",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/color-management-with-opencolorio-in-unreal-engine?application_version=5.8"
    },
-   "today": "The project preview and material renderer encode only through sRGB target formats. render-glb has exposure and AgX tone mapping.",
-   "gap": "Exposure and view transforms for projects, a choice of views and white balance. OCIO config files are not read.",
+   "today": "color.set_view and image.convert support Rec.709 standard (IEC 61966-2-1 sRGB), agx (Troy Sobotka, MIT), and raw view transforms, EV exposure (-32..=32), and white balance (Kelvin).",
+   "gap": "OCIO config files are not read.",
    "issue": 154,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "color.set_view",
+    "image.convert",
+    "image.info"
+   ],
+   "tests": [
+    "crates/formora/tests/passes_exr_color.rs::ac1_standard_transfer_and_exposure",
+    "crates/formora/tests/passes_exr_color.rs::ac5_raw_transform_exact",
+    "crates/formora/tests/passes_exr_color.rs::error_codes_and_color_set_view"
+   ]
   },
   {
    "id": "geometry.cluster-lod",

@@ -414,6 +414,9 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub sequences: BTreeMap<String, crate::sequence::SequenceDoc>,
+    /// Optional color management view transform settings. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_view: Option<crate::color_mgmt::ColorViewSettings>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -526,6 +529,7 @@ impl Default for Scene {
             environment: None,
             camera_lens: BTreeMap::new(),
             sequences: BTreeMap::new(),
+            color_view: None,
         }
     }
 }
@@ -738,6 +742,9 @@ impl Scene {
                 }
             }
             lens.validate().map_err(|e| SceneError(e.message))?;
+        }
+        if let Some(cv) = &self.color_view {
+            crate::color_mgmt::validate_color_view(cv).map_err(|e| SceneError(e.message))?;
         }
         for (id, asset) in &self.mesh_assets {
             if !valid_id(id) {

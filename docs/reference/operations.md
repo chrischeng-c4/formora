@@ -26,6 +26,7 @@
 | [`collection.delete`](#collectiondelete) | edit | Delete a collection; its entities stay |
 | [`collection.link`](#collectionlink) | edit | Add entities to a collection or take them out |
 | [`collection.set_visible`](#collectionset_visible) | edit | Show or hide the entities of a collection |
+| [`color.set_view`](#colorset_view) | edit | Set color management view transform, exposure (EV), and white balance (Kelvin) |
 | [`constraint.add`](#constraintadd) | edit | Add an IK or transform constraint to a rig bone or scene entity |
 | [`constraint.query`](#constraintquery) | query | Query constraint stack, evaluated world transforms, IK residual errors, and warnings |
 | [`constraint.remove`](#constraintremove) | edit | Remove a constraint (fails with scene.in_use if animated or driven) |
@@ -44,6 +45,9 @@
 | [`history.redo`](#historyredo) | edit | Do edits again that were undone |
 | [`history.undo`](#historyundo) | edit | Undo the last edits. Each edit and each batch is one step |
 | [`image.compare`](#imagecompare) | external | Compare two PNG or linear EXR images using rmse, mean_rel, max_abs, or ssim |
+| [`image.convert`](#imageconvert) | external | Convert an EXR or PNG image layer to PNG or EXR with a view transform and exposure |
+| [`image.denoise`](#imagedenoise) | external | Denoise a linear EXR or PNG image with an edge-avoiding a-trous filter guided by albedo and normals |
+| [`image.info`](#imageinfo) | query | Report image format, dimensions, layers, channels, and per-channel statistics |
 | [`input.set_map`](#inputset_map) | edit | Define logical action and axis mappings to keyboard, mouse, and gamepad codes |
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
@@ -575,6 +579,28 @@ formora ops run collection.create --project room.formora --input '{"id":"boxes"}
 formora ops run collection.set_visible --project room.formora --input '{"id":"boxes","visible":false}'
 ```
 
+### color.set_view
+
+Set color management view transform, exposure (EV), and white balance (Kelvin).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `exposure` | number | - | Exposure offset in EV stops (-32.0..=32.0). |
+| `transform` | "standard" or "agx" or "raw" | - | View transform: standard (sRGB), agx, or raw. |
+| `white_balance_kelvin` | number | - | White balance correlated color temperature in Kelvin (1000.0..=40000.0, default 6500.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `exposure` | number | Exposure offset in EV stops (`-32.0..=32.0`, finite). |
+| `transform` | "standard" or "agx" or "raw" | View transform applied for display outputs (`.png`). |
+| `white_balance_kelvin` | number | White balance correlated color temperature in Kelvin (`1000.0..=40000.0`, default `6500.0`). |
+
+```sh
+formora ops run color.set_view --project room.formora --input '{"exposure":0.0,"transform":"standard","white_balance_kelvin":6500.0}'
+```
+
 ### constraint.add
 
 Add an IK or transform constraint to a rig bone or scene entity.
@@ -1062,6 +1088,92 @@ Effect: external. Works without a project.
 
 ```sh
 formora ops run image.compare --input '{"a":"texture/four-colors.png","b":"texture/four-colors.png","max":0.0,"metric":"rmse"}'
+```
+
+### image.convert
+
+Convert an EXR or PNG image layer to PNG or EXR with a view transform and exposure.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `exposure` | number | - | Exposure offset in EV stops (-32.0..=32.0, default 0.0). |
+| `file` | string | required | Source image path (.exr or .png). |
+| `layer` | string | - | Layer name to extract from a multi-layer EXR (default "color"). |
+| `output` | string | required | Destination image path (.png or .exr). |
+| `overwrite` | boolean | `false` | Replace an existing output file. |
+| `transform` | "standard" or "agx" or "raw" | - | View transform applied when writing .png (standard, agx, or raw). |
+| `white_balance_kelvin` | number | - | White balance color temperature in Kelvin (1000.0..=40000.0, default 6500.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `exposure` | number |  |
+| `height` | integer |  |
+| `layer` | string |  |
+| `output` | string |  |
+| `transform` | "standard" or "agx" or "raw" |  |
+| `width` | integer |  |
+
+```sh
+formora ops run image.convert --input '{"file":"texture/four-colors.png","layer":"color","output":"out.png","overwrite":true,"transform":"standard"}'
+```
+
+### image.denoise
+
+Denoise a linear EXR or PNG image with an edge-avoiding a-trous filter guided by albedo and normals.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `albedo` | string | - | Optional explicit albedo guide image (.exr or .png). |
+| `file` | string | required | Input noisy image (.exr or .png). |
+| `iterations` | integer | `3` | Number of a-trous wavelet passes (1..=8, default 3). |
+| `normal` | string | - | Optional explicit world-normal guide image (.exr or .png). |
+| `output` | string | required | Output denoised image (.exr or .png). |
+| `overwrite` | boolean | `false` | Replace an existing output file. |
+| `sigma_albedo` | number | `0.15` | Albedo edge-stopping scale (> 0, default 0.15). |
+| `sigma_color` | number | - | Optional color/luminance edge-stopping scale (> 0; auto-estimated when omitted). |
+| `sigma_normal` | number | `0.25` | Normal edge-stopping scale (> 0, default 0.25). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `height` | integer |  |
+| `iterations` | integer |  |
+| `luminance_change_rel` | number |  |
+| `mean_luminance_after` | number |  |
+| `mean_luminance_before` | number |  |
+| `output` | string |  |
+| `used_albedo_guide` | boolean |  |
+| `used_normal_guide` | boolean |  |
+| `width` | integer |  |
+
+```sh
+formora ops run image.denoise --input '{"file":"texture/four-colors.png","output":"clean.png","overwrite":true}'
+```
+
+### image.info
+
+Report image format, dimensions, layers, channels, and per-channel statistics.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Image path (.exr or .png). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channel_count` | integer |  |
+| `file` | string |  |
+| `format` | string |  |
+| `height` | integer |  |
+| `layers` | list of objects |  |
+| `width` | integer |  |
+
+```sh
+formora ops run image.info --input '{"file":"texture/four-colors.png"}'
 ```
 
 ### input.set_map
@@ -2958,10 +3070,10 @@ Effect: external. Needs `--project`.
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `cell_size` | integer | `512` | Width and height of each cell in pixels, from 16 to 8192 (default 512). |
-| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
+| `engine` | "auto" or "cpu" or "gpu" or "path" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
 | `output` | string | required | The PNG file to write. |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
-| `passes` | list of "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render pass to output. Writes one pass per call. |
+| `passes` | list of "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" | `["color"]` | Render pass to output. Writes one pass per call. |
 | `views` | list of strings | `["front","right","top","iso"]` | 1 to 16 views: front, back, left, right, top, bottom, iso, or camera:<id>. |
 
 | Result | Type | Meaning |
@@ -2973,7 +3085,7 @@ Effect: external. Needs `--project`.
 | `height` | integer | Total sheet height in pixels. |
 | `object_ids` | object | Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass). |
 | `output` | string | The PNG file. |
-| `pass` | "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
+| `pass` | "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" | Rendered pass. |
 | `rows` | integer | Number of rows in the grid. |
 | `views` | list of strings | Resolved views in grid order (row-major). |
 | `width` | integer | Total sheet width in pixels. |
@@ -3035,24 +3147,36 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
+| `clamp_indirect` | number | - | Optional indirect luminance clamp for engine="path" (finite >= 0, disabled by default). |
+| `denoise` | boolean | `false` | Apply the non-neural feature-guided denoiser when engine="path". |
+| `engine` | "auto" or "cpu" or "gpu" or "path" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, gpu, or path (offline CPU path tracer). |
 | `height` | integer | `1024` | Pixels, from 16 to 8192. |
-| `output` | string | required | The PNG file to write. |
+| `max_bounces` | integer | - | Maximum indirect bounce vertices for engine="path" (0..=64, default 8). |
+| `output` | string | required | The output file to write (.png, or linear HDR .exr when engine is "path"). |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
-| `passes` | list of "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render passes to output. Writes one pass per call. |
+| `passes` | list of "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" | `["color"]` | Render passes to output. Writes one pass per call. |
+| `seed` | integer | - | Deterministic RNG seed for engine="path" (default 0). |
+| `spp` | integer | - | Samples per pixel for engine="path" (1..=65536, default 128). |
+| `threads` | integer | - | Worker thread count for engine="path" (1..=256). Output is bit-identical across thread counts. |
+| `time_limit` | number | - | Optional wall-clock time limit in seconds for engine="path" (finite > 0, disabled by default). |
 | `view` | string | - | Viewpoint: front, back, left, right, top, bottom, iso, or camera:<id>. Defaults to active camera or front. |
 | `width` | integer | `1024` | Pixels, from 16 to 8192. |
 
 | Result | Type | Meaning |
 |---|---|---|
-| `engine` | string | Engine that rendered the image: "cpu" or "gpu". |
+| `denoised` | boolean | Whether denoising ran (present when engine is "path"). |
+| `discarded_samples` | integer | Count of discarded NaN or Inf path samples (present when engine is "path"). |
+| `engine` | string | Engine that rendered the image: "cpu", "gpu", or "path". |
 | `far` | number | Camera far distance in metres (present for depth pass). |
 | `gpu` | string | Graphics adapter name when rendered on GPU. |
 | `height` | integer | Pixels. |
+| `max_bounces` | integer | Maximum indirect bounce vertices (present when engine is "path"). |
 | `near` | number | Camera near distance in metres (present for depth pass). |
 | `object_ids` | object | Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass). |
-| `output` | string | The PNG file. |
-| `pass` | "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
+| `output` | string | The output file. |
+| `pass` | "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" | Rendered pass. |
+| `seed` | integer | Deterministic RNG seed (present when engine is "path"). |
+| `spp` | integer | Samples per pixel (present when engine is "path"). |
 | `view` | string | Resolved view name. |
 | `width` | integer | Pixels. |
 
@@ -4440,12 +4564,15 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `render.empty_scene` | The scene has no visible geometry to render. |
 | `render.failed` | The renderer could not draw or save the image. |
 | `render.input_invalid` | The file to draw is absent, damaged or not supported. |
-| `render.invalid_setting` | A render or camera lens setting is invalid or out of range. |
+| `render.invalid_setting` | A render, path tracer, or camera lens parameter is invalid or out of range. |
 | `render.no_adapter` | There is no graphics adapter. |
+| `render.non_finite_sample` | Path tracer discarded one or more NaN or Inf path samples. |
 | `render.output_exists` | The output exists and overwrite is not true. |
 | `render.pass_unsupported` | This version writes only one render pass per call. |
 | `render.size_limit` | The image size is outside the permitted range. |
+| `render.time_limit` | The render exceeded the configured time limit and wrote no output. |
 | `render.unavailable` | This build has no renderer. |
+| `render.unsupported_format` | The output image format is not supported (use .exr or .png). |
 | `revision.conflict` | The project does not have the expected revision. |
 | `rig.binding_stale` | The mesh topology changed after binding to the rig. |
 | `rig.bone_not_found` | No bone with this name exists in the rig. |

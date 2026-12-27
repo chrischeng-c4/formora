@@ -55,6 +55,7 @@ pub(crate) struct SceneDelta {
     pub camera_lens: BTreeSet<String>,
     pub sequences: BTreeSet<String>,
     pub environment: bool,
+    pub color_view: bool,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -145,6 +146,7 @@ pub(crate) struct SceneUndo {
     pub camera_lens: BTreeMap<String, Option<crate::postfx::CameraLens>>,
     pub sequences: BTreeMap<String, Option<crate::sequence::SequenceDoc>>,
     pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
+    pub color_view: Option<Option<crate::color_mgmt::ColorViewSettings>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -419,6 +421,9 @@ impl SceneUndo {
         if let Some(env) = &self.environment {
             scene.environment = env.clone();
         }
+        if let Some(cv) = &self.color_view {
+            scene.color_view = cv.clone();
+        }
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -576,6 +581,11 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     if delta.environment {
         if let Some(env) = &scene.environment {
             crate::lighting::validate_environment(env).map_err(|e| SceneError(e.message))?;
+        }
+    }
+    if delta.color_view {
+        if let Some(cv) = &scene.color_view {
+            crate::color_mgmt::validate_color_view(cv).map_err(|e| SceneError(e.message))?;
         }
     }
     for id in &delta.images {
@@ -1110,6 +1120,23 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changes.insert("environment".into(), d.clone());
         } else if diff.get("fields").is_some() {
             changed_fields.push("environment");
+        }
+    }
+    if let Some(ref old_cv) = undo.color_view {
+        let old_val = old_cv.as_ref().map(to_sorted_value);
+        let new_val = after.color_view.as_ref().map(to_sorted_value);
+        let dummy_before = old_val
+            .map(|r| json!({ "color_view": r }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|r| json!({ "color_view": r }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("color_view") {
+            changes.insert("color_view".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("color_view");
         }
     }
     diff_map!("entities", entities, false, None::<bool>, to_sorted_value);
