@@ -1257,3 +1257,261 @@ fn validation_errors_and_limits() {
         "drawing.limit_exceeded",
     );
 }
+
+/// Regression #318-1: interpolating empty keyframes across a huge frame span must fail cleanly
+/// with `drawing.limit_exceeded` instead of allocating unboundedly.
+#[test]
+fn regression_318_interpolate_empty_keyframes_enforces_span_limit() {
+    let dir = TempDir::new("reg318_span");
+    let proj = setup_project(&dir);
+    let p = proj.to_str().unwrap();
+
+    run_ok(&[
+        "drawing",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "sketch",
+        "--width",
+        "64",
+        "--height",
+        "64",
+    ]);
+    run_ok(&[
+        "ops",
+        "run",
+        "drawing.add_strokes",
+        "--project",
+        p,
+        "--input",
+        &json!({"drawing": "sketch", "layer": "ink", "frame": 0, "strokes": []}).to_string(),
+    ]);
+    run_ok(&[
+        "ops",
+        "run",
+        "drawing.add_strokes",
+        "--project",
+        p,
+        "--input",
+        &json!({"drawing": "sketch", "layer": "ink", "frame": 100_000, "strokes": []}).to_string(),
+    ]);
+    let rev_before = read_revision(&proj);
+    run_err(
+        &[
+            "drawing",
+            "interpolate",
+            "--project",
+            p,
+            "--drawing",
+            "sketch",
+            "--layer",
+            "ink",
+            "--from",
+            "0",
+            "--to",
+            "100000",
+        ],
+        "drawing.limit_exceeded",
+    );
+    assert_eq!(read_revision(&proj), rev_before);
+}
+
+/// Regression #318-2: crafted `next_stroke_id = u64::MAX` colliding with an existing stroke ID
+/// must return `drawing.limit_exceeded` instead of looping forever.
+#[test]
+fn regression_318_exhausted_stroke_id_counter_fails_cleanly() {
+    let dir = TempDir::new("reg318_id");
+    let proj = setup_project(&dir);
+    let p = proj.to_str().unwrap();
+
+    run_ok(&[
+        "drawing",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "sketch",
+        "--width",
+        "64",
+        "--height",
+        "64",
+    ]);
+    let max_id = format!("s{}", u64::MAX);
+    run_ok(&[
+        "ops",
+        "run",
+        "drawing.add_strokes",
+        "--project",
+        p,
+        "--input",
+        &json!({
+            "drawing": "sketch",
+            "layer": "ink",
+            "frame": 0,
+            "strokes": [{"id": max_id, "points": [[1, 1], [2, 2]], "width": 1.0, "color": [0, 0, 0, 1]}]
+        })
+        .to_string(),
+    ]);
+    // Set next_stroke_id = u64::MAX directly in project.json.
+    let doc_path = proj.join("project.json");
+    let mut doc: Value = serde_json::from_str(&fs::read_to_string(&doc_path).unwrap()).unwrap();
+    doc["drawings"]["sketch"]["next_stroke_id"] = json!(u64::MAX);
+    doc.sort_all_objects();
+    let mut bytes = serde_json::to_vec_pretty(&doc).unwrap();
+    bytes.push(b'\n');
+    fs::write(&doc_path, bytes).unwrap();
+
+    let rev_before = read_revision(&proj);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_formora"))
+        .args([
+            "ops",
+            "run",
+            "drawing.add_strokes",
+            "--project",
+            p,
+            "--input",
+            &json!({
+                "drawing": "sketch",
+                "layer": "ink",
+                "frame": 0,
+                "strokes": [{"points": [[3, 3], [4, 4]], "width": 1.0, "color": [0, 0, 0, 1]}]
+            })
+            .to_string(),
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn formora");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("poll child") {
+            break status;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("drawing.add_strokes hung on exhausted next_stroke_id = u64::MAX");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    };
+    let out = child.wait_with_output().expect("wait output");
+    assert_eq!(status.code(), Some(1), "stdout={}", String::from_utf8_lossy(&out.stdout));
+    let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(parsed["error"]["code"], "drawing.limit_exceeded", "{parsed}");
+    assert_eq!(read_revision(&proj), rev_before);
+}
+
+/// Regression #318-3a: moving a stroke so `x + dx` overflows to Infinity must fail with
+/// `drawing.invalid_point` without modifying project revision.
+#[test]
+fn regression_318_move_overflow_to_infinity_rejected() {
+    let dir = TempDir::new("reg318_move");
+    let proj = setup_project(&dir);
+    let p = proj.to_str().unwrap();
+
+    run_ok(&[
+        "drawing",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "sketch",
+        "--width",
+        "64",
+        "--height",
+        "64",
+    ]);
+    run_ok(&[
+        "ops",
+        "run",
+        "drawing.add_strokes",
+        "--project",
+        p,
+        "--input",
+        &json!({
+            "drawing": "sketch",
+            "layer": "ink",
+            "frame": 0,
+            "strokes": [{"points": [[1e308, 10.0], [20.0, 10.0]], "width": 2.0, "color": [0, 0, 0, 1]}]
+        })
+        .to_string(),
+    ]);
+    let rev_before = read_revision(&proj);
+    run_err(
+        &[
+            "drawing",
+            "edit-strokes",
+            "--project",
+            p,
+            "--drawing",
+            "sketch",
+            "--strokes",
+            "s1",
+            "--action",
+            "move",
+            "--offset",
+            "[1e308, 0.0]",
+        ],
+        "drawing.invalid_point",
+    );
+    assert_eq!(read_revision(&proj), rev_before);
+}
+
+/// Regression #318-3b: rendering extreme finite coordinates (`±1e308`) must succeed cleanly without NaN or panic.
+#[test]
+fn regression_318_render_extreme_coordinates_does_not_panic() {
+    let dir = TempDir::new("reg318_extreme");
+    let proj = setup_project(&dir);
+    let p = proj.to_str().unwrap();
+    let out_dir = dir.path("out");
+
+    run_ok(&[
+        "drawing",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "sketch",
+        "--width",
+        "64",
+        "--height",
+        "64",
+    ]);
+    run_ok(&[
+        "ops",
+        "run",
+        "drawing.add_strokes",
+        "--project",
+        p,
+        "--input",
+        &json!({
+            "drawing": "sketch",
+            "layer": "ink",
+            "frame": 0,
+            "strokes": [
+                {"points": [[-1e308, 32.0], [1e308, 32.0]], "width": 4.0, "color": [1, 0, 0, 1]},
+                {"points": [[-1e308, -1e308], [1e308, -1e308], [1e308, 1e308], [-1e308, 1e308]], "width": 0.0, "color": [0, 0, 0, 1], "fill": [0, 0, 1, 1], "closed": true}
+            ]
+        })
+        .to_string(),
+    ]);
+    run_ok(&[
+        "drawing",
+        "render",
+        "--project",
+        p,
+        "--drawing",
+        "sketch",
+        "--start",
+        "0",
+        "--end",
+        "0",
+        "--output",
+        out_dir.to_str().unwrap(),
+    ]);
+    let (w, h, rgba) = decode_rgba_png(&out_dir.join("000000.png"));
+    assert_eq!((w, h), (64, 64));
+    assert_eq!(rgba.len(), 64 * 64 * 4);
+}
