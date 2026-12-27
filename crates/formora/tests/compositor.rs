@@ -1087,3 +1087,175 @@ fn remaining_nodes_mix_hsv_spill_transform_and_masks_work() {
         "expected green suppressed to 0.2, got {g_right}"
     );
 }
+
+#[test]
+fn regression_381_huge_frame_range_rejected() {
+    let ws = Workspace::new();
+    let project = ws.init_project("film.formora");
+    ws.set_graph(
+        &project,
+        &json!({
+            "id": "solid_g",
+            "nodes": {
+                "s": {"type": "solid_color", "params": {"width": 2, "height": 2, "color": [1.0, 0.0, 0.0, 1.0]}},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "s", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+
+    let val_err = ws.run_exit(
+        &[
+            "composite",
+            "validate",
+            "--project",
+            project.to_str().unwrap(),
+            "--graph",
+            "solid_g",
+            "--start",
+            "0",
+            "--end",
+            "1000001",
+        ],
+        1,
+    );
+    assert_eq!(val_err["error"]["code"], "limit.exceeded");
+
+    let ren_err = ws.run_exit(
+        &[
+            "composite",
+            "render",
+            "--project",
+            project.to_str().unwrap(),
+            "--graph",
+            "solid_g",
+            "--start",
+            "0",
+            "--end",
+            "1000001",
+            "--output",
+            ws.path("huge_out").to_str().unwrap(),
+        ],
+        1,
+    );
+    assert_eq!(ren_err["error"]["code"], "limit.exceeded");
+}
+
+#[test]
+fn regression_381_transform_extreme_coords_and_pattern_width_guard() {
+    let ws = Workspace::new();
+    let project = ws.init_project("film.formora");
+
+    // Pattern width > 32 must be rejected at set_graph time.
+    let pat_err = ws.set_graph_err(
+        &project,
+        &json!({
+            "id": "bad_pat",
+            "nodes": {
+                "seq": {"type": "sequence_input", "params": {"pattern": "f_{frame:0999999999999}.png"}},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "seq", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    assert_eq!(pat_err["error"]["code"], "composite.invalid_parameter");
+
+    let hash_err = ws.set_graph_err(
+        &project,
+        &json!({
+            "id": "bad_hash_pat",
+            "nodes": {
+                "seq": {"type": "sequence_input", "params": {"pattern": "f_#################################.png"}},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "seq", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    assert_eq!(hash_err["error"]["code"], "composite.invalid_parameter");
+}
+
+#[test]
+fn regression_381_transform_extreme_coords_no_overflow() {
+    let ws = Workspace::new();
+    let project = ws.init_project("film.formora");
+
+    // Extreme translate_x / tiny scale_x must not overflow i32 in debug builds.
+    ws.set_graph(
+        &project,
+        &json!({
+            "id": "extreme_xform",
+            "nodes": {
+                "s": {"type": "solid_color", "params": {"width": 4, "height": 4, "color": [1.0, 0.0, 0.0, 1.0]}},
+                "t": {"type": "transform", "params": {"translate_x": -1e20, "scale_x": 1e-20}},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "s", "from_socket": "image", "to_node": "t", "to_socket": "image"},
+                {"from_node": "t", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    let out_dir = ws.path("xform_out");
+    ws.ok(&[
+        "composite",
+        "render",
+        "--project",
+        project.to_str().unwrap(),
+        "--graph",
+        "extreme_xform",
+        "--start",
+        "0",
+        "--end",
+        "0",
+        "--format",
+        "exr",
+        "--output",
+        out_dir.to_str().unwrap(),
+    ]);
+    let px = ws.sample(&out_dir.join("000000.exr"), 2, 2);
+    assert_eq!(px["result"]["linear"][3].as_f64().unwrap(), 0.0);
+}
+
+#[test]
+fn regression_381_render_output_inside_project_rejected() {
+    let ws = Workspace::new();
+    let project = ws.init_project("film.formora");
+    ws.set_graph(
+        &project,
+        &json!({
+            "id": "solid_p",
+            "nodes": {
+                "s": {"type": "solid_color", "params": {"width": 2, "height": 2, "color": [1.0, 0.0, 0.0, 1.0]}},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "s", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    let inside = project.join("comp_inside");
+    let err = ws.run_exit(
+        &[
+            "composite",
+            "render",
+            "--project",
+            project.to_str().unwrap(),
+            "--graph",
+            "solid_p",
+            "--start",
+            "0",
+            "--end",
+            "0",
+            "--output",
+            inside.to_str().unwrap(),
+        ],
+        1,
+    );
+    assert_eq!(err["error"]["code"], "input.invalid");
+}
