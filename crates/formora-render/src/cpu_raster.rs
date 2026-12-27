@@ -148,6 +148,9 @@ pub struct RenderLight {
 pub struct RenderScene {
     pub triangles: Vec<RenderTriangle>,
     pub lights: Vec<RenderLight>,
+    pub physical_lights: Vec<(String, formora_core::lighting::LightDef)>,
+    pub environment: Option<formora_core::lighting::EnvironmentDef>,
+    pub environment_image: Option<formora_core::image::ImageAsset>,
     pub bounds: [DVec3; 2],
     pub object_ids: BTreeMap<String, String>,
 }
@@ -269,8 +272,30 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
                         continue;
                     }
                     let binding = material.as_deref().or(tri.material);
-                    let default_color = match binding.and_then(|m| evaluated.materials.get(m)) {
-                        Some(m) => m.base_color.map(|v| v as f32),
+                    let default_color = match binding {
+                        Some(m_id) if evaluated.material_graphs.contains_key(m_id) => {
+                            match crate::material_graph::evaluate_material(
+                                &evaluated.materials,
+                                &evaluated.material_graphs,
+                                m_id,
+                                &crate::material_graph::EvalContext::default(),
+                            ) {
+                                Ok(ev) => [
+                                    ev.base_color[0].clamp(0.0, 1.0) as f32,
+                                    ev.base_color[1].clamp(0.0, 1.0) as f32,
+                                    ev.base_color[2].clamp(0.0, 1.0) as f32,
+                                    ev.opacity.clamp(0.0, 1.0) as f32,
+                                ],
+                                Err(_) => match evaluated.materials.get(m_id) {
+                                    Some(m) => m.base_color.map(|v| v as f32),
+                                    None => [0.65, 0.68, 0.72, 1.0],
+                                },
+                            }
+                        }
+                        Some(m_id) => match evaluated.materials.get(m_id) {
+                            Some(m) => m.base_color.map(|v| v as f32),
+                            None => [0.65, 0.68, 0.72, 1.0],
+                        },
                         None => [0.65, 0.68, 0.72, 1.0],
                     };
                     let normals = [0, 1, 2]
@@ -341,9 +366,20 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
         .hint("add at least one visible mesh, cube, or plane before rendering"));
     };
 
+    let physical_lights: Vec<(String, formora_core::lighting::LightDef)> = evaluated
+        .lights
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let environment = evaluated.environment.clone();
+    let environment_image = evaluated.environment_image.clone();
+
     Ok(RenderScene {
         triangles,
         lights,
+        physical_lights,
+        environment,
+        environment_image,
         bounds: [min_b, max_b],
         object_ids,
     })
@@ -793,6 +829,25 @@ pub fn rasterize_cpu(
     let fixed_light = raw_dir / libm::sqrt(raw_dir.length_squared());
 
     let rel_cam = camera.relative();
+    let use_physical_lighting = pass == RenderPass::Color
+        && (!scene.physical_lights.is_empty() || scene.environment.is_some());
+    let physical_shadows = if use_physical_lighting {
+        crate::lighting::shadows::build_shadow_maps(
+            &scene.physical_lights,
+            &scene.triangles,
+            scene.bounds,
+        )
+    } else {
+        Vec::new()
+    };
+    let physical_env_sh = if use_physical_lighting {
+        scene.environment.as_ref().map(|env| {
+            crate::lighting::build_environment_map(env, scene.environment_image.as_ref())
+                .build_sh_irradiance()
+        })
+    } else {
+        None
+    };
     for tri in &scene.triangles {
         let cv = [0, 1, 2].map(|i| {
             let pos = tri.positions[i] - camera.position;
@@ -1015,7 +1070,23 @@ pub fn rasterize_cpu(
                                 if !front_facing {
                                     n = -n;
                                 }
-                                if scene.lights.is_empty() {
+                                if use_physical_lighting {
+                                    let world_pos =
+                                        va.world_pos * p0 + vb.world_pos * p1 + vc.world_pos * p2;
+                                    let albedo = [
+                                        base[0].clamp(0.0, 1.0) as f64,
+                                        base[1].clamp(0.0, 1.0) as f64,
+                                        base[2].clamp(0.0, 1.0) as f64,
+                                    ];
+                                    crate::lighting::shade_surface_linear(
+                                        world_pos,
+                                        n,
+                                        albedo,
+                                        &scene.physical_lights,
+                                        &physical_shadows,
+                                        physical_env_sh.as_ref(),
+                                    )
+                                } else if scene.lights.is_empty() {
                                     let ndl = n.dot(fixed_light).max(0.0) as f32;
                                     let shade = 0.25 + 0.75 * ndl;
                                     [base[0] * shade, base[1] * shade, base[2] * shade]
@@ -1550,6 +1621,9 @@ mod tests {
         let scene = RenderScene {
             triangles: vec![tri],
             lights: vec![],
+            physical_lights: vec![],
+            environment: None,
+            environment_image: None,
             bounds: [DVec3::new(0.0, 0.0, 0.0), DVec3::new(1.0, 0.0, 1.0)],
             object_ids: BTreeMap::new(),
         };

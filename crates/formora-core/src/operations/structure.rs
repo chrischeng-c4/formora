@@ -256,6 +256,15 @@ impl Data {
             if let Some(material) = scene.materials.get(old).cloned() {
                 scene.materials.insert(new.clone(), material);
             }
+            if let Some(mut graph_def) = scene.material_graphs.get(old).cloned() {
+                if let crate::material_graph::MaterialDef::Instance { parent, .. } = &mut graph_def
+                {
+                    if let Some(mapped) = self.materials.get(parent.as_str()) {
+                        parent.clone_from(mapped);
+                    }
+                }
+                scene.material_graphs.insert(new.clone(), graph_def);
+            }
         }
         for (old, new) in &self.meshes {
             let slots = scene.mesh(old)?.material_slots.iter().flatten().count();

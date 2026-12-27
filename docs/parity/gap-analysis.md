@@ -29,14 +29,14 @@ A test keeps this table equal to the data.
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
 | 0.2 Modeling | 20 | 0 | 10 | 30 | 1 |
-| 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
+| 0.3 Materials and rendering | 7 | 3 | 18 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
-| 0.7 Worlds and scene generation | 9 | 3 | 10 | 22 | 4 |
+| 0.7 Worlds and scene generation | 13 | 1 | 8 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 79 | 22 | 134 | 235 | 42 |
+| All | 88 | 17 | 130 | 235 | 42 |
 
 ## What works today
 
@@ -58,9 +58,8 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), cleanup, symmetry, and angle-weighted normal recalculation (`mesh.cleanup`, `mesh.symmetrize`, `mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
   checks (`uv.unwrap`, `uv.pack-check`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
   (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), hard-surface modeling (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`), element and object transforms with spaces, pivots, proportional editing and snapping (`mesh.transform`, `mesh.proportional`, `mesh.snap`), conditional selection with combinators and named selections (`mesh.selection`), exact CSG booleans and self-union on closed orientable meshes (`mesh.boolean`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
-- **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
-  (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
-  (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
+- **Materials and rendering.** Material node graphs compile deterministically to WGSL and evaluate on CPU with reusable functions and parameter instances (`material.node-graph`, `material.reuse`), and a clean-room layered PBR BRDF supports energy-conserving GGX multi-scattering, clearcoat, sheen, and transmission (`material.layered-pbr`). Physical lights (`directional`, `point`, `spot`, `area` rect/disk) support inverse-square attenuation, range windowing, legacy v1 migration (`light.types`), HDRI/solid environment IBL with SH irradiance, prefiltered GGX mips, and 2D luminance CDF (`light.environment`), and shadows with directional CSM, spot maps, point cubemaps, slope/normal bias, and PCF/PCSS filtering (`light.shadows`). `render-glb` draws a GLB file to PNG with metallic-roughness PBR,
+  embedded PNG textures (`texture.assets`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
   rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
   HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
   A four-pixel reference check covers the material renderer (`quality.image-regression`).
@@ -78,7 +77,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   follow and first-person cameras with obstacle clipping (`camera.follow`), character collision, hinged doors,
   triggers, and sight queries (`game.collision-trigger`), and melee arc detection (`game.melee`). From Rust only:
   path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
-- **Worlds.** The crate `formora-world` and the five terrain operations create tiled heightfields from deterministic world-coordinate fBm noise or grayscale PNGs, sample height/normal/slope/weights (`terrain.heightfield`), sculpt additive height layers and paint normalized material weights (`terrain.layers`), and run closed-boundary thermal and hydraulic erosion (`terrain.erosion`). Four PCG operations author DAG graphs with cycle and port-type validation (`pcg.graph`), scatter instances deterministically with coordinate-hashed `jitter_grid` and R-round local priority MIS `poisson` sampling, filters, transforms, normal alignment, weighted prototypes, and shared exclusion shapes (`pcg.scatter`), and store/query instances in content-addressed binary chunk assets with `instance_limit` enforcement (`pcg.instancing`). Six world streaming and large-world operations partition terrains, PCG instances, and entities onto a 2D XY cell grid with content-hash staleness checks, run deterministic memory-budgeted fixed-tick streaming with hysteresis, automatic origin rebasing (`origin_cell`), and safe-Rust RAII heap accounting, query cell residency (`stream.partition`), build multi-level clean-room QEM HLOD proxy meshes in origin-relative `FMHLOD02` format (`stream.hlod`), wired to `EvaluatedScene` via a `Stage::Streaming` evaluator, and provide cell location and precision checking alongside `±1e8 m` bounds enforcement and camera-relative `f64 -> f32` CPU/GPU rendering (`world.large-coordinates`). From Rust only: triangle frustum culling (`stream.culling`) and wetness and weathering functions (`sky.weather`).
+- **Worlds.** The crate `formora-world` and the five terrain operations create tiled heightfields from deterministic world-coordinate fBm noise or grayscale PNGs, sample height/normal/slope/weights (`terrain.heightfield`), sculpt additive height layers and paint normalized material weights (`terrain.layers`), and run closed-boundary thermal and hydraulic erosion (`terrain.erosion`). Four PCG operations author DAG graphs with cycle and port-type validation (`pcg.graph`), scatter instances deterministically with coordinate-hashed `jitter_grid` and R-round local priority MIS `poisson` sampling, filters, transforms, normal alignment, weighted prototypes, and shared exclusion shapes (`pcg.scatter`), and store/query instances in content-addressed binary chunk assets with `instance_limit` enforcement (`pcg.instancing`). Six world streaming and large-world operations partition terrains, PCG instances, and entities onto a 2D XY cell grid with content-hash staleness checks, run deterministic memory-budgeted fixed-tick streaming with hysteresis, automatic origin rebasing (`origin_cell`), and safe-Rust RAII heap accounting, query cell residency (`stream.partition`), build multi-level clean-room QEM HLOD proxy meshes in origin-relative `FMHLOD02` format (`stream.hlod`), wired to `EvaluatedScene` via a `Stage::Streaming` evaluator, and provide cell location and precision checking alongside `±1e8 m` bounds enforcement and camera-relative `f64 -> f32` CPU/GPU rendering (`world.large-coordinates`). The five sky operations provide NOAA/Meeus solar positioning (`sky.time-of-day`), single-scattering Rayleigh/Mie/ozone atmosphere with WGSL/CPU equirectangular HDR OpenEXR baking (`sky.atmosphere`), single-altitude 3D fBm clouds (`sky.clouds`), uniform/exponential height fog (`sky.fog`), and weather presets with linear transitions and `EvaluatedScene` wetness (`sky.weather`). From Rust only: triangle frustum culling (`stream.culling`).
 - **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
   of a scene (`io.usd`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
   and GLB files (`view.viewport`).
@@ -99,8 +98,7 @@ This is the largest distance from Blender. Missing: modifiers and procedural gra
 
 ### 0.3 Materials and rendering
 
-No material graph or instances (`material.node-graph`, `material.reuse`, `texture.procedural`), no HDRI environment
-light (`light.environment`), none of these real-time effects (`realtime.gi-reflections`,
+No procedural textures (`texture.procedural`), none of these real-time effects (`realtime.gi-reflections`,
 `realtime.volumetric-fog`, `realtime.anti-aliasing`, `realtime.lens-effects`), no path tracer or baking
 (`offline.path-tracer`, `offline.denoise`, `bake.maps`, `bake.lightmap`), no passes or EXR (`output.passes`,
 `output.exr`) and no virtualized geometry (`geometry.cluster-lod`, `geometry.gpu-cluster-culling`).
@@ -126,8 +124,7 @@ game UI (`ui.declarative`) or networking (`net.authority-replication`, `net.pred
 
 ### 0.7 Worlds and scene generation
 
-There is still no sky (`sky.atmosphere`, `sky.time-of-day`,
-`sky.clouds`, `sky.fog`) or water, roads and buildings (`water.body`, `world.road`, `world.building`).
+There are still no water, roads and buildings (`water.body`, `world.road`, `world.building`).
 
 ### 0.8 Image and video production
 

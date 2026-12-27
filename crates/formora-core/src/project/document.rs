@@ -406,6 +406,24 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             mark!(32, "world_partition");
                             scene.world_partition = map.next_value()?;
                         }
+                        "material_graphs" => {
+                            mark!(33, "material_graphs");
+                            scene.material_graphs =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "lights" => {
+                            mark!(34, "lights");
+                            scene.lights =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "environment" => {
+                            mark!(35, "environment");
+                            scene.environment = map.next_value()?;
+                        }
+                        "sky" => {
+                            mark!(36, "sky");
+                            scene.sky = map.next_value()?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -413,7 +431,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                 }
 
                 // Required fields that `Scene` does not default when deserialized normally.
-                const REQUIRED: [(u32, &str); 7] = [
+                const REQUIRED: [(u64, &str); 7] = [
                     (1, "revision"),
                     (2, "time_seconds"),
                     (3, "entities"),
@@ -603,6 +621,8 @@ fn is_omittable_map(field: &str) -> bool {
             | "exclusion_shapes"
             | "game"
             | "images"
+            | "lights"
+            | "material_graphs"
             | "mesh_assets"
             | "mesh_selections"
             | "pcg_graphs"
@@ -623,9 +643,11 @@ fn is_omittable_opt(field: &str) -> bool {
     matches!(
         field,
         "authoring_context"
+            | "environment"
             | "object_context"
             | "previous_time_seconds"
             | "render_settings"
+            | "sky"
             | "world_partition"
     )
 }

@@ -23,6 +23,7 @@ pub(crate) enum Referrer<'a> {
     Driver(&'a str),
     SkinBinding(&'a str),
     PcgGraph(&'a str),
+    MaterialGraph(&'a str),
     ActiveCamera,
 }
 
@@ -44,6 +45,7 @@ impl fmt::Display for Referrer<'_> {
             Self::Driver(target) => write!(f, "driver/{target}"),
             Self::SkinBinding(id) => write!(f, "skin_binding/{id}"),
             Self::PcgGraph(id) => write!(f, "pcg_graph/{id}"),
+            Self::MaterialGraph(id) => write!(f, "material_graph/{id}"),
             Self::ActiveCamera => f.write_str("active_camera"),
         }
     }
@@ -139,6 +141,7 @@ pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Nam
     crate::constraints::visit_references(scene, &mut visit);
     crate::motion::visit_references(scene, &mut visit);
     crate::pcg::visit_references(scene, &mut visit);
+    crate::material_graph::visit_references(scene, visit);
 }
 
 /// [`each`] with names that can be changed.

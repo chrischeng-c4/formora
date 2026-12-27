@@ -1668,6 +1668,111 @@ fn material_failures(table: &mut Table) {
         workspace.write("texture/four-colors.png", bytes);
         table.run(&code(name), &workspace, inspect, &input);
     }
+
+    // Material node graph error codes (#148).
+    let mg = Workspace::room();
+    mg.ok(&[
+        "ops",
+        "run",
+        "material.create",
+        "--project",
+        PROJECT,
+        "--input",
+        &json!({"id": "mg_paint", "model": "layered"}).to_string(),
+    ]);
+    mg.ok(&[
+        "ops",
+        "run",
+        "material.set_graph",
+        "--project",
+        PROJECT,
+        "--input",
+        &json!({
+            "id": "mg_paint",
+            "nodes": {
+                "tint": {"type": "param", "params": {"name": "tint", "default": [0.2, 0.4, 0.8]}}
+            },
+            "outputs": {"base_color": "tint"}
+        })
+        .to_string(),
+    ]);
+    table.run(
+        "material.graph_cycle",
+        &mg,
+        "material.set_graph",
+        &json!({
+            "id": "mg_paint",
+            "nodes": {
+                "a": {"type": "add", "inputs": {"a": "b", "b": "b"}},
+                "b": {"type": "add", "inputs": {"a": "a", "b": "a"}}
+            },
+            "outputs": {"roughness": "a"}
+        }),
+    );
+    table.run(
+        "material.type_mismatch",
+        &mg,
+        "material.set_graph",
+        &json!({
+            "id": "mg_paint",
+            "nodes": {
+                "v2": {"type": "constant", "params": {"value": [1.0, 2.0]}},
+                "v3": {"type": "constant", "params": {"value": [1.0, 2.0, 3.0]}},
+                "bad": {"type": "add", "inputs": {"a": "v2", "b": "v3"}}
+            },
+            "outputs": {"base_color": "bad"}
+        }),
+    );
+    table.run(
+        "material.unknown_node",
+        &mg,
+        "material.set_graph",
+        &json!({
+            "id": "mg_paint",
+            "nodes": {"bogus": {"type": "unknown_op"}},
+            "outputs": {"roughness": "bogus"}
+        }),
+    );
+    table.run(
+        "material.missing_input",
+        &mg,
+        "material.set_graph",
+        &json!({
+            "id": "mg_paint",
+            "nodes": {
+                "c": {"type": "constant", "params": {"value": 0.5}},
+                "inc": {"type": "add", "inputs": {"a": "c"}}
+            },
+            "outputs": {"roughness": "inc"}
+        }),
+    );
+    let mut too_many = serde_json::Map::new();
+    for i in 0..257 {
+        too_many.insert(
+            format!("n{i:03}"),
+            json!({"type": "constant", "params": {"value": 0.5}}),
+        );
+    }
+    table.run(
+        "material.limit_exceeded",
+        &mg,
+        "material.set_graph",
+        &json!({
+            "id": "mg_paint",
+            "nodes": too_many,
+            "outputs": {"roughness": "n000"}
+        }),
+    );
+    table.run(
+        "material.unknown_parameter",
+        &mg,
+        "material.instance",
+        &json!({
+            "id": "mg_child",
+            "parent": "mg_paint",
+            "params": {"missing_param": 0.5}
+        }),
+    );
 }
 
 fn model_failures(table: &mut Table) {
@@ -3092,6 +3197,49 @@ fn world_failures(table: &mut Table) {
     );
 }
 
+fn light_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "light.invalid_value",
+        &ws,
+        "light.add",
+        &json!({"id": "bad", "type": "point", "power": -10.0}),
+    );
+    table.run(
+        "light.not_found",
+        &ws,
+        "light.set",
+        &json!({"id": "missing", "power": 10.0}),
+    );
+    let mut ops = Vec::new();
+    for i in 0..17 {
+        ops.push(step(
+            "light.add",
+            json!({"id": format!("sh_{i}"), "type": "point", "power": 10.0, "cast_shadows": true}),
+        ));
+    }
+    table.run(
+        "light.limit_exceeded",
+        &ws,
+        "batch.run",
+        &json!({"operations": ops}),
+    );
+}
+
+fn sky_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "sky.invalid_parameter",
+        &ws,
+        "sky.time",
+        &json!({
+            "latitude_degrees": 91.0,
+            "longitude_degrees": 0.0,
+            "utc": "2026-06-21T12:00:00Z"
+        }),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3105,10 +3253,12 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     terrain_failures(&mut table);
     pcg_failures(&mut table);
     world_failures(&mut table);
+    sky_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);
     material_failures(&mut table);
+    light_failures(&mut table);
     model_failures(&mut table);
     physics_failures(&mut table);
     game_failures(&mut table);

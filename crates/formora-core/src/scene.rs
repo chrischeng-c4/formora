@@ -5,6 +5,7 @@ use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::json::pointer;
+use crate::material_graph::MaterialDef;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::motion::{RigData, SkinBinding};
 use crate::operation;
@@ -413,6 +414,26 @@ pub struct Scene {
     /// Never serialized into `project.json`.
     #[serde(skip)]
     pub streaming_state: Option<StreamingState>,
+    /// Authored material node graphs and parameter instances keyed by material ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub material_graphs: BTreeMap<String, MaterialDef>,
+    /// Physical light definitions keyed by light ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub lights: BTreeMap<String, crate::lighting::LightDef>,
+    /// Optional HDRI or solid-color environment lighting settings. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<crate::lighting::EnvironmentDef>,
+    /// Optional physical sky, atmosphere, cloud, fog, time, and weather settings. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<crate::sky::SkyData>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -503,6 +524,10 @@ impl Default for Scene {
             pcg_graphs: BTreeMap::new(),
             world_partition: None,
             streaming_state: None,
+            material_graphs: BTreeMap::new(),
+            lights: BTreeMap::new(),
+            environment: None,
+            sky: None,
         }
     }
 }
@@ -830,6 +855,9 @@ impl Scene {
         crate::terrain::validate(self)?;
         crate::pcg::validate(self)?;
         crate::world_partition::validate(self)?;
+        crate::material_graph::validate_scene(self)?;
+        crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
+        crate::sky::validate(self)?;
         crate::anim::validate(self)
     }
 
@@ -1087,8 +1115,12 @@ impl Command {
             Self::SetMaterial { id, material } => {
                 if let Some(u) = undo.as_deref_mut() {
                     u.record_material(scene, id);
+                    if scene.material_graphs.contains_key(id) {
+                        u.record_material_graph(scene, id);
+                    }
                 }
                 scene.materials.insert(id.clone(), material.clone());
+                scene.material_graphs.remove(id);
             }
             Self::SetActiveCamera { id } => {
                 if let Some(u) = undo.as_deref_mut() {

@@ -129,6 +129,8 @@ fn apply_id_renames(
         }
         KindOf::Materials => {
             move_keys(&mut scene.materials, renames);
+            move_keys(&mut scene.material_graphs, renames);
+            crate::material_graph::rename_material_references(scene, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Material {
                     if let Some(new_id) = renames.get(reference.as_str()) {

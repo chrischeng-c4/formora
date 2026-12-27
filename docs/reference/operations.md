@@ -33,6 +33,7 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
+| [`environment.set`](#environmentset) | edit | Set the scene environment to an HDRI texture or solid linear color |
 | [`game.set_camera`](#gameset_camera) | edit | Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode |
 | [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition) |
 | [`game.set_trigger`](#gameset_trigger) | edit | Attach a box or sphere trigger volume emitting enter/exit events once per crossing |
@@ -44,11 +45,18 @@
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
 | [`io.inspect`](#ioinspect) | query | Inspect a glTF, GLB, OBJ, STL or PLY file and report lossy features |
+| [`light.add`](#lightadd) | edit | Add a physical light (directional, point, spot, or area) to the scene |
+| [`light.set`](#lightset) | edit | Update parameters of an existing physical light |
+| [`material.compile`](#materialcompile) | query | Compile a material graph or instance into deterministic WGSL and node stats |
+| [`material.create`](#materialcreate) | edit | Create a layered PBR material with a default constant node graph |
+| [`material.evaluate`](#materialevaluate) | query | Evaluate all layered PBR output channels of a material on the CPU at a UV point |
 | [`material.import`](#materialimport) | external | Check a material project and copy it to a new folder |
 | [`material.inspect`](#materialinspect) | query | Check a material project and the hashes of its files |
+| [`material.instance`](#materialinstance) | edit | Create a material instance that overrides declared parameters of a parent material |
 | [`material.sample`](#materialsample) | query | Read texture colors at UV points of a material project |
 | [`material.schema`](#materialschema) | query | Show the JSON Schemas of material projects and their receipts |
 | [`material.set`](#materialset) | edit | Create or replace a material with a color, roughness and metalness |
+| [`material.set_graph`](#materialset_graph) | edit | Validate and replace the JSON node graph of a material |
 | [`measure.angle`](#measureangle) | query | Measure the angle between three 3D points or two entity axes |
 | [`measure.bounds`](#measurebounds) | query | Compute the world-space axis-aligned bounding box of entities |
 | [`measure.distance`](#measuredistance) | query | Measure exact f64 distance between two entities or two 3D points |
@@ -162,6 +170,11 @@
 | [`shapekey.query`](#shapekeyquery) | query | List shape keys on a mesh or query blended vertex positions at an optional action/time |
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
+| [`sky.bake`](#skybake) | external | Bake the scene sky to an equirectangular HDR OpenEXR (.exr) environment map |
+| [`sky.sample`](#skysample) | query | Sample solar position, atmosphere/fog/cloud transmittance, radiance, and weather |
+| [`sky.set`](#skyset) | edit | Configure physical atmosphere, cloud layer, and fog parameters |
+| [`sky.time`](#skytime) | edit | Set observer latitude, longitude, and UTC timestamp for solar position |
+| [`sky.weather`](#skyweather) | edit | Apply a weather preset with optional linear transition duration in seconds |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
 | [`terrain.create`](#terraincreate) | edit | Create a tiled heightfield terrain from fBm noise or a grayscale PNG |
 | [`terrain.erode`](#terrainerode) | edit | Run deterministic closed-boundary thermal or hydraulic erosion into a layer |
@@ -787,6 +800,27 @@ formora ops run door.create --project room.formora --input '{"closed_rotation":[
 formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
 ```
 
+### environment.set
+
+Set the scene environment to an HDRI texture or solid linear color.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `color` | list of 3 numbers | - | Solid linear RGB radiance color. |
+| `rotation_degrees` | number | - | Azimuthal rotation around +Z in degrees. |
+| `strength` | number | - | Linear radiance multiplier (>= 0). |
+| `texture` | string | - | Image asset ID in the project for HDRI equirectangular lighting. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `environment` | object |  |
+
+```sh
+formora ops run environment.set --project room.formora --input '{"color":[1.0,1.0,1.0],"rotation_degrees":90.0,"strength":1.0}'
+```
+
 ### game.set_camera
 
 Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode.
@@ -1077,6 +1111,159 @@ Effect: query. Works without a project.
 formora ops run io.inspect --input '{"file":"triangle.glb"}'
 ```
 
+### light.add
+
+Add a physical light (directional, point, spot, or area) to the scene.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cast_shadows` | boolean | - | Whether this light casts shadows (default true, max 16 per scene). |
+| `color` | list of 3 numbers | - | Linear RGB color tint (each component >= 0). Defaults to [1, 1, 1]. |
+| `direction` | list of 3 numbers | - | Travel direction vector for directional, spot, or area lights. |
+| `height` | number | - | Height (rect) in metres (area only, > 0). |
+| `id` | string | required | Unique light ID (1 to 128 of A-Z a-z 0-9 _ -). |
+| `inner_angle_degrees` | number | - | Optional full inner cone angle in degrees (spot only, 0..=spot_angle_degrees). |
+| `irradiance` | number | - | Surface irradiance at normal incidence in W/m^2 (directional only). |
+| `normal_bias` | number | - | Normal offset bias in metres (default 0.015). |
+| `position` | list of 3 numbers | - | World-space position in metres (Z up; unused for directional). |
+| `power` | number | - | Total radiant power in watts (point, spot, area). |
+| `range` | number | - | Optional smooth cutoff distance in metres (> 0). |
+| `shadow_bias` | number | - | Slope-scaled depth bias (default 0.002). |
+| `shadow_softness` | number | - | PCF/PCSS filter radius in texels (default 1.5). |
+| `shape` | "rect" or "disk" | - | Area emitter shape (area only: rect or disk). |
+| `soft_shadows` | boolean | - | Enable variable-penumbra soft shadows (PCSS-like). |
+| `spot_angle_degrees` | number | - | Full outer cone angle in degrees (spot only, 1..=179). |
+| `type` | "directional" or "point" or "spot" or "area" | required | Light type: directional, point, spot, or area. |
+| `width` | number | - | Width (rect) or diameter (disk) in metres (area only, > 0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `light` | object |  |
+
+```sh
+formora ops run light.add --project room.formora --input '{"id":"key","power":100.0,"spot_angle_degrees":45.0,"type":"spot"}'
+```
+
+### light.set
+
+Update parameters of an existing physical light.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cast_shadows` | boolean | - | Whether this light casts shadows (max 16 shadow-casting lights per scene). |
+| `color` | list of 3 numbers | - | Linear RGB color tint (each component >= 0). |
+| `direction` | list of 3 numbers | - | Travel direction vector for directional, spot, or area lights. |
+| `height` | number | - | Height (rect) in metres (area only, > 0). |
+| `id` | string | required | Existing light ID to update. |
+| `inner_angle_degrees` | number | - | Optional full inner cone angle in degrees (spot only, 0..=spot_angle_degrees). |
+| `irradiance` | number | - | Surface irradiance at normal incidence in W/m^2 (directional only). |
+| `normal_bias` | number | - | Normal offset bias in metres (>= 0). |
+| `position` | list of 3 numbers | - | World-space position in metres (Z up; unused for directional). |
+| `power` | number | - | Total radiant power in watts (point, spot, area). |
+| `range` | number | - | Optional smooth cutoff distance in metres (> 0). |
+| `shadow_bias` | number | - | Slope-scaled depth bias (>= 0). |
+| `shadow_softness` | number | - | PCF/PCSS filter radius in texels (>= 0). |
+| `shape` | "rect" or "disk" | - | Area emitter shape (area only: rect or disk). |
+| `soft_shadows` | boolean | - | Enable variable-penumbra soft shadows (PCSS-like). |
+| `spot_angle_degrees` | number | - | Full outer cone angle in degrees (spot only, 1..=179). |
+| `type` | "directional" or "point" or "spot" or "area" | - | Optional new light type (`directional`, `point`, `spot`, or `area`). |
+| `width` | number | - | Width (rect) or diameter (disk) in metres (area only, > 0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `light` | object |  |
+
+```sh
+formora ops run light.add --project room.formora --input '{"id":"key","power":100.0,"type":"point"}'
+formora ops run light.set --project room.formora --input '{"id":"key","power":200.0}'
+```
+
+### material.compile
+
+Compile a material graph or instance into deterministic WGSL and node stats.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Material ID to compile. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `function_count` | integer |  |
+| `id` | string |  |
+| `instruction_count` | integer |  |
+| `model` | "layered" |  |
+| `node_count` | integer |  |
+| `parameter_count` | integer |  |
+| `resolved_from` | string |  |
+| `wgsl` | string |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.compile --project room.formora --input '{"id":"paint"}'
+```
+
+### material.create
+
+Create a layered PBR material with a default constant node graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | New material ID: 1 to 128 of A-Z a-z 0-9 _ - |
+| `model` | "layered" | `"layered"` | Shading model (`layered`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `model` | "layered" |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+```
+
+### material.evaluate
+
+Evaluate all layered PBR output channels of a material on the CPU at a UV point.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Material ID to evaluate. |
+| `normal` | list of 3 numbers | `[0.0,0.0,1.0]` | Surface normal vector (Z up). |
+| `position` | list of 3 numbers | `[0.0,0.0,0.0]` | World-space surface position in metres (Z up). |
+| `uv` | list of 2 numbers | `[0.0,0.0]` | Texture coordinates `[u, v]`. |
+| `vertex_color` | list of 4 numbers | `[1.0,1.0,1.0,1.0]` | Linear RGBA vertex color. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `base_color` | list of 3 numbers |  |
+| `coat` | number |  |
+| `coat_roughness` | number |  |
+| `emission` | list of 3 numbers |  |
+| `id` | string |  |
+| `ior` | number |  |
+| `metallic` | number |  |
+| `normal` | list of 3 numbers |  |
+| `opacity` | number |  |
+| `roughness` | number |  |
+| `sheen` | number |  |
+| `transmission` | number |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.evaluate --project room.formora --input '{"id":"paint","uv":[0.5,0.5]}'
+```
+
 ### material.import
 
 Check a material project and copy it to a new folder.
@@ -1148,6 +1335,30 @@ Effect: query. Works without a project.
 formora ops run material.inspect --input '{"expected_project_sha256":"21ed6a4ded954936347102b1b9d44c2c990aab7aaf0d21ebe1ea1ee911065f0e","file":"texture/project.json"}'
 ```
 
+### material.instance
+
+Create a material instance that overrides declared parameters of a parent material.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | New material instance ID: 1 to 128 of A-Z a-z 0-9 _ - |
+| `params` | object | `{}` | Parameter overrides keyed by parameter name declared in the parent graph. |
+| `parent` | string | required | Parent material ID (graph, instance, or legacy material). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `overridden` | list of strings |  |
+| `parent` | string |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.set_graph --project room.formora --input '{"id":"paint","nodes":{"tint":{"params":{"default":[0.2,0.4,0.8],"name":"tint"},"type":"param"}},"outputs":{"base_color":"tint"}}'
+formora ops run material.instance --project room.formora --input '{"id":"paint_red","params":{"tint":[0.8,0.05,0.05]},"parent":"paint"}'
+```
+
 ### material.sample
 
 Read texture colors at UV points of a material project.
@@ -1217,6 +1428,31 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run material.set --project room.formora --input '{"base_color":[0.5,0.15,0.1,1],"id":"brick","metallic":0,"roughness":0.9}'
+```
+
+### material.set_graph
+
+Validate and replace the JSON node graph of a material.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `functions` | object | `{}` | Reusable function subgraphs callable via `call` nodes (maximum call depth 8). |
+| `id` | string | required | Existing material ID whose graph will be replaced. |
+| `nodes` | object | `{}` | Node definitions keyed by node ID (maximum 256 nodes). |
+| `outputs` | object | `{}` | Output channel connections for layered PBR. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `function_count` | integer |  |
+| `id` | string |  |
+| `node_count` | integer |  |
+| `parameter_count` | integer |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.set_graph --project room.formora --input '{"id":"paint","nodes":{"base":{"params":{"value":[0.2,0.5,0.8]},"type":"constant"},"rough":{"params":{"value":0.4},"type":"constant"}},"outputs":{"base_color":"base","roughness":"rough"}}'
 ```
 
 ### measure.angle
@@ -4291,6 +4527,142 @@ formora ops run shapekey.create --project room.formora --input '{"key":"smile","
 formora ops run shapekey.set --project room.formora --input '{"key":"smile","mesh":"body","value":0.5}'
 ```
 
+### sky.bake
+
+Bake the scene sky to an equirectangular HDR OpenEXR (.exr) environment map.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_s` | number | `0.0` | Elapsed seconds into weather transition and cloud wind motion (default `0`). |
+| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Baking backend: `auto`, `gpu`, or `cpu` (default `auto`). |
+| `height` | integer | - | Optional equirectangular height in pixels (defaults to `width / 2`, `8..=4096`). |
+| `output` | string | required | Output OpenEXR path (must end in `.exr` and lie outside the project folder). |
+| `overwrite` | boolean | `false` | Overwrite an existing file at `output` (default `false`). |
+| `width` | integer | `1024` | Equirectangular width in pixels (even integer `16..=8192`, default `1024`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `engine` | string |  |
+| `gpu_adapter` | string |  |
+| `height` | integer |  |
+| `output` | string |  |
+| `solar_azimuth_degrees` | number |  |
+| `solar_elevation_degrees` | number |  |
+| `width` | integer |  |
+
+```sh
+formora ops run sky.bake --project room.formora --input '{"engine":"cpu","output":"sky.exr","width":64}'
+```
+
+### sky.sample
+
+Sample solar position, atmosphere/fog/cloud transmittance, radiance, and weather.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_s` | number | `0.0` | Elapsed seconds into weather transition and cloud wind motion (default `0`). |
+| `direction` | list of 3 numbers | `[0.0,0.0,1.0]` | Query direction `[x, y, z]` in right-handed Z-up frame (default `[0, 0, 1]`). |
+| `distance_m` | number | `0.0` | Segment distance in meters for fog transmittance (default `0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `atmosphere_transmittance` | list of 3 numbers | Linear RGB atmosphere transmittance toward `direction`. |
+| `cloud_transmittance` | number | Scalar cloud transmittance toward `direction` at `at_s`. |
+| `fog_transmittance` | number | Scalar fog transmittance along `distance_m` toward `direction`. |
+| `preset` | "clear" or "overcast" or "rain" or "fog" | Active weather preset name. |
+| `radiance` | list of 3 numbers | Combined sky linear RGB radiance toward `direction`. |
+| `solar` | object |  |
+| `weather` | object | Interpolated weather values at `at_s`. |
+
+```sh
+formora ops run sky.sample --project room.formora --input '{"at_s":30.0,"direction":[0.0,0.0,1.0]}'
+```
+
+### sky.set
+
+Configure physical atmosphere, cloud layer, and fog parameters.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cloud_altitude_m` | number | - | Cloud base altitude above sea level in meters (`> 0`). |
+| `cloud_coverage` | number | - | Cloud coverage fraction in `[0, 1]`. |
+| `cloud_density` | number | - | Cloud extinction density multiplier (`>= 0`). |
+| `cloud_seed` | integer | - | Deterministic cloud noise seed. |
+| `cloud_thickness_m` | number | - | Cloud layer thickness in meters (`> 0`). |
+| `cloud_wind_degrees` | number | - | Wind direction azimuth in degrees clockwise from North (`+Y`). |
+| `cloud_wind_speed_mps` | number | - | Wind speed in meters per second (`>= 0`). |
+| `fog_base_altitude_m` | number | - | Reference base altitude for height fog in meters. |
+| `fog_color` | list of 3 numbers | - | Linear RGB fog scattering color (each `>= 0`). |
+| `fog_density` | number | - | Fog extinction density in `/m` (`>= 0`). |
+| `fog_height_falloff` | number | - | Exponential fog height falloff in `/m` (`>= 0`; `0` is uniform fog). |
+| `mie` | number | - | Mie scattering coefficient at sea level in `/m` (`>= 0`). |
+| `mie_absorption` | number | - | Mie absorption coefficient at sea level in `/m` (`>= 0`). |
+| `mie_g` | number | - | Henyey-Greenstein Mie phase anisotropy in `(-1, 1)`. |
+| `mie_scale_height_m` | number | - | Mie exponential scale height in meters (`> 0`). |
+| `ozone` | list of 3 numbers | - | Ozone absorption coefficients in `/m` (linear RGB, each `>= 0`). |
+| `rayleigh` | list of 3 numbers | - | Rayleigh scattering coefficients at sea level in `/m` (linear RGB, each `>= 0`). |
+| `rayleigh_scale_height_m` | number | - | Rayleigh exponential scale height in meters (`> 0`). |
+| `sun_intensity` | number | - | Linear sun irradiance multiplier (`>= 0`). |
+| `turbidity` | number | - | Mie density turbidity multiplier (`>= 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `sky` | object |  |
+| `solar` | object |  |
+
+```sh
+formora ops run sky.set --project room.formora --input '{"cloud_coverage":0.4,"fog_density":0.002}'
+```
+
+### sky.time
+
+Set observer latitude, longitude, and UTC timestamp for solar position.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `latitude_degrees` | number | required | Observer latitude in degrees (`-90..=90`, North positive). |
+| `longitude_degrees` | number | required | Observer longitude in degrees (`-180..=180`, East positive). |
+| `utc` | string | required | ISO-8601 UTC timestamp `YYYY-MM-DDTHH:MM:SSZ` (year `1900..=2100`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `sky` | object |  |
+| `solar` | object |  |
+
+```sh
+formora ops run sky.time --project room.formora --input '{"latitude_degrees":25.03,"longitude_degrees":121.56,"utc":"2026-06-21T04:00:00Z"}'
+```
+
+### sky.weather
+
+Apply a weather preset with optional linear transition duration in seconds.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `preset` | "clear" or "overcast" or "rain" or "fog" | required | Weather preset: `clear`, `overcast`, `rain`, or `fog`. |
+| `transition_s` | number | `0.0` | Linear transition duration in seconds (`>= 0`, default `0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `from` | object |  |
+| `preset` | "clear" or "overcast" or "rain" or "fog" |  |
+| `to` | object |  |
+| `transition_s` | number |  |
+
+```sh
+formora ops run sky.weather --project room.formora --input '{"preset":"rain","transition_s":60.0}'
+```
+
 ### state_machine.set
 
 Create or replace a JSON state machine document and optionally bind it to an entity.
@@ -4963,9 +5335,13 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `io.output_exists` | The output file already exists and overwrite was not set. |
 | `io.path_escape` | An external URI or companion file path leaves the source folder. |
 | `io.unsupported_feature` | The file requires an extension or feature that is not supported. |
+| `light.invalid_value` | A light or environment parameter is invalid or out of range. |
+| `light.limit_exceeded` | The scene exceeded the light limit (256 lights or 16 shadow-casting lights). |
+| `light.not_found` | No light has this ID. |
 | `limit.exceeded` | The input is larger than a stated limit. |
 | `material.closure_mismatch` | The material project does not name exactly the files that it uses. |
 | `material.exists` | A material already has this ID. |
+| `material.graph_cycle` | A material node graph, function call graph, or instance chain contains a cycle. |
 | `material.hash_mismatch` | A file of the material project has another SHA-256. |
 | `material.image_missing` | An image of the material project cannot be read. |
 | `material.invalid_binding` | A binding of the material project is not valid. |
@@ -4977,11 +5353,16 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `material.invalid_sample` | A sample point does not exist or is out of range. |
 | `material.invalid_scene` | The scene of the material project is not valid. |
 | `material.io_error` | The file system refused a read or a write. |
+| `material.limit_exceeded` | A material node graph exceeded the node count or function call depth limit. |
+| `material.missing_input` | A material node or output is missing a required input or names a nonexistent node. |
 | `material.missing_uv` | A textured face has no UV layer of the bound name. |
 | `material.not_found` | No material has this ID. |
 | `material.output_exists` | The output folder already exists. |
 | `material.project_missing` | The material project file cannot be read. |
 | `material.scene_missing` | The scene of the material project cannot be read. |
+| `material.type_mismatch` | A material node input, output, or parameter override has an incompatible type. |
+| `material.unknown_node` | A material node specifies an unknown node type. |
+| `material.unknown_parameter` | A material instance overrides a parameter that is not declared by its parent. |
 | `material.unsupported_image` | The image format is not supported. |
 | `material.unsupported_producer` | The producer of the material project is not supported. |
 | `material.unsupported_profile` | The profile of the material project is not supported. |
@@ -5116,6 +5497,7 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `shapekey.value_out_of_range` | A shape key value is outside its permitted range. |
 | `shapekey.vertex_count_mismatch` | The target mesh topology or vertex count does not match the basis mesh. |
 | `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
+| `sky.invalid_parameter` | A sky, time, atmosphere, cloud, fog, weather, or bake parameter is invalid. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
 | `terrain.exists` | A terrain with this ID already exists. |
