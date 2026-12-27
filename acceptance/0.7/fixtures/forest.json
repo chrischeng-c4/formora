@@ -1,0 +1,45 @@
+{
+  "nodes": [
+    {
+      "id": "pts",
+      "type": "surface_points",
+      "params": {
+        "mode": "jitter_grid",
+        "density": 0.01
+      }
+    },
+    {
+      "id": "xform",
+      "type": "random_transform",
+      "params": {
+        "scale_min": 0.85,
+        "scale_max": 1.25,
+        "uniform_scale": true,
+        "yaw_min_degrees": 0.0,
+        "yaw_max_degrees": 360.0
+      }
+    },
+    {
+      "id": "sp",
+      "type": "spawn",
+      "params": {
+        "prototypes": [
+          {
+            "id": "tree",
+            "weight": 1.0
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "pts",
+      "to": "xform"
+    },
+    {
+      "from": "xform",
+      "to": "sp"
+    }
+  ]
+}
