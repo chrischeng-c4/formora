@@ -7,6 +7,7 @@ use crate::constraints::Constraint;
 use crate::curve::Curve;
 use crate::game::GameData;
 use crate::image::ImageAsset;
+use crate::material_graph::MaterialDef;
 use crate::mesh::MeshHandle;
 use crate::modifier::Modifier;
 use crate::motion::{RigData, SkinBinding};
@@ -58,6 +59,7 @@ pub(crate) struct SceneDelta {
     pub procedural_graphs: BTreeSet<String>,
     pub procedural_bindings: BTreeSet<String>,
     pub multires: BTreeSet<String>,
+    pub material_graphs: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -148,6 +150,7 @@ pub(crate) struct SceneUndo {
     pub procedural_graphs: BTreeMap<String, Option<ProceduralGraph>>,
     pub procedural_bindings: BTreeMap<String, Option<ProceduralBinding>>,
     pub multires: BTreeMap<String, Option<MultiresHierarchy>>,
+    pub material_graphs: BTreeMap<String, Option<MaterialDef>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -178,6 +181,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_procedural_graphs: Option<bool>,
     pub was_empty_procedural_bindings: Option<bool>,
     pub was_empty_multires: Option<bool>,
+    pub was_empty_material_graphs: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -229,6 +233,12 @@ impl SceneUndo {
         }
         self.delta.touch_material(id);
         self.step_delta.touch_material(id);
+    }
+
+    pub fn record_material_graph(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(self, scene, material_graphs, was_empty_material_graphs, id);
+        self.delta.material_graphs.insert(id.to_owned());
+        self.step_delta.material_graphs.insert(id.to_owned());
     }
 
     pub fn record_mesh_asset(&mut self, scene: &Scene, id: &str) {
@@ -421,6 +431,7 @@ impl SceneUndo {
         restore_map(&mut scene.procedural_graphs, &self.procedural_graphs);
         restore_map(&mut scene.procedural_bindings, &self.procedural_bindings);
         restore_map(&mut scene.multires, &self.multires);
+        restore_map(&mut scene.material_graphs, &self.material_graphs);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -565,6 +576,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if !delta.modifiers.is_empty() || !delta.entities_removed.is_empty() {
         crate::modifier::validate(scene)?;
+    }
+    if !delta.material_graphs.is_empty() || !delta.materials_removed.is_empty() {
+        crate::material_graph::validate_scene(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1067,6 +1081,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         drivers,
         true,
         undo.was_empty_drivers,
+        to_sorted_value
+    );
+    diff_map!(
+        "material_graphs",
+        material_graphs,
+        true,
+        undo.was_empty_material_graphs,
         to_sorted_value
     );
     diff_map!("entities", entities, false, None::<bool>, to_sorted_value);

@@ -5,12 +5,17 @@ use crate::cpu_raster::{
 };
 use crate::headless::{DiagnoseRequest, diagnose_with};
 use crate::image_diff::{self, DiffImages, ImageDiff};
+use crate::material_graph::{self, CompiledMaterial, EvalContext};
 use crate::material_project::{self as project, Failure, Query, Receipt, Success};
 use formora_core::error::{Code, Error};
+use formora_core::material_graph::{
+    GraphFunction, GraphNode, MaterialDef, MaterialGraph, MaterialModel, MaterialOutputs,
+    ParamValue, default_layered_graph, legacy_summary, resolve_material, validate_graph,
+};
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
-use formora_core::scene::{RenderQuality, RenderSettings};
+use formora_core::scene::{RenderQuality, RenderSettings, check_new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -115,6 +120,67 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         .example(json!({
             "file": file, "expected_project_sha256": hash, "output": "imported"
         })),
+        Operation::edit(
+            "material.create",
+            "Create a layered PBR material with a default constant node graph",
+            material_create,
+        )
+        .example(json!({"id": "paint", "model": "layered"})),
+        Operation::edit(
+            "material.set_graph",
+            "Validate and replace the JSON node graph of a material",
+            material_set_graph,
+        )
+        .example_after(
+            [("material.create", json!({"id": "paint", "model": "layered"}))],
+            json!({
+                "id": "paint",
+                "nodes": {
+                    "base": {"type": "constant", "params": {"value": [0.2, 0.5, 0.8]}},
+                    "rough": {"type": "constant", "params": {"value": 0.4}}
+                },
+                "outputs": {"base_color": "base", "roughness": "rough"}
+            }),
+        ),
+        Operation::edit(
+            "material.instance",
+            "Create a material instance that overrides declared parameters of a parent material",
+            material_instance,
+        )
+        .example_after(
+            [
+                ("material.create", json!({"id": "paint", "model": "layered"})),
+                (
+                    "material.set_graph",
+                    json!({
+                        "id": "paint",
+                        "nodes": {
+                            "tint": {"type": "param", "params": {"name": "tint", "default": [0.2, 0.4, 0.8]}}
+                        },
+                        "outputs": {"base_color": "tint"}
+                    }),
+                ),
+            ],
+            json!({"id": "paint_red", "parent": "paint", "params": {"tint": [0.8, 0.05, 0.05]}}),
+        ),
+        Operation::query(
+            "material.compile",
+            "Compile a material graph or instance into deterministic WGSL and node stats",
+            material_compile,
+        )
+        .example_after(
+            [("material.create", json!({"id": "paint", "model": "layered"}))],
+            json!({"id": "paint"}),
+        ),
+        Operation::query(
+            "material.evaluate",
+            "Evaluate all layered PBR output channels of a material on the CPU at a UV point",
+            material_evaluate,
+        )
+        .example_after(
+            [("material.create", json!({"id": "paint", "model": "layered"}))],
+            json!({"id": "paint", "uv": [0.5, 0.5]}),
+        ),
     ] {
         registry.add(operation)?;
     }
@@ -1161,6 +1227,294 @@ fn material_import(_: &mut ExternalContext, input: Import) -> Result<Success> {
 
 fn diff_images(_: &mut QueryContext, input: DiffImages) -> Result<ImageDiff> {
     image_diff::compare_pngs(&input.a, &input.b, input.tolerance)
+}
+
+// ---- material node graphs ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialCreateInput {
+    /// New material ID: 1 to 128 of A-Z a-z 0-9 _ -
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Shading model (`layered`).
+    #[serde(default)]
+    model: MaterialModel,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialTargetOutput {
+    id: String,
+    model: MaterialModel,
+}
+
+fn material_create(
+    cx: &mut EditContext,
+    input: MaterialCreateInput,
+) -> Result<MaterialTargetOutput> {
+    check_new_id("/id", &input.id)?;
+    let scene = cx.scene();
+    if scene.materials.contains_key(&input.id) || scene.material_graphs.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::MaterialExists,
+            "/id",
+            format!("material \"{}\" already exists", input.id),
+        ));
+    }
+    let graph = default_layered_graph();
+    let def = MaterialDef::Graph {
+        model: input.model,
+        graph: graph.clone(),
+    };
+    let mut temp_graphs = BTreeMap::new();
+    temp_graphs.insert(input.id.clone(), def.clone());
+    let resolved = resolve_material(&BTreeMap::new(), &temp_graphs, &input.id)?;
+    let summary = legacy_summary(&resolved);
+    let scene = cx.scene_mut();
+    scene.materials.insert(input.id.clone(), summary);
+    scene.material_graphs.insert(input.id.clone(), def);
+    Ok(MaterialTargetOutput {
+        id: input.id,
+        model: input.model,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialSetGraphInput {
+    /// Existing material ID whose graph will be replaced.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Node definitions keyed by node ID (maximum 256 nodes).
+    #[serde(default)]
+    nodes: BTreeMap<String, GraphNode>,
+    /// Output channel connections for layered PBR.
+    #[serde(default)]
+    outputs: MaterialOutputs,
+    /// Reusable function subgraphs callable via `call` nodes (maximum call depth 8).
+    #[serde(default)]
+    functions: BTreeMap<String, GraphFunction>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialSetGraphOutput {
+    id: String,
+    node_count: usize,
+    function_count: usize,
+    parameter_count: usize,
+}
+
+fn material_set_graph(
+    cx: &mut EditContext,
+    input: MaterialSetGraphInput,
+) -> Result<MaterialSetGraphOutput> {
+    let scene = cx.scene();
+    if !scene.materials.contains_key(&input.id) && !scene.material_graphs.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::MaterialNotFound,
+            "/id",
+            format!("material \"{}\" does not exist", input.id),
+        )
+        .hint("create it with material.create or material.set"));
+    }
+    let model = match scene.material_graphs.get(&input.id) {
+        Some(MaterialDef::Graph { model, .. }) => *model,
+        _ => MaterialModel::Layered,
+    };
+    let graph = MaterialGraph {
+        nodes: input.nodes,
+        outputs: input.outputs,
+        functions: input.functions,
+    };
+    let validated = validate_graph(&graph)?;
+    let node_count = graph.nodes.len()
+        + graph
+            .functions
+            .values()
+            .map(|f| f.nodes.len())
+            .sum::<usize>();
+    let function_count = graph.functions.len();
+    let parameter_count = validated.parameters.len();
+    let def = MaterialDef::Graph { model, graph };
+    let mut trial_graphs = scene.material_graphs.clone();
+    trial_graphs.insert(input.id.clone(), def.clone());
+    let resolved = resolve_material(&scene.materials, &trial_graphs, &input.id)?;
+    let summary = legacy_summary(&resolved);
+    let mut updated_summaries = vec![(input.id.clone(), summary)];
+    // Trial-resolve every instance before mutating the scene so breaking a child returns
+    // `material.unknown_parameter` / `material.type_mismatch` instead of `scene.invalid`.
+    for (other_id, other_def) in &trial_graphs {
+        if other_id != &input.id && matches!(other_def, MaterialDef::Instance { .. }) {
+            let child_resolved = resolve_material(&scene.materials, &trial_graphs, other_id)?;
+            updated_summaries.push((other_id.clone(), legacy_summary(&child_resolved)));
+        }
+    }
+    let scene = cx.scene_mut();
+    for (mat_id, mat_summary) in updated_summaries {
+        scene.materials.insert(mat_id, mat_summary);
+    }
+    scene.material_graphs.insert(input.id.clone(), def);
+    Ok(MaterialSetGraphOutput {
+        id: input.id,
+        node_count,
+        function_count,
+        parameter_count,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialInstanceInput {
+    /// New material instance ID: 1 to 128 of A-Z a-z 0-9 _ -
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Parent material ID (graph, instance, or legacy material).
+    #[schemars(length(min = 1, max = 128))]
+    parent: String,
+    /// Parameter overrides keyed by parameter name declared in the parent graph.
+    #[serde(default)]
+    params: BTreeMap<String, ParamValue>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialInstanceOutput {
+    id: String,
+    parent: String,
+    overridden: Vec<String>,
+}
+
+fn material_instance(
+    cx: &mut EditContext,
+    input: MaterialInstanceInput,
+) -> Result<MaterialInstanceOutput> {
+    check_new_id("/id", &input.id)?;
+    let scene = cx.scene();
+    if scene.materials.contains_key(&input.id) || scene.material_graphs.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::MaterialExists,
+            "/id",
+            format!("material \"{}\" already exists", input.id),
+        ));
+    }
+    if !scene.materials.contains_key(&input.parent)
+        && !scene.material_graphs.contains_key(&input.parent)
+    {
+        return Err(Error::new(
+            Code::MaterialNotFound,
+            "/parent",
+            format!("parent material \"{}\" does not exist", input.parent),
+        ));
+    }
+    let def = MaterialDef::Instance {
+        parent: input.parent.clone(),
+        params: input.params.clone(),
+    };
+    let mut trial_graphs = scene.material_graphs.clone();
+    trial_graphs.insert(input.id.clone(), def.clone());
+    let resolved = resolve_material(&scene.materials, &trial_graphs, &input.id)?;
+    let summary = legacy_summary(&resolved);
+    let overridden: Vec<String> = input.params.keys().cloned().collect();
+    let scene = cx.scene_mut();
+    scene.materials.insert(input.id.clone(), summary);
+    scene.material_graphs.insert(input.id.clone(), def);
+    Ok(MaterialInstanceOutput {
+        id: input.id,
+        parent: input.parent,
+        overridden,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialCompileInput {
+    /// Material ID to compile.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+}
+
+fn material_compile(
+    cx: &mut QueryContext,
+    input: MaterialCompileInput,
+) -> Result<CompiledMaterial> {
+    let scene = cx.scene()?;
+    material_graph::compile_material(&scene.materials, &scene.material_graphs, &input.id)
+}
+
+fn default_eval_normal() -> [f64; 3] {
+    [0.0, 0.0, 1.0]
+}
+
+fn default_eval_vcol() -> [f64; 4] {
+    [1.0, 1.0, 1.0, 1.0]
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialEvaluateInput {
+    /// Material ID to evaluate.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Texture coordinates `[u, v]`.
+    #[serde(default)]
+    uv: [f64; 2],
+    /// World-space surface position in metres (Z up).
+    #[serde(default)]
+    position: [f64; 3],
+    /// Surface normal vector (Z up).
+    #[serde(default = "default_eval_normal")]
+    normal: [f64; 3],
+    /// Linear RGBA vertex color.
+    #[serde(default = "default_eval_vcol")]
+    vertex_color: [f64; 4],
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialEvaluateOutput {
+    id: String,
+    base_color: [f64; 3],
+    metallic: f64,
+    roughness: f64,
+    ior: f64,
+    normal: [f64; 3],
+    emission: [f64; 3],
+    opacity: f64,
+    coat: f64,
+    coat_roughness: f64,
+    sheen: f64,
+    transmission: f64,
+}
+
+fn material_evaluate(
+    cx: &mut QueryContext,
+    input: MaterialEvaluateInput,
+) -> Result<MaterialEvaluateOutput> {
+    let scene = cx.scene()?;
+    let ctx = EvalContext {
+        uv: input.uv,
+        position: input.position,
+        normal: input.normal,
+        vertex_color: input.vertex_color,
+    };
+    let ev = material_graph::evaluate_material(
+        &scene.materials,
+        &scene.material_graphs,
+        &input.id,
+        &ctx,
+    )?;
+    Ok(MaterialEvaluateOutput {
+        id: input.id,
+        base_color: ev.base_color,
+        metallic: ev.metallic,
+        roughness: ev.roughness,
+        ior: ev.ior,
+        normal: ev.normal,
+        emission: ev.emission,
+        opacity: ev.opacity,
+        coat: ev.coat,
+        coat_roughness: ev.coat_roughness,
+        sheen: ev.sheen,
+        transmission: ev.transmission,
+    })
 }
 
 #[cfg(test)]
