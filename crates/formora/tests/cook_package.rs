@@ -812,3 +812,113 @@ fn overwrite_safety_and_version_mismatch_and_adjacent_launch() {
     assert_eq!(run_mm["ok"], false);
     assert_eq!(run_mm["error"]["code"], "package.version_mismatch");
 }
+
+#[test]
+fn regression_373_package_build_example_is_platform_independent() {
+    let ws = Workspace::new();
+    let desc = ws.json(&["ops", "describe", "package.build"], 0);
+    let examples = desc["result"]["examples"].as_array().unwrap();
+    assert!(!examples.is_empty());
+    assert_eq!(
+        examples[0]["input"]["target"], "linux-x86_64",
+        "package.build example must use fixed OS-independent target, got: {}",
+        examples[0]["input"]
+    );
+}
+
+#[test]
+fn regression_373_action_material_reference_survives_cook_and_validates() {
+    let ws = Workspace::new();
+    ws.init("game.formora");
+    ws.batch(
+        "game.formora",
+        json!([
+            {"operation": "scene.create", "input": {"id": "box", "kind": "cube"}},
+            {"operation": "material.create", "input": {"id": "anim_mat", "model": "layered"}},
+            {"operation": "material.create", "input": {"id": "unused_mat", "model": "layered"}},
+            {
+                "operation": "anim.action_create",
+                "input": {"action": "fade", "fps": 30, "start": 0, "end": 1, "loop": false}
+            },
+            {
+                "operation": "anim.key_set",
+                "input": {
+                    "action": "fade",
+                    "target": "/materials/anim_mat/roughness",
+                    "keys": [{"time": 0, "value": 0.2}]
+                }
+            }
+        ]),
+    );
+    ws.json(
+        &[
+            "package",
+            "build",
+            "--project",
+            "game.formora",
+            "--target",
+            host_target(),
+            "--output",
+            "pkg",
+        ],
+        0,
+    );
+    let cooked_doc: Value =
+        serde_json::from_slice(&fs::read(ws.path("pkg/project.json")).unwrap()).unwrap();
+    assert!(
+        cooked_doc["materials"].get("anim_mat").is_some(),
+        "material referenced by action must not be pruned"
+    );
+    assert!(
+        cooked_doc["materials"].get("unused_mat").is_none(),
+        "unreferenced material should still be pruned"
+    );
+    let run = ws.json(&["package", "run", "--dir", "pkg", "--ticks", "5"], 0);
+    assert_eq!(run["ok"], true);
+}
+
+#[cfg(unix)]
+#[test]
+fn regression_373_intermediate_assets_dir_symlink_rejected() {
+    let ws = Workspace::new();
+    ws.init("game.formora");
+    ws.add_mesh_asset("game.formora", "m1", 1.0);
+    ws.batch(
+        "game.formora",
+        json!([
+            {"operation": "scene.create", "input": {"id": "e1", "kind": "mesh", "mesh": "m1"}}
+        ]),
+    );
+    ws.json(
+        &[
+            "package",
+            "build",
+            "--project",
+            "game.formora",
+            "--target",
+            host_target(),
+            "--output",
+            "pkg",
+        ],
+        0,
+    );
+    // Replace pkg/assets directory with a symlink pointing outside pkg.
+    let external_assets = ws.path("external_assets");
+    fs::rename(ws.path("pkg/assets"), &external_assets).unwrap();
+    std::os::unix::fs::symlink(&external_assets, ws.path("pkg/assets")).unwrap();
+
+    let ver = ws.json(&["package", "verify", "--dir", "pkg"], 2);
+    assert_eq!(ver["ok"], true);
+    assert_eq!(ver["result"]["passed"], false);
+    assert!(
+        ver["result"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["code"] == "package.corrupt"),
+        "expected package.corrupt for symlinked assets dir, got: {ver}"
+    );
+    let run = ws.json(&["package", "run", "--dir", "pkg", "--ticks", "1"], 1);
+    assert_eq!(run["error"]["code"], "package.corrupt");
+}
+
