@@ -9,11 +9,15 @@ description = "Timeline sequences, camera cuts, shots, and camera motion for For
 
 [dependencies]
 formora-anim.workspace = true
+formora-audio.workspace = true
 formora-core.workspace = true
+formora-render.workspace = true
 libm.workspace = true
+png.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

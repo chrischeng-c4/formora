@@ -276,8 +276,14 @@ fn ac1_and_epic9_96_frame_partial_run_and_resume_preserves_first_24_frames() {
     assert_eq!(verify["result"]["passed"], true);
     let ml = read_multilayer_exr(&job.join("frames/000000.exr"), "").unwrap();
     let layer_names: Vec<&str> = ml.layers.iter().map(|l| l.name.as_str()).collect();
-    assert!(layer_names.contains(&"color"), "got layers: {layer_names:?}");
-    assert!(layer_names.contains(&"depth"), "got layers: {layer_names:?}");
+    assert!(
+        layer_names.contains(&"color"),
+        "got layers: {layer_names:?}"
+    );
+    assert!(
+        layer_names.contains(&"depth"),
+        "got layers: {layer_names:?}"
+    );
     assert!(
         layer_names.contains(&"object_id"),
         "got layers: {layer_names:?}"
@@ -382,8 +388,10 @@ fn ac3_verify_detects_missing_and_corrupted_frame_exit_2_and_run_rerenders_only_
     bad[0] ^= 0xFF;
     fs::write(&frame10, &bad).unwrap();
 
-    let verify_corrupt =
-        ws.run_exit(&["render-queue", "verify", "--job", job.to_str().unwrap()], 2);
+    let verify_corrupt = ws.run_exit(
+        &["render-queue", "verify", "--job", job.to_str().unwrap()],
+        2,
+    );
     assert_eq!(verify_corrupt["ok"], true);
     assert_eq!(verify_corrupt["result"]["passed"], false);
     assert_eq!(verify_corrupt["result"]["bad_frames"], json!([10]));
@@ -405,8 +413,10 @@ fn ac3_verify_detects_missing_and_corrupted_frame_exit_2_and_run_rerenders_only_
 
     // Delete frame 10 and verify exit 2 again.
     fs::remove_file(&frame10).unwrap();
-    let verify_missing =
-        ws.run_exit(&["render-queue", "verify", "--job", job.to_str().unwrap()], 2);
+    let verify_missing = ws.run_exit(
+        &["render-queue", "verify", "--job", job.to_str().unwrap()],
+        2,
+    );
     assert_eq!(verify_missing["result"]["passed"], false);
     assert_eq!(verify_missing["result"]["missing_frames"], json!([10]));
 }
@@ -533,7 +543,10 @@ fn ac5_png_roundtrip_zero_diff_and_mjpeg_q90_psnr_ge_35db() {
     for (i, orig) in originals.iter().enumerate() {
         let (_, _, got) = read_png_rgb8(&mjpg_out.join(format!("{i:06}.png")));
         let psnr = compute_psnr(orig, &got);
-        assert!(psnr >= 35.0, "MJPEG q90 frame {i} PSNR {psnr:.2} dB < 35 dB");
+        assert!(
+            psnr >= 35.0,
+            "MJPEG q90 frame {i} PSNR {psnr:.2} dB < 35 dB"
+        );
     }
 }
 
@@ -559,7 +572,7 @@ fn ac6_motion_blur_180_deg_16_samples_matches_half_frame_displacement() {
             {"operation": "scene.set_transform", "input": {"id": "sq", "translation": [-2.0, 0.0, 0.0]}},
             {"operation": "scene.create", "input": {"id": "cam", "kind": "camera", "vertical_fov_degrees": 45.0}},
             {"operation": "scene.set_transform", "input": {"id": "cam", "translation": [0.0, -4.0, 0.0]}},
-            {"operation": "light.add", "input": {"id": "sun", "type": "directional", "irradiance": 5.0}},
+            {"operation": "light.add", "input": {"id": "sun", "type": "directional", "direction": [0.0, 1.0, -0.2], "irradiance": 5.0}},
             {"operation": "sequence.create", "input": {"id": "main", "fps_num": 24, "fps_den": 1, "frames": 4}},
             {"operation": "sequence.set_cuts", "input": {"sequence": "main", "cuts": [{"frame": 0, "camera": "cam"}]}},
             {"operation": "camera.set_rig", "input": {"sequence": "main", "camera": "cam", "look_at": "sq"}},
@@ -634,7 +647,10 @@ fn ac6_motion_blur_180_deg_16_samples_matches_half_frame_displacement() {
     let blur_width = (b1_r - b1_l) as f64;
     let expected_blur_band = 0.5 * frame_disp;
     let actual_blur_band = blur_width - sharp_width;
-    assert!(frame_disp >= 10.0, "expected noticeable displacement, got {frame_disp}");
+    assert!(
+        frame_disp >= 10.0,
+        "expected noticeable displacement, got {frame_disp}"
+    );
     assert!(
         (actual_blur_band - expected_blur_band).abs() <= 2.0,
         "blur band {actual_blur_band:.2} px != expected 0.5 * {frame_disp:.2} = {expected_blur_band:.2} px (sharp={sharp_width}, blur={blur_width})"

@@ -507,11 +507,15 @@ name = "formora-media"
 version = "0.1.0"
 dependencies = [
  "formora-anim",
+ "formora-audio",
  "formora-core",
+ "formora-render",
  "libm",
+ "png",
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

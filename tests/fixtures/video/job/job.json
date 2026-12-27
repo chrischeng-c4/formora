@@ -1,0 +1,22 @@
+{
+  "sequence": "main",
+  "source_revision": 1,
+  "fps_num": 24,
+  "fps_den": 1,
+  "frame_start": 0,
+  "frame_end": 1,
+  "width": 8,
+  "height": 8,
+  "passes": [
+    "color"
+  ],
+  "format": "png",
+  "samples_per_frame": 1,
+  "shutter_degrees": 180.0,
+  "engine": "cpu",
+  "color_view": {
+    "transform": "standard",
+    "exposure": 0.0,
+    "white_balance_kelvin": 6500.0
+  }
+}

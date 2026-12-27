@@ -240,14 +240,16 @@ fn remap_channel_ptr(ptr: &str, target_override: Option<&str>) -> String {
     }
 }
 
-fn eval_binding(
+fn eval_binding_at_seconds(
     scene: &Scene,
     seq: &SequenceDoc,
     binding: &ActionBinding,
     frame: u64,
+    sub_frame_offset: f64,
     out: &mut BTreeMap<String, f64>,
 ) -> Result<(), Error> {
-    if frame < binding.at {
+    let eff_pos = (frame as f64) + sub_frame_offset;
+    if eff_pos < (binding.at as f64) {
         return Ok(());
     }
     let action = scene.actions.get(&binding.action).ok_or_else(|| {
@@ -258,7 +260,16 @@ fn eval_binding(
         )
         .hint("create it with anim.action_create")
     })?;
-    let mut local_seconds = rational_seconds(frame - binding.at, seq.fps_num, seq.fps_den);
+    let base_dt = if frame >= binding.at {
+        rational_seconds(frame - binding.at, seq.fps_num, seq.fps_den)
+    } else {
+        (eff_pos - binding.at as f64) * (seq.fps_den as f64 / seq.fps_num as f64)
+    };
+    let mut local_seconds = if frame >= binding.at {
+        base_dt + sub_frame_offset * (seq.fps_den as f64 / seq.fps_num as f64)
+    } else {
+        base_dt.max(0.0)
+    };
     if action.loop_playback && action.end > action.start {
         let span = action.end - action.start;
         let offset = libm::fmod(local_seconds - action.start, span);
@@ -380,6 +391,17 @@ pub fn evaluate_sequence(
     frame: u64,
     aspect: f64,
 ) -> Result<SequenceEvaluation, Error> {
+    evaluate_sequence_at_offset(scene, sequence_id, frame, 0.0, aspect)
+}
+
+/// Evaluates a sequence at fractional frame `frame + sub_frame_offset` for shutter motion blur.
+pub fn evaluate_sequence_at_offset(
+    scene: &Scene,
+    sequence_id: &str,
+    frame: u64,
+    sub_frame_offset: f64,
+    aspect: f64,
+) -> Result<SequenceEvaluation, Error> {
     if !aspect.is_finite() || aspect <= 0.0 {
         return Err(Error::new(
             Code::InputInvalid,
@@ -408,7 +430,8 @@ pub fn evaluate_sequence(
         .hint("pass a frame strictly less than the sequence length"));
     }
 
-    let seconds = rational_seconds(frame, root_seq.fps_num, root_seq.fps_den);
+    let seconds = rational_seconds(frame, root_seq.fps_num, root_seq.fps_den)
+        + sub_frame_offset * (root_seq.fps_den as f64 / root_seq.fps_num as f64);
 
     // Determine whether a 1-level child shot is active at `frame`.
     let active_shot = root_seq
@@ -458,7 +481,14 @@ pub fn evaluate_sequence(
     // Evaluate bound actions on the effective sequence.
     let mut action_values = BTreeMap::new();
     for binding in &eff_seq.action_bindings {
-        eval_binding(scene, eff_seq, binding, eff_frame, &mut action_values)?;
+        eval_binding_at_seconds(
+            scene,
+            eff_seq,
+            binding,
+            eff_frame,
+            sub_frame_offset,
+            &mut action_values,
+        )?;
     }
 
     // Active camera is the latest cut with `cut.frame <= eff_frame`.
@@ -521,7 +551,7 @@ pub fn evaluate_sequence(
     if let Some(rig) = eff_seq.camera_rigs.get(&cam_id) {
         if rig.path_points.len() >= 2 {
             let denom = eff_seq.frames.saturating_sub(1).max(1) as f64;
-            let u = eff_frame as f64 / denom;
+            let u = (eff_frame as f64 + sub_frame_offset) / denom;
             if let Some(pt) = sample_path(&rig.path_points, u) {
                 position = pt;
             }

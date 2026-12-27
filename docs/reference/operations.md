@@ -149,6 +149,10 @@
 | [`render.info`](#renderinfo) | query | Report available GPU adapters, device limits, HDR format, and supported passes |
 | [`render.settings`](#rendersettings) | edit | Store real-time render settings in the project |
 | [`render.suite`](#rendersuite) | external | Run a render regression test suite manifest and report metric results |
+| [`render_queue.create`](#render_queuecreate) | external | Snapshot project revision and create an offline render queue job folder |
+| [`render_queue.run`](#render_queuerun) | external | Render pending or hash-mismatched frames of a render queue job |
+| [`render_queue.status`](#render_queuestatus) | query | Report done, pending, and failed frames of a render queue job |
+| [`render_queue.verify`](#render_queueverify) | query | Verify every rendered frame matches its recorded SHA-256 (exit 2 on mismatch) |
 | [`rig.bind`](#rigbind) | edit | Bind a mesh asset to a rig with inverse-bind matrices and topology hash |
 | [`rig.bone_remove`](#rigbone_remove) | edit | Remove a bone and reparent its direct children to its parent |
 | [`rig.bone_set`](#rigbone_set) | edit | Add or update a bone (head, tail, roll, parent) on a rig |
@@ -193,6 +197,9 @@
 | [`uv.transform`](#uvtransform) | edit | Offset, rotate, and scale a UV island or selected faces |
 | [`uv.unwrap`](#uvunwrap) | edit | Unwrap seam-cut islands into a UV layer using LSCM or SLIM |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
+| [`video.encode`](#videoencode) | external | Encode a frame sequence directory and optional WAV audio into an AVI video |
+| [`video.extract_frames`](#videoextract_frames) | external | Extract PNG frames and optional audio.wav from an AVI video file |
+| [`video.probe`](#videoprobe) | query | Probe container, codec, dimensions, frame count, FPS, duration, and audio metadata |
 
 ## Aliases
 
@@ -4059,6 +4066,126 @@ Effect: external. Works without a project.
 formora ops run render.suite --input '{"manifest":"render_suite.json"}'
 ```
 
+### render_queue.create
+
+Snapshot project revision and create an offline render queue job folder.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `end` | integer | - | Exclusive end frame (default `sequence.frames`). |
+| `engine` | "auto" or "cpu" or "gpu" or "path" | `"auto"` | Rendering backend (`cpu`, `gpu`, `auto`, or `path`). |
+| `format` | "exr" or "png" | `"exr"` | Frame container format (`exr` or `png`, default `exr`). |
+| `height` | integer | required | Frame height in pixels (`1..=8192`). |
+| `output` | string | required | New job folder path. |
+| `overwrite` | boolean | `false` | Replace an existing job folder. |
+| `passes` | list of "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" | `["color"]` | Render passes to output (default `["color"]`). |
+| `samples_per_frame` | integer | `1` | Sub-frame samples per frame for linear-light motion blur (`1..=64`, default `1`). |
+| `sequence` | string | required | Existing sequence ID to render. |
+| `shutter_degrees` | number | `180.0` | Shutter angle in degrees (`0.0..=360.0`, default `180.0`). |
+| `start` | integer | - | Inclusive zero-based start frame (default `0`). |
+| `width` | integer | required | Frame width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `color_view` | object |  |
+| `engine` | "auto" or "cpu" or "gpu" or "path" |  |
+| `format` | "exr" or "png" |  |
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `frame_end` | integer |  |
+| `frame_start` | integer |  |
+| `height` | integer |  |
+| `passes` | list of "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" |  |
+| `samples_per_frame` | integer |  |
+| `sequence` | string |  |
+| `shutter_degrees` | number |  |
+| `source_revision` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cube","kind":"cube"}'
+formora ops run scene.create --project room.formora --input '{"id":"cam_a","kind":"camera"}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run sequence.set_cuts --project room.formora --input '{"cuts":[{"camera":"cam_a","frame":0}],"sequence":"main"}'
+formora ops run render_queue.create --project room.formora --input '{"end":2,"format":"exr","height":18,"output":"rq_job","sequence":"main","start":0,"width":32}'
+```
+
+### render_queue.run
+
+Render pending or hash-mismatched frames of a render queue job.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `job` | string | required | Existing render queue job folder. |
+| `max_frames` | integer | - | Optional upper bound on frames rendered during this call. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `done_count` | integer |  |
+| `failed_count` | integer |  |
+| `job` | string |  |
+| `pending_count` | integer |  |
+| `rendered_count` | integer |  |
+| `rendered_frames` | list of integers |  |
+| `skipped_count` | integer |  |
+
+```sh
+formora ops run render_queue.run --input '{"job":"video/job"}'
+```
+
+### render_queue.status
+
+Report done, pending, and failed frames of a render queue job.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `job` | string | required | Existing render queue job folder. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `done_count` | integer |  |
+| `done_frames` | list of integers |  |
+| `failed_count` | integer |  |
+| `failed_frames` | list of integers |  |
+| `job` | string |  |
+| `pending_count` | integer |  |
+| `pending_frames` | list of integers |  |
+| `sequence` | string |  |
+| `total_frames` | integer |  |
+
+```sh
+formora ops run render_queue.status --input '{"job":"video/job"}'
+```
+
+### render_queue.verify
+
+Verify every rendered frame matches its recorded SHA-256 (exit 2 on mismatch).
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `job` | string | required | Existing render queue job folder. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bad_frames` | list of integers |  |
+| `job` | string |  |
+| `missing_frames` | list of integers |  |
+| `ok_count` | integer |  |
+| `passed` | boolean |  |
+| `total_frames` | integer |  |
+
+```sh
+formora ops run render_queue.verify --input '{"job":"video/job"}'
+```
+
 ### rig.bind
 
 Bind a mesh asset to a rig with inverse-bind matrices and topology hash.
@@ -5207,6 +5334,90 @@ formora ops run scene.create --project room.formora --input '{"id":"floor","kind
 formora ops run validate.run --project room.formora --input '{"max_triangles":100000}'
 ```
 
+### video.encode
+
+Encode a frame sequence directory and optional WAV audio into an AVI video.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `audio` | string | - | Optional WAV audio file to mux as PCM `s16le`. |
+| `codec` | string | `"mjpeg"` | Video codec (`mjpeg` or `png`, default `mjpeg`). |
+| `dir` | string | required | Directory containing sorted PNG frames (`000000.png`, ...). |
+| `fps_den` | integer | required | Rational frame rate denominator (`>= 1`). |
+| `fps_num` | integer | required | Rational frame rate numerator (`>= 1`). |
+| `output` | string | required | Output `.avi` file path. |
+| `overwrite` | boolean | `false` | Replace an existing output file. |
+| `quality` | integer | `90` | JPEG quality (`1..=100`, default `90`, used for `mjpeg`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes` | integer |  |
+| `codec` | string |  |
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `frames` | integer |  |
+| `has_audio` | boolean |  |
+| `height` | integer |  |
+| `output` | string |  |
+| `width` | integer |  |
+
+```sh
+formora ops run video.encode --input '{"codec":"png","dir":"video/frames","fps_den":1,"fps_num":24,"output":"sample_out.avi"}'
+```
+
+### video.extract_frames
+
+Extract PNG frames and optional audio.wav from an AVI video file.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the `.avi` video file. |
+| `output` | string | required | Output directory for `000000.png`.. frames and optional `audio.wav`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `audio_file` | string |  |
+| `frames` | integer |  |
+| `has_audio` | boolean |  |
+| `output` | string |  |
+
+```sh
+formora ops run video.extract_frames --input '{"file":"video/sample.avi","output":"video_frames_out"}'
+```
+
+### video.probe
+
+Probe container, codec, dimensions, frame count, FPS, duration, and audio metadata.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the `.avi` video file. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channels` | integer |  |
+| `codec` | string |  |
+| `container` | string |  |
+| `duration` | number |  |
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `frames` | integer |  |
+| `has_audio` | boolean |  |
+| `height` | integer |  |
+| `sample_rate` | integer |  |
+| `samples` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run video.probe --input '{"file":"video/sample.avi"}'
+```
+
 ## Error and warning codes
 
 | Code | Meaning |
@@ -5383,6 +5594,9 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `render.non_finite_sample` | Path tracer discarded one or more NaN or Inf path samples. |
 | `render.output_exists` | The output exists and overwrite is not true. |
 | `render.pass_unsupported` | This version writes only one render pass per call. |
+| `render_queue.invalid_setting` | A render queue setting is invalid or out of range. |
+| `render_queue.not_found` | No render queue job exists at this path. |
+| `render_queue.unsupported_pass_format` | The chosen frame format does not support the requested render passes. |
 | `render.size_limit` | The image size is outside the permitted range. |
 | `render.time_limit` | The render exceeded the configured time limit and wrote no output. |
 | `render.unavailable` | This build has no renderer. |
@@ -5442,3 +5656,6 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `uv.layer_not_found` | The mesh has no corner Vec2 UV layer with this name. |
 | `uv.needs_seam` | A closed surface component has no seam or boundary loop to cut it open. |
 | `uv.non_manifold` | An edge has more than two incident face sides or inconsistent winding. |
+| `video.corrupt` | The video file is missing, truncated, or malformed. |
+| `video.too_large` | The video output would exceed the 2 GiB AVI size limit. |
+| `video.unsupported_codec` | The video codec is not supported (use mjpeg or png). |

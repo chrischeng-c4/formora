@@ -1,19 +1,31 @@
 //! Operations registered by `formora-media`.
 //! See `docs/sequence.md`.
+use crate::avi::{
+    MAX_AVI_BYTES, VideoCodec, VideoProbe, decode_png_rgb8, decode_video_frame, demux_avi,
+    encode_pcm_s16le_wav, encode_png_rgb8, encode_video_frame, mux_avi, probe_avi,
+};
 use crate::eval::{SequenceEvaluation, evaluate_sequence};
+use crate::render_queue::{
+    FrameFormat, JobRunResult, JobStatus, JobVerify, RenderJob, create_job, job_status, run_job,
+    verify_job,
+};
+use formora_audio::wav::read_wav_file;
 use formora_core::error::{Code, Error, quoted};
 use formora_core::operation::{
-    EditContext, Operation, QueryContext, RegistrationError, Registry, Result,
+    EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
 use formora_core::scene::{EntityKind, Scene, check_new_id};
 use formora_core::sequence::{
     ActionBinding, CameraCut, CameraRigDoc, CameraShake, MAX_SEQUENCE_FRAMES, SequenceDoc,
     SequenceShot, validate_frames, validate_path_points, validate_rate, validate_shake,
 };
+use formora_render::cpu_raster::{RenderEngine, RenderPass};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 const DEFAULT_ASPECT: f64 = 16.0 / 9.0;
 
@@ -104,6 +116,57 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             [cam_a(), cam_b(), seq_main(), cuts()],
             json!({"sequence": "main", "frame": 0}),
         ),
+        Operation::external(
+            "render_queue.create",
+            "Snapshot project revision and create an offline render queue job folder",
+            render_queue_create,
+        )
+        .example_after(
+            [cube(), cam_a(), seq_main(), ("sequence.set_cuts", json!({"sequence": "main", "cuts": [{"frame": 0, "camera": "cam_a"}]}))],
+            json!({"sequence": "main", "output": "rq_job", "width": 32, "height": 18, "start": 0, "end": 2, "format": "exr"}),
+        ),
+        Operation::external(
+            "render_queue.run",
+            "Render pending or hash-mismatched frames of a render queue job",
+            render_queue_run,
+        )
+        .without_project()
+        .example(json!({"job": "video/job"})),
+        Operation::query(
+            "render_queue.status",
+            "Report done, pending, and failed frames of a render queue job",
+            render_queue_status,
+        )
+        .without_project()
+        .example(json!({"job": "video/job"})),
+        Operation::query(
+            "render_queue.verify",
+            "Verify every rendered frame matches its recorded SHA-256 (exit 2 on mismatch)",
+            render_queue_verify,
+        )
+        .without_project()
+        .example(json!({"job": "video/job"})),
+        Operation::external(
+            "video.encode",
+            "Encode a frame sequence directory and optional WAV audio into an AVI video",
+            video_encode,
+        )
+        .without_project()
+        .example(json!({"dir": "video/frames", "fps_num": 24, "fps_den": 1, "codec": "png", "output": "sample_out.avi"})),
+        Operation::query(
+            "video.probe",
+            "Probe container, codec, dimensions, frame count, FPS, duration, and audio metadata",
+            video_probe,
+        )
+        .without_project()
+        .example(json!({"file": "video/sample.avi"})),
+        Operation::external(
+            "video.extract_frames",
+            "Extract PNG frames and optional audio.wav from an AVI video file",
+            video_extract_frames,
+        )
+        .without_project()
+        .example(json!({"file": "video/sample.avi", "output": "video_frames_out"})),
     ] {
         registry.add(operation)?;
     }
@@ -611,4 +674,446 @@ fn sequence_evaluate(cx: &mut QueryContext, input: EvaluateInput) -> Result<Sequ
         (None, None, None) => DEFAULT_ASPECT,
     };
     evaluate_sequence(cx.scene()?, &input.sequence, input.frame, aspect)
+}
+
+// ---- render_queue.* ----
+
+fn default_rq_passes() -> Vec<RenderPass> {
+    vec![RenderPass::Color]
+}
+
+fn default_samples_per_frame() -> u32 {
+    1
+}
+
+fn default_shutter_degrees() -> f64 {
+    180.0
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RenderQueueCreateInput {
+    /// Existing sequence ID to render.
+    sequence: String,
+    /// New job folder path.
+    #[serde(alias = "out")]
+    output: PathBuf,
+    /// Frame width in pixels (`1..=8192`).
+    width: u32,
+    /// Frame height in pixels (`1..=8192`).
+    height: u32,
+    /// Inclusive zero-based start frame (default `0`).
+    #[serde(default)]
+    start: Option<u64>,
+    /// Exclusive end frame (default `sequence.frames`).
+    #[serde(default)]
+    end: Option<u64>,
+    /// Render passes to output (default `["color"]`).
+    #[serde(default = "default_rq_passes")]
+    passes: Vec<RenderPass>,
+    /// Frame container format (`exr` or `png`, default `exr`).
+    #[serde(default)]
+    format: FrameFormat,
+    /// Sub-frame samples per frame for linear-light motion blur (`1..=64`, default `1`).
+    #[serde(default = "default_samples_per_frame")]
+    samples_per_frame: u32,
+    /// Shutter angle in degrees (`0.0..=360.0`, default `180.0`).
+    #[serde(default = "default_shutter_degrees")]
+    shutter_degrees: f64,
+    /// Rendering backend (`cpu`, `gpu`, `auto`, or `path`).
+    #[serde(default)]
+    engine: RenderEngine,
+    /// Replace an existing job folder.
+    #[serde(default)]
+    overwrite: bool,
+}
+
+fn render_queue_create(
+    cx: &mut ExternalContext,
+    input: RenderQueueCreateInput,
+) -> Result<RenderJob> {
+    let scene = cx.scene()?;
+    let project_path = cx.project_path().ok_or_else(|| {
+        Error::new(
+            Code::ProjectRequired,
+            "",
+            "render_queue.create requires a saved project folder",
+        )
+    })?;
+    if cx.is_in_project(&input.output) {
+        return Err(Error::new(
+            Code::RenderQueueInvalidSetting,
+            "/output",
+            "render queue job directory must be outside the source project folder",
+        ));
+    }
+    create_job(
+        project_path,
+        scene,
+        &input.output,
+        &input.sequence,
+        input.width,
+        input.height,
+        input.start,
+        input.end,
+        input.passes,
+        input.format,
+        input.samples_per_frame,
+        input.shutter_degrees,
+        input.engine,
+        input.overwrite,
+    )
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RenderQueueRunInput {
+    /// Existing render queue job folder.
+    job: PathBuf,
+    /// Optional upper bound on frames rendered during this call.
+    #[serde(default)]
+    max_frames: Option<usize>,
+}
+
+fn render_queue_run(cx: &mut ExternalContext, input: RenderQueueRunInput) -> Result<JobRunResult> {
+    run_job(cx.registry(), &input.job, input.max_frames)
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RenderQueueJobInput {
+    /// Existing render queue job folder.
+    job: PathBuf,
+}
+
+fn render_queue_status(_cx: &mut QueryContext, input: RenderQueueJobInput) -> Result<JobStatus> {
+    job_status(&input.job)
+}
+
+fn render_queue_verify(_cx: &mut QueryContext, input: RenderQueueJobInput) -> Result<JobVerify> {
+    verify_job(&input.job)
+}
+
+// ---- video.* ----
+
+fn default_jpeg_quality() -> u8 {
+    90
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VideoEncodeInput {
+    /// Directory containing sorted PNG frames (`000000.png`, ...).
+    dir: PathBuf,
+    /// Rational frame rate numerator (`>= 1`).
+    fps_num: u64,
+    /// Rational frame rate denominator (`>= 1`).
+    fps_den: u64,
+    /// Optional WAV audio file to mux as PCM `s16le`.
+    #[serde(default)]
+    audio: Option<PathBuf>,
+    /// Video codec (`mjpeg` or `png`, default `mjpeg`).
+    #[serde(default = "default_codec_name")]
+    codec: String,
+    /// JPEG quality (`1..=100`, default `90`, used for `mjpeg`).
+    #[serde(default = "default_jpeg_quality")]
+    quality: u8,
+    /// Output `.avi` file path.
+    output: PathBuf,
+    /// Replace an existing output file.
+    #[serde(default)]
+    overwrite: bool,
+}
+
+fn default_codec_name() -> String {
+    "mjpeg".into()
+}
+
+#[derive(Serialize, JsonSchema)]
+struct VideoEncodeResult {
+    output: PathBuf,
+    bytes: u64,
+    codec: String,
+    width: u32,
+    height: u32,
+    frames: u64,
+    fps_num: u64,
+    fps_den: u64,
+    has_audio: bool,
+}
+
+fn parse_codec(name: &str) -> Result<VideoCodec> {
+    match name {
+        "mjpeg" => Ok(VideoCodec::Mjpeg),
+        "png" => Ok(VideoCodec::Png),
+        other => Err(Error::new(
+            Code::VideoUnsupportedCodec,
+            "/codec",
+            format!("unsupported video codec {}", quoted(other)),
+        )
+        .hint("use \"mjpeg\" or \"png\"")),
+    }
+}
+
+fn collect_png_frames(dir: &Path) -> Result<Vec<PathBuf>> {
+    if !dir.is_dir() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/dir",
+            format!(
+                "frame directory {} does not exist",
+                quoted(&dir.to_string_lossy())
+            ),
+        ));
+    }
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(|e| {
+            Error::new(
+                Code::InputInvalid,
+                "/dir",
+                format!("cannot read directory: {e}"),
+            )
+        })?
+        .filter_map(|e| e.ok().map(|entry| entry.path()))
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        })
+        .collect();
+    paths.sort();
+    if paths.is_empty() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/dir",
+            format!("no PNG frames found in {}", quoted(&dir.to_string_lossy())),
+        ));
+    }
+    Ok(paths)
+}
+
+fn read_avi_bounded(path: &Path, json_path: &str) -> Result<Vec<u8>> {
+    let meta = fs::metadata(path).map_err(|e| {
+        Error::new(
+            Code::VideoCorrupt,
+            json_path,
+            format!(
+                "cannot read video file {}: {e}",
+                quoted(&path.to_string_lossy())
+            ),
+        )
+    })?;
+    if meta.len() >= MAX_AVI_BYTES {
+        return Err(Error::new(
+            Code::VideoTooLarge,
+            json_path,
+            format!("AVI file exceeds 2 GiB limit ({MAX_AVI_BYTES} bytes)"),
+        ));
+    }
+    fs::read(path).map_err(|e| {
+        Error::new(
+            Code::VideoCorrupt,
+            json_path,
+            format!(
+                "cannot read video file {}: {e}",
+                quoted(&path.to_string_lossy())
+            ),
+        )
+    })
+}
+
+fn video_encode(_cx: &mut ExternalContext, input: VideoEncodeInput) -> Result<VideoEncodeResult> {
+    let codec = parse_codec(&input.codec)?;
+    validate_rate(input.fps_num, input.fps_den, "/fps_num")?;
+    if !(1..=100).contains(&input.quality) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/quality",
+            format!("quality {} must be in 1..=100", input.quality),
+        ));
+    }
+    if input.output.exists() && !input.overwrite {
+        return Err(Error::new(
+            Code::IoOutputExists,
+            "/output",
+            format!(
+                "output file {} already exists",
+                quoted(&input.output.to_string_lossy())
+            ),
+        )
+        .hint("pass overwrite: true to replace it"));
+    }
+
+    let frame_paths = collect_png_frames(&input.dir)?;
+    let audio_buf = match &input.audio {
+        Some(path) => Some(read_wav_file(path, "/audio")?),
+        None => None,
+    };
+
+    let mut width = 0u32;
+    let mut height = 0u32;
+    let mut chunks = Vec::with_capacity(frame_paths.len());
+    let mut total_chunk_bytes = audio_buf
+        .as_ref()
+        .map_or(0u64, |b| (b.samples.len() as u64).saturating_mul(2));
+
+    for path in &frame_paths {
+        let raw = fs::read(path).map_err(|e| {
+            Error::new(
+                Code::VideoCorrupt,
+                "/dir",
+                format!("cannot read frame {}: {e}", path.display()),
+            )
+        })?;
+        let (fw, fh, rgb) = decode_png_rgb8(&raw)?;
+        if width == 0 {
+            width = fw;
+            height = fh;
+        } else if (fw, fh) != (width, height) {
+            return Err(Error::new(
+                Code::ImageSizeMismatch,
+                "/dir",
+                format!(
+                    "frame {} dimensions {fw}x{fh} do not match first frame {width}x{height}",
+                    path.display()
+                ),
+            ));
+        }
+        let encoded = encode_video_frame(codec, fw, fh, &rgb, input.quality)?;
+        total_chunk_bytes = total_chunk_bytes.saturating_add(encoded.len() as u64 + 24);
+        if total_chunk_bytes >= MAX_AVI_BYTES {
+            return Err(Error::new(
+                Code::VideoTooLarge,
+                "/output",
+                format!("AVI output would exceed 2 GiB limit ({MAX_AVI_BYTES} bytes)"),
+            ));
+        }
+        chunks.push(encoded);
+    }
+
+    let avi = mux_avi(
+        width,
+        height,
+        input.fps_num,
+        input.fps_den,
+        codec,
+        input.quality,
+        &chunks,
+        audio_buf.as_ref(),
+    )?;
+    if let Some(parent) = input.output.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|e| {
+            Error::new(
+                Code::RenderFailed,
+                "/output",
+                format!("cannot create output directory {}: {e}", parent.display()),
+            )
+        })?;
+    }
+    fs::write(&input.output, &avi).map_err(|e| {
+        Error::new(
+            Code::RenderFailed,
+            "/output",
+            format!("cannot write AVI file {}: {e}", input.output.display()),
+        )
+    })?;
+
+    Ok(VideoEncodeResult {
+        output: input.output,
+        bytes: avi.len() as u64,
+        codec: codec.as_str().into(),
+        width,
+        height,
+        frames: chunks.len() as u64,
+        fps_num: input.fps_num,
+        fps_den: input.fps_den,
+        has_audio: audio_buf.is_some(),
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VideoProbeInput {
+    /// Path to the `.avi` video file.
+    file: PathBuf,
+}
+
+fn video_probe(_cx: &mut QueryContext, input: VideoProbeInput) -> Result<VideoProbe> {
+    let bytes = read_avi_bounded(&input.file, "/file")?;
+    probe_avi(&bytes)
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VideoExtractInput {
+    /// Path to the `.avi` video file.
+    file: PathBuf,
+    /// Output directory for `000000.png`.. frames and optional `audio.wav`.
+    output: PathBuf,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct VideoExtractResult {
+    output: PathBuf,
+    frames: u64,
+    has_audio: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio_file: Option<PathBuf>,
+}
+
+fn video_extract_frames(
+    _cx: &mut ExternalContext,
+    input: VideoExtractInput,
+) -> Result<VideoExtractResult> {
+    let bytes = read_avi_bounded(&input.file, "/file")?;
+    let demux = demux_avi(&bytes)?;
+    let codec = parse_codec(&demux.probe.codec)?;
+
+    fs::create_dir_all(&input.output).map_err(|e| {
+        Error::new(
+            Code::RenderFailed,
+            "/output",
+            format!(
+                "cannot create output directory {}: {e}",
+                input.output.display()
+            ),
+        )
+    })?;
+
+    for (i, payload) in demux.video_chunks.iter().enumerate() {
+        let (w, h, rgb) = decode_video_frame(codec, payload)?;
+        let png = encode_png_rgb8(w, h, &rgb)?;
+        let out_path = input.output.join(format!("{i:06}.png"));
+        fs::write(&out_path, &png).map_err(|e| {
+            Error::new(
+                Code::RenderFailed,
+                "/output",
+                format!("cannot write extracted frame {}: {e}", out_path.display()),
+            )
+        })?;
+    }
+
+    let audio_file = match demux.audio {
+        Some(audio) => {
+            let wav = encode_pcm_s16le_wav(audio.sample_rate, audio.channels, &audio.pcm_s16le)?;
+            let wav_path = input.output.join("audio.wav");
+            fs::write(&wav_path, &wav).map_err(|e| {
+                Error::new(
+                    Code::RenderFailed,
+                    "/output",
+                    format!("cannot write extracted audio.wav: {e}"),
+                )
+            })?;
+            Some(wav_path)
+        }
+        None => None,
+    };
+
+    Ok(VideoExtractResult {
+        output: input.output,
+        frames: demux.video_chunks.len() as u64,
+        has_audio: audio_file.is_some(),
+        audio_file,
+    })
 }

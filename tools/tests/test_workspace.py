@@ -12,7 +12,7 @@ ALLOWED = {
     'formora-core': set(),
     'formora-mesh': {'formora-core'},
     'formora-anim': {'formora-core'},
-    'formora-media': {'formora-core', 'formora-anim'},
+    'formora-media': {'formora-core', 'formora-anim', 'formora-render', 'formora-audio'},
     'formora-audio': {'formora-core'},
     'formora-io': {'formora-core', 'formora-mesh'},
     'formora-render': {'formora-core', 'formora-mesh'},
@@ -122,7 +122,7 @@ class Crates(unittest.TestCase):
 
     def test_media_reaches_no_window_or_gpu(self):
         self.crate('formora-media')
-        self.assertEqual(reached(self.data, 'formora-media') & WINDOW_AND_GPU, set())
+        self.assertEqual(reached(metadata(), 'formora-media') & WINDOW_AND_GPU, set())
 
     def test_audio_reaches_no_window_or_gpu(self):
         self.crate('formora-audio')

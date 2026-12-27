@@ -205,6 +205,9 @@ codes! {
     RenderNonFiniteSample "render.non_finite_sample" "Path tracer discarded one or more NaN or Inf path samples.",
     RenderOutputExists "render.output_exists" "The output exists and overwrite is not true.",
     RenderPassUnsupported "render.pass_unsupported" "This version writes only one render pass per call.",
+    RenderQueueInvalidSetting "render_queue.invalid_setting" "A render queue setting is invalid or out of range.",
+    RenderQueueNotFound "render_queue.not_found" "No render queue job exists at this path.",
+    RenderQueueUnsupportedPassFormat "render_queue.unsupported_pass_format" "The chosen frame format does not support the requested render passes.",
     RenderSizeLimit "render.size_limit" "The image size is outside the permitted range.",
     RenderTimeLimit "render.time_limit" "The render exceeded the configured time limit and wrote no output.",
     RenderUnavailable "render.unavailable" "This build has no renderer.",
@@ -264,6 +267,9 @@ codes! {
     UvLayerNotFound "uv.layer_not_found" "The mesh has no corner Vec2 UV layer with this name.",
     UvNeedsSeam "uv.needs_seam" "A closed surface component has no seam or boundary loop to cut it open.",
     UvNonManifold "uv.non_manifold" "An edge has more than two incident face sides or inconsistent winding.",
+    VideoCorrupt "video.corrupt" "The video file is missing, truncated, or malformed.",
+    VideoTooLarge "video.too_large" "The video output would exceed the 2 GiB AVI size limit.",
+    VideoUnsupportedCodec "video.unsupported_codec" "The video codec is not supported (use mjpeg or png).",
 }
 
 impl Code {

@@ -277,20 +277,26 @@ fn every_edit_is_one_step_that_undo_takes_back() {
     }
     for operation in edits {
         for example in operation.examples() {
+            let resolve_fixture_file = |mut val: Value| -> Value {
+                if let Some(rel) = val.get("file").and_then(Value::as_str) {
+                    let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../tests/fixtures")
+                        .join(rel);
+                    if candidate.exists() {
+                        val["file"] = json!(candidate.to_string_lossy());
+                    }
+                }
+                val
+            };
             let folder = Folder::new();
             for before in &example.after {
-                folder.ok(&before.operation, before.input.clone());
+                folder.ok(
+                    &before.operation,
+                    resolve_fixture_file(before.input.clone()),
+                );
             }
             let before = folder.content();
-            let mut input = example.input.clone();
-            if let Some(rel) = input.get("file").and_then(Value::as_str) {
-                let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../tests/fixtures")
-                    .join(rel);
-                if candidate.exists() {
-                    input["file"] = json!(candidate.to_string_lossy());
-                }
-            }
+            let input = resolve_fixture_file(example.input.clone());
             folder.ok(operation.name(), input);
             folder.ok("history.undo", json!({}));
             assert_eq!(folder.content(), before, "{}", operation.name());

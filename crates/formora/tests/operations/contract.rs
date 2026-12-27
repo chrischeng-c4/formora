@@ -1007,7 +1007,9 @@ const WARNINGS: [&str; 14] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 13] = [
+const NOT_RUN: [&str; 14] = [
+    // Tested directly via unit test on mux_avi without allocating a 2 GiB file.
+    "video.too_large",
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -3084,6 +3086,75 @@ fn audio_failures(table: &mut Table) {
     );
 }
 
+fn render_queue_video_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "sequence.create",
+        &json!({"id": "main", "fps_num": 24, "fps_den": 1, "frames": 4}),
+        &[],
+        0,
+    );
+    table.run(
+        "render_queue.invalid_setting",
+        &ws,
+        "render_queue.create",
+        &json!({"sequence": "main", "output": "bad_job", "width": 0, "height": 16}),
+    );
+    table.run(
+        "render_queue.unsupported_pass_format",
+        &ws,
+        "render_queue.create",
+        &json!({"sequence": "main", "output": "bad_fmt", "width": 16, "height": 16, "passes": ["color", "depth"], "format": "png"}),
+    );
+    let out_rq = ws.formora(
+        &[
+            "render-queue",
+            "status",
+            "--job",
+            ws.path("missing_job").to_str().unwrap(),
+        ],
+        b"",
+    );
+    let parsed_rq: Value = serde_json::from_slice(&out_rq.stdout).unwrap();
+    assert_eq!(parsed_rq["error"]["code"], "render_queue.not_found");
+    table.0.insert("render_queue.not_found".into());
+
+    ws.write("trunc.avi", b"RIFF\x10\x00\x00\x00AVI ");
+    let out_vid = ws.formora(
+        &[
+            "video",
+            "probe",
+            "--file",
+            ws.path("trunc.avi").to_str().unwrap(),
+        ],
+        b"",
+    );
+    let parsed_vid: Value = serde_json::from_slice(&out_vid.stdout).unwrap();
+    assert_eq!(parsed_vid["error"]["code"], "video.corrupt");
+    table.0.insert("video.corrupt".into());
+
+    let out_codec = ws.formora(
+        &[
+            "video",
+            "encode",
+            "--dir",
+            ws.path("frames").to_str().unwrap(),
+            "--fps-num",
+            "24",
+            "--fps-den",
+            "1",
+            "--codec",
+            "h264",
+            "--output",
+            ws.path("out.avi").to_str().unwrap(),
+        ],
+        b"",
+    );
+    let parsed_codec: Value = serde_json::from_slice(&out_codec.stdout).unwrap();
+    assert_eq!(parsed_codec["error"]["code"], "video.unsupported_codec");
+    table.0.insert("video.unsupported_codec".into());
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3104,6 +3175,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     physics_failures(&mut table);
     game_failures(&mut table);
     audio_failures(&mut table);
+    render_queue_video_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);
     let mut covered = table.0;
