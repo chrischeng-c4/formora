@@ -2206,7 +2206,7 @@ fn view_snapshot(cx: &mut ExternalContext, input: ViewSnapshotInput) -> Result<V
     let (patch, _) = resolve_view_state_input(input.state.as_ref(), "/state")?;
     let scene = cx.scene()?;
     let state = materialize_view_state(cx.registry(), scene, patch, "/state")?;
-    let backend = ResolvedBackend::acquire(input.engine)?;
+    let backend = ResolvedBackend::acquire(input.engine, None)?;
     let title = "project.formora";
     let frame = render_view_frame_with(
         cx.registry(),

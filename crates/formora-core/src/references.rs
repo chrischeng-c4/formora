@@ -155,7 +155,7 @@ pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Nam
     crate::modifier::visit_references(scene, &mut visit);
     crate::procedural::visit_references(scene, &mut visit);
     crate::motion::visit_references(scene, &mut visit);
-    crate::material_graph::visit_references(scene, visit);
+    crate::material_graph::visit_references(scene, &mut visit);
     crate::geom_cache::visit_references(scene, &mut visit);
 }
 

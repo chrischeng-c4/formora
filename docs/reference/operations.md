@@ -26,6 +26,7 @@
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`anim.simulate`](#animsimulate) | query | Run a fixed-timestep animation graph simulation and return states, blend weights, root and bone transforms |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
+| [`annotation.list`](#annotationlist) | query | List scene annotations in order, optionally filtered by entity ID |
 | [`asset.add_library`](#assetadd_library) | edit | Register another .formora project folder as a named asset library |
 | [`asset.append`](#assetappend) | edit | Deep-copy an external library asset and its dependencies as local items |
 | [`asset.check`](#assetcheck) | query | Check libraries, links, hashes, cycles, unused assets and naming rules |
@@ -159,6 +160,10 @@
 | [`play.run`](#playrun) | external | Run fixed ticks without modifying the project and optionally record a replay file |
 | [`play.state`](#playstate) | query | Query entities, game variables, and system snapshots at a given tick with filtering and pagination |
 | [`play.window`](#playwindow) | external | Open a read-only play window reading keyboard, mouse, and gamepad input |
+| [`plugin.inspect`](#plugininspect) | query | Validate a plugin manifest and WASM module without installing it |
+| [`plugin.install`](#plugininstall) | edit | Validate and install a sandboxed WASM plugin into the project |
+| [`plugin.list`](#pluginlist) | query | List installed plugins with their SHA-256 hashes, permissions, and operations |
+| [`plugin.remove`](#pluginremove) | edit | Remove an installed plugin from the project |
 | [`procedural.bind`](#proceduralbind) | edit | Bind an entity to a procedural node graph for evaluated geometry and instances |
 | [`procedural.evaluate`](#proceduralevaluate) | query | Evaluate a procedural node graph with parameter overrides and return stats |
 | [`procedural.nodes`](#proceduralnodes) | query | List procedural node types, sockets, defaults, and executable examples |
@@ -219,7 +224,9 @@
 | [`texture.import`](#textureimport) | edit | Import a PNG, JPEG, Radiance HDR, or OpenEXR image (or {udim} tile set) as a content-addressed texture asset |
 | [`texture.info`](#textureinfo) | query | Inspect metadata, mip count, sampler settings, UDIM tiles, and content SHA-256 of a texture asset |
 | [`texture.sample`](#texturesample) | query | Sample a texture asset at UV coordinates (bottom-left origin) and mip level or trilinear LOD |
-| [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
+| [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII (.usda) or USDZ (.usdz) file |
+| [`usd.import`](#usdimport) | edit | Import a USD ASCII (.usda) or uncompressed USDZ (.usdz) stage into the project |
+| [`usd.inspect`](#usdinspect) | query | Inspect a USD ASCII (.usda) or uncompressed USDZ (.usdz) file without modifying a project |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
 | [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
 | [`uv.pack`](#uvpack) | edit | Pack UV islands into [0, 1]^2 with deterministic margin |
@@ -227,6 +234,8 @@
 | [`uv.transform`](#uvtransform) | edit | Offset, rotate, and scale a UV island or selected faces |
 | [`uv.unwrap`](#uvunwrap) | edit | Unwrap seam-cut islands into a UV layer using LSCM or SLIM |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
+| [`view.open`](#viewopen) | external | Open a read-only inspection window over a project with 250 ms live reload |
+| [`view.snapshot`](#viewsnapshot) | external | Render the inspection viewer layout and HUD offscreen to a PNG file |
 | [`volume.to_mesh`](#volumeto_mesh) | edit | Extract a watertight mesh from an SDF, CSG, or metaball implicit volume |
 
 ## Aliases
@@ -680,7 +689,7 @@ Effect: edit. Needs `--project`.
 |---|---|---|---|
 | `entity` | string | - | The entity that the note is about. |
 | `position` | list of 3 numbers | `[0.0,0.0,0.0]` | A point in world space, in metres. |
-| `text` | string | required | The note. It needs more than spaces. |
+| `text` | string | required | The note. Needs non-whitespace characters and at most 2,000 characters. |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -688,6 +697,26 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run annotation.add --project room.formora --input '{"position":[1,0,1.2],"text":"The window goes here"}'
+```
+
+### annotation.list
+
+List scene annotations in order, optionally filtered by entity ID.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | - | Only return annotations attached to this entity ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `annotations` | list of objects | Ordered annotations. |
+| `total` | integer | Total number of returned annotations. |
+
+```sh
+formora ops run annotation.add --project room.formora --input '{"position":[1,0,1],"text":"Check clearance"}'
+formora ops run annotation.list --project room.formora --input '{}'
 ```
 
 ### asset.add_library
@@ -4302,6 +4331,95 @@ formora ops run scene.create --project room.formora --input '{"id":"box","kind":
 formora ops run play.window --project room.formora --input '{"window":true}'
 ```
 
+### plugin.inspect
+
+Validate a plugin manifest and WASM module without installing it.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the compiled WebAssembly plugin module (`.wasm`, max 16 MiB). |
+| `manifest` | string | required | Path to the plugin manifest JSON document (max 256 KiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `abi` | integer |  |
+| `effects` | list of "query" or "edit" |  |
+| `exports` | list of strings |  |
+| `id` | string |  |
+| `imports` | list of strings |  |
+| `operations` | list of objects |  |
+| `permissions` | list of strings |  |
+| `sha256` | string |  |
+| `size_bytes` | integer |  |
+| `version` | string |  |
+
+```sh
+formora ops run plugin.inspect --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+```
+
+### plugin.install
+
+Validate and install a sandboxed WASM plugin into the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the compiled WebAssembly plugin module (`.wasm`, max 16 MiB). |
+| `manifest` | string | required | Path to the plugin manifest JSON document (max 256 KiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `abi` | integer |  |
+| `effects` | list of "query" or "edit" |  |
+| `id` | string |  |
+| `operations` | list of objects |  |
+| `permissions` | list of strings |  |
+| `sha256` | string |  |
+| `version` | string |  |
+
+```sh
+formora ops run plugin.install --project room.formora --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+```
+
+### plugin.list
+
+List installed plugins with their SHA-256 hashes, permissions, and operations.
+
+Effect: query. Needs `--project`.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `plugins` | list of objects |  |
+
+```sh
+formora ops run plugin.list --project room.formora --input '{}'
+```
+
+### plugin.remove
+
+Remove an installed plugin from the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | ID of the installed plugin to remove. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run plugin.install --project room.formora --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+formora ops run plugin.remove --project room.formora --input '{"id":"stairs"}'
+```
+
 ### procedural.bind
 
 Bind an entity to a procedural node graph for evaluated geometry and instances.
@@ -5898,14 +6016,14 @@ formora ops run texture.sample --project room.formora --input '{"id":"n1","mip":
 
 ### usd.export
 
-Write the scene or some entities as a USD ASCII file (.usda).
+Write the scene or some entities as a USD ASCII (.usda) or USDZ (.usdz) file.
 
 Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `ids` | list of strings | - | Entity IDs, each written with its descendants. Without it, the whole scene. |
-| `output` | string | required | The file to write. It ends in `.usda`. |
+| `output` | string | required | The file to write. It ends in `.usda` or `.usdz`. |
 | `overwrite` | boolean | `false` | Replace an existing output. The scene file is never replaced. |
 
 | Result | Type | Meaning |
@@ -5924,6 +6042,64 @@ Effect: external. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run usd.export --project room.formora --input '{"ids":["box"],"output":"box.usda"}'
+```
+
+### usd.import
+
+Import a USD ASCII (.usda) or uncompressed USDZ (.usdz) stage into the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a `.usda` or `.usdz` file (max 256 MiB). |
+| `strict` | boolean | `false` | When true, fail with `usd.unsupported_feature` instead of emitting `usd.ignored` warnings. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cameras` | integer | Number of cameras imported. |
+| `entities` | list of strings | IDs of imported entities. |
+| `format` | string | Detected file format (`usda` or `usdz`). |
+| `lights` | integer | Number of lights imported. |
+| `materials` | list of strings | IDs of imported materials. |
+| `meshes` | list of strings | IDs of imported mesh assets. |
+| `meters_per_unit` | number | Stage `metersPerUnit` used for scaling (defaults to `0.01` when omitted). |
+| `up_axis` | string | Stage `upAxis` converted from (defaults to `"Y"` when omitted). |
+
+```sh
+formora ops run usd.import --project room.formora --input '{"file":"usd/cube.usda"}'
+```
+
+### usd.inspect
+
+Inspect a USD ASCII (.usda) or uncompressed USDZ (.usdz) file without modifying a project.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a `.usda` or `.usdz` file to inspect (max 256 MiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cameras` | integer | Number of `Camera` prims. |
+| `default_prim` | string | Optional stage `defaultPrim`. |
+| `faces` | integer | Total face count across all meshes. |
+| `format` | string | Detected file format (`usda` or `usdz`). |
+| `geom_subsets` | integer | Number of `GeomSubset` prims. |
+| `lights` | integer | Total number of supported light prims. |
+| `lights_by_type` | object | Breakdown of light prims by USD type name. |
+| `materials` | integer | Number of `Material` prims. |
+| `meshes` | integer | Number of `Mesh` prims. |
+| `meters_per_unit` | number | Stage `metersPerUnit` (defaults to `0.01` when omitted). |
+| `prims` | integer | Total prims visited (including root/material/shader prims). |
+| `unsupported` | list of objects | Unsupported prims, attributes, or metadata items. |
+| `up_axis` | string | Stage `upAxis` (defaults to `"Y"` when omitted). |
+| `vertices` | integer | Total vertex count across all meshes. |
+| `xforms` | integer | Number of `Xform` prims. |
+
+```sh
+formora ops run usd.inspect --input '{"file":"usd/cube.usda"}'
 ```
 
 ### uv.check
@@ -6137,6 +6313,66 @@ formora ops run scene.create --project room.formora --input '{"id":"floor","kind
 formora ops run validate.run --project room.formora --input '{"max_triangles":100000}'
 ```
 
+### view.open
+
+Open a read-only inspection window over a project with 250 ms live reload.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `height` | integer | `800` | Window height in pixels (16..=8192). Defaults to 800. |
+| `state` | string or object | - | Optional view state JSON file path or inline object (camera, mode, selected, overlays). |
+| `width` | integer | `1280` | Window width in pixels (16..=8192). Defaults to 1280. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `mode` | "shaded" or "wireframe" or "normal" or "object_id" | Display mode active when closed. |
+| `reloads` | integer | Number of revisions reloaded while the viewer was open. |
+| `revision` | integer | Last loaded project revision before the window closed. |
+| `selected` | string | Selected entity ID when closed, if any. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run view.open --project room.formora --input '{"height":800,"width":1280}'
+```
+
+### view.snapshot
+
+Render the inspection viewer layout and HUD offscreen to a PNG file.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (default), cpu, or gpu. |
+| `height` | integer | `800` | Output image height in pixels (16..=8192). Defaults to 800. |
+| `output` | string | required | Destination PNG file path (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Replace an existing output file. Defaults to false. |
+| `state` | string or object | - | Optional view state JSON file path or inline object (camera, mode, selected, overlays). |
+| `width` | integer | `1280` | Output image width in pixels (16..=8192). Defaults to 1280. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `annotation_count` | integer | Number of annotations in the scene. |
+| `camera` | object | Resolved camera state. |
+| `engine` | string | Engine used (`cpu` or `gpu`). |
+| `entity_count` | integer | Number of entities in the scene. |
+| `gpu` | string | Graphics adapter name when rendered with `gpu`. |
+| `height` | integer | Image height in pixels. |
+| `mode` | "shaded" or "wireframe" or "normal" or "object_id" | Active display mode. |
+| `object_id_map` | object | Map from `"#rrggbb"` pixel color to entity ID (present in `object_id` mode). |
+| `output` | string | Written PNG file path. |
+| `revision` | integer | Project revision that was rendered. |
+| `selected` | string | Selected entity ID, if any. |
+| `selected_dimensions` | list of 3 numbers | World-space bounding dimensions `[dx, dy, dz]` in metres for the selected entity. |
+| `width` | integer | Image width in pixels. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run view.snapshot --project room.formora --input '{"height":800,"output":"view.png","width":1280}'
+```
+
 ### volume.to_mesh
 
 Extract a watertight mesh from an SDF, CSG, or metaball implicit volume.
@@ -6186,6 +6422,7 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
+| `annotation.too_long` | The annotation text exceeds 2,000 characters. |
 | `asset.cycle` | Asset library or linked asset references form a circular dependency. |
 | `asset.invalid_pattern` | A naming regex pattern is malformed or exceeds the complexity bound. |
 | `asset.library_exists` | An asset library with this name is already registered. |
@@ -6355,6 +6592,17 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `play.replay_mismatch` | A replay checkpoint hash did not match the recorded hash. |
 | `play.revision_mismatch` | The replay was recorded for a different project revision. |
 | `play.tick_limit` | The requested tick count exceeds the runtime limit of 1,000,000. |
+| `plugin.already_exists` | A plugin with this ID is already installed in the project. |
+| `plugin.corrupt` | The installed plugin WASM file is missing or does not match its locked SHA-256 hash. |
+| `plugin.forbidden_import` | The plugin WASM module imports a host function, which is forbidden by the sandbox. |
+| `plugin.fuel_exhausted` | Plugin execution exceeded the fuel limit of 1,000,000,000. |
+| `plugin.invalid_manifest` | The plugin manifest is malformed, has an invalid ID or ABI, or collides with a built-in domain. |
+| `plugin.invalid_module` | The plugin WASM module is malformed or missing required ABI exports. |
+| `plugin.memory_limit` | The plugin WASM module attempted to use or grow memory beyond 256 MiB. |
+| `plugin.not_found` | No plugin with this ID is installed in the project. |
+| `plugin.output_limit` | The plugin output exceeded 16 MiB or emitted more than 1,000 operations. |
+| `plugin.too_large` | The plugin WASM or manifest file exceeds the size limit. |
+| `plugin.trap` | Plugin execution trapped or returned an invalid ABI response. |
 | `procedural.cycle` | The procedural node graph contains a dependency cycle. |
 | `procedural.invalid_graph` | The procedural node graph JSON or binding is malformed or references a missing node, socket, or graph. |
 | `procedural.limit_exceeded` | A procedural repeat count, face count, or instance count exceeded its limit. |
@@ -6435,12 +6683,16 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `usd.invalid_request` | The list of entities is empty. |
 | `usd.output_exists` | The output exists and overwrite is not true. |
 | `usd.output_is_source` | The output is the project itself. |
-| `usd.unsupported_format` | The output does not end in .usda. |
+| `usd.parse_error` | The USD file has a syntax or structure error. |
+| `usd.unsafe_path` | A member path inside the USDZ archive leaves the root. |
+| `usd.unsupported_feature` | The USD file uses a prim or attribute that is not supported. |
+| `usd.unsupported_format` | The file format is not supported (only .usda and .usdz are supported). |
 | `usd.value_out_of_range` | A number is too large for a USD float. |
 | `usd.write_failed` | The file system refused the write. |
 | `uv.island_not_found` | No UV island has this index on the mesh. |
 | `uv.layer_not_found` | The mesh has no corner Vec2 UV layer with this name. |
 | `uv.needs_seam` | A closed surface component has no seam or boundary loop to cut it open. |
 | `uv.non_manifold` | An edge has more than two incident face sides or inconsistent winding. |
+| `view.no_display` | No display server is available to open the view window. |
 | `volume.invalid` | An implicit volume definition or parameter is invalid or out of range. |
 | `volume.limit_exceeded` | The implicit volume grid exceeds the 512^3 voxel limit. |
