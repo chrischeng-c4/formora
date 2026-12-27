@@ -1522,7 +1522,7 @@
    "version": "0.3",
    "title": "Material node graph",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Shader Nodes",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/index.html"
@@ -1531,18 +1531,29 @@
     "feature": "Materials",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-materials?application_version=5.8"
    },
-   "today": "Material in crates/formora-core/src/scene.rs has only base_color, roughness and metallic.",
-   "gap": "A JSON node graph, type checks, WGSL generation and CPU evaluation.",
+   "today": "JSON material node graphs live in formora-core/src/material_graph.rs with deterministic WGSL compilation and libm CPU evaluation in formora-render/src/material_graph/, supporting float/vec2/vec3/vec4 with float-only auto-splatting, all 11 output channels, limits (256 nodes, depth 8), strict error codes, and legacy material migration.",
+   "gap": "Texture nodes are added in 0.3-03.",
    "issue": 148,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "material.create",
+    "material.set_graph",
+    "material.compile",
+    "material.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/material_graph.rs::create_set_graph_compile_and_validate_every_node_type_with_naga",
+    "crates/formora/tests/material_graph.rs::permuting_json_key_order_yields_byte_identical_wgsl",
+    "crates/formora/tests/material_graph.rs::graph_cycle_and_validation_errors_leave_revision_unchanged",
+    "crates/formora/tests/material_graph.rs::legacy_material_migrates_to_constant_graph_for_compile_and_evaluate",
+    "crates/formora-render/src/material_graph/tests.rs::hundred_random_graphs_match_cpu_and_gpu_within_two_255ths"
+   ]
   },
   {
    "id": "material.layered-pbr",
    "version": "0.3",
    "title": "Layered PBR shading",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Principled BSDF",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/shader/principled.html"
@@ -1551,18 +1562,25 @@
     "feature": "Substrate Materials",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/substrate-materials-in-unreal-engine?application_version=5.8"
    },
-   "today": "The project preview uses simple point-light shading. render-glb shades GLB files with metallic-roughness PBR, normal maps, emissive factors and alpha modes.",
-   "gap": "No coat, sheen or transmission. No full energy conservation. Projects cannot use the GLB shading.",
+   "today": "Clean-room layered PBR BRDF in formora-render/src/material_graph/brdf.rs (Lambert + height-correlated Smith GGX + Kulla-Conty multiple-scattering energy compensation with VNDF albedo LUT + energy-conserving clearcoat, Charlie sheen, and transmission) paired with matching WGSL shading helpers.",
+   "gap": "Subsurface scattering, hair, and anisotropy are excluded from 0.3-02.",
    "issue": 148,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "material.create",
+    "material.compile",
+    "material.evaluate"
+   ],
+   "tests": [
+    "crates/formora-render/src/material_graph/tests.rs::white_furnace_energy_conservation_across_roughness_and_metallic",
+    "crates/formora-render/src/material_graph/tests.rs::clearcoat_over_white_base_never_exceeds_energy_bound_at_any_angle"
+   ]
   },
   {
    "id": "material.reuse",
    "version": "0.3",
    "title": "Material functions and instances",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Node Groups",
     "url": "https://docs.blender.org/manual/en/5.2/interface/controls/nodes/groups.html"
@@ -1571,11 +1589,17 @@
     "feature": "Material Instances",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/instanced-materials-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Instances with parameter overrides and reusable subgraphs.",
+   "today": "Reusable function subgraphs (depth <= 8, cycle-checked) and material.instance parameter overrides with unknown-parameter rejection, parent immutability, rename/duplicate tracking, and instance-chain resolution.",
+   "gap": "",
    "issue": 148,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "material.instance",
+    "material.set_graph",
+    "material.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/material_graph.rs::material_instance_overrides_param_without_mutating_parent_and_rejects_unknown_param"
+   ]
   },
   {
    "id": "material.subsurface-hair",
@@ -4853,7 +4877,7 @@
    "version": "0.9",
    "title": "USD import and export",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Universal Scene Description",
     "url": "https://docs.blender.org/manual/en/5.2/files/import_export/usd.html"
@@ -4862,16 +4886,26 @@
     "feature": "Universal Scene Description (USD)",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/universal-scene-description-usd-in-unreal-engine?application_version=5.8"
    },
-   "today": "usd export writes a scene or some entities as static USDA with meshes, hierarchy, materials, cameras and lights.",
-   "gap": "No USD import, no USDZ, no textures and no animation.",
+   "today": "usd import, export and inspect exchange static USDA and uncompressed 64-byte-aligned USDZ scenes with meshes (preserving polygons), GeomSubsets, UsdPreviewSurface materials (including ior and emissiveColor), cameras, and Distant/Sphere/Rect/Dome lights.",
+   "gap": "",
    "issue": 196,
    "operations": [
-    "usd.export"
+    "usd.export",
+    "usd.import",
+    "usd.inspect"
    ],
    "tests": [
     "crates/formora/tests/usd.rs::the_documented_example_is_the_output",
     "crates/formora/tests/usd.rs::the_mcp_tool_returns_the_same_document_and_file",
-    "crates/formora/tests/usd.rs::the_openusd_tools_accept_the_output"
+    "crates/formora/tests/usd.rs::the_openusd_tools_accept_the_output",
+    "crates/formora/tests/usd_io.rs::ac1_cube_units_and_up_axis_import",
+    "crates/formora/tests/usd_io.rs::ac2_asymmetric_y_up_marker_imports_at_plus_z",
+    "crates/formora/tests/usd_io.rs::ac3_export_reimport_preserves_polygon_topology_and_euler",
+    "crates/formora/tests/usd_io.rs::ac4_repeated_exports_are_bit_identical_and_usdz_64byte_aligned",
+    "crates/formora/tests/usd_io.rs::ac5_usd_preview_surface_material_round_trip",
+    "crates/formora/tests/usd_io.rs::ac6_ten_malformed_or_truncated_inputs_fail_cleanly_without_revision_change",
+    "crates/formora/tests/usd_io.rs::ac7_usdz_unsafe_member_path_rejected_without_writing_outside",
+    "crates/formora/tests/usd_io.rs::epic10_step5_round_trip_entity_count_and_volume"
    ]
   },
   {

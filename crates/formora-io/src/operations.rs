@@ -1,4 +1,5 @@
 //! Registered operations for `formora-io`: `io.import`, `io.export`, `io.inspect`.
+use crate::usd::{self, UsdImportResult, UsdInspectResult};
 use crate::{
     ExportResult, FormatArg, ImportResult, InspectResult, UpAxisArg,
     export_from_scene_with_options, import_into_scene, inspect_file,
@@ -132,7 +133,39 @@ fn inspect_op(_cx: &mut QueryContext, input: InspectInput) -> Result<InspectResu
     )
 }
 
-/// Registers `io.import`, `io.export`, and `io.inspect`.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct UsdImportInput {
+    /// Path to a `.usda` or `.usdz` file (max 256 MiB).
+    #[schemars(length(min = 1))]
+    file: String,
+    /// When true, fail with `usd.unsupported_feature` instead of emitting `usd.ignored` warnings.
+    #[serde(default)]
+    strict: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct UsdInspectInput {
+    /// Path to a `.usda` or `.usdz` file to inspect (max 256 MiB).
+    #[schemars(length(min = 1))]
+    file: String,
+}
+
+fn usd_import_op(cx: &mut EditContext, input: UsdImportInput) -> Result<UsdImportResult> {
+    let (result, warnings) =
+        usd::import_into_scene(cx.scene_mut(), Path::new(&input.file), input.strict)?;
+    for warning in warnings {
+        cx.warn(warning);
+    }
+    Ok(result)
+}
+
+fn usd_inspect_op(_cx: &mut QueryContext, input: UsdInspectInput) -> Result<UsdInspectResult> {
+    usd::inspect_file(Path::new(&input.file))
+}
+
+/// Registers `io.import`, `io.export`, `io.inspect`, `usd.import`, and `usd.inspect`.
 pub fn register(registry: &mut Registry) -> std::result::Result<(), RegistrationError> {
     let cube = json!({"id": "box", "kind": "cube"});
     for operation in [
@@ -158,6 +191,19 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         )
         .without_project()
         .example(json!({"file": "triangle.glb"})),
+        Operation::edit(
+            "usd.import",
+            "Import a USD ASCII (.usda) or uncompressed USDZ (.usdz) stage into the project",
+            usd_import_op,
+        )
+        .example(json!({"file": "usd/cube.usda"})),
+        Operation::query(
+            "usd.inspect",
+            "Inspect a USD ASCII (.usda) or uncompressed USDZ (.usdz) file without modifying a project",
+            usd_inspect_op,
+        )
+        .without_project()
+        .example(json!({"file": "usd/cube.usda"})),
     ] {
         registry.add(operation)?;
     }

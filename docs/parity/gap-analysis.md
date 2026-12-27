@@ -29,14 +29,14 @@ A test keeps this table equal to the data.
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
 | 0.2 Modeling | 26 | 1 | 3 | 30 | 1 |
-| 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
+| 0.3 Materials and rendering | 4 | 5 | 19 | 28 | 5 |
 | 0.4 Animation and characters | 18 | 0 | 8 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 13 | 2 | 13 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
-| 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 86 | 21 | 128 | 235 | 42 |
+| 0.9 Production pipeline and delivery | 1 | 2 | 20 | 23 | 5 |
+| All | 90 | 19 | 126 | 235 | 42 |
 
 ## What works today
 
@@ -58,8 +58,8 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), cleanup, symmetry, and angle-weighted normal recalculation (`mesh.cleanup`, `mesh.symmetrize`, `mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
   checks (`uv.unwrap`, `uv.pack-check`), generative curves, text extrusion and implicit volumes (`curve.mesh`, `text.mesh`, `volume.mesh`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
   (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), hard-surface modeling (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`), element and object transforms with spaces, pivots, proportional editing and snapping (`mesh.transform`, `mesh.proportional`, `mesh.snap`), conditional selection with combinators and named selections (`mesh.selection`), exact CSG booleans and self-union on closed orientable meshes (`mesh.boolean`), a non-destructive modifier stack with Catmull-Clark subdivision, QEM decimation, voxel Surface Nets remesh, mirror, array, solidify, shrinkwrap, displace, boolean, triangulate, and weld (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`), JSON procedural node graphs with 37 deterministic nodes, fields, instancing and realization (`procedural.graph`), glTF 2.0 (including skins, morph targets, and animations via `io.gltf_animation`), OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
-- **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
-  (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
+- **Materials and rendering.** Material node graphs compile deterministically to WGSL and evaluate on CPU with reusable functions and parameter instances (`material.node-graph`, `material.reuse`), and a clean-room layered PBR BRDF supports energy-conserving GGX multi-scattering, clearcoat, sheen, and transmission (`material.layered-pbr`). `render-glb` draws a GLB file to PNG with metallic-roughness PBR,
+  embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
   (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
   rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
   HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
@@ -82,8 +82,8 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
-- **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
-  of a scene (`io.usd`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
+- **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA and uncompressed 64-byte-aligned USDZ import, export and inspection
+  (`io.usd`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
   and GLB files (`view.viewport`).
 
 ## Biggest gaps
@@ -100,7 +100,7 @@ This is the largest distance from Blender. Missing: sculpting (`sculpt.stroke`, 
 
 ### 0.3 Materials and rendering
 
-No material graph or instances (`material.node-graph`, `material.reuse`, `texture.procedural`), no HDRI environment
+No procedural textures (`texture.procedural`), no HDRI environment
 light (`light.environment`), none of these real-time effects (`realtime.gi-reflections`,
 `realtime.volumetric-fog`, `realtime.anti-aliasing`, `realtime.lens-effects`), no path tracer or baking
 (`offline.path-tracer`, `offline.denoise`, `bake.maps`, `bake.lightmap`), no passes or EXR (`output.passes`,

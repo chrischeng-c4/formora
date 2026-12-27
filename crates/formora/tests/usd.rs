@@ -1495,7 +1495,7 @@ fn the_source_scene_is_never_the_target() {
 #[test]
 fn other_formats_are_refused() {
     let project = Project::with(&hierarchy());
-    for output in ["out.usdc", "out.usdz", "out.usd", "out", "scene.json"] {
+    for output in ["out.usdc", "out.usd", "out", "scene.json"] {
         let result = project.export("scene.json", output, &["--overwrite", "true"]);
         let value = document_of(&result, 1);
         // The scene file is refused for either reason.
@@ -1575,19 +1575,24 @@ fn a_wrong_command_line_exits_with_64() {
     ] {
         let output = project.run(&args, "");
         assert_eq!(output.status.code(), Some(64), "{args:?}");
-        // Without the flags of the old command, `usd export` is the operation, and a
-        // wrong command line of an operation also answers on standard output.
-        if args.get(1) == Some(&"export") && !args.contains(&"--scene") {
+        // Without the flags of the old command, `usd export` and `usd import` are operations,
+        // and a wrong command line of an operation also answers on standard output.
+        if matches!(args.get(1), Some(&"export" | &"import")) && !args.contains(&"--scene") {
             let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
             assert_eq!(answer["error"]["code"], "cli.usage", "{args:?}");
-            assert_eq!(answer["operation"], "usd.export", "{args:?}");
+            let expected_op = format!("usd.{}", args[1]);
+            assert_eq!(answer["operation"], expected_op, "{args:?}");
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains(&format!("usd {}", args[1])),
+                "{args:?}"
+            );
         } else {
             assert!(output.stdout.is_empty(), "{args:?}");
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("usd export"),
+                "{args:?}"
+            );
         }
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("usd export"),
-            "{args:?}"
-        );
     }
     assert_eq!(project.files(), ["scene.json"]);
 }
