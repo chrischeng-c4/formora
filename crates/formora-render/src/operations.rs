@@ -14,6 +14,10 @@ use crate::pathtracer::{
     self, DenoiseOptions, PathRenderSettings, PathTracerScene, denoise_image, image_to_rgb_guide,
 };
 use crate::suite::{self, ImageCompareInput, ImageCompareResult, RenderSuiteInput, SuiteReport};
+use crate::view::{
+    DEFAULT_VIEW_HEIGHT, DEFAULT_VIEW_WIDTH, ViewCamera, ViewMode, ViewStateInput,
+    materialize_view_state, render_view_frame_with, resolve_view_state_input,
+};
 use formora_core::error::{Code, Error};
 use formora_core::material_graph::{
     GraphFunction, GraphNode, MaterialDef, MaterialGraph, MaterialModel, MaterialOutputs,
@@ -52,6 +56,15 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         .example_after(
             [("scene.create", json!({"id": "box", "kind": "cube"}))],
             json!({"output": "box.png", "view": "front", "width": 256, "height": 256, "engine": "cpu"}),
+        ),
+        Operation::external(
+            "view.snapshot",
+            "Render the inspection viewer layout and HUD offscreen to a PNG file",
+            view_snapshot,
+        )
+        .example_after(
+            [("scene.create", json!({"id": "box", "kind": "cube"}))],
+            json!({"output": "view.png", "width": 1280, "height": 800}),
         ),
         Operation::external(
             "render.contact_sheet",
@@ -4548,6 +4561,109 @@ fn image_info(_cx: &mut QueryContext, input: ImageInfoInput) -> Result<ImageInfo
                 channel_stats("A".into(), &a),
             ],
         }],
+// ---- view.snapshot ----
+
+fn default_view_width() -> u32 {
+    DEFAULT_VIEW_WIDTH
+}
+
+fn default_view_height() -> u32 {
+    DEFAULT_VIEW_HEIGHT
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ViewSnapshotInput {
+    /// Optional view state JSON file path or inline object (camera, mode, selected, overlays).
+    #[serde(default)]
+    state: Option<ViewStateInput>,
+    /// Output image width in pixels (16..=8192). Defaults to 1280.
+    #[serde(default = "default_view_width")]
+    width: u32,
+    /// Output image height in pixels (16..=8192). Defaults to 800.
+    #[serde(default = "default_view_height")]
+    height: u32,
+    /// Destination PNG file path (must be outside the project folder).
+    #[schemars(length(min = 1))]
+    output: PathBuf,
+    /// Replace an existing output file. Defaults to false.
+    #[serde(default)]
+    overwrite: bool,
+    /// Rendering backend: auto (default), cpu, or gpu.
+    #[serde(default)]
+    engine: RenderEngine,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ViewSnapshotOutput {
+    /// Written PNG file path.
+    output: PathBuf,
+    /// Image width in pixels.
+    width: u32,
+    /// Image height in pixels.
+    height: u32,
+    /// Project revision that was rendered.
+    revision: u64,
+    /// Active display mode.
+    mode: ViewMode,
+    /// Engine used (`cpu` or `gpu`).
+    engine: String,
+    /// Graphics adapter name when rendered with `gpu`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gpu: Option<String>,
+    /// Resolved camera state.
+    camera: ViewCamera,
+    /// Selected entity ID, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selected: Option<String>,
+    /// World-space bounding dimensions `[dx, dy, dz]` in metres for the selected entity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selected_dimensions: Option<[f64; 3]>,
+    /// Number of entities in the scene.
+    entity_count: usize,
+    /// Number of annotations in the scene.
+    annotation_count: usize,
+    /// Map from `"#rrggbb"` pixel color to entity ID (present in `object_id` mode).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    object_id_map: Option<BTreeMap<String, String>>,
+}
+
+fn view_snapshot(cx: &mut ExternalContext, input: ViewSnapshotInput) -> Result<ViewSnapshotOutput> {
+    check_size(
+        [("width", input.width), ("height", input.height)],
+        MIN_IMAGE_SIDE,
+        MAX_IMAGE_SIDE,
+    )?;
+    check_output_folder(cx, &input.output, input.overwrite)?;
+    let (patch, _) = resolve_view_state_input(input.state.as_ref(), "/state")?;
+    let scene = cx.scene()?;
+    let state = materialize_view_state(cx.registry(), scene, patch, "/state")?;
+    let backend = ResolvedBackend::acquire(input.engine)?;
+    let title = "project.formora";
+    let frame = render_view_frame_with(
+        cx.registry(),
+        title,
+        scene,
+        &state,
+        input.width,
+        input.height,
+        false,
+    )?;
+    frame.buffer.write_png(&input.output)?;
+    Ok(ViewSnapshotOutput {
+        output: input.output,
+        width: input.width,
+        height: input.height,
+        revision: scene.revision,
+        mode: state.mode,
+        engine: backend.engine_name().into(),
+        gpu: backend.gpu_name(),
+        camera: frame.camera,
+        selected: state.selected,
+        selected_dimensions: frame.selected_dimensions,
+        entity_count: scene.entities.len(),
+        annotation_count: scene.annotations.len(),
+        object_id_map: frame.object_id_map,
     })
 }
 

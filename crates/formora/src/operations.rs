@@ -89,6 +89,11 @@ fn register(registry: &mut Registry) -> std::result::Result<(), RegistrationErro
         )
         .without_project()
         .example(json!({"dir": "pkg", "ticks": 10, "seed": 0})),
+            "view.open",
+            "Open a read-only inspection window over a project with 250 ms live reload",
+            view_open_op,
+        )
+        .example_after([cube()], json!({"width": 1280, "height": 800})),
     ] {
         registry.add(operation)?;
     }
@@ -360,6 +365,14 @@ fn default_shot_width() -> u32 {
 
 fn default_shot_height() -> u32 {
     240
+// ---- view.open ----
+
+fn default_view_width() -> u32 {
+    formora_render::view::DEFAULT_VIEW_WIDTH
+}
+
+fn default_view_height() -> u32 {
+    formora_render::view::DEFAULT_VIEW_HEIGHT
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -458,6 +471,60 @@ fn package_run_op(
         })?;
         Ok(Some(filename))
     })
+}
+
+struct ViewOpenInput {
+    /// Optional view state JSON file path or inline object (camera, mode, selected, overlays).
+    #[serde(default)]
+    state: Option<formora_render::view::ViewStateInput>,
+    /// Window width in pixels (16..=8192). Defaults to 1280.
+    #[serde(default = "default_view_width")]
+    width: u32,
+    /// Window height in pixels (16..=8192). Defaults to 800.
+    #[serde(default = "default_view_height")]
+    height: u32,
+}
+
+fn view_open_op(
+    cx: &mut ExternalContext,
+    input: ViewOpenInput,
+) -> Result<crate::view_window::ViewOpenSummary> {
+    if !(formora_render::cpu_raster::MIN_IMAGE_SIDE..=formora_render::cpu_raster::MAX_IMAGE_SIDE)
+        .contains(&input.width)
+    {
+        return Err(Error::new(
+            Code::RenderSizeLimit,
+            "/width",
+            format!("width must be between 16 and 8192, not {}", input.width),
+        ));
+    }
+    if !(formora_render::cpu_raster::MIN_IMAGE_SIDE..=formora_render::cpu_raster::MAX_IMAGE_SIDE)
+        .contains(&input.height)
+    {
+        return Err(Error::new(
+            Code::RenderSizeLimit,
+            "/height",
+            format!("height must be between 16 and 8192, not {}", input.height),
+        ));
+    }
+    let (patch, _) =
+        formora_render::view::resolve_view_state_input(input.state.as_ref(), "/state")?;
+    let scene = cx.scene()?;
+    let state =
+        formora_render::view::materialize_view_state(cx.registry(), scene, patch, "/state")?;
+    if !crate::view_window::has_display() {
+        return Err(crate::view_window::no_display_error(
+            "no display server is available to open the view window",
+        ));
+    }
+    let project_path = cx.project_path().ok_or_else(|| {
+        Error::new(
+            Code::ProjectRequired,
+            "",
+            "view.open requires a project folder",
+        )
+    })?;
+    crate::view_window::run_window(project_path, state, input.width, input.height)
 }
 
 // ---- the reference ----

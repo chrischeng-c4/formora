@@ -418,6 +418,7 @@ dependencies = [
  "formora-render",
  "formora-world",
  "glam",
+ "libm",
  "schemars",
  "serde",
  "serde_json",

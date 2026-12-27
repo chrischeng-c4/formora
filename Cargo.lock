@@ -670,6 +670,7 @@ dependencies = [
  "formora-world",
  "fs2",
  "glam",
+ "libm",
  "naga",
  "png",
  "pollster",
