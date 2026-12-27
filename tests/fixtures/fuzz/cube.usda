@@ -1,0 +1,12 @@
+#usda 1.0
+(
+    defaultPrim = "Tri"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+def Mesh "Tri"
+{
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+}

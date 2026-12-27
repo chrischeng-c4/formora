@@ -369,6 +369,16 @@ pub fn read_usdz(bytes: &[u8], err_path: &str) -> Result<Vec<UsdzEntry>, Error> 
             "USDZ central directory extends past end of archive",
         ));
     }
+    let min_cd_size = u64::from(total_entries).saturating_mul(CDH_FIXED_LEN as u64);
+    if min_cd_size > cd_size as u64 {
+        return Err(Error::new(
+            Code::UsdParseError,
+            err_path,
+            format!(
+                "USDZ central directory ({cd_size} bytes) is too small for declared entry count {total_entries}"
+            ),
+        ));
+    }
 
     let mut entries = Vec::with_capacity(usize::from(total_entries));
     let mut cd_cursor = cd_offset;
