@@ -1493,4 +1493,113 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].code, Code::AlembicIgnored);
     }
+
+    #[test]
+    fn regression_362_export_extreme_i64_range_returns_limit_exceeded() {
+        let mut reg = Registry::new();
+        formora_core::operations::register(&mut reg).unwrap();
+        let scene = Scene::default();
+        let err = write_alembic_bytes(&reg, &scene, None, i64::MIN, 1, 24.0).unwrap_err();
+        assert_eq!(err.code, Code::LimitExceeded);
+    }
+
+    #[test]
+    fn regression_362_export_respects_nonzero_start_frame() {
+        let mut reg = Registry::new();
+        formora_core::operations::register(&mut reg).unwrap();
+        let mut scene = Scene::default();
+        let pts0 = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let pts1 = vec![[0.0, 0.0, 5.0], [1.0, 0.0, 5.0], [0.0, 1.0, 5.0]];
+        let faces = vec![vec![0u32, 1, 2]];
+        let mut frames = Vec::new();
+        for _ in 0..24 {
+            frames.push(GeometryCacheFrameHandle::from_data(&pts0, &faces).unwrap());
+        }
+        frames.push(GeometryCacheFrameHandle::from_data(&pts1, &faces).unwrap());
+        let topo = Mesh::from_faces(&pts0, &faces).unwrap();
+        scene
+            .mesh_assets
+            .insert("m".into(), MeshHandle::from_topology(topo, None));
+        scene.entities.insert(
+            "e".into(),
+            Entity {
+                name: "e".into(),
+                parent: None,
+                transform: Transform::default(),
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Asset { id: "m".into() },
+                    material: None,
+                },
+            },
+        );
+        scene.geometry_caches.insert(
+            "e".into(),
+            GeometryCacheDoc {
+                mesh: "m".into(),
+                start_time: 0.0,
+                fps: 24.0,
+                frames,
+            },
+        );
+        // Frame 25 (1-based) corresponds to t = 24 / 24 = 1.0s -> frame index 24 (z = 5.0).
+        let (bytes, _, count) = write_alembic_bytes(&reg, &scene, None, 25, 25, 24.0).unwrap();
+        assert_eq!(count, 1);
+        let (reader, root_off) = OgawaReader::new(&bytes).unwrap();
+        let root = reader.read_group(root_off).unwrap();
+        let ChildRef::Group(top_off) = root[2] else {
+            panic!("missing top");
+        };
+        let meta = match root[5] {
+            ChildRef::Data(d) => parse_indexed_metadata(reader.read_data(d).unwrap()),
+            _ => vec![String::new()],
+        };
+        let ts = match root[4] {
+            ChildRef::Data(d) => parse_time_samplings(reader.read_data(d).unwrap()),
+            _ => vec![(1, 1.0)],
+        };
+        let mut out_scene = Scene::default();
+        walk_alembic_object(
+            &reader,
+            top_off,
+            "",
+            "",
+            None,
+            &meta,
+            &ts,
+            0,
+            &mut BTreeSet::new(),
+            &mut 0,
+            &mut out_scene,
+            &mut BTreeSet::new(),
+            &mut BTreeSet::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        let cache = out_scene.geometry_caches.values().next().unwrap();
+        let z = cache.frames[0].get().unwrap().positions[0][2];
+        assert!((z - 5.0).abs() <= 1e-6, "expected z=5.0 at frame 25, got {z}");
+    }
+
+    #[test]
+    fn regression_362_non_finite_uv_returns_parse_error() {
+        let mut raw = Vec::new();
+        raw.extend_from_slice(&f32::NAN.to_le_bytes());
+        raw.extend_from_slice(&0.5f32.to_le_bytes());
+        let err = decode_vec2f_payload(&raw).unwrap_err();
+        assert_eq!(err.code, Code::AlembicParseError);
+    }
+
+    #[test]
+    fn regression_362_decode_indices_rejects_oversized_array() {
+        // Test via direct cap constant check using a slice whose len/4 > MAX_CACHE_VERTICES * 8?
+        // Avoid allocating 64 MiB in a unit test: verify our helper rejects counts > MAX_INDEX_ELEMENTS.
+        assert_eq!(
+            check_index_count(MAX_CACHE_VERTICES * 8 + 1)
+                .unwrap_err()
+                .code,
+            Code::LimitExceeded
+        );
+    }
 }

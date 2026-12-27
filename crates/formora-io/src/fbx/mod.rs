@@ -2694,4 +2694,241 @@ mod tests {
         let err = parse_fbx_document(&buf).unwrap_err();
         assert_eq!(err.code, Code::LimitExceeded);
     }
+
+    #[test]
+    fn regression_362_pvi_i32_min_returns_parse_error_not_panic() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(FBX_MAGIC);
+        buf.extend_from_slice(&7400u32.to_le_bytes());
+
+        fn write_node(
+            buf: &mut Vec<u8>,
+            name: &str,
+            num_props: u32,
+            props: &[u8],
+            has_children: bool,
+            children: impl FnOnce(&mut Vec<u8>),
+        ) {
+            let start = buf.len();
+            buf.extend_from_slice(&0u32.to_le_bytes());
+            buf.extend_from_slice(&num_props.to_le_bytes());
+            buf.extend_from_slice(&(props.len() as u32).to_le_bytes());
+            buf.push(name.len() as u8);
+            buf.extend_from_slice(name.as_bytes());
+            buf.extend_from_slice(props);
+            if has_children {
+                children(buf);
+                buf.extend_from_slice(&[0u8; 13]);
+            }
+            let end = buf.len() as u32;
+            buf[start..start + 4].copy_from_slice(&end.to_le_bytes());
+        }
+
+        write_node(&mut buf, "Objects", 0, &[], true, |b| {
+            let mut gp = Vec::new();
+            FbxWriter::push_i64(&mut gp, 1);
+            FbxWriter::push_str(&mut gp, "Bad\x00\x01Geometry");
+            FbxWriter::push_str(&mut gp, "Mesh");
+            write_node(b, "Geometry", 3, &gp, true, |g| {
+                let mut vp = Vec::new();
+                FbxWriter::push_f64_arr(&mut vp, &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+                write_node(g, "Vertices", 1, &vp, false, |_| {});
+                let mut ip = Vec::new();
+                FbxWriter::push_i32_arr(&mut ip, &[0, 1, i32::MIN]);
+                write_node(g, "PolygonVertexIndex", 1, &ip, false, |_| {});
+            });
+        });
+        buf.extend_from_slice(&[0u8; 13]);
+
+        let err = fbx_bytes_to_io_scene(&buf).err().expect("must fail");
+        assert_eq!(err.code, Code::FbxParseError);
+    }
+
+    #[test]
+    fn regression_362_singular_transform_link_returns_parse_error() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(FBX_MAGIC);
+        buf.extend_from_slice(&7400u32.to_le_bytes());
+
+        fn write_node(
+            buf: &mut Vec<u8>,
+            name: &str,
+            num_props: u32,
+            props: &[u8],
+            has_children: bool,
+            children: impl FnOnce(&mut Vec<u8>),
+        ) {
+            let start = buf.len();
+            buf.extend_from_slice(&0u32.to_le_bytes());
+            buf.extend_from_slice(&num_props.to_le_bytes());
+            buf.extend_from_slice(&(props.len() as u32).to_le_bytes());
+            buf.push(name.len() as u8);
+            buf.extend_from_slice(name.as_bytes());
+            buf.extend_from_slice(props);
+            if has_children {
+                children(buf);
+                buf.extend_from_slice(&[0u8; 13]);
+            }
+            let end = buf.len() as u32;
+            buf[start..start + 4].copy_from_slice(&end.to_le_bytes());
+        }
+
+        write_node(&mut buf, "Objects", 0, &[], true, |b| {
+            let mut gp = Vec::new();
+            FbxWriter::push_i64(&mut gp, 1);
+            FbxWriter::push_str(&mut gp, "M\x00\x01Geometry");
+            FbxWriter::push_str(&mut gp, "Mesh");
+            write_node(b, "Geometry", 3, &gp, true, |g| {
+                let mut vp = Vec::new();
+                FbxWriter::push_f64_arr(&mut vp, &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+                write_node(g, "Vertices", 1, &vp, false, |_| {});
+                let mut ip = Vec::new();
+                FbxWriter::push_i32_arr(&mut ip, &[0, 1, -3]);
+                write_node(g, "PolygonVertexIndex", 1, &ip, false, |_| {});
+            });
+            let mut bp = Vec::new();
+            FbxWriter::push_i64(&mut bp, 2);
+            FbxWriter::push_str(&mut bp, "Bone\x00\x01Model");
+            FbxWriter::push_str(&mut bp, "LimbNode");
+            write_node(b, "Model", 3, &bp, false, |_| {});
+            let mut sp = Vec::new();
+            FbxWriter::push_i64(&mut sp, 3);
+            FbxWriter::push_str(&mut sp, "Skin\x00\x01Deformer");
+            FbxWriter::push_str(&mut sp, "Skin");
+            write_node(b, "Deformer", 3, &sp, false, |_| {});
+            let mut cp = Vec::new();
+            FbxWriter::push_i64(&mut cp, 4);
+            FbxWriter::push_str(&mut cp, "Cluster\x00\x01SubDeformer");
+            FbxWriter::push_str(&mut cp, "Cluster");
+            write_node(b, "Deformer", 3, &cp, true, |c| {
+                let mut tl = Vec::new();
+                FbxWriter::push_f64_arr(&mut tl, &[0.0; 16]); // singular all-zero!
+                write_node(c, "TransformLink", 1, &tl, false, |_| {});
+            });
+        });
+        write_node(&mut buf, "Connections", 0, &[], true, |b| {
+            for (src, dst) in [(3i64, 1i64), (4, 3), (2, 4)] {
+                let mut c = Vec::new();
+                FbxWriter::push_str(&mut c, "OO");
+                FbxWriter::push_i64(&mut c, src);
+                FbxWriter::push_i64(&mut c, dst);
+                write_node(b, "C", 3, &c, false, |_| {});
+            }
+        });
+        buf.extend_from_slice(&[0u8; 13]);
+
+        let err = fbx_bytes_to_io_scene(&buf).err().expect("must fail");
+        assert_eq!(err.code, Code::FbxParseError);
+    }
+
+    #[test]
+    fn regression_362_negative_and_unsorted_key_times_are_sorted() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(FBX_MAGIC);
+        buf.extend_from_slice(&7400u32.to_le_bytes());
+
+        fn write_node(
+            buf: &mut Vec<u8>,
+            name: &str,
+            num_props: u32,
+            props: &[u8],
+            has_children: bool,
+            children: impl FnOnce(&mut Vec<u8>),
+        ) {
+            let start = buf.len();
+            buf.extend_from_slice(&0u32.to_le_bytes());
+            buf.extend_from_slice(&num_props.to_le_bytes());
+            buf.extend_from_slice(&(props.len() as u32).to_le_bytes());
+            buf.push(name.len() as u8);
+            buf.extend_from_slice(name.as_bytes());
+            buf.extend_from_slice(props);
+            if has_children {
+                children(buf);
+                buf.extend_from_slice(&[0u8; 13]);
+            }
+            let end = buf.len() as u32;
+            buf[start..start + 4].copy_from_slice(&end.to_le_bytes());
+        }
+
+        let t_neg1 = (-1.0 * KTIME_PER_SECOND) as i64;
+        let t_zero = 0i64;
+        let t_pos1 = KTIME_PER_SECOND as i64;
+
+        write_node(&mut buf, "Objects", 0, &[], true, |b| {
+            let mut mp = Vec::new();
+            FbxWriter::push_i64(&mut mp, 1);
+            FbxWriter::push_str(&mut mp, "Mover\x00\x01Model");
+            FbxWriter::push_str(&mut mp, "Null");
+            write_node(b, "Model", 3, &mp, false, |_| {});
+
+            let mut sp = Vec::new();
+            FbxWriter::push_i64(&mut sp, 10);
+            FbxWriter::push_str(&mut sp, "PreRoll\x00\x01AnimStack");
+            FbxWriter::push_str(&mut sp, "");
+            write_node(b, "AnimationStack", 3, &sp, false, |_| {});
+
+            let mut lp = Vec::new();
+            FbxWriter::push_i64(&mut lp, 11);
+            FbxWriter::push_str(&mut lp, "Layer\x00\x01AnimLayer");
+            FbxWriter::push_str(&mut lp, "");
+            write_node(b, "AnimationLayer", 3, &lp, false, |_| {});
+
+            let mut cnp = Vec::new();
+            FbxWriter::push_i64(&mut cnp, 12);
+            FbxWriter::push_str(&mut cnp, "T\x00\x01AnimCurveNode");
+            FbxWriter::push_str(&mut cnp, "");
+            write_node(b, "AnimationCurveNode", 3, &cnp, false, |_| {});
+
+            let mut cp = Vec::new();
+            FbxWriter::push_i64(&mut cp, 13);
+            FbxWriter::push_str(&mut cp, "\x00\x01AnimCurve");
+            FbxWriter::push_str(&mut cp, "");
+            write_node(b, "AnimationCurve", 3, &cp, true, |c| {
+                // Intentionally unsorted with negative pre-roll timestamp!
+                let mut kt = Vec::new();
+                FbxWriter::push_i64_arr(&mut kt, &[t_pos1, t_neg1, t_zero]);
+                write_node(c, "KeyTime", 1, &kt, false, |_| {});
+                let mut kv = Vec::new();
+                FbxWriter::push_f32_arr(&mut kv, &[100.0, -100.0, 0.0]);
+                write_node(c, "KeyValueFloat", 1, &kv, false, |_| {});
+            });
+        });
+        write_node(&mut buf, "Connections", 0, &[], true, |b| {
+            for (src, dst) in [(11i64, 10i64), (12, 11)] {
+                let mut c = Vec::new();
+                FbxWriter::push_str(&mut c, "OO");
+                FbxWriter::push_i64(&mut c, src);
+                FbxWriter::push_i64(&mut c, dst);
+                write_node(b, "C", 3, &c, false, |_| {});
+            }
+            for (src, dst, prop) in [(12i64, 1i64, "Lcl Translation"), (13, 12, "d|X")] {
+                let mut c = Vec::new();
+                FbxWriter::push_str(&mut c, "OP");
+                FbxWriter::push_i64(&mut c, src);
+                FbxWriter::push_i64(&mut c, dst);
+                FbxWriter::push_str(&mut c, prop);
+                write_node(b, "C", 4, &c, false, |_| {});
+            }
+        });
+        buf.extend_from_slice(&[0u8; 13]);
+
+        let parsed = fbx_bytes_to_io_scene(&buf).unwrap();
+        let ch = &parsed.io.animations[0].channels[0];
+        assert_eq!(ch.times.len(), 3);
+        assert!((ch.times[0] - (-1.0)).abs() < 1e-6, "{:?}", ch.times);
+        assert!((ch.times[1] - 0.0).abs() < 1e-6, "{:?}", ch.times);
+        assert!((ch.times[2] - 1.0).abs() < 1e-6, "{:?}", ch.times);
+        assert!((ch.values[0] - (-1.0)).abs() < 1e-6, "{:?}", ch.values);
+        assert!((ch.values[3] - 0.0).abs() < 1e-6, "{:?}", ch.values);
+        assert!((ch.values[6] - 1.0).abs() < 1e-6, "{:?}", ch.values);
+    }
+
+    #[test]
+    fn regression_362_curve_sample_overflow_returns_finite() {
+        let curve = FbxCurve {
+            times: vec![0.0, 1.0],
+            values: vec![-f64::MAX, f64::MAX],
+        };
+        assert!(curve.sample(0.5).is_finite());
+    }
 }
