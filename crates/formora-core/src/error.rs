@@ -216,6 +216,7 @@ codes! {
     RenderFailed "render.failed" "The renderer could not draw or save the image.",
     RenderGpuCullingUnsupported "render.gpu_culling_unsupported" "The GPU adapter lacks compute or indirect draw support for cluster culling; fell back to CPU selection.",
     RenderInputInvalid "render.input_invalid" "The file to draw is absent, damaged or not supported.",
+    RenderInvalidSetting "render.invalid_setting" "A render or camera lens setting is invalid or out of range.",
     RenderNoAdapter "render.no_adapter" "There is no graphics adapter.",
     RenderOutputExists "render.output_exists" "The output exists and overwrite is not true.",
     RenderPassUnsupported "render.pass_unsupported" "This version writes only one render pass per call.",

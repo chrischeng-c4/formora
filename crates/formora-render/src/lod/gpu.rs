@@ -456,6 +456,7 @@ fn append_instance_triangles(
             });
             out.push(RenderTriangle {
                 positions: pts,
+                prev_positions: pts,
                 normals,
                 colors: [inst.color; 3],
                 object_rgb: inst.object_rgb,
@@ -581,6 +582,7 @@ pub fn prepare_cluster_lod_scene(
                     }
                     static_triangles.push(RenderTriangle {
                         positions: pts,
+                        prev_positions: pts,
                         normals,
                         colors,
                         object_rgb: rgb,
@@ -621,6 +623,7 @@ pub fn prepare_cluster_lod_scene(
             }
             static_triangles.push(RenderTriangle {
                 positions: pts,
+                prev_positions: pts,
                 normals: [flat; 3],
                 colors: [[1.0, 0.05, 0.05, 1.0]; 3],
                 object_rgb: [0, 0, 0],
@@ -2527,6 +2530,11 @@ mod tests {
             static_scene: RenderScene {
                 triangles: vec![RenderTriangle {
                     positions: [
+                        DVec3::new(-2.0, -1.0, -2.0),
+                        DVec3::new(2.0, -1.0, -2.0),
+                        DVec3::new(0.0, -1.0, 2.0),
+                    ],
+                    prev_positions: [
                         DVec3::new(-2.0, -1.0, -2.0),
                         DVec3::new(2.0, -1.0, -2.0),
                         DVec3::new(0.0, -1.0, 2.0),

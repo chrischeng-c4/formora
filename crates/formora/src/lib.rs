@@ -17,12 +17,12 @@ pub mod usd;
 
 use formora_core::json;
 pub use formora_core::{
-    call, changes, error, evaluated, lighting, operation, project, scene, scene_store, schema,
-    serve, transforms,
+    call, changes, error, evaluated, lighting, operation, postfx, project, scene, scene_store,
+    schema, serve, transforms,
 };
 #[cfg(feature = "render")]
 pub use formora_render::material_renderer;
-pub use formora_render::{geometry, headless, material_project};
+pub use formora_render::{geometry, headless, material_project, postfx as render_postfx};
 
 /// Mesh data, and the triangulation that `formora-mesh` adds to it.
 pub mod mesh {
