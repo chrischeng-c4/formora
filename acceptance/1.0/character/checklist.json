@@ -1,0 +1,14 @@
+{
+  "sample": "character",
+  "seed": 1002,
+  "units": "metres, right-handed, Z up",
+  "budget_name": "sample_1_0",
+  "rig": {
+    "id": "hero",
+    "action": "walk",
+    "feet": ["foot.L", "foot.R"]
+  },
+  "foot_slide": {
+    "max_m": 0.005
+  }
+}

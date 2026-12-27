@@ -1,0 +1,23 @@
+{
+  "sample": "film",
+  "seed": 1004,
+  "units": "metres, right-handed, Z up",
+  "budget_name": "sample_1_0",
+  "timeline": {
+    "fps_num": 24,
+    "fps_den": 1,
+    "frames": 24,
+    "cue_frame": 4,
+    "cut_frame": 14,
+    "width": 64,
+    "height": 48
+  },
+  "audio": {
+    "sample_rate": 48000,
+    "tone_hz": 440.0,
+    "amplitude": 0.5
+  },
+  "tolerance": {
+    "max_frame_diff": 1
+  }
+}

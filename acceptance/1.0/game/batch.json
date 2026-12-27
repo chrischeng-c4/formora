@@ -1,0 +1,20 @@
+{
+  "operations": [
+    {
+      "operation": "net.configure",
+      "input": {
+        "snapshot_rate": 20,
+        "interpolation_ms": 100,
+        "max_clients": 4
+      }
+    },
+    {
+      "operation": "budget.set",
+      "input": {
+        "name": "sample_1_0",
+        "triangles": 50000,
+        "entities": 128
+      }
+    }
+  ]
+}

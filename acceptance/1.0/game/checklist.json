@@ -1,0 +1,17 @@
+{
+  "sample": "game",
+  "template": "robot_course",
+  "seed": 1003,
+  "units": "metres, right-handed, Z up",
+  "budget_name": "sample_1_0",
+  "bot": {
+    "expected_outcome": "win"
+  },
+  "net": {
+    "clients": 2,
+    "ticks": 1000,
+    "latency_ms": 0,
+    "jitter_ms": 0,
+    "loss": 0.0
+  }
+}

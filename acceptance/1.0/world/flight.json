@@ -1,0 +1,7 @@
+{
+  "waypoints": [
+    { "position": [-480.0, -480.0, 60.0], "speed_mps": 60.0 },
+    { "position": [0.0, 0.0, 60.0], "speed_mps": 60.0 },
+    { "position": [480.0, 480.0, 60.0], "speed_mps": 60.0 }
+  ]
+}

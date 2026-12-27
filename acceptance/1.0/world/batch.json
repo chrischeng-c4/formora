@@ -1,0 +1,101 @@
+{
+  "operations": [
+    {
+      "operation": "terrain.create",
+      "input": {
+        "id": "main_terrain",
+        "noise": "fbm",
+        "seed": 1005,
+        "size_m": 1024.0,
+        "spacing_m": 8.0,
+        "tile_samples": 65,
+        "amplitude_m": 40.0
+      }
+    },
+    {
+      "operation": "mesh.primitive_cube",
+      "input": {
+        "mesh": "pine_proto",
+        "size": [2.0, 2.0, 8.0],
+        "translation": [0.0, 0.0, 4.0]
+      }
+    },
+    {
+      "operation": "uv.project",
+      "input": {
+        "mesh": "pine_proto",
+        "method": "smart"
+      }
+    },
+    {
+      "operation": "uv.pack",
+      "input": {
+        "mesh": "pine_proto",
+        "margin": 0.02
+      }
+    },
+    {
+      "operation": "pcg.graph_set",
+      "input": {
+        "graph": "forest",
+        "nodes": [
+          {
+            "id": "pts",
+            "type": "surface_points",
+            "params": {
+              "density": 0.0005,
+              "mode": "jitter_grid"
+            }
+          },
+          {
+            "id": "sp",
+            "type": "spawn",
+            "params": {
+              "prototypes": [
+                {
+                  "id": "pine_proto",
+                  "weight": 1.0
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "pts",
+            "to": "sp"
+          }
+        ]
+      }
+    },
+    {
+      "operation": "pcg.generate",
+      "input": {
+        "graph": "forest",
+        "terrain": "main_terrain",
+        "seed": 1005,
+        "chunk_size_m": 128.0
+      }
+    },
+    {
+      "operation": "world.partition",
+      "input": {
+        "cell_m": 256.0
+      }
+    },
+    {
+      "operation": "world.hlod_build",
+      "input": {
+        "levels": 2,
+        "triangle_ratio": 0.1
+      }
+    },
+    {
+      "operation": "budget.set",
+      "input": {
+        "name": "sample_1_0",
+        "entities": 128
+      }
+    }
+  ]
+}

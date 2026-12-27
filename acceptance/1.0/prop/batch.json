@@ -1,0 +1,89 @@
+{
+  "operations": [
+    {
+      "operation": "mesh.primitive_cube",
+      "input": {
+        "mesh": "prop_body",
+        "size": [0.6, 0.4, 0.35],
+        "translation": [0.0, 0.0, 0.175]
+      }
+    },
+    {
+      "operation": "mesh.bevel",
+      "input": {
+        "mesh": "prop_body",
+        "select": "all",
+        "width": 0.03,
+        "segments": 1,
+        "clamp": true
+      }
+    },
+    {
+      "operation": "uv.project",
+      "input": {
+        "mesh": "prop_body",
+        "method": "smart"
+      }
+    },
+    {
+      "operation": "uv.pack",
+      "input": {
+        "mesh": "prop_body",
+        "margin": 0.02
+      }
+    },
+    {
+      "operation": "material.set",
+      "input": {
+        "id": "prop_mat",
+        "base_color": [0.72, 0.28, 0.18, 1.0],
+        "roughness": 0.45,
+        "metallic": 0.1
+      }
+    },
+    {
+      "operation": "texture.generate",
+      "input": {
+        "id": "prop_noise",
+        "type": "fbm",
+        "seed": 1001,
+        "size": [64, 64],
+        "scale": 4.0,
+        "octaves": 3
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "key_light",
+        "kind": "light",
+        "intensity": 3.0,
+        "translation": [2.0, -2.0, 3.0]
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "cam_main",
+        "kind": "camera",
+        "translation": [1.6, -1.6, 1.2],
+        "rotation_euler_degrees": [60.0, 0.0, 45.0]
+      }
+    },
+    {
+      "operation": "scene.set_active_camera",
+      "input": {
+        "id": "cam_main"
+      }
+    },
+    {
+      "operation": "budget.set",
+      "input": {
+        "name": "sample_1_0",
+        "triangles": 5000,
+        "entities": 32,
+        "texture_bytes": 1048576
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "sample": "world",
+  "seed": 1005,
+  "units": "metres, right-handed, Z up",
+  "budget_name": "sample_1_0",
+  "traversal": {
+    "budget_mib": 16.0,
+    "load_radius_m": 256.0,
+    "unload_radius_m": 320.0,
+    "min_distance_m": 1000.0
+  }
+}

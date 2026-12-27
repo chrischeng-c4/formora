@@ -1,0 +1,19 @@
+{
+  "sample": "prop",
+  "seed": 1001,
+  "units": "metres, right-handed, Z up",
+  "budget_name": "sample_1_0",
+  "mesh": {
+    "id": "prop_body",
+    "closed": true,
+    "euler_characteristic": 2
+  },
+  "uv": {
+    "layer": "uv",
+    "max_overlap_area": 0.0
+  },
+  "roundtrip": {
+    "format": "gltf",
+    "tolerance_m": 1e-5
+  }
+}

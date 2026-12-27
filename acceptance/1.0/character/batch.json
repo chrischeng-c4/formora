@@ -1,0 +1,142 @@
+{
+  "operations": [
+    {
+      "operation": "rig.template",
+      "input": {
+        "kind": "biped",
+        "rig": "hero",
+        "mesh": "body",
+        "height": 1.8
+      }
+    },
+    {
+      "operation": "uv.project",
+      "input": {
+        "mesh": "body",
+        "method": "smart",
+        "layer": "uv"
+      }
+    },
+    {
+      "operation": "mesh.attribute_remove",
+      "input": {
+        "mesh": "body",
+        "name": "uv:uv"
+      }
+    },
+    {
+      "operation": "uv.pack",
+      "input": {
+        "mesh": "body",
+        "layer": "uv",
+        "margin": 0.02
+      }
+    },
+    {
+      "operation": "shapekey.create",
+      "input": {
+        "mesh": "body",
+        "key": "blink",
+        "offsets": [
+          {
+            "vertex": 0,
+            "delta": [0.0, 0.0, 0.005]
+          }
+        ]
+      }
+    },
+    {
+      "operation": "anim.gait_generate",
+      "input": {
+        "rig": "hero",
+        "action": "walk_raw",
+        "stride": 1.4,
+        "duration": 1.0,
+        "stance": 0.6,
+        "lift": 0.12,
+        "samples": 30,
+        "fps": 30.0,
+        "overwrite": true
+      }
+    },
+    {
+      "operation": "anim.graph_set",
+      "input": {
+        "graph": "walk_locked",
+        "definition": {
+          "initial_state": "walk",
+          "parameters": {},
+          "states": [
+            {
+              "kind": "action",
+              "name": "walk",
+              "action": "walk_raw"
+            }
+          ],
+          "transitions": [],
+          "foot_lock": {
+            "enabled": true,
+            "feet": [
+              {
+                "bone": "foot.L",
+                "contact_event": "contact.L",
+                "chain_length": 2,
+                "ease_in": 0.0,
+                "ease_out": 0.0
+              },
+              {
+                "bone": "foot.R",
+                "contact_event": "contact.R",
+                "chain_length": 2,
+                "ease_in": 0.0,
+                "ease_out": 0.0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "operation": "anim.bake",
+      "input": {
+        "rig": "hero",
+        "graph": "walk_locked",
+        "action": "walk",
+        "duration": 1.0,
+        "dt": 0.016666666666666666
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "key_light",
+        "kind": "light",
+        "intensity": 3.0,
+        "translation": [2.5, -3.0, 3.5]
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "cam_main",
+        "kind": "camera",
+        "translation": [2.8, -3.2, 1.8],
+        "rotation_euler_degrees": [72.0, 0.0, 42.0]
+      }
+    },
+    {
+      "operation": "scene.set_active_camera",
+      "input": {
+        "id": "cam_main"
+      }
+    },
+    {
+      "operation": "budget.set",
+      "input": {
+        "name": "sample_1_0",
+        "triangles": 20000,
+        "entities": 32
+      }
+    }
+  ]
+}

@@ -17,7 +17,7 @@ This document defines the five end-to-end sample projects in `acceptance/1.0/` r
 | Sample | Folder | Seed | Primary Capabilities | Acceptance Criteria |
 | --- | --- | --- | --- | --- |
 | `prop` | `acceptance/1.0/prop/` | `1001` | Procedural mesh modeling, bevel, UV projection/packing, PBR material, procedural texture, glTF interchange, CPU render | Closed mesh (`closed: true`, `volume > 0`, `euler_characteristic == 2`), zero UV overlap (`overlap_area == 0.0`, `overlap_pairs == 0`, `out_of_bounds == 0`), glTF export and re-import match vertex count and world AABB within `1e-5` m, `validate.run` exit `0`, budget passes, reproducible project hash |
-| `character` | `acceptance/1.0/character/` | `1002` | Biped rig template, procedural humanoid mesh, automatic skinning, cyclic gait generation (2-bone IK), shape key, CPU render | `rig.validate` passes, `anim.foot_slide` on `foot.L,foot.R` reports `max_slide < 0.005` m (5 mm) and exits `0`, `validate.run` exit `0`, budget passes, reproducible project hash |
+| `character` | `acceptance/1.0/character/` | `1002` | Biped rig template, UV repacking, procedural humanoid mesh, shape key, cyclic gait generation (2-bone IK), `foot_lock` animation graph bake, CPU render | `rig.validate` passes, `anim.foot_slide` on `foot.L,foot.R` reports `max_slide < 0.005` m (5 mm) and exits `0`, `validate.run` exit `0`, budget passes, reproducible project hash |
 | `game` | `acceptance/1.0/game/` | `1003` | `robot_course` game template, multiplayer replication config, deterministic fixed-tick simulation, headless bot completion, cooking and packaging | `play.run` with winning input log reaches `ended.outcome == "win"`, `net.simulate` with `2` clients for `1000` ticks reports identical state SHA-256 across server and both clients, `package.build` + `package.verify` + `package.run` pass, `validate.run` exit `0`, budget passes, reproducible project hash |
 | `film` | `acceptance/1.0/film/` | `1004` | Multi-camera sequence with cuts, CPU frame rendering, procedural WAV synthesis, multi-track edit timeline, AVI mux/render, frame/audio probing | Video frame count and duration match timeline within `1` frame (`1/24` s), audio and video onset points match within `1` frame (`1/24` s), `audio.measure` detects the synthesized 440 Hz cue tone, `validate.run` exit `0`, budget passes, reproducible project hash |
 | `world` | `acceptance/1.0/world/` | `1005` | Procedural fBm terrain, PCG scatter DAG, 2D cell grid partitioning, HLOD simplification, floating-point precision checks, memory-budgeted streaming traversal | `world.precision_check` passes, `world.traverse` crosses the full map and keeps `peak_resident_bytes <= budget_bytes` and `peak_heap_bytes <= peak_heap_limit_bytes` with `total_missing_cells == 0`, `validate.run` exit `0`, budget passes, reproducible project hash |
@@ -26,12 +26,12 @@ This document defines the five end-to-end sample projects in `acceptance/1.0/` r
 
 Each sample stores a named `sample_1_0` budget via `budget.set` and verifies it via `budget.check` (exit `0`).
 
-- **`prop`**: low-poly hero prop budget (`max_triangles: 5000`, `max_entities: 32`, `max_texture_bytes: 1048576`).
-- **`character`**: rigged biped budget (`max_triangles: 20000`, `max_entities: 32`).
-- **`game`**: `robot_course` budget (`max_triangles: 50000`, `max_entities: 128`).
-- **`film`**: short-film stage budget (`max_triangles: 50000`, `max_entities: 64`).
+- **`prop`**: low-poly hero prop budget (`triangles: 5000`, `entities: 32`, `texture_bytes: 1048576`).
+- **`character`**: rigged biped budget (`triangles: 20000`, `entities: 32`).
+- **`game`**: `robot_course` budget (`triangles: 50000`, `entities: 128`).
+- **`film`**: short-film stage budget (`triangles: 50000`, `entities: 64`).
 - **`world`**: open-world authoring & streaming budgets:
-  - Scene budget (`max_entities: 128`).
+  - Scene budget (`entities: 128`).
   - Streaming resident memory budget declared in `acceptance/1.0/world/checklist.json` (`budget_mib`, `load_radius_m`, `unload_radius_m`) and enforced by `world.traverse`.
 
 ## Audio/Video Sync Cue (`film`)
