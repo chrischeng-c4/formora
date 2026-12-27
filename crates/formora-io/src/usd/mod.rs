@@ -395,7 +395,28 @@ fn euler_xyz_mat(order: &str, deg: [f64; 3]) -> DMat3 {
     }
 }
 
-fn prim_local_matrix(prim: &UsdPrim) -> DMat4 {
+fn try_normalize_quat(x: f64, y: f64, z: f64, w: f64) -> Option<DQuat> {
+    if ![x, y, z, w].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let len = libm::sqrt(x * x + y * y + z * z + w * w);
+    if !len.is_finite() || len <= 1e-18 {
+        return None;
+    }
+    Some(DQuat::from_xyzw(x / len, y / len, z / len, w / len))
+}
+
+fn prim_local_matrix(prim: &UsdPrim, err_path: &str) -> Result<DMat4, Error> {
+    let bad_xform = |msg: String| {
+        Error::new(
+            Code::UsdParseError,
+            err_path,
+            format!(
+                "line {}, column {}: invalid transform on {}: {msg}",
+                prim.line, prim.column, prim.path
+            ),
+        )
+    };
     let order = find_attr(prim, "xformOpOrder")
         .and_then(|a| a.value.as_ref()?.as_array())
         .map(|items| {
@@ -407,61 +428,107 @@ fn prim_local_matrix(prim: &UsdPrim) -> DMat4 {
         })
         .unwrap_or_default();
 
-    let eval_op = |op_name: &str| -> Option<DMat4> {
-        let val = find_attr(prim, op_name)?.value.as_ref()?;
+    let eval_op = |op_name: &str| -> Result<Option<DMat4>, Error> {
+        let Some(val) = find_attr(prim, op_name).and_then(|a| a.value.as_ref()) else {
+            return Ok(None);
+        };
         if op_name == "xformOp:transform" || op_name.starts_with("xformOp:transform:") {
-            let rows = val.as_tuple()?;
+            let Some(rows) = val.as_tuple() else {
+                return Ok(None);
+            };
             if rows.len() != 4 {
-                return None;
+                return Err(bad_xform(format!("{op_name} must have 4 rows")));
             }
             let mut cols = [0.0f64; 16];
             for (c, row) in rows.iter().enumerate() {
-                let r = row.as_vec4()?;
+                let Some(r) = row.as_vec4() else {
+                    return Ok(None);
+                };
+                if !r.iter().all(|v| v.is_finite()) {
+                    return Err(bad_xform(format!("{op_name} contains non-finite value")));
+                }
                 for k in 0..4 {
                     cols[c * 4 + k] = r[k];
                 }
             }
             // USD row-vector matrix rows equal column-vector matrix columns.
-            return Some(DMat4::from_cols_slice(&cols));
+            return Ok(Some(DMat4::from_cols_slice(&cols)));
         }
         if op_name == "xformOp:translate" || op_name.starts_with("xformOp:translate:") {
-            let t = val.as_vec3()?;
-            return Some(DMat4::from_translation(DVec3::from_array(t)));
+            let Some(t) = val.as_vec3() else {
+                return Ok(None);
+            };
+            if !t.iter().all(|v| v.is_finite()) {
+                return Err(bad_xform(format!("{op_name} contains non-finite value")));
+            }
+            return Ok(Some(DMat4::from_translation(DVec3::from_array(t))));
         }
         if op_name == "xformOp:scale" || op_name.starts_with("xformOp:scale:") {
-            let s = val.as_vec3()?;
-            return Some(DMat4::from_scale(DVec3::from_array(s)));
+            let Some(s) = val.as_vec3() else {
+                return Ok(None);
+            };
+            if !s.iter().all(|v| v.is_finite()) {
+                return Err(bad_xform(format!("{op_name} contains non-finite value")));
+            }
+            return Ok(Some(DMat4::from_scale(DVec3::from_array(s))));
         }
         if op_name == "xformOp:rotateX" || op_name.starts_with("xformOp:rotateX:") {
-            let deg = val.as_f64()?;
-            return Some(DMat4::from_rotation_x(deg.to_radians()));
+            let Some(deg) = val.as_f64() else {
+                return Ok(None);
+            };
+            if !deg.is_finite() {
+                return Err(bad_xform(format!("{op_name} contains non-finite angle")));
+            }
+            return Ok(Some(DMat4::from_rotation_x(deg.to_radians())));
         }
         if op_name == "xformOp:rotateY" || op_name.starts_with("xformOp:rotateY:") {
-            let deg = val.as_f64()?;
-            return Some(DMat4::from_rotation_y(deg.to_radians()));
+            let Some(deg) = val.as_f64() else {
+                return Ok(None);
+            };
+            if !deg.is_finite() {
+                return Err(bad_xform(format!("{op_name} contains non-finite angle")));
+            }
+            return Ok(Some(DMat4::from_rotation_y(deg.to_radians())));
         }
         if op_name == "xformOp:rotateZ" || op_name.starts_with("xformOp:rotateZ:") {
-            let deg = val.as_f64()?;
-            return Some(DMat4::from_rotation_z(deg.to_radians()));
+            let Some(deg) = val.as_f64() else {
+                return Ok(None);
+            };
+            if !deg.is_finite() {
+                return Err(bad_xform(format!("{op_name} contains non-finite angle")));
+            }
+            return Ok(Some(DMat4::from_rotation_z(deg.to_radians())));
         }
         for axis_order in ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"] {
             let prefix = format!("xformOp:rotate{axis_order}");
             if op_name == prefix || op_name.starts_with(&format!("{prefix}:")) {
-                let deg = val.as_vec3()?;
-                return Some(DMat4::from_mat3(euler_xyz_mat(axis_order, deg)));
+                let Some(deg) = val.as_vec3() else {
+                    return Ok(None);
+                };
+                if !deg.iter().all(|v| v.is_finite()) {
+                    return Err(bad_xform(format!("{op_name} contains non-finite angle")));
+                }
+                return Ok(Some(DMat4::from_mat3(euler_xyz_mat(axis_order, deg))));
             }
         }
         if op_name == "xformOp:orient" || op_name.starts_with("xformOp:orient:") {
-            let q = val.as_vec4()?;
+            let Some(q) = val.as_vec4() else {
+                return Ok(None);
+            };
+            if !q.iter().all(|v| v.is_finite()) {
+                return Err(bad_xform(format!("{op_name} contains non-finite value")));
+            }
             // USD quat is (real, i, j, k).
-            let quat = DQuat::from_xyzw(q[1], q[2], q[3], q[0]).normalize();
-            return Some(DMat4::from_quat(quat));
+            let Some(quat) = try_normalize_quat(q[1], q[2], q[3], q[0]) else {
+                return Err(bad_xform(format!("{op_name} quaternion has zero length")));
+            };
+            return Ok(Some(DMat4::from_quat(quat)));
         }
-        None
+        Ok(None)
     };
 
     if order.is_empty() {
-        return eval_op("xformOp:transform").unwrap_or(DMat4::IDENTITY);
+        return Ok(eval_op("xformOp:transform")?.unwrap_or(DMat4::IDENTITY));
     }
 
     let mut mat = DMat4::IDENTITY;
@@ -470,15 +537,53 @@ fn prim_local_matrix(prim: &UsdPrim) -> DMat4 {
             Some(rest) => (true, rest),
             None => (false, entry.as_str()),
         };
-        if let Some(op_mat) = eval_op(name) {
-            let m = if invert { op_mat.inverse() } else { op_mat };
+        if let Some(op_mat) = eval_op(name)? {
+            let m = if invert {
+                let det = op_mat.determinant();
+                if !det.is_finite() || det.abs() <= 1e-18 {
+                    return Err(bad_xform(format!(
+                        "!invert!{name} is singular and cannot be inverted"
+                    )));
+                }
+                let inv = op_mat.inverse();
+                if !inv.is_finite() {
+                    return Err(bad_xform(format!(
+                        "!invert!{name} produced non-finite inverse"
+                    )));
+                }
+                inv
+            } else {
+                op_mat
+            };
             mat *= m;
+            if !mat.is_finite() {
+                return Err(bad_xform("composed matrix became non-finite".to_owned()));
+            }
         }
     }
-    mat
+    Ok(mat)
 }
 
-fn convert_matrix_to_transform(local: DMat4, scale: f64, y_up: bool) -> Transform {
+fn convert_matrix_to_transform(
+    local: DMat4,
+    scale: f64,
+    y_up: bool,
+    prim: &UsdPrim,
+    err_path: &str,
+) -> Result<Transform, Error> {
+    let bad_xform = |msg: &str| {
+        Error::new(
+            Code::UsdParseError,
+            err_path,
+            format!(
+                "line {}, column {}: invalid transform on {}: {msg}",
+                prim.line, prim.column, prim.path
+            ),
+        )
+    };
+    if !local.is_finite() {
+        return Err(bad_xform("matrix contains non-finite value"));
+    }
     let m3 = DMat3::from_mat4(local);
     let t_raw = local.w_axis.truncate().to_array();
     let (lin, trans) = if y_up {
@@ -487,6 +592,9 @@ fn convert_matrix_to_transform(local: DMat4, scale: f64, y_up: bool) -> Transfor
     } else {
         (m3, convert_point(t_raw, scale, false))
     };
+    if !lin.is_finite() || !trans.iter().all(|v| v.is_finite()) {
+        return Err(bad_xform("converted transform is non-finite"));
+    }
 
     let sx = lin.x_axis.length();
     let sy = lin.y_axis.length();
@@ -497,18 +605,26 @@ fn convert_matrix_to_transform(local: DMat4, scale: f64, y_up: bool) -> Transfor
         if sz > 0.0 && sz.is_finite() { sz } else { 1.0 },
     ];
     let det = lin.determinant();
+    if !det.is_finite() {
+        return Err(bad_xform("transform determinant is non-finite"));
+    }
     if det < 0.0 {
         s[0] = -s[0];
     }
     let rot_mat = DMat3::from_cols(lin.x_axis / s[0], lin.y_axis / s[1], lin.z_axis / s[2]);
-    let mut q = DQuat::from_mat3(&rot_mat).normalize();
+    if !rot_mat.is_finite() {
+        return Err(bad_xform("rotation basis is non-finite"));
+    }
+    let raw_q = DQuat::from_mat3(&rot_mat);
+    let mut q = try_normalize_quat(raw_q.x, raw_q.y, raw_q.z, raw_q.w)
+        .ok_or_else(|| bad_xform("rotation quaternion cannot be normalized"))?;
     if !q.is_finite() {
-        q = DQuat::IDENTITY;
+        return Err(bad_xform("rotation quaternion is non-finite"));
     }
     if q.w < 0.0 {
         q = -q;
     }
-    Transform {
+    Ok(Transform {
         translation: trans,
         rotation: TransformRotation::Quaternion([
             norm_f64(q.x),
@@ -518,7 +634,7 @@ fn convert_matrix_to_transform(local: DMat4, scale: f64, y_up: bool) -> Transfor
         ]),
         scale: [norm_f64(s[0]), norm_f64(s[1]), norm_f64(s[2])],
         ..Transform::default()
-    }
+    })
 }
 
 fn is_identity_matrix(m: DMat4) -> bool {
@@ -1074,7 +1190,7 @@ pub fn import_into_scene(
             && prim.name == "Formora"
             && prim.kind == "Xform"
             && find_attr(prim, "formora:id").is_none()
-            && is_identity_matrix(prim_local_matrix(prim));
+            && is_identity_matrix(prim_local_matrix(prim, "/file")?);
         if is_formora_root {
             for child in prim.children.iter().rev() {
                 work.push((child, None));
@@ -1108,24 +1224,25 @@ pub fn import_into_scene(
             .map(|s| sanitize_usd_id(s, "entity"))
             .unwrap_or_else(|| sanitize_usd_id(&prim.name, "entity"));
         let display_name = authored_name.unwrap_or_else(|| prim.name.clone());
-        let local_mat = prim_local_matrix(prim);
-        let transform = convert_matrix_to_transform(local_mat, scale, y_up);
+        let local_mat = prim_local_matrix(prim, "/file")?;
+        let transform = convert_matrix_to_transform(local_mat, scale, y_up, prim, "/file")?;
 
         match prim.kind.as_str() {
             "Xform" | "Scope" => {
                 // Check if this Xform wraps a single Formora content prim (`Geometry`, `Camera`, `Light`).
-                let content_child = prim
-                    .children
-                    .iter()
-                    .find(|c| {
-                        matches!(c.kind.as_str(), "Mesh" | "Camera") || is_supported_light(&c.kind)
-                    })
-                    .filter(|c| {
-                        matches!(c.name.as_str(), "Geometry" | "Camera" | "Light")
-                            && is_identity_matrix(prim_local_matrix(c))
-                    });
+                let mut content_child = None;
+                for c in &prim.children {
+                    if (matches!(c.kind.as_str(), "Mesh" | "Camera") || is_supported_light(&c.kind))
+                        && matches!(c.name.as_str(), "Geometry" | "Camera" | "Light")
+                        && is_identity_matrix(prim_local_matrix(c, "/file")?)
+                    {
+                        content_child = Some(c);
+                        break;
+                    }
+                }
 
                 if let Some(cc) = content_child {
+                    check_unsupported(cc, strict, &mut warnings, "/file")?;
                     let entity_id = unique_id(&base_id, &mut used_entities);
                     let content = match cc.kind.as_str() {
                         "Mesh" => {
