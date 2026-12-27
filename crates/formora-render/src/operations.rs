@@ -3,10 +3,16 @@ use crate::cpu_raster::{
     MAX_CONTACT_SHEET_VIEWS, MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, RasterBuffer, RenderCamera,
     RenderEngine, RenderPass, RenderScene, ViewSpec, build_camera, prepare_scene, rasterize_cpu,
 };
+use crate::exr_io::{
+    self, ExrAovs, MAX_IMAGE_FILE_BYTES, write_exr_f32_with_aovs, write_rgba8_png,
+};
 use crate::headless::{DiagnoseRequest, diagnose_with};
 use crate::image_diff::{self, DiffImages, ImageDiff};
 use crate::material_graph::{self, CompiledMaterial, EvalContext};
 use crate::material_project::{self as project, Failure, Query, Receipt, Success};
+use crate::pathtracer::{
+    self, DenoiseOptions, PathRenderSettings, PathTracerScene, denoise_image, image_to_rgb_guide,
+};
 use crate::suite::{self, ImageCompareInput, ImageCompareResult, RenderSuiteInput, SuiteReport};
 use formora_core::error::{Code, Error};
 use formora_core::material_graph::{
@@ -134,6 +140,17 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             "b": "texture/four-colors.png",
             "metric": "rmse",
             "max": 0.0
+        })),
+        Operation::external(
+            "image.denoise",
+            "Denoise a linear EXR or PNG image with an edge-avoiding a-trous filter guided by albedo and normals",
+            image_denoise,
+        )
+        .without_project()
+        .example(json!({
+            "file": "texture/four-colors.png",
+            "output": "clean.png",
+            "overwrite": true
         })),
         Operation::external(
             "render.suite",
@@ -419,6 +436,12 @@ impl ResolvedBackend {
     fn acquire(engine: RenderEngine) -> Result<Self> {
         match engine {
             RenderEngine::Cpu => Ok(Self::Cpu),
+            RenderEngine::Path => Err(Error::new(
+                Code::RenderInvalidSetting,
+                "/engine",
+                "engine \"path\" is only supported by render.image",
+            )
+            .hint("use --engine cpu, gpu, or auto for this operation")),
             RenderEngine::Gpu => {
                 #[cfg(feature = "preview")]
                 {
@@ -485,7 +508,7 @@ impl ResolvedBackend {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RenderImage {
-    /// The PNG file to write.
+    /// The output file to write (.png, or linear HDR .exr when engine is "path").
     #[schemars(length(min = 1))]
     output: PathBuf,
     /// Replace an existing output. Nothing in the project folder is ever replaced.
@@ -503,7 +526,7 @@ struct RenderImage {
     /// Render passes to output. Writes one pass per call.
     #[serde(default = "default_passes")]
     passes: Vec<RenderPass>,
-    /// Rendering backend: auto (GPU if available, else CPU), cpu, or gpu.
+    /// Rendering backend: auto (GPU if available, else CPU), cpu, gpu, or path (offline CPU path tracer).
     #[serde(default)]
     engine: RenderEngine,
     /// Enable cluster-LOD culling and rendering for visible meshes with a built FORLOD asset.
@@ -515,11 +538,32 @@ struct RenderImage {
     /// Enable two-phase Hi-Z occlusion culling when cluster_lod is true.
     #[serde(default = "default_true")]
     occlusion_culling: bool,
+    /// Samples per pixel for engine="path" (1..=65536, default 128).
+    #[serde(default)]
+    spp: Option<u32>,
+    /// Maximum indirect bounce vertices for engine="path" (0..=64, default 8).
+    #[serde(default)]
+    max_bounces: Option<u32>,
+    /// Deterministic RNG seed for engine="path" (default 0).
+    #[serde(default)]
+    seed: Option<u64>,
+    /// Worker thread count for engine="path" (1..=256). Output is bit-identical across thread counts.
+    #[serde(default)]
+    threads: Option<u32>,
+    /// Apply the non-neural feature-guided denoiser when engine="path".
+    #[serde(default)]
+    denoise: bool,
+    /// Optional indirect luminance clamp for engine="path" (finite >= 0, disabled by default).
+    #[serde(default)]
+    clamp_indirect: Option<f64>,
+    /// Optional wall-clock time limit in seconds for engine="path" (finite > 0, disabled by default).
+    #[serde(default)]
+    time_limit: Option<f64>,
 }
 
 #[derive(Serialize, JsonSchema)]
 struct Image {
-    /// The PNG file.
+    /// The output file.
     output: PathBuf,
     /// Pixels.
     width: u32,
@@ -529,7 +573,7 @@ struct Image {
     view: String,
     /// Rendered pass.
     pass: RenderPass,
-    /// Engine that rendered the image: "cpu" or "gpu".
+    /// Engine that rendered the image: "cpu", "gpu", or "path".
     engine: String,
     /// Graphics adapter name when rendered on GPU.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -552,6 +596,21 @@ struct Image {
     /// Sum of triangles in the drawn clusters (when cluster_lod is true).
     #[serde(skip_serializing_if = "Option::is_none")]
     triangles_drawn: Option<u64>,
+    /// Samples per pixel (present when engine is "path").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    spp: Option<u32>,
+    /// Maximum indirect bounce vertices (present when engine is "path").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_bounces: Option<u32>,
+    /// Deterministic RNG seed (present when engine is "path").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seed: Option<u64>,
+    /// Whether denoising ran (present when engine is "path").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    denoised: Option<bool>,
+    /// Count of discarded NaN or Inf path samples (present when engine is "path").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    discarded_samples: Option<u64>,
 }
 
 /// An in-memory rendered PNG paired with its JSON summary.
@@ -747,6 +806,14 @@ fn render_image_buffer(
         #[cfg_attr(not(feature = "preview"), allow(unused_mut))]
         let mut warnings = Vec::new();
         let (buffer, stats, used_engine, gpu_name) = match engine {
+            RenderEngine::Path => {
+                return Err(Error::new(
+                    Code::RenderInvalidSetting,
+                    "/engine",
+                    "engine \"path\" does not support cluster_lod rendering",
+                )
+                .hint("use --engine cpu, gpu, or auto when cluster_lod is true"));
+            }
             RenderEngine::Cpu => {
                 let (buf, st) = crate::lod::gpu::render_cluster_lod_cpu(
                     &lod_scene,
@@ -1052,13 +1119,135 @@ fn render_contact_sheet_buffer(
     ))
 }
 
+fn default_path_threads() -> u32 {
+    std::thread::available_parallelism()
+        .map(|n| n.get() as u32)
+        .unwrap_or(1)
+        .clamp(1, 64)
+}
+
+fn is_exr_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exr"))
+}
+
+fn linear_image_to_rgba8_srgb(img: &exr_io::LinearImage) -> Vec<u8> {
+    let pixels = (img.width as usize) * (img.height as usize);
+    let mut out = vec![0u8; pixels * 4];
+    for i in 0..pixels {
+        let s = i * 4;
+        for c in 0..3 {
+            let lin = f64::from(img.data[s + c]).clamp(0.0, 1.0);
+            let srgb = formora_core::image::linear_to_srgb(lin).clamp(0.0, 1.0);
+            out[s + c] = libm::round(srgb * 255.0) as u8;
+        }
+        out[s + 3] = libm::round(f64::from(img.data[s + 3]).clamp(0.0, 1.0) * 255.0) as u8;
+    }
+    out
+}
+
 fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
     check_size(
         [("width", input.width), ("height", input.height)],
         MIN_IMAGE_SIDE,
         MAX_IMAGE_SIDE,
     )?;
-    let _ = single_pass(&input.passes)?;
+    let pass = single_pass(&input.passes)?;
+    if input.engine == RenderEngine::Path {
+        if pass != RenderPass::Color {
+            return Err(Error::new(
+                Code::RenderPassUnsupported,
+                "/passes",
+                "engine \"path\" currently supports only the color pass",
+            )
+            .hint("pass --passes color or omit --passes"));
+        }
+        let settings = PathRenderSettings {
+            spp: input.spp.unwrap_or(128),
+            max_bounces: input.max_bounces.unwrap_or(8),
+            seed: input.seed.unwrap_or(0),
+            threads: input.threads.unwrap_or_else(default_path_threads),
+            clamp_indirect: input.clamp_indirect,
+            time_limit: input.time_limit,
+        };
+        settings.validate()?;
+        check_output_folder(cx, &input.output, input.overwrite)?;
+        let evaluated = cx.registry().evaluate(cx.scene()?)?;
+        let view_spec = match input.view.as_deref() {
+            Some(text) => ViewSpec::parse(text, "/view")?,
+            None => match &evaluated.active_camera {
+                Some(id) => ViewSpec::Camera(id.clone()),
+                None => ViewSpec::Front,
+            },
+        };
+        let render_scene = prepare_scene(&evaluated)?;
+        let camera = build_camera(
+            &evaluated,
+            render_scene.bounds,
+            &view_spec,
+            input.width,
+            input.height,
+            "/view",
+        )?;
+        let pt_scene = PathTracerScene::from_evaluated(&evaluated)?;
+        let mut out =
+            pathtracer::render_path(&pt_scene, &camera, input.width, input.height, &settings)?;
+        if out.discarded_samples > 0 {
+            cx.warn(Warning {
+                code: Code::RenderNonFiniteSample,
+                message: format!(
+                    "discarded {} non-finite (NaN/Inf) path samples",
+                    out.discarded_samples
+                ),
+                path: String::new(),
+            });
+        }
+        let final_image = if input.denoise {
+            let (clean, _) = denoise_image(
+                &out.image,
+                out.aovs.albedo.as_deref(),
+                out.aovs.normal.as_deref(),
+                &DenoiseOptions::default(),
+            )?;
+            clean
+        } else {
+            out.image
+        };
+        if is_exr_path(&input.output) {
+            let pixel_bytes = u64::from(input.width) * u64::from(input.height) * 40;
+            let aovs = if pixel_bytes <= MAX_IMAGE_FILE_BYTES {
+                std::mem::take(&mut out.aovs)
+            } else {
+                ExrAovs::default()
+            };
+            write_exr_f32_with_aovs(&input.output, &final_image, &aovs)?;
+        } else {
+            let rgba8 = linear_image_to_rgba8_srgb(&final_image);
+            write_rgba8_png(&input.output, "/output", input.width, input.height, &rgba8)?;
+        }
+        return Ok(Image {
+            output: input.output,
+            width: input.width,
+            height: input.height,
+            view: view_spec.canonical_name(),
+            pass,
+            engine: "path".into(),
+            gpu: None,
+            near: None,
+            far: None,
+            object_ids: None,
+            clusters_total: None,
+            clusters_drawn: None,
+            triangles_drawn: None,
+            spp: Some(settings.spp),
+            max_bounces: Some(settings.max_bounces),
+            seed: Some(settings.seed),
+            denoised: Some(input.denoise),
+            discarded_samples: Some(out.discarded_samples),
+        });
+    }
+
     check_output_folder(cx, &input.output, input.overwrite)?;
     let (buffer, meta) = render_image_buffer(
         cx.registry(),
@@ -1091,6 +1280,11 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
         clusters_total: meta.cluster_stats.map(|s| s.clusters_total),
         clusters_drawn: meta.cluster_stats.map(|s| s.clusters_drawn),
         triangles_drawn: meta.cluster_stats.map(|s| s.triangles_drawn),
+        spp: None,
+        max_bounces: None,
+        seed: None,
+        denoised: None,
+        discarded_samples: None,
     })
 }
 
@@ -2512,6 +2706,138 @@ fn render_suite(cx: &mut ExternalContext, input: RenderSuiteInput) -> Result<Sui
         input.report.as_deref(),
         input.update_reference,
     )
+}
+
+// ---- image.denoise ----
+
+fn default_denoise_iterations() -> u32 {
+    3
+}
+
+fn default_sigma_normal() -> f64 {
+    0.25
+}
+
+fn default_sigma_albedo() -> f64 {
+    0.15
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ImageDenoiseInput {
+    /// Input noisy image (.exr or .png).
+    #[schemars(length(min = 1))]
+    file: PathBuf,
+    /// Output denoised image (.exr or .png).
+    #[schemars(length(min = 1))]
+    output: PathBuf,
+    /// Optional explicit albedo guide image (.exr or .png).
+    #[serde(default)]
+    albedo: Option<PathBuf>,
+    /// Optional explicit world-normal guide image (.exr or .png).
+    #[serde(default)]
+    normal: Option<PathBuf>,
+    /// Replace an existing output file.
+    #[serde(default)]
+    overwrite: bool,
+    /// Number of a-trous wavelet passes (1..=8, default 3).
+    #[serde(default = "default_denoise_iterations")]
+    iterations: u32,
+    /// Optional color/luminance edge-stopping scale (> 0; auto-estimated when omitted).
+    #[serde(default)]
+    sigma_color: Option<f64>,
+    /// Normal edge-stopping scale (> 0, default 0.25).
+    #[serde(default = "default_sigma_normal")]
+    sigma_normal: f64,
+    /// Albedo edge-stopping scale (> 0, default 0.15).
+    #[serde(default = "default_sigma_albedo")]
+    sigma_albedo: f64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ImageDenoiseOutput {
+    output: PathBuf,
+    width: u32,
+    height: u32,
+    used_albedo_guide: bool,
+    used_normal_guide: bool,
+    iterations: u32,
+    mean_luminance_before: f64,
+    mean_luminance_after: f64,
+    luminance_change_rel: f64,
+}
+
+fn image_denoise(cx: &mut ExternalContext, input: ImageDenoiseInput) -> Result<ImageDenoiseOutput> {
+    let options = DenoiseOptions {
+        iterations: input.iterations,
+        sigma_color: input.sigma_color,
+        sigma_normal: input.sigma_normal,
+        sigma_albedo: input.sigma_albedo,
+    };
+    options.validate()?;
+    check_output_folder(cx, &input.output, input.overwrite)?;
+
+    let (noisy, _fmt, embedded_aovs) = exr_io::read_image_with_aovs(&input.file, "/file")?;
+    let albedo_guide = match &input.albedo {
+        Some(path) => {
+            let (img, _) = exr_io::read_image(path, "/albedo")?;
+            if img.width != noisy.width || img.height != noisy.height {
+                return Err(Error::new(
+                    Code::ImageSizeMismatch,
+                    "",
+                    format!(
+                        "albedo guide {}x{} does not match input {}x{}",
+                        img.width, img.height, noisy.width, noisy.height
+                    ),
+                ));
+            }
+            Some(image_to_rgb_guide(&img))
+        }
+        None => embedded_aovs.albedo,
+    };
+    let normal_guide = match &input.normal {
+        Some(path) => {
+            let (img, _) = exr_io::read_image(path, "/normal")?;
+            if img.width != noisy.width || img.height != noisy.height {
+                return Err(Error::new(
+                    Code::ImageSizeMismatch,
+                    "",
+                    format!(
+                        "normal guide {}x{} does not match input {}x{}",
+                        img.width, img.height, noisy.width, noisy.height
+                    ),
+                ));
+            }
+            Some(image_to_rgb_guide(&img))
+        }
+        None => embedded_aovs.normal,
+    };
+
+    let (clean, stats) = denoise_image(
+        &noisy,
+        albedo_guide.as_deref(),
+        normal_guide.as_deref(),
+        &options,
+    )?;
+
+    if is_exr_path(&input.output) {
+        write_exr_f32_with_aovs(&input.output, &clean, &ExrAovs::default())?;
+    } else {
+        let rgba8 = linear_image_to_rgba8_srgb(&clean);
+        write_rgba8_png(&input.output, "/output", clean.width, clean.height, &rgba8)?;
+    }
+
+    Ok(ImageDenoiseOutput {
+        output: input.output,
+        width: clean.width,
+        height: clean.height,
+        used_albedo_guide: albedo_guide.is_some(),
+        used_normal_guide: normal_guide.is_some(),
+        iterations: options.iterations,
+        mean_luminance_before: stats.mean_luminance_before,
+        mean_luminance_after: stats.mean_luminance_after,
+        luminance_change_rel: stats.luminance_change_rel,
+    })
 }
 
 // ---- physical lights & environment (#150) ----

@@ -1917,7 +1917,7 @@
    "version": "0.3",
    "title": "Offline path tracer",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Cycles",
     "url": "https://docs.blender.org/manual/en/5.2/render/cycles/index.html"
@@ -1926,18 +1926,27 @@
     "feature": "Path Tracer",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/path-tracer-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A deterministic CPU path tracer with BVH and MIS.",
+   "today": "Deterministic CPU path tracer with SAH BVH, NEE, Power Heuristic MIS, VNDF GGX sampling, Russian roulette, and non-finite sample rejection via render.image --engine path.",
+   "gap": "",
    "issue": 152,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/pathtracer.rs::acceptance_1_white_furnace_sphere_in_uniform_environment",
+    "crates/formora/tests/pathtracer.rs::acceptance_2_point_and_directional_lights_match_analytical_radiance",
+    "crates/formora/tests/pathtracer.rs::acceptance_3_threads_1_and_8_are_bit_identical",
+    "crates/formora/tests/pathtracer.rs::acceptance_4_and_5_cornell_box_convergence_and_denoise",
+    "crates/formora/tests/pathtracer.rs::acceptance_7_max_bounces_zero_ceiling_is_black",
+    "crates/formora-render/src/pathtracer/bvh.rs::acceptance_6_million_triangle_bvh_matches_brute_force"
+   ]
   },
   {
    "id": "offline.denoise",
    "version": "0.3",
    "title": "Denoising",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Denoise Node",
     "url": "https://docs.blender.org/manual/en/5.2/compositing/types/filter/denoise.html"
@@ -1946,11 +1955,16 @@
     "feature": "NNE Denoiser",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nne-denoiser-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A denoiser without neural networks, guided by albedo and normals.",
+   "today": "Non-neural guide-filtered edge-avoiding a-trous wavelet denoiser guided by albedo and normal AOVs (embedded in EXR or explicit files) via image.denoise.",
+   "gap": "",
    "issue": 152,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "image.denoise"
+   ],
+   "tests": [
+    "crates/formora/tests/pathtracer.rs::acceptance_4_and_5_cornell_box_convergence_and_denoise",
+    "crates/formora-render/src/pathtracer/denoise.rs::denoise_reduces_gaussian_noise_and_preserves_mean_luminance"
+   ]
   },
   {
    "id": "offline.gpu-tracing",
