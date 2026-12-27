@@ -21,7 +21,7 @@ Every target must satisfy the following invariants under malformed, truncated, o
 | Node graphs | `procedural.set_graph` / `procedural.evaluate` and `material.set_graph` (cycles, unknown nodes, bad links, non-finite values, deep nesting, huge repeat counts) | `procedural.invalid_graph`, `procedural.cycle`, `procedural.unknown_node`, `procedural.type_mismatch`, `procedural.limit_exceeded`, `material.invalid_graph`, `material.cycle`, `material.type_mismatch`, `input.invalid` |
 | Import formats | `io.import`, `io.inspect`, `model_package.import`, `usd.import`, `usd.inspect`, `fbx.import`, `alembic.import`, PNG decoding (`formora_core::image::decode_rgba8_png`) | `io.invalid_file`, `io.unsupported`, `io.limit_exceeded`, `model.invalid_package`, `model.unsupported_schema`, `usd.parse_error`, `usd.unsafe_path`, `usd.unsupported_format`, `fbx.parse_error`, `fbx.unsupported_format`, `alembic.parse_error`, `alembic.unsupported_format`, `paint.invalid_value`, `paint.limit_exceeded`, `limit.exceeded` |
 | Multiplayer UDP packets | `formora_game::net::protocol::decode_datagram`, reassembly buffer, server/client packet handling (`FMNP` v1, 24-byte header, IEEE CRC-32, fragmentation) | `DropReason::*` (zero panics, dropped silently with counters) |
-| WASM modules | `formora_plugin::sandbox::inspect_module` / `plugin.install` / `plugin.inspect` / runtime execution (forbidden imports, oversized memory pages, missing ABI exports, traps, fuel bombs, huge outputs) | `plugin.invalid_module`, `plugin.forbidden_import`, `plugin.memory_limit`, `plugin.too_large`, `plugin.trap`, `plugin.fuel_exhausted`, `plugin.output_limit`, `plugin.invalid_manifest` |
+| WASM modules | `formora_plugin::sandbox::inspect_module_bytes` / `plugin.install` / `plugin.inspect` / runtime execution (forbidden imports, oversized memory pages, missing ABI exports, traps, fuel bombs, huge outputs) | `plugin.invalid_module`, `plugin.forbidden_import`, `plugin.memory_limit`, `plugin.too_large`, `plugin.trap`, `plugin.fuel_exhausted`, `plugin.output_limit`, `plugin.invalid_manifest` |
 
 ## Coordinate units, axes, and limits
 
@@ -87,6 +87,11 @@ All seed files are compact (`< 4 KiB` each), deterministic, and generated with n
 - `crates/formora/tests/untrusted_fuzz.rs`: exercises all 6 target families end-to-end (project folders, CLI/batch/MCP requests, procedural & material node graphs, import operations, UDP `FMNP` packets, and WASM plugins) plus deeply nested JSON and regression tests.
 
 Regression reproducers for any bug discovered during fuzzing live under `tests/fixtures/fuzz/regressions/` (or inline minimal byte constants in the test file when `< 128` bytes), and each fix is preceded by a failing regression test commit.
+
+Current regression reproducers:
+
+- `regression_usdz_eocd_entry_count_exceeds_cd_size` (`crates/formora-io/tests/import_fuzz.rs`): 22-byte EOCD declaring `65,535` entries with `cd_size = 0` previously called `Vec::with_capacity(65_535)` before checking central directory size. Fixed in `crates/formora-io/src/usd/usdz.rs`.
+- `regression_material_param_array_length_checked_before_alloc` (`crates/formora/tests/untrusted_fuzz.rs`): `ParamValue::from_json` previously allocated `Vec::with_capacity(arr.len())` before rejecting arrays outside length `2..=4`. Fixed in `crates/formora-core/src/material_graph.rs` using a fixed `[f64; 4]` with upfront length validation.
 
 ### Reproducing locally
 

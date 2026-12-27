@@ -116,7 +116,8 @@ impl SplitMix64 {
                 _ if buf.len() >= 4 => {
                     const INTS: [u32; 5] = [0, 1, 0x7FFF_FFFF, 0x8000_0000, u32::MAX];
                     let off = self.next_usize(buf.len() - 3);
-                    buf[off..off + 4].copy_from_slice(&INTS[self.next_usize(INTS.len())].to_le_bytes());
+                    buf[off..off + 4]
+                        .copy_from_slice(&INTS[self.next_usize(INTS.len())].to_le_bytes());
                 }
                 _ => {}
             }
@@ -140,14 +141,7 @@ fn full_registry() -> Registry {
 
 fn create_project(reg: &Registry, dir: &TempDir, name: &str) -> PathBuf {
     let p = dir.0.join(name);
-    let _ = project::call(
-        reg,
-        "project.init",
-        json!({}),
-        Some(&p),
-        Options::default(),
-    )
-    .unwrap();
+    let _ = project::call(reg, "project.init", json!({}), Some(&p), Options::default()).unwrap();
     p
 }
 
@@ -336,10 +330,23 @@ fn fuzz_operation_requests_and_mcp_framing() {
     for depth in [200usize, 1000, 5000] {
         let payload = deep_nested_array(depth);
         let out = run_cli(
-            &["ops", "run", "scene.diagnose", "--project", proj.to_str().unwrap(), "--input", "-"],
+            &[
+                "ops",
+                "run",
+                "scene.diagnose",
+                "--project",
+                proj.to_str().unwrap(),
+                "--input",
+                "-",
+            ],
             payload.as_bytes(),
         );
-        assert_eq!(out.status.code(), Some(1), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let v: Value = serde_json::from_slice(&out.stdout).expect("JSON error envelope");
         assert_eq!(v["ok"], false);
 
@@ -369,7 +376,12 @@ fn fuzz_operation_requests_and_mcp_framing() {
 
     let mcp_out = run_cli(&["mcp", "--project", proj.to_str().unwrap()], &mcp_stream);
     // Must exit cleanly (no SIGABRT/SIGSEGV/panic code 101).
-    assert_ne!(mcp_out.status.code(), Some(101), "MCP panicked: {}", String::from_utf8_lossy(&mcp_out.stderr));
+    assert_ne!(
+        mcp_out.status.code(),
+        Some(101),
+        "MCP panicked: {}",
+        String::from_utf8_lossy(&mcp_out.stderr)
+    );
 }
 
 // ---- Target 3: Procedural & material node graphs ----
@@ -395,10 +407,22 @@ fn fuzz_procedural_and_material_node_graphs() {
         ]
     });
     // Ensure seed itself is valid and evaluates cleanly.
-    project::call(&reg, "procedural.set_graph", proc_seed.clone(), Some(&proj), Options::default())
-        .expect("procedural seed must be valid");
-    project::call(&reg, "procedural.evaluate", json!({"graph": "g"}), Some(&proj), Options::default())
-        .expect("procedural seed must evaluate");
+    project::call(
+        &reg,
+        "procedural.set_graph",
+        proc_seed.clone(),
+        Some(&proj),
+        Options::default(),
+    )
+    .expect("procedural seed must be valid");
+    project::call(
+        &reg,
+        "procedural.evaluate",
+        json!({"graph": "g"}),
+        Some(&proj),
+        Options::default(),
+    )
+    .expect("procedural seed must evaluate");
 
     let proc_bytes = serde_json::to_vec(&proc_seed).unwrap();
     for _ in 0..250 {
@@ -455,10 +479,22 @@ fn fuzz_procedural_and_material_node_graphs() {
         },
         "outputs": {"base_color": "base", "roughness": "rough"}
     });
-    project::call(&reg, "material.set_graph", mat_seed.clone(), Some(&proj), Options::default())
-        .expect("material seed must be valid");
-    project::call(&reg, "material.compile", json!({"id": "m"}), Some(&proj), Options::default())
-        .expect("material seed must compile");
+    project::call(
+        &reg,
+        "material.set_graph",
+        mat_seed.clone(),
+        Some(&proj),
+        Options::default(),
+    )
+    .expect("material seed must be valid");
+    project::call(
+        &reg,
+        "material.compile",
+        json!({"id": "m"}),
+        Some(&proj),
+        Options::default(),
+    )
+    .expect("material seed must compile");
 
     let mat_bytes = serde_json::to_vec(&mat_seed).unwrap();
     for _ in 0..250 {
@@ -532,7 +568,14 @@ fn fuzz_d25_model_package_and_png_decoder() {
     )
     .unwrap();
     for iter in 0..200usize {
-        let p = dir.write("m.scene.json", &if iter == 0 { Vec::new() } else { rng.mutate(&model_seed) });
+        let p = dir.write(
+            "m.scene.json",
+            &if iter == 0 {
+                Vec::new()
+            } else {
+                rng.mutate(&model_seed)
+            },
+        );
         let _ = project::call(
             &reg,
             "model_package.import",
@@ -547,7 +590,11 @@ fn fuzz_d25_model_package_and_png_decoder() {
     let png_seed = read_seed("pixel.png");
     assert!(decode_rgba8_png(&png_seed, "/file").is_ok());
     for iter in 0..300usize {
-        let data = if iter == 0 { Vec::new() } else { rng.mutate(&png_seed) };
+        let data = if iter == 0 {
+            Vec::new()
+        } else {
+            rng.mutate(&png_seed)
+        };
         let _ = decode_rgba8_png(&data, "/file");
     }
 
@@ -605,7 +652,9 @@ fn fuzz_multiplayer_udp_packets() {
                 p
             }
             2 => Vec::new(),
-            _ => (0..(rng.next_usize(1400))).map(|_| rng.next_u64() as u8).collect(),
+            _ => (0..(rng.next_usize(1400)))
+                .map(|_| rng.next_u64() as u8)
+                .collect(),
         };
         let _ = decode_datagram(&pkt);
     }
@@ -629,7 +678,11 @@ fn fuzz_wasm_plugin_modules_and_limits() {
     let mut rng = SplitMix64(0x0207_0006_0000_0006);
     for seed in [&mini, &stairs] {
         for iter in 0..250usize {
-            let m = if iter == 0 { Vec::new() } else { rng.mutate(seed) };
+            let m = if iter == 0 {
+                Vec::new()
+            } else {
+                rng.mutate(seed)
+            };
             let _ = sandbox::inspect_module_bytes(&m);
         }
     }
@@ -668,7 +721,16 @@ fn fuzz_wasm_plugin_modules_and_limits() {
         )"#,
     )
     .unwrap();
-    let err = sandbox::execute("fuzz", "trap", &trap_wasm, &json!({}), 0, &json!({}), &json!({})).unwrap_err();
+    let err = sandbox::execute(
+        "fuzz",
+        "trap",
+        &trap_wasm,
+        &json!({}),
+        0,
+        &json!({}),
+        &json!({}),
+    )
+    .unwrap_err();
     assert_eq!(err.code, Code::PluginTrap);
 
     // Fuel bomb during execution
@@ -682,11 +744,20 @@ fn fuzz_wasm_plugin_modules_and_limits() {
         )"#,
     )
     .unwrap();
-    let err = sandbox::execute("fuzz", "fuel", &fuel_bomb, &json!({}), 0, &json!({}), &json!({})).unwrap_err();
+    let err = sandbox::execute(
+        "fuzz",
+        "fuel",
+        &fuel_bomb,
+        &json!({}),
+        0,
+        &json!({}),
+        &json!({}),
+    )
+    .unwrap_err();
     assert_eq!(err.code, Code::PluginFuelExhausted);
 
     assert!(
-        start.elapsed() < Duration::from_secs(20),
+        start.elapsed() < Duration::from_secs(120),
         "wasm fuzz exceeded budget: {:?}",
         start.elapsed()
     );

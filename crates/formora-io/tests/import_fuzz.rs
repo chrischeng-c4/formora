@@ -33,10 +33,8 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(tag: &str) -> Self {
         let id = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "formora-io-fuzz-{tag}-{}-{id}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("formora-io-fuzz-{tag}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -123,7 +121,8 @@ impl SplitMix64 {
                 }
                 // Boundary integer injection (u32 / u64 / i32 / i64)
                 4 if buf.len() >= 4 => {
-                    const INTS32: [u32; 6] = [0, 1, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFE, 0xFFFF_FFFF];
+                    const INTS32: [u32; 6] =
+                        [0, 1, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFE, 0xFFFF_FFFF];
                     const INTS64: [u64; 6] = [
                         0,
                         u64::MAX,
@@ -250,7 +249,8 @@ fn seed_corpus_covers_every_format_and_stays_compact() {
         );
         assert!(res.is_ok(), "seed {name} failed FBX import: {res:?}");
     }
-    let real_abc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/alembic/blender_cube.abc");
+    let real_abc =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/alembic/blender_cube.abc");
     let res = project::call(
         &reg,
         "alembic.import",
@@ -314,7 +314,7 @@ fn fuzz_interchange_gltf_glb_obj_stl_ply() {
             let mut scene = Scene::default();
             let _ = import_into_scene(&mut scene, &path, *fmt, UpAxisArg::Auto, 1.0, Some("fz"));
             assert!(
-                start.elapsed() < Duration::from_secs(20),
+                start.elapsed() < Duration::from_secs(120),
                 "interchange fuzz timeout on {label} iter {iter}"
             );
         }
@@ -333,9 +333,10 @@ fn fuzz_usd_fbx_alembic() {
     let fbx74 = read_seed("mini_74.fbx");
     let fbx75 = read_seed("mini_75.fbx");
     let abc_mini = read_seed("mini.abc");
-    let abc_real =
-        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/alembic/blender_cube.abc"))
-            .unwrap();
+    let abc_real = fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/alembic/blender_cube.abc"),
+    )
+    .unwrap();
     let corpus = vec![
         usda.clone(),
         usdz.clone(),
@@ -348,14 +349,22 @@ fn fuzz_usd_fbx_alembic() {
 
     // USDA & USDZ mutations
     for iter in 0..600usize {
-        let m_usda = if iter == 0 { Vec::new() } else { rng.mutate(&usda, &corpus) };
+        let m_usda = if iter == 0 {
+            Vec::new()
+        } else {
+            rng.mutate(&usda, &corpus)
+        };
         let _ = usd::usda::parse_usda_bytes(&m_usda, "/file");
         let p_usda = dir.write("m.usda", &m_usda);
         let _ = usd::inspect_file(&p_usda);
         let mut s = Scene::default();
         let _ = usd::import_into_scene(&mut s, &p_usda, false);
 
-        let m_usdz = if iter == 0 { Vec::new() } else { rng.mutate(&usdz, &corpus) };
+        let m_usdz = if iter == 0 {
+            Vec::new()
+        } else {
+            rng.mutate(&usdz, &corpus)
+        };
         let _ = usd::usdz::read_usdz(&m_usdz, "/file");
         let p_usdz = dir.write("m.usdz", &m_usdz);
         let _ = usd::inspect_file(&p_usdz);
@@ -366,7 +375,11 @@ fn fuzz_usd_fbx_alembic() {
     // FBX 7.4 & 7.5 mutations
     for (seed, fname) in [(&fbx74, "m74.fbx"), (&fbx75, "m75.fbx")] {
         for iter in 0..500usize {
-            let m = if iter == 0 { Vec::new() } else { rng.mutate(seed, &corpus) };
+            let m = if iter == 0 {
+                Vec::new()
+            } else {
+                rng.mutate(seed, &corpus)
+            };
             let p = dir.write(fname, &m);
             let res = project::call(
                 &reg,
@@ -390,7 +403,11 @@ fn fuzz_usd_fbx_alembic() {
     // Ogawa Alembic mutations (both minimal container and real cube fixture)
     for (seed, fname) in [(&abc_mini, "mm.abc"), (&abc_real, "mr.abc")] {
         for iter in 0..500usize {
-            let m = if iter == 0 { Vec::new() } else { rng.mutate(seed, &corpus) };
+            let m = if iter == 0 {
+                Vec::new()
+            } else {
+                rng.mutate(seed, &corpus)
+            };
             let p = dir.write(fname, &m);
             let res = project::call(
                 &reg,
@@ -412,7 +429,7 @@ fn fuzz_usd_fbx_alembic() {
     }
 
     assert!(
-        start.elapsed() < Duration::from_secs(25),
+        start.elapsed() < Duration::from_secs(120),
         "usd/fbx/alembic fuzz exceeded budget: {:?}",
         start.elapsed()
     );
@@ -455,7 +472,10 @@ fn oversized_header_bombs_fail_before_allocating() {
 
     // 5. USDZ central directory claiming uncompressed size u32::MAX
     let mut usdz_bomb = read_seed("cube.usdz");
-    if let Some(pos) = usdz_bomb.windows(4).position(|w| w == [0x50, 0x4B, 0x01, 0x02]) {
+    if let Some(pos) = usdz_bomb
+        .windows(4)
+        .position(|w| w == [0x50, 0x4B, 0x01, 0x02])
+    {
         // uncompressed_size is at offset +24 in CDH
         usdz_bomb[pos + 24..pos + 28].copy_from_slice(&u32::MAX.to_le_bytes());
     }

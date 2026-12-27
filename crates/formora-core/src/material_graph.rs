@@ -134,8 +134,18 @@ impl ParamValue {
             return Ok(Self::Float(n));
         }
         if let Some(arr) = value.as_array() {
-            let mut nums = Vec::with_capacity(arr.len());
-            for item in arr {
+            if !(2..=4).contains(&arr.len()) {
+                return Err(Error::new(
+                    Code::MaterialTypeMismatch,
+                    path,
+                    format!(
+                        "expected float or vec2/vec3/vec4, got array of length {}",
+                        arr.len()
+                    ),
+                ));
+            }
+            let mut nums = [0.0_f64; 4];
+            for (slot, item) in nums.iter_mut().zip(arr.iter()) {
                 let n = item.as_f64().ok_or_else(|| {
                     Error::new(
                         Code::MaterialTypeMismatch,
@@ -150,17 +160,12 @@ impl ParamValue {
                         "vector components must be finite",
                     ));
                 }
-                nums.push(n);
+                *slot = n;
             }
-            return match nums.len() {
+            return match arr.len() {
                 2 => Ok(Self::Vec2([nums[0], nums[1]])),
                 3 => Ok(Self::Vec3([nums[0], nums[1], nums[2]])),
-                4 => Ok(Self::Vec4([nums[0], nums[1], nums[2], nums[3]])),
-                other => Err(Error::new(
-                    Code::MaterialTypeMismatch,
-                    path,
-                    format!("expected float or vec2/vec3/vec4, got array of length {other}"),
-                )),
+                _ => Ok(Self::Vec4(nums)),
             };
         }
         Err(Error::new(
