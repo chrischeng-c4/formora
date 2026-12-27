@@ -26,6 +26,7 @@ pub(crate) enum Referrer<'a> {
     SkinBinding(&'a str),
     ProceduralBinding(&'a str),
     MaterialGraph(&'a str),
+    GeometryCache(&'a str),
     ActiveCamera,
 }
 
@@ -50,6 +51,7 @@ impl fmt::Display for Referrer<'_> {
             Self::SkinBinding(id) => write!(f, "skin_binding/{id}"),
             Self::ProceduralBinding(id) => write!(f, "procedural_binding/{id}"),
             Self::MaterialGraph(id) => write!(f, "material_graph/{id}"),
+            Self::GeometryCache(id) => write!(f, "geometry_cache/{id}"),
             Self::ActiveCamera => f.write_str("active_camera"),
         }
     }
@@ -153,6 +155,7 @@ pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Nam
     crate::modifier::visit_references(scene, &mut visit);
     crate::procedural::visit_references(scene, &mut visit);
     crate::motion::visit_references(scene, &mut visit);
+    crate::geom_cache::visit_references(scene, &mut visit);
     crate::material_graph::visit_references(scene, visit);
 }
 

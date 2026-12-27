@@ -5,6 +5,7 @@ use crate::constraints::Constraint;
 use crate::curve::Curve;
 use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
+use crate::geom_cache::GeometryCacheDoc;
 use crate::image::ImageAsset;
 use crate::json::pointer;
 use crate::material_graph::MaterialDef;
@@ -436,6 +437,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub material_graphs: BTreeMap<String, MaterialDef>,
+    /// Per-entity animated geometry caches keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub geometry_caches: BTreeMap<String, GeometryCacheDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -528,6 +536,7 @@ impl Default for Scene {
             nla_tracks: BTreeMap::new(),
             anim_graphs: BTreeMap::new(),
             material_graphs: BTreeMap::new(),
+            geometry_caches: BTreeMap::new(),
         }
     }
 }
@@ -857,6 +866,7 @@ impl Scene {
         crate::procedural::validate(self)?;
         crate::anim_graph::validate(self)?;
         crate::material_graph::validate_scene(self)?;
+        crate::geom_cache::validate(self)?;
         crate::anim::validate(self)
     }
 
@@ -1052,11 +1062,17 @@ impl Command {
                     if scene.skin_bindings.contains_key(id) {
                         u.record_skin_binding(scene, id);
                     }
+                    for (eid, cache) in &scene.geometry_caches {
+                        if cache.mesh == *id {
+                            u.record_geometry_cache(scene, eid);
+                        }
+                    }
                 }
                 scene.mesh_assets.remove(id);
                 scene.mesh_selections.remove(id);
                 scene.shape_keys.remove(id);
                 scene.skin_bindings.remove(id);
+                scene.geometry_caches.retain(|_, c| c.mesh != *id);
             }
             Self::CreateEntity { id, entity } => {
                 if scene.entities.contains_key(id) {
@@ -1099,6 +1115,9 @@ impl Command {
                     }
                     if scene.modifiers.contains_key(id) {
                         u.record_modifiers(scene, id);
+                    }
+                    if scene.geometry_caches.contains_key(id) {
+                        u.record_geometry_cache(scene, id);
                     }
                     if scene.game.components.contains_key(id) {
                         u.record_game(scene);
@@ -1299,6 +1318,7 @@ pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
     scene.physics_colliders.remove(id);
     scene.characters.remove(id);
     scene.modifiers.remove(id);
+    scene.geometry_caches.remove(id);
     scene.game.components.remove(id);
     forget_placement(&mut scene.object_context, id);
     true

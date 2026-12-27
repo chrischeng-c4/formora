@@ -33,6 +33,9 @@ macro_rules! codes {
 }
 
 codes! {
+    AlembicIgnored "alembic.ignored" "An unsupported Alembic schema or node was skipped.",
+    AlembicParseError "alembic.parse_error" "The Alembic file is truncated, corrupt, cyclic or invalid.",
+    AlembicUnsupportedFormat "alembic.unsupported_format" "The Alembic file uses an unsupported container format such as HDF5.",
     AnimActionExists "anim.action_exists" "An animation action already has this ID.",
     AnimActionNotFound "anim.action_not_found" "No animation action has this ID.",
     AnimBlendSpaceDegenerate "anim.blend_space_degenerate" "Blend space samples overlap or 2D samples are all collinear.",
@@ -67,6 +70,9 @@ codes! {
     EntityExists "entity.exists" "An entity already has this ID.",
     EntityNotFound "entity.not_found" "No entity has this ID.",
     EventCascadeLimit "event.cascade_limit" "Event processing exceeded the per-tick cascade limit of 64.",
+    FbxIgnored "fbx.ignored" "An unsupported FBX node or feature was skipped.",
+    FbxParseError "fbx.parse_error" "The FBX file is truncated, corrupt or violates binary FBX rules.",
+    FbxUnsupportedFormat "fbx.unsupported_format" "The FBX file uses an unsupported format such as ASCII or 6.x.",
     GameComponentUnknown "game.component_unknown" "No game component or rule has this name.",
     GameTemplateUnknown "game.template_unknown" "No game template has this name.",
     HistoryEmpty "history.empty" "There are not that many steps to undo or redo.",

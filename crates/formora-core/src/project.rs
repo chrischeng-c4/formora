@@ -250,6 +250,20 @@ fn all_assets(completed: &Completed, folder: Option<&Path>) -> Result<NewAssets>
             }
         }
     }
+    for cache in completed
+        .scene
+        .iter()
+        .flat_map(|scene| scene.geometry_caches.values())
+    {
+        for frame in &cache.frames {
+            if !folder.is_some_and(|folder| frame.is_stored_in(folder)) {
+                if let Some(bytes) = frame.cached_bytes() {
+                    assets::check_size(&bytes)?;
+                    assets.insert(frame.id(), bytes);
+                }
+            }
+        }
+    }
     Ok(assets)
 }
 

@@ -35,8 +35,8 @@ A test keeps this table equal to the data.
 | 0.6 Games and multiplayer | 13 | 2 | 13 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
-| 0.9 Production pipeline and delivery | 1 | 2 | 20 | 23 | 5 |
-| All | 90 | 19 | 126 | 235 | 42 |
+| 0.9 Production pipeline and delivery | 2 | 3 | 18 | 23 | 5 |
+| All | 91 | 20 | 124 | 235 | 42 |
 
 ## What works today
 
@@ -83,7 +83,8 @@ Everything here is partial, except the rows that are done. Much of the runtime c
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
 - **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA and uncompressed 64-byte-aligned USDZ import, export and inspection
-  (`io.usd`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
+  (`io.usd`), binary FBX 7.4/7.5 character and animation exchange (`io.fbx`), Ogawa Alembic geometry cache
+  exchange (`io.alembic`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
   and GLB files (`view.viewport`).
 
 ## Biggest gaps
@@ -139,8 +140,8 @@ No timeline or shots (`sequence.timeline`, `sequence.shots`, `camera.motion`), r
 
 ### 0.9 Production pipeline and delivery
 
-No asset library (`asset.library`, `asset.link-append`, `asset.dependencies`, `asset.validation`), FBX or Alembic
-(`io.fbx`, `io.alembic`), plugins or merging (`plugin.extend`, `collab.diff-merge`), cooking and packaging
+No asset library (`asset.library`, `asset.link-append`, `asset.dependencies`, `asset.validation`),
+plugins or merging (`plugin.extend`, `collab.diff-merge`), cooking and packaging
 (`build.cook`, `build.package`), profiling (`profile.stats`, `profile.budget`, `profile.trace`), display overlays
 (`view.overlays`) or agent guide (`agent.guide`).
 
