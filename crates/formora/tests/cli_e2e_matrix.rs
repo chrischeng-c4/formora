@@ -130,6 +130,18 @@ fn rewrite_paths(op: &str, input: &Value, ws: &Workspace, tag: &str) -> Value {
         }
         obj.insert("file".into(), json!(legacy.to_str().unwrap()));
     }
+    if op == "package.build" {
+        let target = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            "macos-aarch64"
+        } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+            "macos-x86_64"
+        } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+            "windows-x86_64"
+        } else {
+            "linux-x86_64"
+        };
+        obj.insert("target".into(), json!(target));
+    }
     if matches!(op, "package.verify" | "package.run") {
         let src = ws.path("fixture-pkg-src.formora");
         let pkg = ws.path("fixture-pkg-out");

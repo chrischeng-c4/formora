@@ -286,6 +286,21 @@ fn run_example(operation: &Operation, index: usize) -> bool {
         );
     }
     assert_eq!(check(&operation.input_schema(), &example.input), Ok(()));
+    let mut example_input = example.input.clone();
+    if name == "package.build" {
+        let target = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            "macos-aarch64"
+        } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+            "macos-x86_64"
+        } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+            "windows-x86_64"
+        } else {
+            "linux-x86_64"
+        };
+        if let Some(obj) = example_input.as_object_mut() {
+            obj.insert("target".into(), json!(target));
+        }
+    }
     let mut arguments = vec!["ops", "run", name, "--input", "-"];
     let makes_project = json!(operation.project()) == "new";
     if makes_project {
@@ -294,7 +309,7 @@ fn run_example(operation: &Operation, index: usize) -> bool {
         arguments.extend(["--project", NEW]);
     }
     let before = workspace.stored(NEW);
-    let output = workspace.formora(&arguments, example.input.to_string().as_bytes());
+    let output = workspace.formora(&arguments, example_input.to_string().as_bytes());
     if name == "serve.run" {
         assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
         assert!(output.stdout.is_empty(), "{name}: {output:?}");

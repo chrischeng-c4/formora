@@ -15,6 +15,7 @@ use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
 use crate::procedural::{ProceduralBinding, ProceduralGraph};
+pub use crate::references::{ReferencedAssets, referenced_assets};
 use crate::shapekey::MeshShapeKeys;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};

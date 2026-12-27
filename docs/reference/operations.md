@@ -3216,7 +3216,7 @@ Effect: external. Needs `--project`.
 
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
-formora ops run package.build --project room.formora --input '{"output":"pkg","target":"macos-aarch64"}'
+formora ops run package.build --project room.formora --input '{"output":"pkg","target":"linux-x86_64"}'
 ```
 
 ### package.run

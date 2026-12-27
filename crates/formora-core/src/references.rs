@@ -188,6 +188,46 @@ pub(crate) fn of_materials(scene: &Scene) -> operation::Result<BTreeMap<&str, BT
     Ok(found)
 }
 
+/// Mesh, material, and collection IDs referenced by scene entities, animations, drivers,
+/// constraints, modifiers, and procedural bindings (excluding self-edges from `skin_bindings`,
+/// `material_graphs`, and `asset_links` so unused subgraphs can still be pruned).
+#[derive(Debug, Default)]
+pub struct ReferencedAssets {
+    pub meshes: BTreeMap<String, String>,
+    pub materials: BTreeMap<String, String>,
+    pub collections: BTreeSet<String>,
+}
+
+/// Collects non-self asset references across the entire scene using [`each`].
+pub fn referenced_assets(scene: &Scene) -> ReferencedAssets {
+    let mut out = ReferencedAssets::default();
+    each(scene, |from, named, name| {
+        if matches!(
+            from,
+            Referrer::SkinBinding(_) | Referrer::MaterialGraph(_) | Referrer::AssetLink(_)
+        ) {
+            return;
+        }
+        match named {
+            Named::Mesh => {
+                out.meshes
+                    .entry(name.to_owned())
+                    .or_insert_with(|| from.to_string());
+            }
+            Named::Material => {
+                out.materials
+                    .entry(name.to_owned())
+                    .or_insert_with(|| from.to_string());
+            }
+            Named::Collection => {
+                out.collections.insert(name.to_owned());
+            }
+            Named::Entity => {}
+        }
+    });
+    out
+}
+
 /// Refuses a reference that names nothing, except parents, meshes and materials: the checks
 /// before this have already reported them with their own messages.
 pub(crate) fn check(scene: &Scene) -> Result<()> {

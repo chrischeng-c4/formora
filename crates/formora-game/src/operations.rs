@@ -194,13 +194,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             "Cook a project and bundle it with a runtime executable and manifest",
             package_build,
         )
-        .example_after(
-            [cube()],
-            json!({
-                "target": crate::cook::host_target().unwrap_or("linux-x86_64"),
-                "output": "pkg"
-            }),
-        ),
+        .example_after([cube()], json!({"target": "linux-x86_64", "output": "pkg"})),
         Operation::query(
             "package.verify",
             "Verify a cooked or packaged folder against its manifest and SHA-256 digests",

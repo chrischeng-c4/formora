@@ -167,14 +167,26 @@ fn hex_digit(n: u8) -> char {
 }
 
 /// Encodes `manifest` as canonical sorted pretty JSON with LF line endings and trailing newline.
-pub fn manifest_to_bytes(manifest: &Manifest) -> Vec<u8> {
+pub fn manifest_to_bytes(manifest: &Manifest) -> Result<Vec<u8>> {
     let mut sorted = manifest.clone();
     sorted.files.sort_by(|a, b| a.path.cmp(&b.path));
-    let mut value = serde_json::to_value(sorted).expect("manifest serializes");
+    let mut value = serde_json::to_value(sorted).map_err(|err| {
+        Error::new(
+            Code::ProjectIo,
+            "",
+            format!("cannot serialize manifest: {err}"),
+        )
+    })?;
     value.sort_all_objects();
-    let mut bytes = serde_json::to_vec_pretty(&value).expect("manifest JSON serializes");
+    let mut bytes = serde_json::to_vec_pretty(&value).map_err(|err| {
+        Error::new(
+            Code::ProjectIo,
+            "",
+            format!("cannot encode manifest JSON: {err}"),
+        )
+    })?;
     bytes.push(b'\n');
-    bytes
+    Ok(bytes)
 }
 
 fn missing_asset(chain: Vec<String>, reason: &str) -> Error {
@@ -249,30 +261,37 @@ pub(crate) fn cook_scene(
         .details(details));
     }
 
-    // 1. Collect reachable collections, mesh assets, materials, and scripts from scene entities.
-    let mut reachable_collections = BTreeSet::new();
-    let mut mesh_chains: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut mat_chains: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    // 1. Collect reachable collections, mesh assets, materials, and scripts across the scene
+    // (including actions, drivers, constraints, modifiers, and procedural bindings).
+    let refs = formora_core::scene::referenced_assets(scene);
+    let mut reachable_collections = refs.collections;
+    let mut mesh_chains: BTreeMap<String, Vec<String>> = refs
+        .meshes
+        .into_iter()
+        .map(|(id, from)| (id.clone(), vec![from, format!("mesh_asset/{id}")]))
+        .collect();
+    let mut mat_chains: BTreeMap<String, Vec<String>> = refs
+        .materials
+        .into_iter()
+        .map(|(id, from)| (id.clone(), vec![from, format!("material/{id}")]))
+        .collect();
     let mut script_chains: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     for (eid, entity) in &scene.entities {
-        match &entity.content {
-            EntityKind::Instance { collection } => {
-                reachable_collections.insert(collection.clone());
+        if let EntityKind::Instance { collection } = &entity.content {
+            reachable_collections.insert(collection.clone());
+        }
+        if let EntityKind::Mesh { geometry, material } = &entity.content {
+            if let Geometry::Asset { id } = geometry {
+                mesh_chains
+                    .entry(id.clone())
+                    .or_insert_with(|| vec![format!("entity/{eid}"), format!("mesh_asset/{id}")]);
             }
-            EntityKind::Mesh { geometry, material } => {
-                if let Geometry::Asset { id } = geometry {
-                    mesh_chains.entry(id.clone()).or_insert_with(|| {
-                        vec![format!("entity/{eid}"), format!("mesh_asset/{id}")]
-                    });
-                }
-                if let Some(mat_id) = material {
-                    mat_chains.entry(mat_id.clone()).or_insert_with(|| {
-                        vec![format!("entity/{eid}"), format!("material/{mat_id}")]
-                    });
-                }
+            if let Some(mat_id) = material {
+                mat_chains
+                    .entry(mat_id.clone())
+                    .or_insert_with(|| vec![format!("entity/{eid}"), format!("material/{mat_id}")]);
             }
-            _ => {}
         }
     }
 
@@ -447,6 +466,9 @@ pub(crate) fn cook_scene(
     let pruned_textures = orig_tex.saturating_sub(cooked.textures.len());
     let pruned_scripts = orig_scripts.saturating_sub(cooked.game.scripts.len());
 
+    cooked
+        .validate()
+        .map_err(|err| Error::new(Code::SceneInvalid, "", err.0))?;
     let project_bytes = scene_to_canonical_bytes(&cooked)?;
     Ok(CookedData {
         project_bytes,
@@ -689,7 +711,7 @@ pub(crate) fn commit_staged_output(
             runner: runner_name,
             files,
         };
-        let manifest_bytes = manifest_to_bytes(&manifest);
+        let manifest_bytes = manifest_to_bytes(&manifest)?;
         let manifest_sha256 = sha256_hex(&manifest_bytes);
         write_file_sync(&stage.join("manifest.json"), &manifest_bytes)?;
         Ok((manifest, manifest_sha256))

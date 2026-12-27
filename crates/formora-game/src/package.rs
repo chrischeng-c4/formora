@@ -279,7 +279,33 @@ fn is_safe_relative_path(rel: &str) -> bool {
     path.components().all(|c| matches!(c, Component::Normal(_)))
 }
 
-fn sha256_file(path: &Path, expected_bytes: u64) -> std::result::Result<(u64, String), String> {
+fn check_no_symlink_components(base: &Path, rel: &str) -> std::result::Result<PathBuf, String> {
+    let mut cur = base.to_path_buf();
+    let mut iter = Path::new(rel).components().peekable();
+    while let Some(comp) = iter.next() {
+        let Component::Normal(part) = comp else {
+            return Err("manifest entry path is not a safe relative path".to_owned());
+        };
+        cur.push(part);
+        let meta = cur
+            .symlink_metadata()
+            .map_err(|err| format!("missing or unreadable file: {err}"))?;
+        if meta.file_type().is_symlink() {
+            return Err("symlinks are not permitted inside a package".to_owned());
+        }
+        if iter.peek().is_some() && !meta.is_dir() {
+            return Err("intermediate path component is not a directory".to_owned());
+        }
+    }
+    Ok(cur)
+}
+
+fn sha256_file(
+    base: &Path,
+    rel: &str,
+    expected_bytes: u64,
+) -> std::result::Result<(u64, String), String> {
+    let path = check_no_symlink_components(base, rel)?;
     let meta = path
         .symlink_metadata()
         .map_err(|err| format!("missing or unreadable file: {err}"))?;
@@ -420,8 +446,7 @@ pub fn verify_package(dir: &Path) -> PackageVerifyResult {
             });
             continue;
         }
-        let file_path = dir.join(&entry.path);
-        match sha256_file(&file_path, entry.bytes) {
+        match sha256_file(dir, &entry.path, entry.bytes) {
             Ok((_len, actual_sha)) => {
                 if actual_sha != entry.sha256 {
                     issues.push(PackageIssue {
