@@ -3757,6 +3757,43 @@ fn world_failures(table: &mut Table) {
     );
 }
 
+fn bench_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "bench.unknown_suite",
+        &ws,
+        "bench.run",
+        &json!({"suite": "ultra"}),
+    );
+    let left = ws.path("bench-left.json");
+    let right = ws.path("bench-right.json");
+    let base = json!({
+        "schema_version": 1,
+        "version": env!("CARGO_PKG_VERSION"),
+        "suite": "quick",
+        "samples": 1,
+        "warmup": 1,
+        "hardware": {
+            "os": "linux",
+            "arch": "x86_64",
+            "cpu_brand_or_model": "CPU A",
+            "logical_cpus": 4
+        },
+        "total_elapsed_ms": 10.0,
+        "benchmarks": []
+    });
+    let mut other = base.clone();
+    other["hardware"]["cpu_brand_or_model"] = json!("CPU B");
+    std::fs::write(&left, serde_json::to_vec(&base).unwrap()).unwrap();
+    std::fs::write(&right, serde_json::to_vec(&other).unwrap()).unwrap();
+    table.run(
+        "bench.hardware_mismatch",
+        &ws,
+        "bench.compare",
+        &json!({"left": left, "right": right}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3786,6 +3823,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     game_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);
+    bench_failures(&mut table);
     let mut covered = table.0;
     covered.extend(WARNINGS.iter().chain(&NOT_RUN).map(ToString::to_string));
     let all: BTreeSet<_> = Code::ALL.iter().map(ToString::to_string).collect();

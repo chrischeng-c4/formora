@@ -119,7 +119,11 @@ fn bench_run_standard_twice_matches_within_declared_noise_and_under_five_minutes
     assert_eq!(r1["warmup"], 1);
     assert_eq!(r1["hardware"], r2["hardware"]);
     assert!(r1["hardware"]["os"].as_str().is_some_and(|s| !s.is_empty()));
-    assert!(r1["hardware"]["arch"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(
+        r1["hardware"]["arch"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
     assert!(
         r1["hardware"]["cpu_brand_or_model"]
             .as_str()
@@ -190,7 +194,10 @@ fn bench_run_standard_twice_matches_within_declared_noise_and_under_five_minutes
     let cmp_body = parse_json(&cmp);
     assert_eq!(cmp_body["ok"], true);
     assert_eq!(cmp_body["result"]["passed"], true);
-    assert_eq!(cmp_body["result"]["regressions"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        cmp_body["result"]["regressions"].as_array().unwrap().len(),
+        0
+    );
 }
 
 #[test]

@@ -49,6 +49,8 @@ codes! {
     AssetNotFound "asset.not_found" "No asset with this ID exists in the library or project.",
     AssetOverrideUnsupported "asset.override_unsupported" "Only transform, material and visible can be overridden on a linked asset.",
     AssetSourceChanged "asset.source_changed" "A linked asset changed in its source library since it was linked.",
+    BenchHardwareMismatch "bench.hardware_mismatch" "Benchmark reports were collected on different hardware and cannot be compared.",
+    BenchUnknownSuite "bench.unknown_suite" "No benchmark suite has this name.",
     BudgetExceeded "budget.exceeded" "One or more scene cost or timing budgets were exceeded.",
     BudgetNotFound "budget.not_found" "No budget with this name exists in the project.",
     CameraNotFound "camera.not_found" "No camera entity has this ID.",

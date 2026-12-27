@@ -25,6 +25,8 @@
 | [`asset.relink`](#assetrelink) | edit | Update a library path, retarget a link ID, or accept upstream source changes |
 | [`asset.search`](#assetsearch) | query | Search assets in the project or a registered library by name, kind and tag |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
+| [`bench.compare`](#benchcompare) | query | Compare two benchmark reports from the same hardware (exit 2 on regression) |
+| [`bench.run`](#benchrun) | external | Run deterministic benchmarks across core domains and output a JSON report |
 | [`budget.check`](#budgetcheck) | query | Check a named budget against deterministic scene costs and optional timings |
 | [`budget.set`](#budgetset) | edit | Store or replace a named scene cost and timing budget in the project |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
@@ -132,6 +134,10 @@
 | [`paint.vertex_color`](#paintvertex_color) | edit | Fill or brush linear RGBA colors onto a mesh corner Vec4 layer |
 | [`paint.weight`](#paintweight) | edit | Set or blend vertex group weights by fill, explicit map, 3D gradient, or strokes |
 | [`paint.weight_normalize`](#paintweight_normalize) | edit | Cap vertex group influences per vertex and normalize positive sums to 1.0 |
+| [`pcg.clear`](#pcgclear) | edit | Remove generated chunk assets and metadata for a PCG graph |
+| [`pcg.generate`](#pcggenerate) | edit | Evaluate a PCG graph over a terrain or mesh and store chunked instance assets |
+| [`pcg.graph_set`](#pcggraph_set) | edit | Create or replace a PCG DAG after cycle and port-type validation |
+| [`pcg.query`](#pcgquery) | query | Query generated PCG instances and stats by region and prototype with pagination |
 | [`physics.body_set`](#physicsbody_set) | edit | Set or remove a rigid body on an entity |
 | [`physics.collider_set`](#physicscollider_set) | edit | Set or remove a collider shape, layers and material on an entity body |
 | [`physics.field_set`](#physicsfield_set) | edit | Create, update or remove a uniform, point, vortex, turbulence or drag force field |
@@ -201,6 +207,11 @@
 | [`sim.free`](#simfree) | edit | Remove a simulation cache reference from the project |
 | [`sim.status`](#simstatus) | query | List simulation caches with frame ranges, byte sizes, seed, and staleness |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
+| [`terrain.create`](#terraincreate) | edit | Create a tiled heightfield terrain from fBm noise or a grayscale PNG |
+| [`terrain.erode`](#terrainerode) | edit | Run deterministic closed-boundary thermal or hydraulic erosion into a layer |
+| [`terrain.paint`](#terrainpaint) | edit | Paint normalized material weight layers by slope/height rule or circular brush |
+| [`terrain.sample`](#terrainsample) | query | Bilinearly sample terrain height, normal, slope, and material weights |
+| [`terrain.sculpt`](#terrainsculpt) | edit | Modify one additive height layer with a raise, lower, smooth, or flatten brush |
 | [`text.to_mesh`](#textto_mesh) | edit | Extrude a UTF-8 string into a closed manifold mesh using a TrueType .ttf font |
 | [`texture.generate`](#texturegenerate) | edit | Generate a deterministic procedural texture asset (noise, fbm, voronoi, checker, or gradient) |
 | [`texture.import`](#textureimport) | edit | Import a PNG, JPEG, Radiance HDR, or OpenEXR image (or {udim} tile set) as a content-addressed texture asset |
@@ -215,6 +226,10 @@
 | [`uv.unwrap`](#uvunwrap) | edit | Unwrap seam-cut islands into a UV layer using LSCM or SLIM |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
 | [`volume.to_mesh`](#volumeto_mesh) | edit | Extract a watertight mesh from an SDF, CSG, or metaball implicit volume |
+| [`world.cells`](#worldcells) | query | Query partitioned cells, decoded byte footprints, and streaming states |
+| [`world.hlod_build`](#worldhlod_build) | edit | Build multi-level QEM-simplified HLOD proxy meshes for partitioned cells |
+| [`world.partition`](#worldpartition) | edit | Partition terrains, PCG instances, and entities onto a 2D XY cell grid |
+| [`world.traverse`](#worldtraverse) | external | Simulate deterministic memory-budgeted streaming along a camera path |
 
 ## Aliases
 
@@ -622,6 +637,61 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run batch.run --project room.formora --input '{"operations":[{"input":{"id":"floor","kind":"cube"},"operation":"scene.create"},{"input":{"entity":{"$ref":"/results/0/id"},"text":"check the floor"},"operation":"annotation.add"}]}'
+```
+
+### bench.compare
+
+Compare two benchmark reports from the same hardware (exit 2 on regression).
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `left` | string | required | Baseline benchmark report JSON file path. |
+| `max_regression_percent` | number | - | Optional maximum permitted percentage increase before flagging a regression. Defaults to each benchmark's declared `noise_budget_percent` (with `noise_floor_ms`). |
+| `right` | string | required | Candidate benchmark report JSON file path. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `comparisons` | list of objects |  |
+| `hardware` | object |  |
+| `left_version` | string |  |
+| `max_regression_percent` | number |  |
+| `passed` | boolean |  |
+| `regressions` | list of objects |  |
+| `right_version` | string |  |
+
+```sh
+formora ops run bench.compare --input '{"left":"old.json","right":"bench.json"}'
+```
+
+### bench.run
+
+Run deterministic benchmarks across core domains and output a JSON report.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `output` | string | - | Optional path to write the canonical JSON benchmark report. |
+| `overwrite` | boolean | `false` | Allow replacing an existing output file. Defaults to false. |
+| `samples` | integer | - | Optional measured sample count override (1..=50). |
+| `suite` | string | `"standard"` | Benchmark suite to execute: "standard" (default, 5 samples) or "quick" (1 sample). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `benchmarks` | list of objects |  |
+| `hardware` | object |  |
+| `output` | string |  |
+| `samples` | integer |  |
+| `schema_version` | integer |  |
+| `suite` | string |  |
+| `total_elapsed_ms` | number |  |
+| `version` | string |  |
+| `warmup` | integer |  |
+
+```sh
+formora ops run bench.run --input '{"samples":1,"suite":"quick"}'
 ```
 
 ### budget.check
@@ -3522,6 +3592,123 @@ formora ops run paint.weight --project room.formora --input '{"group":"bend","me
 formora ops run paint.weight_normalize --project room.formora --input '{"max_influences":4,"mesh":"seat"}'
 ```
 
+### pcg.clear
+
+Remove generated chunk assets and metadata for a PCG graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `graph` | string | required | PCG graph ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cleared_chunks` | integer |  |
+| `cleared_instances` | integer |  |
+| `graph` | string |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":10.0,"id":"land","noise":"fbm","seed":7,"size_m":128.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run pcg.graph_set --project room.formora --input '{"edges":[{"from":"pts","to":"sp"}],"graph":"forest","nodes":[{"id":"pts","params":{"density":0.01,"mode":"jitter_grid"},"type":"surface_points"},{"id":"sp","params":{"prototypes":[{"id":"tree","weight":1.0}]},"type":"spawn"}]}'
+formora ops run pcg.generate --project room.formora --input '{"graph":"forest","seed":7,"terrain":"land"}'
+formora ops run pcg.clear --project room.formora --input '{"graph":"forest"}'
+```
+
+### pcg.generate
+
+Evaluate a PCG graph over a terrain or mesh and store chunked instance assets.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `chunk_size_m` | number | `64.0` | Spatial chunk edge length in meters. Defaults to 64.0. |
+| `graph` | string | required | PCG graph ID. |
+| `instance_limit` | integer | `2000000` | Maximum total generated instances before aborting without writes. Defaults to 2,000,000. |
+| `mesh` | string | - | Target scene entity or mesh asset ID (mutually exclusive with `terrain`). |
+| `region` | list of 4 numbers | - | Optional inclusive world region `[min_x, min_y, max_x, max_y]` in meters. |
+| `respect_exclusions` | boolean | `true` | Automatically exclude all `scene.exclusion_shapes`. Defaults to true. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `terrain` | string | - | Target terrain ID (mutually exclusive with `mesh`). |
+| `threads` | integer | `1` | Worker thread count (`1..=32`). Defaults to 1. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `chunk_count` | integer |  |
+| `chunk_size_m` | number |  |
+| `graph` | string |  |
+| `instance_count` | integer |  |
+| `max_influence_radius_m` | number |  |
+| `prototype_counts` | object |  |
+| `prototypes` | list of strings |  |
+| `recomputed_chunks` | integer |  |
+| `reused_chunks` | integer |  |
+| `seed` | integer |  |
+| `source_id` | string |  |
+| `source_kind` | "terrain" or "entity" or "mesh" |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":10.0,"id":"land","noise":"fbm","seed":7,"size_m":128.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run pcg.graph_set --project room.formora --input '{"edges":[{"from":"pts","to":"sp"}],"graph":"forest","nodes":[{"id":"pts","params":{"density":0.01,"mode":"jitter_grid"},"type":"surface_points"},{"id":"sp","params":{"prototypes":[{"id":"tree","weight":1.0}]},"type":"spawn"}]}'
+formora ops run pcg.generate --project room.formora --input '{"graph":"forest","seed":7,"terrain":"land"}'
+```
+
+### pcg.graph_set
+
+Create or replace a PCG DAG after cycle and port-type validation.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `edges` | list of objects | `[]` | Directed edges connecting node outputs to inputs. |
+| `graph` | string | required | PCG graph ID. |
+| `nodes` | list of objects | required | DAG nodes. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `edge_count` | integer |  |
+| `graph` | string |  |
+| `max_influence_radius_m` | number |  |
+| `node_count` | integer |  |
+| `prototypes` | list of strings |  |
+
+```sh
+formora ops run pcg.graph_set --project room.formora --input '{"edges":[{"from":"pts","to":"sp"}],"graph":"forest","nodes":[{"id":"pts","params":{"density":0.01,"mode":"jitter_grid"},"type":"surface_points"},{"id":"sp","params":{"prototypes":[{"id":"tree","weight":1.0}]},"type":"spawn"}]}'
+```
+
+### pcg.query
+
+Query generated PCG instances and stats by region and prototype with pagination.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `graph` | string | required | PCG graph ID. |
+| `limit` | integer | `100` | Maximum instances returned (`0..=10_000`). Defaults to 100. |
+| `offset` | integer | `0` | Starting result offset for pagination. Defaults to 0. |
+| `prototype` | string | - | Optional prototype ID filter. |
+| `region` | list of 4 numbers | - | Optional inclusive world region `[min_x, min_y, max_x, max_y]` in meters. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `chunk_count` | integer |  |
+| `graph` | string |  |
+| `instances` | list of objects |  |
+| `limit` | integer |  |
+| `offset` | integer |  |
+| `prototype_counts` | object |  |
+| `total` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":10.0,"id":"land","noise":"fbm","seed":7,"size_m":128.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run pcg.graph_set --project room.formora --input '{"edges":[{"from":"pts","to":"sp"}],"graph":"forest","nodes":[{"id":"pts","params":{"density":0.01,"mode":"jitter_grid"},"type":"surface_points"},{"id":"sp","params":{"prototypes":[{"id":"tree","weight":1.0}]},"type":"spawn"}]}'
+formora ops run pcg.generate --project room.formora --input '{"graph":"forest","seed":7,"terrain":"land"}'
+formora ops run pcg.query --project room.formora --input '{"graph":"forest","limit":10}'
+```
+
 ### physics.body_set
 
 Set or remove a rigid body on an entity.
@@ -5396,6 +5583,166 @@ formora ops run scene.create --project room.formora --input '{"id":"crate","kind
 formora ops run state_machine.set --project room.formora --input '{"entity":"crate","id":"door_sm","initial":"closed","states":[{"name":"closed"},{"name":"open"}],"transitions":[{"event":"door.open","from":"closed","to":"open"}]}'
 ```
 
+### terrain.create
+
+Create a tiled heightfield terrain from fBm noise or a grayscale PNG.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `amplitude_m` | number | - | Amplitude in meters for fBm noise, or height scale alias for PNG heightmaps. Defaults to 100.0. |
+| `center` | list of 2 numbers | `[0.0,0.0]` | World `(x, y)` center in meters. Defaults to `[0.0, 0.0]`. |
+| `frequency` | number | - | Base frequency in cycles per meter for fBm noise. Defaults to 0.002. |
+| `height_offset_m` | number | - | Minimum height offset in meters for PNG heightmaps. Defaults to 0.0. |
+| `height_scale_m` | number | - | Height scale in meters for PNG heightmaps (`offset + normalized * scale`). Defaults to 100.0. |
+| `heightmap` | string | - | Path to an 8-bit or 16-bit grayscale PNG heightmap. Mutually exclusive with `noise`. |
+| `id` | string | required | Terrain ID (1 to 128 characters from A-Z, a-z, 0-9, _ or -). |
+| `noise` | "fbm" | - | Procedural noise generator (`"fbm"`). Mutually exclusive with `heightmap`. |
+| `octaves` | integer | - | Octave count for fBm noise (`1..=16`). Defaults to 6. |
+| `seed` | integer | `0` | Explicit PRNG seed for noise generation. Defaults to 0. |
+| `size_m` | number | required | Requested side length in meters (rounded up to full tile multiples). |
+| `spacing_m` | number | `2.0` | Horizontal sample spacing in meters. Defaults to 2.0. |
+| `tile_samples` | integer | `129` | Samples per tile side (`65`, `129`, or `257`). Defaults to 129. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `center` | list of 2 numbers |  |
+| `id` | string |  |
+| `max_height_m` | number |  |
+| `min_height_m` | number |  |
+| `size_m` | number |  |
+| `spacing_m` | number |  |
+| `tile_count` | integer |  |
+| `tile_samples` | integer |  |
+| `tiles_per_side` | integer |  |
+| `total_samples` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":60.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+```
+
+### terrain.erode
+
+Run deterministic closed-boundary thermal or hydraulic erosion into a layer.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `deposit_speed` | number | - | Deposition rate (`0..=1`). Defaults to 0.3. |
+| `droplets` | integer | - | Droplet count for hydraulic erosion (max 5,000,000). Defaults to 50,000. |
+| `erode_speed` | number | - | Erosion rate (`0..=1`). Defaults to 0.3. |
+| `evaporate_speed` | number | - | Evaporation rate per step (`0..=1`). Defaults to 0.01. |
+| `gravity` | number | - | Gravity acceleration factor (`> 0`). Defaults to 4.0. |
+| `inertia` | number | - | Droplet direction inertia (`0..=1`). Defaults to 0.05. |
+| `iterations` | integer | - | Iteration count for thermal erosion (max 10,000). Defaults to 50. |
+| `kind` | "thermal" or "hydraulic" | required | Erosion algorithm: `"thermal"` or `"hydraulic"`. |
+| `layer` | string | `"erosion"` | Additive height layer where erosion deltas are stored. Defaults to `"erosion"`. |
+| `max_steps` | integer | - | Maximum simulation steps per droplet (`1..=1024`). Defaults to 64. |
+| `sediment_capacity` | number | - | Sediment capacity multiplier (`> 0`). Defaults to 4.0. |
+| `seed` | integer | `0` | Explicit PRNG seed (used by hydraulic erosion). Defaults to 0. |
+| `talus_degrees` | number | - | Talus angle in degrees for thermal erosion (`0 < angle < 90`). Defaults to 35.0. |
+| `terrain` | string | required | Target terrain ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `droplets_run` | integer |  |
+| `height_sum_after` | number |  |
+| `height_sum_before` | number |  |
+| `iterations_run` | integer |  |
+| `kind` | string |  |
+| `layer` | string |  |
+| `max_height_m` | number |  |
+| `max_slope_degrees` | number |  |
+| `min_height_m` | number |  |
+| `relative_mass_error` | number |  |
+| `terrain` | string |  |
+| `unsettled_sediment` | number |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":60.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run terrain.erode --project room.formora --input '{"iterations":20,"kind":"thermal","seed":7,"talus_degrees":35.0,"terrain":"land"}'
+```
+
+### terrain.paint
+
+Paint normalized material weight layers by slope/height rule or circular brush.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `center` | list of 2 numbers | - | Optional brush world `(x, y)` center in meters. |
+| `layer` | string | required | Material layer name to paint. |
+| `radius_m` | number | - | Optional brush radius in meters (`> 0`). Required when `center` is given. |
+| `rule` | object | - | Optional slope/height rule mask. |
+| `terrain` | string | required | Target terrain ID. |
+| `weight` | number | `1.0` | Target paint strength in `[0.0, 1.0]`. Defaults to 1.0. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `affected_samples` | integer |  |
+| `layer` | string |  |
+| `terrain` | string |  |
+| `tiles_changed` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":60.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run terrain.paint --project room.formora --input '{"layer":"rock","rule":{"slope_min_degrees":25.0},"terrain":"land"}'
+```
+
+### terrain.sample
+
+Bilinearly sample terrain height, normal, slope, and material weights.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `points` | list of list of 2 numbers | required | World `(x, y)` coordinates in meters to sample. |
+| `terrain` | string | required | Target terrain ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `samples` | list of objects |  |
+| `terrain` | string |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":60.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run terrain.sample --project room.formora --input '{"points":[[0.0,0.0],[10.0,5.0]],"terrain":"land"}'
+```
+
+### terrain.sculpt
+
+Modify one additive height layer with a raise, lower, smooth, or flatten brush.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `amount_m` | number | - | Height change in meters for `raise`/`lower` (default `1.0`), or blend strength `0..=1` for `smooth` (default `0.5`). |
+| `center` | list of 2 numbers | required | World `(x, y)` brush center in meters. |
+| `layer` | string | `"edits"` | Additive height layer name. Defaults to `"edits"`. |
+| `mode` | "raise" or "lower" or "smooth" or "flatten" | required | Sculpt operation mode. |
+| `radius_m` | number | required | Brush radius in meters (`> 0`). |
+| `target_height_m` | number | - | Target composite height in meters for `flatten` (defaults to height sampled at `center`). |
+| `terrain` | string | required | Target terrain ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `affected_samples` | integer |  |
+| `layer` | string |  |
+| `max_height_m` | number |  |
+| `min_height_m` | number |  |
+| `terrain` | string |  |
+| `tiles_changed` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":60.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run terrain.sculpt --project room.formora --input '{"amount_m":5.0,"center":[0.0,0.0],"layer":"edits","mode":"raise","radius_m":30.0,"terrain":"land"}'
+```
+
 ### text.to_mesh
 
 Extrude a UTF-8 string into a closed manifold mesh using a TrueType .ttf font.
@@ -5833,6 +6180,141 @@ Effect: edit. Needs `--project`.
 formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic","shape":{"center":[0.0,0.0,0.0],"radius":0.5,"type":"sphere"},"voxel_size":0.1}'
 ```
 
+### world.cells
+
+Query partitioned cells, decoded byte footprints, and streaming states.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at` | list of 3 numbers | required | World query position `[x, y, z]` in meters. |
+| `budget_mib` | number | - | Optional memory budget in MiB for simulating cell residency states. |
+| `load_radius_m` | number | - | Optional load radius in meters (defaults to `radius_m`). |
+| `radius_m` | number | required | Query radius in meters (`>= 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `always_resident_bytes` | integer |  |
+| `always_resident_entities` | list of strings |  |
+| `at` | list of 3 numbers |  |
+| `cell_count` | integer |  |
+| `cell_m` | number |  |
+| `cells` | list of objects |  |
+| `radius_m` | number |  |
+| `stale` | boolean |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":4.0,"tile_samples":65}'
+formora ops run world.partition --project room.formora --input '{"cell_m":256.0}'
+formora ops run world.cells --project room.formora --input '{"at":[0.0,0.0,0.0],"radius_m":512.0}'
+```
+
+### world.hlod_build
+
+Build multi-level QEM-simplified HLOD proxy meshes for partitioned cells.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `levels` | integer | `2` | Number of HLOD hierarchy levels (`1..=4`). Defaults to 2. |
+| `triangle_ratio` | number | `0.1` | Target triangle simplification ratio per level (`0.001..=1.0`). Defaults to 0.1. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `hlod_asset_count` | integer |  |
+| `level_1_cell_count` | integer |  |
+| `level_1_source_triangles` | integer |  |
+| `level_1_triangle_budget` | integer |  |
+| `level_1_triangles` | integer |  |
+| `levels` | integer |  |
+| `manifest_asset` | string |  |
+| `max_aabb_deviation_m` | number |  |
+| `total_hlod_bytes` | integer |  |
+| `triangle_ratio` | number |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":4.0,"tile_samples":65}'
+formora ops run world.partition --project room.formora --input '{"cell_m":256.0}'
+formora ops run world.hlod_build --project room.formora --input '{"levels":2,"triangle_ratio":0.1}'
+```
+
+### world.partition
+
+Partition terrains, PCG instances, and entities onto a 2D XY cell grid.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cell_m` | number | `256.0` | Grid cell edge length in meters (`32.0..=4096.0`). Defaults to 256.0. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `always_resident_bytes` | integer |  |
+| `always_resident_count` | integer |  |
+| `cell_count` | integer |  |
+| `cell_m` | number |  |
+| `cells_index_asset` | string |  |
+| `content_sha256` | string |  |
+| `total_entities` | integer |  |
+| `total_instances` | integer |  |
+| `total_non_boundary_terrain_samples` | integer |  |
+| `total_raw_bytes` | integer |  |
+| `total_terrain_samples` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":4.0,"tile_samples":65}'
+formora ops run world.partition --project room.formora --input '{"cell_m":256.0}'
+```
+
+### world.traverse
+
+Simulate deterministic memory-budgeted streaming along a camera path.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `budget_mib` | number | required | Resident decoded memory budget in MiB (`> 0`). |
+| `include_os_rss` | boolean | `false` | Include non-deterministic OS RSS diagnostic sample on stdout (never in report.json). |
+| `load_radius_m` | number | required | Streaming full-detail load radius in meters (`> 0`). |
+| `max_load_bytes_per_tick` | integer | - | Maximum bytes loaded per tick (defaults to 128 MiB). |
+| `path` | string | required | Path to a flight path JSON file containing camera waypoints. |
+| `report` | string | - | Optional output path for the deterministic JSON traversal report. |
+| `tick_rate` | integer | - | Fixed simulation tick rate in Hz (`1..=240`, defaults to 60). |
+| `unload_radius_m` | number | - | Hysteresis unload radius in meters (defaults to `1.25 * load_radius_m`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `always_resident_bytes` | integer |  |
+| `budget_bytes` | integer |  |
+| `cell_m` | number |  |
+| `load_radius_m` | number |  |
+| `loads_after_initial` | integer |  |
+| `minimum_required_bytes` | integer |  |
+| `os_rss_bytes` | integer |  |
+| `peak_heap_bytes` | integer |  |
+| `peak_heap_limit_bytes` | integer |  |
+| `peak_resident_bytes` | integer |  |
+| `report_path` | string |  |
+| `tick_count` | integer |  |
+| `total_distance_m` | number |  |
+| `total_downgrade_count` | integer |  |
+| `total_load_count` | integer |  |
+| `total_missing_cells` | integer |  |
+| `total_raw_bytes` | integer |  |
+| `total_unload_count` | integer |  |
+| `unload_radius_m` | number |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":4.0,"tile_samples":65}'
+formora ops run world.partition --project room.formora --input '{"cell_m":256.0}'
+formora ops run world.hlod_build --project room.formora --input '{"levels":2,"triangle_ratio":0.1}'
+formora ops run world.traverse --project room.formora --input '{"budget_mib":64.0,"load_radius_m":256.0,"path":"world/flight.json"}'
+```
+
 ## Error and warning codes
 
 | Code | Meaning |
@@ -5853,6 +6335,8 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `asset.not_found` | No asset with this ID exists in the library or project. |
 | `asset.override_unsupported` | Only transform, material and visible can be overridden on a linked asset. |
 | `asset.source_changed` | A linked asset changed in its source library since it was linked. |
+| `bench.hardware_mismatch` | Benchmark reports were collected on different hardware and cannot be compared. |
+| `bench.unknown_suite` | No benchmark suite has this name. |
 | `budget.exceeded` | One or more scene cost or timing budgets were exceeded. |
 | `budget.not_found` | No budget with this name exists in the project. |
 | `camera.not_found` | No camera entity has this ID. |
@@ -5994,6 +6478,12 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `physics.body_exists` | A rigid body already has this ID. |
 | `physics.body_not_found` | No rigid body has this ID. |
 | `physics.dynamic_trimesh` | A dynamic body cannot have a trimesh collider. |
+| `pcg.cycle` | A PCG graph contains a circular dependency. |
+| `pcg.instance_limit` | PCG generation exceeded the configured instance limit. |
+| `pcg.invalid_parameter` | A PCG graph node parameter or operation option is invalid. |
+| `pcg.not_found` | No PCG graph, terrain, mesh, or exclusion shape has this ID. |
+| `pcg.type_mismatch` | A PCG graph edge connects incompatible port types or omits a required input. |
+| `pcg.unknown_node` | A PCG graph references an unknown node type. |
 | `physics.entity_not_found` | No entity has this ID for a physics operation. |
 | `physics.field_not_found` | No force field has this ID. |
 | `physics.invalid_value` | A physics value is not finite, too large or out of range, or an ID is invalid. |
@@ -6075,6 +6565,12 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `sim.frame_missing` | The requested frame is not present in the simulation cache. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
+| `terrain.exists` | A terrain with this ID already exists. |
+| `terrain.invalid_parameter` | A terrain parameter, layer name, PNG heightmap, or rule is invalid. |
+| `terrain.limit_exceeded` | A terrain erosion iteration or droplet count exceeded its limit. |
+| `terrain.not_found` | No terrain has this ID. |
+| `terrain.out_of_bounds` | A query point lies outside the terrain bounds. |
+| `terrain.too_large` | The terrain grid exceeds the maximum sample count per side. |
 | `text.invalid_font` | The TrueType font file is missing, unreadable, or malformed. |
 | `text.missing_glyph` | The font does not contain a glyph for a requested character. |
 | `texture.decode_failed` | The texture file is corrupt, truncated, or cannot be decoded. |
@@ -6099,3 +6595,7 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `uv.non_manifold` | An edge has more than two incident face sides or inconsistent winding. |
 | `volume.invalid` | An implicit volume definition or parameter is invalid or out of range. |
 | `volume.limit_exceeded` | The implicit volume grid exceeds the 512^3 voxel limit. |
+| `world.budget_too_small` | The streaming memory budget is smaller than the minimum required resident bytes. |
+| `world.invalid_parameter` | A world streaming or HLOD parameter is invalid or out of range. |
+| `world.not_partitioned` | The project has not been partitioned yet. |
+| `world.partition_stale` | Scene, terrain, or PCG content changed after world partitioning. |

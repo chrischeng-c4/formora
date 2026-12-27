@@ -207,6 +207,32 @@ fn rewrite_paths(op: &str, input: &Value, ws: &Workspace, tag: &str) -> Value {
         obj.insert("left".into(), json!(rep_a.to_str().unwrap()));
         obj.insert("right".into(), json!(rep_b.to_str().unwrap()));
     }
+    if op == "bench.compare" {
+        let rep_a = ws.path("fixture-bench-old.json");
+        let rep_b = ws.path("fixture-bench-new.json");
+        if !rep_a.exists() || !rep_b.exists() {
+            let run = ws.run_str(&[
+                "bench",
+                "run",
+                "--suite",
+                "quick",
+                "--samples",
+                "1",
+                "--output",
+                rep_a.to_str().unwrap(),
+                "--overwrite",
+                "true",
+            ]);
+            assert!(
+                run.status.success(),
+                "fixture bench.run failed: {}",
+                String::from_utf8_lossy(&run.stdout)
+            );
+            std::fs::copy(&rep_a, &rep_b).unwrap();
+        }
+        obj.insert("left".into(), json!(rep_a.to_str().unwrap()));
+        obj.insert("right".into(), json!(rep_b.to_str().unwrap()));
+    }
     if let Some(Value::String(rel)) = obj.get("output") {
         let unique = ws.path(&format!("{tag}-{rel}"));
         obj.insert("output".into(), json!(unique.to_str().unwrap()));
@@ -486,6 +512,33 @@ fn matrix_every_registered_operation_describe_help_ops_run_and_cli_flags() {
                     }
                     if let Some(m) = flag_json["result"].as_object_mut() {
                         m.remove("saved_location");
+                    }
+                }
+                // Strip wall-clock timing fields for bench.run while strictly checking
+                // hardware, suite, sample counts, memory_bytes, and result_sha256.
+                if name == "bench.run" {
+                    for env in [&mut cmp_ops, &mut flag_json] {
+                        if let Some(res) = env["result"].as_object_mut() {
+                            res.remove("total_elapsed_ms");
+                            if let Some(items) =
+                                res.get_mut("benchmarks").and_then(Value::as_array_mut)
+                            {
+                                for item in items {
+                                    if let Some(obj) = item.as_object_mut() {
+                                        for k in [
+                                            "samples_ms",
+                                            "median_ms",
+                                            "iqr_ms",
+                                            "mad_ms",
+                                            "min_ms",
+                                            "max_ms",
+                                        ] {
+                                            obj.remove(k);
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 assert_eq!(

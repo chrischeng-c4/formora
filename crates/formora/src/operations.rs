@@ -26,6 +26,7 @@ pub fn registry() -> std::result::Result<Registry, RegistrationError> {
     formora_render::operations::register(&mut registry)?;
     formora_world::operations::register(&mut registry)?;
     formora_anim::operations::register(&mut registry)?;
+    crate::bench::register(&mut registry)?;
     crate::profile::register(&mut registry)?;
     register(&mut registry)?;
     Ok(registry)

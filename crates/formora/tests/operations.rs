@@ -297,6 +297,16 @@ fn run_example(operation: &Operation, index: usize) -> bool {
             &json!({"ticks": 0, "frames": 0, "output": "b.json", "overwrite": true}),
         );
     }
+    if name == "bench.compare" {
+        let out = workspace.formora(
+            &["ops", "run", "bench.run", "--input", "-"],
+            json!({"suite": "quick", "samples": 1, "output": "old.json", "overwrite": true})
+                .to_string()
+                .as_bytes(),
+        );
+        assert_eq!(out.status.code(), Some(0), "fixture bench.run: {out:?}");
+        std::fs::copy(workspace.path("old.json"), workspace.path("bench.json")).unwrap();
+    }
     assert_eq!(check(&operation.input_schema(), &example.input), Ok(()));
     let mut example_input = example.input.clone();
     if name == "package.build" {
