@@ -20,6 +20,7 @@ formora-game.workspace = true
 formora-io.workspace = true
 formora-mesh.workspace = true
 formora-physics.workspace = true
+formora-plugin.workspace = true
 formora-render.workspace = true
 glam.workspace = true
 pollster = { workspace = true, optional = true }
@@ -34,6 +35,7 @@ fs2.workspace = true
 bytemuck.workspace = true
 naga.workspace = true
 png.workspace = true
+wat.workspace = true
 
 [lints]
 workspace = true

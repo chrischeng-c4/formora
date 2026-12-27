@@ -84,6 +84,7 @@ lane_features() {
     "$cargo" check --locked -p formora-anim &&
     "$cargo" check --locked -p formora-io &&
     "$cargo" check --locked -p formora-physics &&
+    "$cargo" check --locked -p formora-plugin &&
     "$cargo" check --locked -p formora-render &&
     "$cargo" check --locked -p formora-render --features render &&
     "$cargo" check --locked -p formora-render --features preview

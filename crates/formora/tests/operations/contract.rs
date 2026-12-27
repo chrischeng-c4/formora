@@ -3660,6 +3660,200 @@ fn cook_package_failures(table: &mut Table) {
     );
 }
 
+fn plugin_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let base_manifest = json!({
+        "id": "demo",
+        "version": "0.1.0",
+        "abi": 1,
+        "operations": [{
+            "verb": "act",
+            "summary": "Demo plugin operation",
+            "effect": "edit",
+            "input_schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+            },
+            "output_schema": { "type": "object" },
+            "examples": [{}]
+        }]
+    });
+    let write_manifest = |name: &str, v: &Value| {
+        let p = ws.path(name);
+        std::fs::write(&p, serde_json::to_vec(v).unwrap()).unwrap();
+        p.to_str().unwrap().to_owned()
+    };
+    let write_wasm = |name: &str, src: &str| {
+        let bytes = wat::parse_str(src).unwrap();
+        let p = ws.path(name);
+        std::fs::write(&p, bytes).unwrap();
+        p.to_str().unwrap().to_owned()
+    };
+
+    // plugin.invalid_manifest (domain collision)
+    let mut colliding = base_manifest.clone();
+    colliding["id"] = json!("scene");
+    let colliding_path = write_manifest("collide.json", &colliding);
+    let ok_wasm = write_wasm(
+        "ok.wasm",
+        r#"(module
+          (memory (export "memory") 1 4)
+          (func (export "alloc") (param i32) (result i32) (i32.const 1024))
+          (func (export "run") (param i32 i32) (result i64) (unreachable))
+        )"#,
+    );
+    table.run(
+        "plugin.invalid_manifest",
+        &ws,
+        "plugin.install",
+        &json!({"file": ok_wasm, "manifest": colliding_path}),
+    );
+
+    // plugin.invalid_module
+    let bad_wasm = ws.path("bad.wasm");
+    std::fs::write(&bad_wasm, b"not-wasm").unwrap();
+    let ok_manifest = write_manifest("ok.json", &base_manifest);
+    table.run(
+        "plugin.invalid_module",
+        &ws,
+        "plugin.install",
+        &json!({"file": bad_wasm.to_str().unwrap(), "manifest": ok_manifest}),
+    );
+
+    // plugin.forbidden_import
+    let imp_wasm = write_wasm(
+        "imp.wasm",
+        r#"(module
+          (import "wasi_snapshot_preview1" "path_open" (func (param i32) (result i32)))
+          (memory (export "memory") 1 4)
+          (func (export "alloc") (param i32) (result i32) (i32.const 1024))
+          (func (export "run") (param i32 i32) (result i64) (i64.const 0))
+        )"#,
+    );
+    table.run(
+        "plugin.forbidden_import",
+        &ws,
+        "plugin.install",
+        &json!({"file": imp_wasm, "manifest": ok_manifest}),
+    );
+
+    // plugin.too_large (manifest > 256 KiB)
+    let big_manifest = ws.path("big.json");
+    std::fs::write(&big_manifest, vec![b' '; 256 * 1024 + 1]).unwrap();
+    table.run(
+        "plugin.too_large",
+        &ws,
+        "plugin.install",
+        &json!({"file": ok_wasm, "manifest": big_manifest.to_str().unwrap()}),
+    );
+
+    // plugin.memory_limit (static > 4096 pages)
+    let mem_wasm = write_wasm(
+        "mem.wasm",
+        r#"(module
+          (memory (export "memory") 5000)
+          (func (export "alloc") (param i32) (result i32) (i32.const 1024))
+          (func (export "run") (param i32 i32) (result i64) (i64.const 0))
+        )"#,
+    );
+    table.run(
+        "plugin.memory_limit",
+        &ws,
+        "plugin.install",
+        &json!({"file": mem_wasm, "manifest": ok_manifest}),
+    );
+
+    // plugin.not_found
+    table.run(
+        "plugin.not_found",
+        &ws,
+        "plugin.remove",
+        &json!({"id": "ghost"}),
+    );
+
+    // Install ok_wasm as `demo` to cover already_exists, trap, fuel_exhausted, output_limit, corrupt
+    ws.run(
+        "plugin.install",
+        PROJECT,
+        &json!({"file": ok_wasm, "manifest": ok_manifest}),
+    );
+    table.run(
+        "plugin.already_exists",
+        &ws,
+        "plugin.install",
+        &json!({"file": ok_wasm, "manifest": ok_manifest}),
+    );
+    let run_plugin_err = |table: &mut Table, code: &str, workspace: &Workspace, name: &str| {
+        let error = workspace.error(
+            &["ops", "run", name, "--project", PROJECT, "--input", "-"],
+            b"{}",
+        );
+        assert_eq!(error["code"], code, "{name}: {error}");
+        table.0.insert(code.into());
+    };
+
+    run_plugin_err(table, "plugin.trap", &ws, "demo.act");
+
+    // plugin.output_limit
+    let huge_len = (16u64 * 1024 * 1024 + 1) << 32;
+    let out_wasm = write_wasm(
+        "out.wasm",
+        &format!(
+            r#"(module
+              (memory (export "memory") 1 4)
+              (func (export "alloc") (param i32) (result i32) (i32.const 1024))
+              (func (export "run") (param i32 i32) (result i64) (i64.const {huge_len}))
+            )"#
+        ),
+    );
+    let mut out_manifest = base_manifest.clone();
+    out_manifest["id"] = json!("outlim");
+    let out_manifest_path = write_manifest("out.json", &out_manifest);
+    ws.run(
+        "plugin.install",
+        PROJECT,
+        &json!({"file": out_wasm, "manifest": out_manifest_path}),
+    );
+    run_plugin_err(table, "plugin.output_limit", &ws, "outlim.act");
+
+    // plugin.fuel_exhausted
+    let spin_wasm = write_wasm(
+        "spin.wasm",
+        r#"(module
+          (memory (export "memory") 1 4)
+          (func (export "alloc") (param i32) (result i32) (i32.const 1024))
+          (func (export "run") (param i32 i32) (result i64)
+            (loop $l (br $l))
+            (i64.const 0)
+          )
+        )"#,
+    );
+    let mut spin_manifest = base_manifest.clone();
+    spin_manifest["id"] = json!("spin");
+    let spin_manifest_path = write_manifest("spin.json", &spin_manifest);
+    ws.run(
+        "plugin.install",
+        PROJECT,
+        &json!({"file": spin_wasm, "manifest": spin_manifest_path}),
+    );
+    run_plugin_err(table, "plugin.fuel_exhausted", &ws, "spin.act");
+
+    // plugin.corrupt
+    let corrupt_ws = Workspace::room();
+    let installed = corrupt_ws.run(
+        "plugin.install",
+        PROJECT,
+        &json!({"file": ok_wasm, "manifest": ok_manifest}),
+    );
+    let sha = installed["result"]["sha256"].as_str().unwrap();
+    let asset = corrupt_ws.path(PROJECT).join("assets").join(sha);
+    let mut bytes = std::fs::read(&asset).unwrap();
+    bytes[0] ^= 0xFF;
+    std::fs::write(&asset, bytes).unwrap();
+    run_plugin_err(table, "plugin.corrupt", &corrupt_ws, "demo.act");
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3683,6 +3877,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     material_failures(&mut table);
     model_failures(&mut table);
     physics_failures(&mut table);
+    plugin_failures(&mut table);
     game_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);

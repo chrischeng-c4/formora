@@ -16,6 +16,7 @@ use crate::operation;
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
+use crate::plugin::PluginRecord;
 use crate::procedural::{ProceduralBinding, ProceduralGraph};
 pub use crate::references::{ReferencedAssets, referenced_assets};
 use crate::sculpt::MultiresHierarchy;
@@ -411,6 +412,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub nla_tracks: BTreeMap<String, Vec<NlaTrack>>,
+    /// Installed sandboxed WASM plugins keyed by plugin ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub plugins: BTreeMap<String, PluginRecord>,
     /// Animation graphs (state machines and blend spaces) keyed by graph ID. Omitted when empty.
     #[serde(
         default,
@@ -595,6 +603,7 @@ impl Default for Scene {
             nla_tracks: BTreeMap::new(),
             anim_graphs: BTreeMap::new(),
             geometry_caches: BTreeMap::new(),
+            plugins: BTreeMap::new(),
         }
     }
 }
@@ -928,6 +937,7 @@ impl Scene {
         crate::budget::validate(self)?;
         crate::anim_graph::validate(self)?;
         crate::geom_cache::validate(self)?;
+        crate::plugin::validate(self)?;
         crate::anim::validate(self)
     }
 

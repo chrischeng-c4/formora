@@ -281,7 +281,7 @@ fn every_edit_is_one_step_that_undo_takes_back() {
             let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
             let rewrite = |value: &Value| {
                 let mut out = value.clone();
-                for key in ["file", "font"] {
+                for key in ["file", "font", "manifest"] {
                     if let Some(rel) = out.get(key).and_then(Value::as_str) {
                         if !Path::new(rel).is_absolute() {
                             let candidate = fixtures.join(rel);
