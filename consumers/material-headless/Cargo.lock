@@ -484,6 +484,7 @@ dependencies = [
 name = "formora-io"
 version = "0.2.0"
 dependencies = [
+ "flate2",
  "formora-core",
  "formora-mesh",
  "glam",

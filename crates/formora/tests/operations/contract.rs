@@ -989,12 +989,15 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 21] = [
+const WARNINGS: [&str; 23] = [
+    "alembic.ignored",
     "anim.ik_unreachable",
     "asset.source_changed",
     "audio.clipped",
     "bake.missed_texels",
     "budget.exceeded",
+    "fbx.ignored",
+    "io.baked",
     "io.baked",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
@@ -3430,6 +3433,34 @@ fn io_failures(table: &mut Table) {
         &room,
         "io.inspect",
         &json!({"file": "draco.gltf"}),
+    );
+    room.write("ascii.fbx", "; FBX 7.4.0 project file\n");
+    table.run(
+        "fbx.unsupported_format",
+        &room,
+        "fbx.import",
+        &json!({"file": "ascii.fbx"}),
+    );
+    room.write("trunc.fbx", b"Kaydara FBX Binary  \x00\x1a\x00");
+    table.run(
+        "fbx.parse_error",
+        &room,
+        "fbx.import",
+        &json!({"file": "trunc.fbx"}),
+    );
+    room.write("hdf5.abc", b"\x89HDF\r\n\x1a\n\x00\x00\x00\x00");
+    table.run(
+        "alembic.unsupported_format",
+        &room,
+        "alembic.import",
+        &json!({"file": "hdf5.abc"}),
+    );
+    room.write("trunc.abc", b"Ogawa\xff\x00\x01");
+    table.run(
+        "alembic.parse_error",
+        &room,
+        "alembic.import",
+        &json!({"file": "trunc.abc"}),
     );
     table.run(
         "input.invalid",

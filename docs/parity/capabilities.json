@@ -5608,7 +5608,7 @@
    "version": "0.9",
    "title": "FBX import and export",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "FBX",
     "url": "https://docs.blender.org/manual/en/5.2/files/import_export/fbx.html"
@@ -5617,18 +5617,25 @@
     "feature": "FBX Content Pipeline",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/fbx-content-pipeline?application_version=5.8"
    },
-   "today": "",
-   "gap": "Meshes, skeletons, skins and animation in binary FBX 7.4.",
+   "today": "Binary FBX 7.4/7.5 import and binary FBX 7.4 export (meshes, materials, rigs, skin weights, TRS keyframes, unit/axis conversion).",
+   "gap": "",
    "issue": 197,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "fbx.import",
+    "fbx.export"
+   ],
+   "tests": [
+    "crates/formora/tests/fbx_alembic.rs::ac1_ac2_fbx_skinned_cylinder_and_rotation_keyframe_round_trip",
+    "crates/formora/tests/fbx_alembic.rs::ac3_fbx_unit_scale_factor_cm_imports_as_one_metre_cube",
+    "crates/formora/tests/fbx_alembic.rs::ac5_blackbox_blender_fbx_and_alembic_fixtures"
+   ]
   },
   {
    "id": "io.alembic",
    "version": "0.9",
    "title": "Alembic cache exchange",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Alembic",
     "url": "https://docs.blender.org/manual/en/5.2/files/import_export/alembic.html"
@@ -5637,11 +5644,18 @@
     "feature": "Alembic File Importer",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/alembic-file-importer-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Ogawa xforms and a polygon mesh for each frame.",
+   "today": "Ogawa Alembic Xform and PolyMesh geometry cache import and export with content-addressed per-frame assets.",
+   "gap": "",
    "issue": 197,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "alembic.import",
+    "alembic.export"
+   ],
+   "tests": [
+    "crates/formora/tests/fbx_alembic.rs::ac4_alembic_48_frame_waving_grid_round_trip",
+    "crates/formora/tests/fbx_alembic.rs::ac5_blackbox_blender_fbx_and_alembic_fixtures",
+    "crates/formora/tests/fbx_alembic.rs::ac6_unsupported_formats_hdf5_and_ascii_fbx"
+   ]
   },
   {
    "id": "plugin.extend",

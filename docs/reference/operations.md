@@ -9,6 +9,8 @@
 
 | Operation | Effect | Summary |
 |---|---|---|
+| [`alembic.export`](#alembicexport) | external | Evaluate a frame range and export Ogawa Alembic geometry cache |
+| [`alembic.import`](#alembicimport) | edit | Import Ogawa Alembic Xform and PolyMesh geometry caches |
 | [`anim.action_create`](#animaction_create) | edit | Create an animation action with fps, time range and loop flag |
 | [`anim.bake`](#animbake) | edit | Bake an animation graph or NLA stack evaluation into a reusable action |
 | [`anim.driver_remove`](#animdriver_remove) | edit | Remove a property driver by target pointer |
@@ -57,6 +59,8 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
+| [`fbx.export`](#fbxexport) | external | Export entities, rigs, skin weights and animation to binary FBX 7.4 |
+| [`fbx.import`](#fbximport) | edit | Import binary FBX 7.4/7.5 meshes, materials, rigs, skin weights and TRS keyframes |
 | [`game.set_camera`](#gameset_camera) | edit | Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode |
 | [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition) |
 | [`game.set_trigger`](#gameset_trigger) | edit | Attach a box or sphere trigger volume emitting enter/exit events once per crossing |
@@ -264,6 +268,53 @@ A shorter command for an operation.
 | `validate` | `validate.run` |
 
 ## Operations
+
+### alembic.export
+
+Evaluate a frame range and export Ogawa Alembic geometry cache.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `end` | integer | `1` | Last frame to export (inclusive). Default 1. |
+| `fps` | number | `24.0` | Uniform frame rate (default 24.0 fps). |
+| `ids` | list of strings | - | Optional entity IDs to export. Omit for all mesh entities. |
+| `output` | string | required | Destination `.abc` file path outside the project folder. |
+| `overwrite` | boolean | `false` | Allow overwriting an existing output file. |
+| `start` | integer | `1` | First frame to export (inclusive). Default 1. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes` | integer |  |
+| `frames` | integer |  |
+| `objects` | integer |  |
+| `output` | string |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run alembic.export --project room.formora --input '{"end":2,"fps":24,"output":"box.abc","start":1}'
+```
+
+### alembic.import
+
+Import Ogawa Alembic Xform and PolyMesh geometry caches.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to an Ogawa Alembic (`.abc`) file. Max size 512 MiB. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `caches` | list of strings |  |
+| `entities` | list of strings |  |
+| `meshes` | list of strings |  |
+
+```sh
+formora ops run alembic.import --project room.formora --input '{"file":"alembic/blender_cube.abc"}'
+```
 
 ### anim.action_create
 
@@ -1536,6 +1587,54 @@ Effect: edit. Needs `--project`.
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run door.create --project room.formora --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
 formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
+```
+
+### fbx.export
+
+Export entities, rigs, skin weights and animation to binary FBX 7.4.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `animation` | string | - | Optional animation action ID to export as an FBX AnimationStack. |
+| `ids` | list of strings | - | Optional entity IDs to export. Omit to export the whole scene. |
+| `output` | string | required | Destination `.fbx` file path outside the project folder. |
+| `overwrite` | boolean | `false` | Allow overwriting an existing output file. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes` | integer |  |
+| `entities` | integer |  |
+| `faces` | integer |  |
+| `output` | string |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run fbx.export --project room.formora --input '{"output":"box.fbx"}'
+```
+
+### fbx.import
+
+Import binary FBX 7.4/7.5 meshes, materials, rigs, skin weights and TRS keyframes.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to binary FBX 7.4/7.5 file. Max size 512 MiB. |
+| `prefix` | string | - | Optional ID prefix for imported entities, meshes, materials, rigs, and actions. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `actions` | list of strings |  |
+| `entities` | list of strings |  |
+| `materials` | list of strings |  |
+| `meshes` | list of strings |  |
+| `rigs` | list of strings |  |
+
+```sh
+formora ops run fbx.import --project room.formora --input '{"file":"fbx/blender_cube.fbx"}'
 ```
 
 ### game.set_camera
@@ -6843,6 +6942,9 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 
 | Code | Meaning |
 |---|---|
+| `alembic.ignored` | An unsupported Alembic schema or node was skipped. |
+| `alembic.parse_error` | The Alembic file is truncated, corrupt, cyclic or invalid. |
+| `alembic.unsupported_format` | The Alembic file uses an unsupported container format such as HDF5. |
 | `anim.action_exists` | An animation action already has this ID. |
 | `anim.action_not_found` | No animation action has this ID. |
 | `anim.blend_space_degenerate` | Blend space samples overlap or 2D samples are all collinear. |
@@ -6892,6 +6994,9 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `entity.exists` | An entity already has this ID. |
 | `entity.not_found` | No entity has this ID. |
 | `event.cascade_limit` | Event processing exceeded the per-tick cascade limit of 64. |
+| `fbx.ignored` | An unsupported FBX node or feature was skipped. |
+| `fbx.parse_error` | The FBX file is truncated, corrupt or violates binary FBX rules. |
+| `fbx.unsupported_format` | The FBX file uses an unsupported format such as ASCII or 6.x. |
 | `game.component_unknown` | No game component or rule has this name. |
 | `game.template_unknown` | No game template has this name. |
 | `guide.not_found` | No guide topic has this name. |

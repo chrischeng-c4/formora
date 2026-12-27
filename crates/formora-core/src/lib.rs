@@ -24,6 +24,7 @@ pub mod files;
 pub mod fracture;
 pub mod game;
 pub mod gi_settings;
+pub mod geom_cache;
 pub mod image;
 mod instances;
 pub mod json;

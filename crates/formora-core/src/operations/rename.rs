@@ -92,6 +92,7 @@ fn apply_id_renames(
             move_keys(&mut scene.camera_lens, renames);
             move_keys(&mut scene.cloth, renames);
             move_keys(&mut scene.softbodies, renames);
+            move_keys(&mut scene.geometry_caches, renames);
             move_keys(&mut scene.game.components, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Entity {
@@ -131,6 +132,7 @@ fn apply_id_renames(
             move_keys(&mut scene.multires, renames);
             move_keys(&mut scene.skin_bindings, renames);
             move_keys(&mut scene.lod_assets, renames);
+            crate::geom_cache::rename_mesh_refs(scene, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Mesh {
                     if let Some(new_id) = renames.get(reference.as_str()) {

@@ -1,0 +1,11 @@
+{
+  "byte_size": 3155,
+  "face_count": 6,
+  "fixture": "tests/fixtures/alembic/blender_cube.abc",
+  "format": "alembic",
+  "frame_count": 2,
+  "generator_script": "tests/fixtures/io/generate_blackbox_fixtures.py",
+  "generator_version": "Blender 5.2.3 LTS",
+  "mesh_count": 1,
+  "vertex_count": 8
+}
