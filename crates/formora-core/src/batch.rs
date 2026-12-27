@@ -122,6 +122,7 @@ pub(crate) fn run_tracked(
                     folder,
                     assets,
                     warnings,
+                    true,
                 )
             })
             .map_err(|error| in_step(&at, error))?;

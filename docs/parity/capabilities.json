@@ -3124,7 +3124,7 @@
    "version": "0.5",
    "title": "Simulation cache, baking, resume and invalidation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Baking Physics Simulations",
     "url": "https://docs.blender.org/manual/en/5.2/physics/baking.html"
@@ -3133,28 +3133,50 @@
     "feature": "Geometry Cache",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-geometry-cache-track-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "formora-core provides versioned little-endian FSMC binary channel formats (rigid bodies, vertex positions, variable meshes, points, voxels, events), manifest schema, staleness hashing, and EvaluatedScene playback. formora-physics provides sim.bake (with atomic per-frame checkpoint writes, max_bytes budget, and bit-identical resume), sim.status, sim.frame_get, sim.compare (exit 2 on mismatch), and sim.free. render.image accepts --cache and --frame.",
+   "gap": "",
    "issue": 172,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sim.bake",
+    "sim.status",
+    "sim.frame_get",
+    "sim.compare",
+    "sim.free",
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora-core/src/sim_cache.rs::roundtrip_all_channel_kinds",
+    "crates/formora-core/src/sim_cache.rs::truncated_and_corrupt_channels_never_panic",
+    "crates/formora-core/src/sim_cache.rs::forged_huge_count_rejected_before_allocation",
+    "crates/formora/tests/sim_cache.rs::bake_twice_identical_compare_exit_zero",
+    "crates/formora/tests/sim_cache.rs::interrupt_and_resume_is_bit_identical",
+    "crates/formora/tests/sim_cache.rs::reopen_preserves_frame_get_hash",
+    "crates/formora/tests/sim_cache.rs::mass_change_marks_cache_stale",
+    "crates/formora/tests/sim_cache.rs::truncated_cache_asset_returns_corrupt",
+    "crates/formora/tests/sim_cache.rs::max_bytes_exceeded_keeps_project_valid",
+    "crates/formora/tests/sim_cache.rs::render_cached_frame_and_free"
+   ]
   },
   {
    "id": "sim.export",
    "version": "0.5",
    "title": "Export of cached frames (OBJ, PLY, raw voxels)",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Fluid Cache",
     "url": "https://docs.blender.org/manual/en/5.2/physics/fluid/type/domain/cache.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "Nothing exists. Alembic and USD belong to 0.9.",
+   "today": "sim.export writes cached simulation frames as OBJ (rigid-body geometry), ASCII PLY (points/body centers), or raw little-endian voxel channel files.",
+   "gap": "",
    "issue": 172,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sim.export"
+   ],
+   "tests": [
+    "crates/formora/tests/sim_cache.rs::export_unit_cube_obj_has_unit_volume"
+   ]
   },
   {
    "id": "hair.dynamics",

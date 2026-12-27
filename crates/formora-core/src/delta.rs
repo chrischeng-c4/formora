@@ -159,6 +159,7 @@ pub(crate) struct SceneUndo {
     pub asset_tags: BTreeMap<String, Option<BTreeSet<String>>>,
     pub conflicts: BTreeMap<String, Option<crate::merge::MergeConflict>>,
     pub budgets: BTreeMap<String, Option<crate::budget::BudgetSpec>>,
+    pub sim_caches: BTreeMap<String, Option<crate::sim_cache::SimCacheManifest>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -195,6 +196,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_asset_tags: Option<bool>,
     pub was_empty_conflicts: Option<bool>,
     pub was_empty_budgets: Option<bool>,
+    pub was_empty_sim_caches: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -449,6 +451,7 @@ impl SceneUndo {
         restore_map(&mut scene.asset_tags, &self.asset_tags);
         restore_map(&mut scene.conflicts, &self.conflicts);
         restore_map(&mut scene.budgets, &self.budgets);
+        restore_map(&mut scene.sim_caches, &self.sim_caches);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -1270,6 +1273,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         procedural_graphs,
         true,
         undo.was_empty_procedural_graphs,
+        to_sorted_value
+    );
+    diff_map!(
+        "sim_caches",
+        sim_caches,
+        true,
+        undo.was_empty_sim_caches,
         to_sorted_value
     );
     if let Some(ref old_rs) = undo.render_settings {
