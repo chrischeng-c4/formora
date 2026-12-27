@@ -344,8 +344,8 @@ fn ac2_cross_dissolve_white_to_black_linear_luminance() {
 
     let white_dir = ws.path("white");
     let black_dir = ws.path("black");
-    write_png_sequence(&white_dir, 16, 16, &vec![[255, 255, 255, 255]; 24]);
-    write_png_sequence(&black_dir, 16, 16, &vec![[0, 0, 0, 255]; 24]);
+    write_png_sequence(&white_dir, 16, 16, &[[255, 255, 255, 255]; 24]);
+    write_png_sequence(&black_dir, 16, 16, &[[0, 0, 0, 255]; 24]);
 
     ws.ok(&[
         "media",
@@ -384,12 +384,40 @@ fn ac2_cross_dissolve_white_to_black_linear_luminance() {
         "16",
     ]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "c1", "--track", "v1",
-        "--media", "white", "--at", "0", "--frames", "24",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--id",
+        "c1",
+        "--track",
+        "v1",
+        "--media",
+        "white",
+        "--at",
+        "0",
+        "--frames",
+        "24",
     ]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "c2", "--track", "v1",
-        "--media", "black", "--at", "24", "--frames", "24",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--id",
+        "c2",
+        "--track",
+        "v1",
+        "--media",
+        "black",
+        "--at",
+        "24",
+        "--frames",
+        "24",
     ]);
     let trans = ws.ok(&[
         "edit",
@@ -495,7 +523,8 @@ fn ac3_gain_minus_6_0206_db_halves_peak() {
         "0",
         "--frames",
         "24",
-        "--gain-db=-6.0206",
+        "--gain-db",
+        "-6.0206",
     ]);
 
     let mix_wav = ws.path("mix.wav");
@@ -553,8 +582,20 @@ fn ac4_summing_doubles_peak_and_inversion_cancels() {
     // Single track baseline.
     ws.ok(&["edit", "create", "--project", p, "--id", "single"]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "single", "--track", "a1", "--media", "pos",
-        "--at", "0", "--frames", "12",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "single",
+        "--track",
+        "a1",
+        "--media",
+        "pos",
+        "--at",
+        "0",
+        "--frames",
+        "12",
     ]);
     let single_res = ws.ok(&[
         "audio",
@@ -571,12 +612,36 @@ fn ac4_summing_doubles_peak_and_inversion_cancels() {
     // Two identical tracks sum to 2x peak.
     ws.ok(&["edit", "create", "--project", p, "--id", "double"]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "double", "--track", "a1", "--media", "pos",
-        "--at", "0", "--frames", "12",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "double",
+        "--track",
+        "a1",
+        "--media",
+        "pos",
+        "--at",
+        "0",
+        "--frames",
+        "12",
     ]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "double", "--track", "a2", "--media", "pos",
-        "--at", "0", "--frames", "12",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "double",
+        "--track",
+        "a2",
+        "--media",
+        "pos",
+        "--at",
+        "0",
+        "--frames",
+        "12",
     ]);
     let double_res = ws.ok(&[
         "audio",
@@ -598,12 +663,36 @@ fn ac4_summing_doubles_peak_and_inversion_cancels() {
     // Inverted tracks cancel to RMS < 1e-6.
     ws.ok(&["edit", "create", "--project", p, "--id", "cancel"]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cancel", "--track", "a1", "--media", "pos",
-        "--at", "0", "--frames", "12",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cancel",
+        "--track",
+        "a1",
+        "--media",
+        "pos",
+        "--at",
+        "0",
+        "--frames",
+        "12",
     ]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cancel", "--track", "a2", "--media", "neg",
-        "--at", "0", "--frames", "12",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cancel",
+        "--track",
+        "a2",
+        "--media",
+        "neg",
+        "--at",
+        "0",
+        "--frames",
+        "12",
     ]);
     let cancel_res = ws.ok(&[
         "audio",
@@ -616,7 +705,10 @@ fn ac4_summing_doubles_peak_and_inversion_cancels() {
         ws.path("cancel.wav").to_str().unwrap(),
     ]);
     let rms = cancel_res["result"]["rms"].as_f64().unwrap();
-    assert!(rms < 1e-6, "expected RMS < 1e-6 for phase cancel, got {rms}");
+    assert!(
+        rms < 1e-6,
+        "expected RMS < 1e-6 for phase cancel, got {rms}"
+    );
 }
 
 #[test]
@@ -654,8 +746,20 @@ fn ac5_exact_sample_count_and_offset() {
     ]);
     // Clip starts at frame 48, runs 48 frames -> ends at frame 96.
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cut", "--track", "a1", "--media", "tone2s",
-        "--at", "48", "--frames", "48",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--track",
+        "a1",
+        "--media",
+        "tone2s",
+        "--at",
+        "48",
+        "--frames",
+        "48",
     ]);
 
     let mix_wav = ws.path("timing.wav");
@@ -726,8 +830,22 @@ fn ac6_speed_2x_doubles_frequency() {
         "48000",
     ]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cut", "--track", "a1", "--media", "tone1k",
-        "--at", "0", "--frames", "24", "--speed", "2.0",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--track",
+        "a1",
+        "--media",
+        "tone1k",
+        "--at",
+        "0",
+        "--frames",
+        "24",
+        "--speed",
+        "2.0",
     ]);
 
     let mix_wav = ws.path("speed2x.wav");
@@ -742,7 +860,8 @@ fn ac6_speed_2x_doubles_frequency() {
         mix_wav.to_str().unwrap(),
     ]);
     let buf = read_wav_file(&mix_wav, "").unwrap();
-    let freq = estimate_freq_zero_crossing(&buf.samples, usize::from(buf.channels), buf.sample_rate);
+    let freq =
+        estimate_freq_zero_crossing(&buf.samples, usize::from(buf.channels), buf.sample_rate);
     assert!(
         (freq - 2000.0).abs() <= 20.0,
         "expected 2000 Hz ± 1%, got {freq:.2} Hz"
@@ -756,7 +875,7 @@ fn ac7_same_track_overlap_returns_error_and_preserves_revision() {
     let p = project.to_str().unwrap();
 
     let dir = ws.path("frames");
-    write_png_sequence(&dir, 8, 8, &vec![[100, 100, 100, 255]; 24]);
+    write_png_sequence(&dir, 8, 8, &[[100, 100, 100, 255]; 24]);
     ws.ok(&[
         "media",
         "import",
@@ -769,15 +888,43 @@ fn ac7_same_track_overlap_returns_error_and_preserves_revision() {
     ]);
     ws.ok(&["edit", "create", "--project", p, "--id", "cut"]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "c1", "--track", "v1",
-        "--media", "m1", "--at", "0", "--frames", "20",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--id",
+        "c1",
+        "--track",
+        "v1",
+        "--media",
+        "m1",
+        "--at",
+        "0",
+        "--frames",
+        "20",
     ]);
 
     let rev_before = ws.revision(&project);
     ws.err(
         &[
-            "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "c2", "--track", "v1",
-            "--media", "m1", "--at", "10", "--frames", "10",
+            "edit",
+            "add-clip",
+            "--project",
+            p,
+            "--edit",
+            "cut",
+            "--id",
+            "c2",
+            "--track",
+            "v1",
+            "--media",
+            "m1",
+            "--at",
+            "10",
+            "--frames",
+            "10",
         ],
         "edit.overlap",
     );
@@ -815,10 +962,15 @@ fn exr_overlay_alpha_over_gap_black_clipping_warning_and_errors() {
     let exr_dir = ws.path("exr_seq");
     fs::create_dir_all(&exr_dir).unwrap();
     for i in 0..8 {
-        write_solid_exr(&exr_dir.join(format!("{i:06}.exr")), 8, 8, [0.0, 0.0, 1.0, 1.0]);
+        write_solid_exr(
+            &exr_dir.join(format!("{i:06}.exr")),
+            8,
+            8,
+            [0.0, 0.0, 1.0, 1.0],
+        );
     }
     let ov_dir = ws.path("ov_seq");
-    write_png_sequence(&ov_dir, 8, 8, &vec![[255, 0, 0, 128]; 4]);
+    write_png_sequence(&ov_dir, 8, 8, &[[255, 0, 0, 128]; 4]);
 
     ws.ok(&[
         "media",
@@ -870,8 +1022,20 @@ fn exr_overlay_alpha_over_gap_black_clipping_warning_and_errors() {
     ]);
 
     ws.ok(&[
-        "edit", "create", "--project", p, "--id", "cut", "--fps-num", "24", "--fps-den", "1",
-        "--width", "8", "--height", "8",
+        "edit",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "cut",
+        "--fps-num",
+        "24",
+        "--fps-den",
+        "1",
+        "--width",
+        "8",
+        "--height",
+        "8",
     ]);
     // Duplicate edit ID
     ws.err(
@@ -895,16 +1059,42 @@ fn exr_overlay_alpha_over_gap_black_clipping_warning_and_errors() {
     // Missing media
     ws.err(
         &[
-            "edit", "add-clip", "--project", p, "--edit", "cut", "--track", "v1", "--media",
-            "ghost", "--at", "0", "--frames", "4",
+            "edit",
+            "add-clip",
+            "--project",
+            p,
+            "--edit",
+            "cut",
+            "--track",
+            "v1",
+            "--media",
+            "ghost",
+            "--at",
+            "0",
+            "--frames",
+            "4",
         ],
         "media.not_found",
     );
     // Source out of range
     ws.err(
         &[
-            "edit", "add-clip", "--project", p, "--edit", "cut", "--track", "v1", "--media", "bg",
-            "--at", "0", "--source-start", "4", "--frames", "8",
+            "edit",
+            "add-clip",
+            "--project",
+            p,
+            "--edit",
+            "cut",
+            "--track",
+            "v1",
+            "--media",
+            "bg",
+            "--at",
+            "0",
+            "--source-start",
+            "4",
+            "--frames",
+            "8",
         ],
         "edit.source_out_of_range",
     );
@@ -912,16 +1102,58 @@ fn exr_overlay_alpha_over_gap_black_clipping_warning_and_errors() {
     // Background at 0..8, overlay on v2 at 2..6 (leaving 0..2 pure blue, 2..6 blended, 6..8 pure blue),
     // and another bg clip at 10..12 (leaving gap at 8..10 which must render black!).
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "b1", "--track", "v1",
-        "--media", "bg", "--at", "0", "--frames", "8",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--id",
+        "b1",
+        "--track",
+        "v1",
+        "--media",
+        "bg",
+        "--at",
+        "0",
+        "--frames",
+        "8",
     ]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "b2", "--track", "v1",
-        "--media", "bg", "--at", "10", "--frames", "2",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--id",
+        "b2",
+        "--track",
+        "v1",
+        "--media",
+        "bg",
+        "--at",
+        "10",
+        "--frames",
+        "2",
     ]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "o1", "--track", "v2",
-        "--media", "ov", "--at", "2", "--frames", "4",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--id",
+        "o1",
+        "--track",
+        "v2",
+        "--media",
+        "ov",
+        "--at",
+        "2",
+        "--frames",
+        "4",
     ]);
     // Missing clip update
     ws.err(
@@ -934,15 +1166,30 @@ fn exr_overlay_alpha_over_gap_black_clipping_warning_and_errors() {
             "cut",
             "--clip",
             "nope",
-            "--gain-db=-3",
+            "--gain-db",
+            "-3",
         ],
         "edit.clip_not_found",
     );
 
     // Update audio clip with +6 dB gain -> clips and emits audio.clipped warning
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "a1", "--track", "a1",
-        "--media", "loud", "--at", "0", "--frames", "12",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--id",
+        "a1",
+        "--track",
+        "a1",
+        "--media",
+        "loud",
+        "--at",
+        "0",
+        "--frames",
+        "12",
     ]);
     ws.ok(&[
         "edit",
@@ -1011,7 +1258,10 @@ fn exr_overlay_alpha_over_gap_black_clipping_warning_and_errors() {
     assert!(f0[2] > 250 && f0[0] < 5);
     // Frame 3: alpha-over red/blue blend
     let (_, _, f3) = decode_png_rgba(&extracted.join("000003.png"));
-    assert!(f3[0] > 100 && f3[2] > 100, "expected blended red+blue, got {f3:?}");
+    assert!(
+        f3[0] > 100 && f3[2] > 100,
+        "expected blended red+blue, got {f3:?}"
+    );
     // Frame 8: gap -> black
     let (_, _, f8) = decode_png_rgba(&extracted.join("000008.png"));
     assert_eq!(&f8[0..3], &[0, 0, 0]);
@@ -1103,8 +1353,20 @@ fn epic_08_steps_7_to_10_end_to_end_96_frames_4s() {
         "48000",
     ]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "cut", "--track", "v1", "--media", "comp",
-        "--at", "0", "--frames", "96",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--track",
+        "v1",
+        "--media",
+        "comp",
+        "--at",
+        "0",
+        "--frames",
+        "96",
     ]);
     ws.ok(&[
         "edit",
@@ -1170,7 +1432,10 @@ fn epic_08_steps_7_to_10_end_to_end_96_frames_4s() {
         .samples
         .iter()
         .fold(0.0f32, |acc, &s| acc.max(s.abs()));
-    assert!(peak > 0.1, "expected extracted audio peak > 0.1, got {peak}");
+    assert!(
+        peak > 0.1,
+        "expected extracted audio peak > 0.1, got {peak}"
+    );
 }
 
 #[test]
@@ -1181,7 +1446,7 @@ fn avi_import_wipe_transition_audio_crossfade_and_equal_power_pan() {
 
     // Build a 16-frame AVI from PNGs and import it via media.import.
     let src_frames_dir = ws.path("src_red");
-    write_png_sequence(&src_frames_dir, 16, 8, &vec![[255, 0, 0, 255]; 16]);
+    write_png_sequence(&src_frames_dir, 16, 8, &[[255, 0, 0, 255]; 16]);
     let src_avi = ws.path("src_red.avi");
     ws.ok(&[
         "video",
@@ -1211,7 +1476,7 @@ fn avi_import_wipe_transition_audio_crossfade_and_equal_power_pan() {
     assert_eq!(imp["result"]["frames"], 16);
 
     let blue_dir = ws.path("src_blue");
-    write_png_sequence(&blue_dir, 16, 8, &vec![[0, 0, 255, 255]; 16]);
+    write_png_sequence(&blue_dir, 16, 8, &[[0, 0, 255, 255]; 16]);
     ws.ok(&[
         "media",
         "import",
@@ -1237,15 +1502,52 @@ fn avi_import_wipe_transition_audio_crossfade_and_equal_power_pan() {
     ]);
 
     ws.ok(&[
-        "edit", "create", "--project", p, "--id", "wipe_cut", "--width", "16", "--height", "8",
+        "edit",
+        "create",
+        "--project",
+        p,
+        "--id",
+        "wipe_cut",
+        "--width",
+        "16",
+        "--height",
+        "8",
     ]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "wipe_cut", "--id", "v1a", "--track", "v1",
-        "--media", "red_avi", "--at", "0", "--frames", "16",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "wipe_cut",
+        "--id",
+        "v1a",
+        "--track",
+        "v1",
+        "--media",
+        "red_avi",
+        "--at",
+        "0",
+        "--frames",
+        "16",
     ]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "wipe_cut", "--id", "v1b", "--track", "v1",
-        "--media", "blue_seq", "--at", "16", "--frames", "16",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "wipe_cut",
+        "--id",
+        "v1b",
+        "--track",
+        "v1",
+        "--media",
+        "blue_seq",
+        "--at",
+        "16",
+        "--frames",
+        "16",
     ]);
     let wipe_tr = ws.ok(&[
         "edit",
@@ -1267,12 +1569,44 @@ fn avi_import_wipe_transition_audio_crossfade_and_equal_power_pan() {
 
     // Audio crossfade + hard-right pan test
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "wipe_cut", "--id", "a1a", "--track", "a1",
-        "--media", "tone", "--at", "0", "--frames", "16", "--pan", "1.0",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "wipe_cut",
+        "--id",
+        "a1a",
+        "--track",
+        "a1",
+        "--media",
+        "tone",
+        "--at",
+        "0",
+        "--frames",
+        "16",
+        "--pan",
+        "1.0",
     ]);
     ws.ok(&[
-        "edit", "add-clip", "--project", p, "--edit", "wipe_cut", "--id", "a1b", "--track", "a1",
-        "--media", "tone", "--at", "16", "--frames", "16", "--pan", "1.0",
+        "edit",
+        "add-clip",
+        "--project",
+        p,
+        "--edit",
+        "wipe_cut",
+        "--id",
+        "a1b",
+        "--track",
+        "a1",
+        "--media",
+        "tone",
+        "--at",
+        "16",
+        "--frames",
+        "16",
+        "--pan",
+        "1.0",
     ]);
     ws.ok(&[
         "edit",
@@ -1294,8 +1628,20 @@ fn avi_import_wipe_transition_audio_crossfade_and_equal_power_pan() {
     // Invalid track kind and transition kind mismatch
     ws.err(
         &[
-            "edit", "add-clip", "--project", p, "--edit", "wipe_cut", "--track", "x1", "--media",
-            "red_avi", "--at", "0", "--frames", "4",
+            "edit",
+            "add-clip",
+            "--project",
+            p,
+            "--edit",
+            "wipe_cut",
+            "--track",
+            "x1",
+            "--media",
+            "red_avi",
+            "--at",
+            "0",
+            "--frames",
+            "4",
         ],
         "edit.invalid_parameter",
     );
@@ -1343,7 +1689,11 @@ fn avi_import_wipe_transition_audio_crossfade_and_equal_power_pan() {
     // Midpoint of wipe (k=4, t = 4.5 / 8 = 0.5625): left pixels blue, right pixels red.
     let (w, _h, mid) = decode_png_rgba(&ext.join(format!("{:06}.png", wipe_start + 4)));
     assert_eq!(w, 16);
-    assert!(mid[2] > 200 && mid[0] < 10, "left edge should be blue: {:?}", &mid[0..4]);
+    assert!(
+        mid[2] > 200 && mid[0] < 10,
+        "left edge should be blue: {:?}",
+        &mid[0..4]
+    );
     let right_off = 15 * 4;
     assert!(
         mid[right_off] > 200 && mid[right_off + 2] < 10,
@@ -1359,6 +1709,12 @@ fn avi_import_wipe_transition_audio_crossfade_and_equal_power_pan() {
         left_max = left_max.max(pair[0].abs());
         right_max = right_max.max(pair[1].abs());
     }
-    assert!(left_max < 1e-4, "expected silent left channel at pan=1.0, got {left_max}");
-    assert!(right_max > 0.5, "expected audible right channel at pan=1.0, got {right_max}");
+    assert!(
+        left_max < 1e-4,
+        "expected silent left channel at pan=1.0, got {left_max}"
+    );
+    assert!(
+        right_max > 0.5,
+        "expected audible right channel at pan=1.0, got {right_max}"
+    );
 }

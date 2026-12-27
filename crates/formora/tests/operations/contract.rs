@@ -3155,6 +3155,86 @@ fn render_queue_video_failures(table: &mut Table) {
     table.0.insert("video.unsupported_codec".into());
 }
 
+fn video_editing_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let bad = ws.path("bad.txt");
+    std::fs::write(&bad, "nope").unwrap();
+    table.run(
+        "media.unsupported_format",
+        &ws,
+        "media.import",
+        &json!({"file": bad, "id": "bad"}),
+    );
+    let frames_dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/video/frames");
+    ws.call(
+        "media.import",
+        &json!({"file": frames_dir, "id": "shot"}),
+        &[],
+        0,
+    );
+    table.run(
+        "media.exists",
+        &ws,
+        "media.import",
+        &json!({"file": frames_dir, "id": "shot"}),
+    );
+    ws.call(
+        "edit.create",
+        &json!({"id": "cut", "fps_num": 24, "fps_den": 1, "width": 16, "height": 16}),
+        &[],
+        0,
+    );
+    table.run(
+        "edit.exists",
+        &ws,
+        "edit.create",
+        &json!({"id": "cut", "fps_num": 24, "fps_den": 1, "width": 16, "height": 16}),
+    );
+    table.run(
+        "edit.invalid_parameter",
+        &ws,
+        "edit.create",
+        &json!({"id": "bad_edit", "width": 0}),
+    );
+    table.run(
+        "edit.not_found",
+        &ws,
+        "edit.add_clip",
+        &json!({"edit": "ghost", "track": "v1", "media": "shot", "at": 0, "frames": 1}),
+    );
+    table.run(
+        "media.not_found",
+        &ws,
+        "edit.add_clip",
+        &json!({"edit": "cut", "track": "v1", "media": "ghost", "at": 0, "frames": 1}),
+    );
+    table.run(
+        "edit.source_out_of_range",
+        &ws,
+        "edit.add_clip",
+        &json!({"edit": "cut", "track": "v1", "media": "shot", "at": 0, "frames": 2}),
+    );
+    ws.call(
+        "edit.add_clip",
+        &json!({"edit": "cut", "id": "c1", "track": "v1", "media": "shot", "at": 0, "frames": 1}),
+        &[],
+        0,
+    );
+    table.run(
+        "edit.overlap",
+        &ws,
+        "edit.add_clip",
+        &json!({"edit": "cut", "id": "c2", "track": "v1", "media": "shot", "at": 0, "frames": 1}),
+    );
+    table.run(
+        "edit.clip_not_found",
+        &ws,
+        "edit.update_clip",
+        &json!({"edit": "cut", "clip": "ghost", "gain_db": -3.0}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3176,6 +3256,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     game_failures(&mut table);
     audio_failures(&mut table);
     render_queue_video_failures(&mut table);
+    video_editing_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);
     let mut covered = table.0;

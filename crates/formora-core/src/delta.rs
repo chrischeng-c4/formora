@@ -54,6 +54,8 @@ pub(crate) struct SceneDelta {
     pub lights: BTreeSet<String>,
     pub camera_lens: BTreeSet<String>,
     pub sequences: BTreeSet<String>,
+    pub media_clips: BTreeSet<String>,
+    pub edits: BTreeSet<String>,
     pub environment: bool,
     pub color_view: bool,
     pub annotations_from: Option<usize>,
@@ -145,6 +147,8 @@ pub(crate) struct SceneUndo {
     pub lights: BTreeMap<String, Option<crate::lighting::LightDef>>,
     pub camera_lens: BTreeMap<String, Option<crate::postfx::CameraLens>>,
     pub sequences: BTreeMap<String, Option<crate::sequence::SequenceDoc>>,
+    pub media_clips: BTreeMap<String, Option<crate::edit_timeline::MediaAssetDoc>>,
+    pub edits: BTreeMap<String, Option<crate::edit_timeline::EditTimelineDoc>>,
     pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
     pub color_view: Option<Option<crate::color_mgmt::ColorViewSettings>>,
     pub annotations_orig_len: Option<usize>,
@@ -176,6 +180,8 @@ pub(crate) struct SceneUndo {
     pub was_empty_lights: Option<bool>,
     pub was_empty_camera_lens: Option<bool>,
     pub was_empty_sequences: Option<bool>,
+    pub was_empty_media_clips: Option<bool>,
+    pub was_empty_edits: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -418,6 +424,8 @@ impl SceneUndo {
         restore_map(&mut scene.lights, &self.lights);
         restore_map(&mut scene.camera_lens, &self.camera_lens);
         restore_map(&mut scene.sequences, &self.sequences);
+        restore_map(&mut scene.media_clips, &self.media_clips);
+        restore_map(&mut scene.edits, &self.edits);
         if let Some(env) = &self.environment {
             scene.environment = env.clone();
         }
@@ -577,6 +585,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if !delta.sequences.is_empty() || !delta.entities_removed.is_empty() {
         crate::sequence::validate(scene)?;
+    }
+    if !delta.media_clips.is_empty() || !delta.edits.is_empty() {
+        crate::edit_timeline::validate(scene)?;
     }
     if delta.environment {
         if let Some(env) = &scene.environment {
@@ -1105,6 +1116,14 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         undo.was_empty_sequences,
         to_sorted_value
     );
+    diff_map!(
+        "media_clips",
+        media_clips,
+        true,
+        undo.was_empty_media_clips,
+        to_sorted_value
+    );
+    diff_map!("edits", edits, true, undo.was_empty_edits, to_sorted_value);
     if let Some(ref old_env) = undo.environment {
         let old_val = old_env.as_ref().map(to_sorted_value);
         let new_val = after.environment.as_ref().map(to_sorted_value);

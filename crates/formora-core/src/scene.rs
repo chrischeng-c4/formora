@@ -420,6 +420,20 @@ pub struct Scene {
     /// Optional color management view transform settings. Omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_view: Option<crate::color_mgmt::ColorViewSettings>,
+    /// Imported video/frame-sequence media clips keyed by media ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub media_clips: BTreeMap<String, crate::edit_timeline::MediaAssetDoc>,
+    /// Video/audio edit timelines keyed by edit ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub edits: BTreeMap<String, crate::edit_timeline::EditTimelineDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -534,6 +548,8 @@ impl Default for Scene {
             camera_lens: BTreeMap::new(),
             sequences: BTreeMap::new(),
             color_view: None,
+            media_clips: BTreeMap::new(),
+            edits: BTreeMap::new(),
         }
     }
 }
@@ -879,6 +895,7 @@ impl Scene {
         crate::material_graph::validate_scene(self)?;
         crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
         crate::sequence::validate(self)?;
+        crate::edit_timeline::validate(self)?;
         crate::anim::validate(self)
     }
 
