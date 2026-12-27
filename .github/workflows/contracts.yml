@@ -2,7 +2,7 @@ name: Contract checks (not product acceptance)
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci/formora-symbols-trial-1227]
     tags: ['**']
   pull_request:
   workflow_dispatch:
@@ -21,11 +21,12 @@ jobs:
   contracts:
     strategy:
       fail-fast: false
-      matrix:
-        # GitHub has few macOS runners, and scripts/verify.sh runs on a Mac before each merge.
-        # So a work branch gets macOS only when somebody starts the workflow by hand.
-        os: ${{ fromJSON((github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
-          && '["macos-15-intel", "ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+      # Only a push to the dedicated trial branch gets paired measurements.
+      # All other events keep the production matrix (manual and main include macOS).
+      matrix: ${{ fromJSON(github.ref == 'refs/heads/ci/formora-symbols-trial-1227' && github.event_name == 'push'
+        && '{"os":["ubuntu-latest","windows-latest"],"mode":["baseline","candidate"]}'
+        || ((github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+        && '{"os":["macos-15-intel","ubuntu-latest","windows-latest"]}' || '{"os":["ubuntu-latest","windows-latest"]}')) }}
     runs-on: ${{ matrix.os }}
     env:
       SCCACHE_GHA_ENABLED: 'off'
@@ -49,22 +50,31 @@ jobs:
           version: v0.23.0
           disable_annotations: true
       - name: Restore compiler cache archive
-        if: steps.install-cache.outcome == 'success'
+        if: steps.install-cache.outcome == 'success' && matrix.mode != 'candidate'
         id: cache
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/formora-sccache
           key: formora-sccache-${{ matrix.os }}-${{ runner.arch }}-rust1.85.0-v0.23.0-${{ hashFiles('Cargo.lock', 'consumers/material-headless/Cargo.lock') }}
-          restore-keys: |
-            formora-sccache-${{ matrix.os }}-${{ runner.arch }}-rust1.85.0-v0.23.0-
+          # Baseline requires an exact production archive; only normal runs use a prefix.
+          restore-keys: ${{ matrix.mode == '' && format('formora-sccache-{0}-{1}-rust1.85.0-v0.23.0-', matrix.os, runner.arch) || '' }}
+      - name: Restore separate trial compiler cache
+        if: steps.install-cache.outcome == 'success' && matrix.mode == 'candidate'
+        id: candidate-cache
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/formora-symbols-sccache
+          key: formora-symbols-trial-${{ matrix.os }}-${{ runner.arch }}-${{ github.run_id }}
       - name: Enable compiler cache if available
         id: enable-cache
-        if: steps.install-cache.outcome == 'success' && steps.cache.outcome == 'success'
+        if: steps.install-cache.outcome == 'success'
+          && (steps.cache.outcome == 'success' || steps.candidate-cache.outcome == 'success')
         continue-on-error: true
         shell: bash
         env:
-          SCCACHE_DIR: ${{ runner.temp }}/formora-sccache
+          SCCACHE_DIR: ${{ runner.temp }}/${{ matrix.mode == 'candidate' && 'formora-symbols-sccache' || 'formora-sccache' }}
         run: |
           if command -v sccache >/dev/null && sccache --zero-stats; then
             {
@@ -82,7 +92,24 @@ jobs:
         env:
           VERIFY_PYTHON: python
           VERIFY_TARGET_ROOT: ${{ runner.temp }}/formora-target
-        run: scripts/verify.sh
+          BENCHMARK_MODE: ${{ matrix.mode }}
+        run: |
+          if [[ -z "$BENCHMARK_MODE" ]]; then
+            exec scripts/verify.sh
+          fi
+          if [[ "$BENCHMARK_MODE" == candidate ]]; then
+            export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+          fi
+          SECONDS=0
+          status=0
+          scripts/verify.sh || status=$?
+          elapsed=$SECONDS
+          target_root="$VERIFY_TARGET_ROOT"
+          if command -v cygpath >/dev/null 2>&1; then
+            target_root="$(cygpath -m "$target_root")"
+          fi
+          printf '%s\n' "$elapsed" > "$target_root/benchmark.seconds" || echo '::error::Could not record verify wall time.'
+          exit "$status"
       - name: Report compiler cache statistics
         if: always() && steps.enable-cache.outputs.enabled == 'true'
         continue-on-error: true
@@ -107,3 +134,152 @@ jobs:
         with:
           path: ${{ runner.temp }}/formora-sccache
           key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Report symbol trial measurement
+        if: always() && matrix.mode != ''
+        id: measure
+        shell: bash
+        env:
+          VERIFY_TARGET_ROOT: ${{ runner.temp }}/formora-target
+          BENCHMARK_MODE: ${{ matrix.mode }}
+          CACHE_HIT: ${{ matrix.mode == 'candidate' && steps.candidate-cache.outputs.cache-hit || steps.cache.outputs.cache-hit }}
+          CACHE_OUTCOME: ${{ matrix.mode == 'candidate' && steps.candidate-cache.outcome || steps.cache.outcome }}
+          INSTALL_OUTCOME: ${{ steps.install-cache.outcome }}
+          CACHE_ENABLED: ${{ steps.enable-cache.outputs.enabled }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+
+          root = Path(os.environ['VERIFY_TARGET_ROOT'])
+          mode = os.environ['BENCHMARK_MODE']
+          attempt = os.environ['GITHUB_RUN_ATTEMPT']
+          outcome = os.environ['VERIFY_OUTCOME']
+          hit = os.environ['CACHE_HIT']
+          expected_hit = mode == 'baseline' or attempt != '1'
+          errors = []
+          report = {
+              'mode': mode,
+              'os': os.environ['RUNNER_OS'],
+              'arch': os.environ['RUNNER_ARCH'],
+              'run_id': os.environ['GITHUB_RUN_ID'],
+              'attempt': int(attempt),
+              'sha': os.environ['GITHUB_SHA'],
+              'verify_outcome': outcome,
+              'archive_exact_hit': hit == 'true',
+              'archive_restore_result': hit,
+              'archive_expected_hit': expected_hit,
+              'archive_restore_outcome': os.environ['CACHE_OUTCOME'],
+              'install_outcome': os.environ['INSTALL_OUTCOME'],
+              'cache_enabled': os.environ['CACHE_ENABLED'],
+          }
+          if outcome != 'success':
+              errors.append('Full verification did not pass')
+          if mode not in ('baseline', 'candidate'):
+              errors.append('Unknown trial mode')
+          if os.environ['INSTALL_OUTCOME'] != 'success' or os.environ['CACHE_OUTCOME'] != 'success' or os.environ['CACHE_ENABLED'] != 'true':
+              errors.append('Compiler cache was not installed, restored and enabled')
+          if (expected_hit and hit != 'true') or (not expected_hit and hit != ''):
+              errors.append('Archive restore result did not match the trial mode and run attempt')
+
+          def seconds(path):
+              try:
+                  elapsed = int(path.read_text().strip())
+                  if elapsed < 0:
+                      raise ValueError()
+                  return elapsed
+              except (OSError, ValueError):
+                  errors.append(f'Missing or invalid timing: {path.name}')
+                  return None
+
+          report['verify_seconds'] = seconds(root / 'benchmark.seconds')
+          lanes = 'format clippy test features binary consumer_test consumer_clippy consumer_gpu python provenance'.split()
+          report['lane_seconds'] = {lane: seconds(root / 'logs' / f'{lane}.seconds') for lane in lanes}
+          test_seconds = report['lane_seconds']['test']
+          # Cargo's Finished line measures the build before running the tests.
+          # The remainder includes test execution, overhead and whole-second rounding.
+          try:
+              log = (root / 'logs' / 'test.log').read_text(errors='replace')
+              log = re.sub(r'\x1b\[[0-9;]*m', '', log)
+              finished = re.findall(r'^\s*Finished `test` profile (\[[^\]\r\n]+\]) target\(s\) in (?:(\d+)m )?(\d+(?:\.\d+)?)s\s*$', log, re.MULTILINE)
+              results = re.findall(r'test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out;', log)
+              if len(finished) != 1 or not results or test_seconds is None:
+                  raise ValueError()
+              profile, minutes, secs = finished[0]
+              report['test_finished_profile'] = profile
+              expected_profile = '[unoptimized]' if mode == 'candidate' else '[unoptimized + debuginfo]'
+              if profile != expected_profile:
+                  errors.append(f'Expected test profile {expected_profile}, got {profile}')
+              build_seconds = 60 * int(minutes or 0) + float(secs)
+              if build_seconds > test_seconds + 1:
+                  raise ValueError()
+              report['test_build_seconds'] = build_seconds
+              report['test_remaining_seconds'] = max(0, test_seconds - build_seconds)
+              counts = [sum(map(int, values)) for values in zip(*results)]
+              report['test_counts'] = dict(zip(('passed', 'failed', 'ignored', 'measured', 'filtered'), counts))
+              if counts[1] or not counts[0] or 'test result: FAILED' in log:
+                  errors.append('Test lane did not report successful tests')
+          except (OSError, ValueError):
+              errors.append('Missing or invalid test lane build timing or counts')
+
+          # Use file sizes rather than allocated disk blocks for cross-OS comparison.
+          try:
+              deps = root / 'test' / 'debug' / 'deps'
+              size = sum(path.stat().st_size for path in deps.rglob('*') if path.is_file())
+              if size <= 0:
+                  raise ValueError()
+              report['test_deps_bytes'] = size
+          except (OSError, ValueError):
+              errors.append('Missing or invalid test/debug/deps files')
+
+          try:
+              stats = json.loads(subprocess.check_output(['sccache', '--show-stats', '--stats-format=json'], text=True))['stats']
+              hits = sum(stats['cache_hits']['counts'].values())
+              misses = sum(stats['cache_misses']['counts'].values())
+              cache_errors = sum(stats['cache_errors']['counts'].values())
+              report['sccache'] = {
+                  'compile_requests': stats['compile_requests'],
+                  'requests_executed': stats['requests_executed'],
+                  'hits': hits,
+                  'misses': misses,
+                  'writes': stats['cache_writes'],
+                  'requests_not_cacheable': stats['requests_not_cacheable'],
+                  'errors': cache_errors,
+                  'read_errors': stats['cache_read_errors'],
+                  'write_errors': stats['cache_write_errors'],
+              }
+              if cache_errors or stats['cache_read_errors'] or stats['cache_write_errors']:
+                  errors.append('sccache reported cache errors')
+              if not stats['compile_requests'] or (expected_hit and not hits) or (not expected_hit and (not misses or not stats['cache_writes'])):
+                  errors.append('sccache did not record the expected compiler cache activity')
+          except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+              errors.append('Could not read sccache statistics')
+
+          report['errors'] = errors
+          report['valid'] = not errors
+          data = json.dumps(report, sort_keys=True)
+          print(f'FORMORA_MEASURE {data}')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              summary.write('## Symbol trial measurement\n\n```json\n' + json.dumps(report, indent=2, sort_keys=True) + '\n```\n')
+          for error in errors:
+              print(f'::error::{error}')
+          if errors:
+              raise SystemExit(1)
+          PY
+      - name: Stop separate trial sccache before archive save
+        if: matrix.mode == 'candidate' && github.run_attempt == 1
+          && steps.verify.outcome == 'success' && steps.measure.outcome == 'success'
+        id: stop-candidate-cache
+        shell: bash
+        run: sccache --stop-server
+      - name: Save separate cold trial compiler cache archive
+        if: matrix.mode == 'candidate' && github.run_attempt == 1
+          && steps.verify.outcome == 'success' && steps.measure.outcome == 'success'
+          && steps.stop-candidate-cache.outcome == 'success'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/formora-symbols-sccache
+          key: formora-symbols-trial-${{ matrix.os }}-${{ runner.arch }}-${{ github.run_id }}
