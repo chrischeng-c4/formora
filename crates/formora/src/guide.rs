@@ -56,7 +56,7 @@ const TOPICS: &[Topic] = &[
     Topic {
         topic: "interchange",
         title: "Interchange",
-        summary: "Export, inspect, and import glTF, GLB, OBJ, STL, PLY, and export USD ASCII (.usda).",
+        summary: "Export, inspect, and import glTF, GLB, OBJ, STL, PLY, USD (.usda/.usdz), FBX, and Alembic (.abc).",
         content: include_str!("../../../docs/guide/interchange.md"),
     },
     Topic {
