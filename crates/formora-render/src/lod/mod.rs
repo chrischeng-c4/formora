@@ -1,5 +1,6 @@
 //! CPU view-dependent cluster LOD cut selection, topology checks, and raster comparison.
 //! See `docs/lod.md`.
+pub mod gpu;
 pub mod operations;
 
 use crate::cpu_raster::{
