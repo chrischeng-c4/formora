@@ -16,8 +16,8 @@ use crate::motion::{RigData, SkinBinding};
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
-use crate::procedural::{ProceduralBinding, ProceduralGraph};
 use crate::plugin::PluginRecord;
+use crate::procedural::{ProceduralBinding, ProceduralGraph};
 use crate::project::history::{self, Change, Key};
 use crate::scene::{
     Annotation, Collection, Door, Entity, EntityKind, Geometry, Material, NamedSelection,
