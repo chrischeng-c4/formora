@@ -1270,10 +1270,7 @@ fn regression_418_detect_handles_u64_max_track_id_without_overflow() {
     ]);
     let max_id = format!("t{}", u64::MAX);
     let mut tracks = BTreeMap::new();
-    tracks.insert(
-        max_id.clone(),
-        json!({"observations": {"0": [20.0, 20.0]}}),
-    );
+    tracks.insert(max_id.clone(), json!({"observations": {"0": [20.0, 20.0]}}));
     ws.ops_run_ok(
         &project,
         "tracking.set_tracks",
@@ -1293,10 +1290,12 @@ fn regression_418_detect_handles_u64_max_track_id_without_overflow() {
         "4",
     ]);
     assert!(det["result"]["detected"].as_u64().unwrap() >= 1);
-    assert!(!det["result"]["tracks"]
-        .as_object()
-        .unwrap()
-        .contains_key(&max_id));
+    assert!(
+        !det["result"]["tracks"]
+            .as_object()
+            .unwrap()
+            .contains_key(&max_id)
+    );
 }
 
 #[test]
@@ -1378,7 +1377,7 @@ fn regression_418_apply_handles_long_ids_and_extreme_distance_overflow() {
         "60",
     ]);
 
-    // Extreme distance_m overflowing scaled position must return tracking.invalid_parameter (not scene.invalid).
+    // Extreme distance_m with scale_tracks overflowing scale / position must return tracking.invalid_parameter (not scene.invalid).
     let err = ws.ops_run_err(
         &project,
         "tracking.apply",
@@ -1386,6 +1385,7 @@ fn regression_418_apply_handles_long_ids_and_extreme_distance_overflow() {
             "clip": long_clip,
             "sequence": "main",
             "camera": long_cam,
+            "scale_tracks": "t1,t2",
             "distance_m": 1e308
         }),
     );

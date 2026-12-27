@@ -11,10 +11,13 @@ use formora_core::error::{Code, Error};
 use formora_core::operation::Result;
 use formora_core::project::AssetId;
 use formora_core::tracking_mask::{ClipSource, FrameImageFormat, MAX_MEDIA_DIM};
-use formora_render::exr_io::decode_multilayer_exr;
+use formora_render::exr_io::{MAX_IMAGE_FILE_BYTES, decode_multilayer_exr};
 use png::{ColorType, Decoder};
 use std::io::Cursor;
 use std::path::Path;
+
+/// Upper bound on decoded PNG scratch buffer size (8192×8192 RGBA16 = 512 MiB).
+pub const MAX_PNG_BUFFER_BYTES: usize = 512 * 1024 * 1024;
 
 /// Normalized grayscale image (`0.0..=1.0`, row-major top-to-bottom).
 #[derive(Debug, Clone)]
@@ -101,6 +104,13 @@ pub fn decode_png_gray(bytes: &[u8], path: &str) -> Result<GrayImage> {
     let buf_size = reader
         .output_buffer_size()
         .ok_or_else(|| Error::new(Code::ImageInvalid, path, "PNG frame buffer size overflowed"))?;
+    if buf_size > MAX_PNG_BUFFER_BYTES {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            path,
+            format!("PNG frame buffer size {buf_size} exceeds maximum {MAX_PNG_BUFFER_BYTES}"),
+        ));
+    }
     let mut buf = vec![0u8; buf_size];
     let frame_info = reader.next_frame(&mut buf).map_err(|e| {
         Error::new(
@@ -165,7 +175,7 @@ pub fn decode_png_gray(bytes: &[u8], path: &str) -> Result<GrayImage> {
 
 /// Decodes an OpenEXR byte slice into a normalized `GrayImage` using its `color` (or first) layer.
 pub fn decode_exr_gray(bytes: &[u8], path: &str) -> Result<GrayImage> {
-    let exr = decode_multilayer_exr(bytes, Path::new(path), path, 100 * 1024 * 1024)?;
+    let exr = decode_multilayer_exr(bytes, Path::new(path), path, MAX_IMAGE_FILE_BYTES)?;
     check_dims(exr.width, exr.height, path)?;
     let layer = exr
         .layers

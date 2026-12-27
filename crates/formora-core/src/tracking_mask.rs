@@ -9,6 +9,12 @@ use std::collections::BTreeMap;
 
 /// Maximum image/mask dimension in pixels.
 pub const MAX_MEDIA_DIM: u32 = 8192;
+/// Maximum number of frames permitted in a `frame_dir` tracking clip.
+pub const MAX_TRACKING_FRAMES: usize = 100_000;
+/// Maximum number of feature tracks permitted in one tracking clip.
+pub const MAX_TRACKS_PER_CLIP: usize = 4096;
+/// Maximum number of 2D observations permitted in one feature track.
+pub const MAX_OBSERVATIONS_PER_TRACK: usize = 100_000;
 /// Maximum Gaussian feather radius for spline masks in pixels.
 pub const MAX_MASK_FEATHER: f64 = 500.0;
 /// Maximum corners returned by a single `tracking.detect` call.
@@ -426,6 +432,12 @@ pub(crate) fn validate_clip_entry(id: &str, clip: &TrackingClipDoc) -> scene::Re
             }
         }
         ClipSource::FrameDir { frames, .. } => {
+            if frames.len() > MAX_TRACKING_FRAMES {
+                return fail(format!(
+                    "tracking clip {id}: frame count {} exceeds maximum {MAX_TRACKING_FRAMES}",
+                    frames.len()
+                ));
+            }
             let mut prev: Option<u64> = None;
             for fref in frames {
                 if let Some(p) = prev {
@@ -445,9 +457,21 @@ pub(crate) fn validate_clip_entry(id: &str, clip: &TrackingClipDoc) -> scene::Re
             }
         }
     }
+    if clip.tracks.len() > MAX_TRACKS_PER_CLIP {
+        return fail(format!(
+            "tracking clip {id}: track count {} exceeds maximum {MAX_TRACKS_PER_CLIP}",
+            clip.tracks.len()
+        ));
+    }
     for (tid, track) in &clip.tracks {
         if !valid_id(tid) {
             return fail(format!("tracking clip {id}: invalid track ID {tid}"));
+        }
+        if track.observations.len() > MAX_OBSERVATIONS_PER_TRACK {
+            return fail(format!(
+                "tracking clip {id}: track {tid} observation count {} exceeds maximum {MAX_OBSERVATIONS_PER_TRACK}",
+                track.observations.len()
+            ));
         }
         let mut prev: Option<u64> = None;
         for obs in &track.observations {

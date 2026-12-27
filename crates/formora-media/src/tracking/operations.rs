@@ -4,7 +4,7 @@ use super::detect::detect_corners;
 use super::lk::{Pyramid, track_point_pyramid};
 use super::solve::solve_camera;
 use super::{decode_exr_gray, decode_png_gray, load_clip_frame, rgb8_to_gray};
-use crate::avi::{VideoCodec, decode_video_frame, demux_avi};
+use crate::avi::{MAX_AVI_BYTES, VideoCodec, decode_video_frame, demux_avi};
 use formora_core::anim::{Action, Channel, Extrapolation, Interpolation, Keyframe};
 use formora_core::error::{Code, Error, quoted};
 use formora_core::operation::{
@@ -15,12 +15,15 @@ use formora_core::scene::{Entity, EntityKind, Scene, Transform, check_new_id};
 use formora_core::sequence::{ActionBinding, CameraCut, rational_seconds};
 use formora_core::tracking_mask::{
     CameraSolution, ClipSource, FrameAssetRef, FrameImageFormat, HIGH_REPROJECTION_WARNING_PX,
-    MAX_DETECT_CORNERS, Track2D, TrackObservation, TrackStatus, TrackingClipDoc, canon_f64,
+    MAX_DETECT_CORNERS, MAX_OBSERVATIONS_PER_TRACK, MAX_TRACKING_FRAMES, MAX_TRACKS_PER_CLIP,
+    Track2D, TrackObservation, TrackStatus, TrackingClipDoc, canon_f64,
 };
 use formora_core::transforms::TransformRotation;
+use formora_render::exr_io::MAX_IMAGE_FILE_BYTES;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 use std::fs;
@@ -235,14 +238,43 @@ fn tracking_clip_add(cx: &mut EditContext, input: ClipAddInput) -> Result<ClipAd
     Ok(res)
 }
 
-fn ingest_avi_file(cx: &mut EditContext, path: &Path) -> Result<ClipSource> {
-    let bytes = fs::read(path).map_err(|e| {
+fn read_bounded_file(path: &Path, max_bytes: u64, label: &str) -> Result<Vec<u8>> {
+    let meta = fs::metadata(path).map_err(|e| {
         Error::new(
             Code::TrackingInvalidParameter,
             "/file",
-            format!("cannot read AVI file {}: {e}", path.display()),
+            format!("cannot inspect {label} {}: {e}", path.display()),
         )
     })?;
+    if !meta.is_file() {
+        return Err(Error::new(
+            Code::TrackingInvalidParameter,
+            "/file",
+            format!("{label} {} is not a regular file", path.display()),
+        ));
+    }
+    if meta.len() > max_bytes {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "/file",
+            format!(
+                "{label} {} is {} bytes, exceeding maximum {max_bytes} bytes",
+                path.display(),
+                meta.len()
+            ),
+        ));
+    }
+    fs::read(path).map_err(|e| {
+        Error::new(
+            Code::TrackingInvalidParameter,
+            "/file",
+            format!("cannot read {label} {}: {e}", path.display()),
+        )
+    })
+}
+
+fn ingest_avi_file(cx: &mut EditContext, path: &Path) -> Result<ClipSource> {
+    let bytes = read_bounded_file(path, MAX_AVI_BYTES, "AVI file")?;
     let demux = demux_avi(&bytes)?;
     if demux.video_chunks.is_empty() {
         return Err(Error::new(
@@ -296,6 +328,16 @@ fn ingest_frame_dir(cx: &mut EditContext, dir: &Path) -> Result<ClipSource> {
             .and_then(|s| s.to_str())
             .map(str::to_ascii_lowercase);
         if matches!(ext.as_deref(), Some("png" | "exr")) {
+            if entries.len() >= MAX_TRACKING_FRAMES {
+                return Err(Error::new(
+                    Code::LimitExceeded,
+                    "/file",
+                    format!(
+                        "frame directory {} exceeds maximum {MAX_TRACKING_FRAMES} frames",
+                        dir.display()
+                    ),
+                ));
+            }
             entries.push(p);
         }
     }
@@ -312,13 +354,7 @@ fn ingest_frame_dir(cx: &mut EditContext, dir: &Path) -> Result<ClipSource> {
     let mut height = 0u32;
     let mut refs = Vec::with_capacity(entries.len());
     for (idx, p) in entries.iter().enumerate() {
-        let bytes = fs::read(p).map_err(|e| {
-            Error::new(
-                Code::TrackingInvalidParameter,
-                "/file",
-                format!("cannot read frame {}: {e}", p.display()),
-            )
-        })?;
+        let bytes = read_bounded_file(p, MAX_IMAGE_FILE_BYTES, "frame")?;
         let is_exr = p
             .extension()
             .and_then(|s| s.to_str())
@@ -434,19 +470,36 @@ fn tracking_detect(cx: &mut EditContext, input: DetectInput) -> Result<DetectRes
         .tracking_clips
         .get_mut(&input.clip)
         .ok_or_else(|| Error::new(Code::TrackingClipNotFound, "/clip", "clip vanished"))?;
-    let mut next_num = 1u64;
-    for key in clip.tracks.keys() {
-        if let Some(rest) = key.strip_prefix('t') {
-            if let Ok(n) = rest.parse::<u64>() {
-                next_num = next_num.max(n + 1);
-            }
-        }
+    let remaining = MAX_TRACKS_PER_CLIP.saturating_sub(clip.tracks.len());
+    if corners.len() > remaining {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "/max",
+            format!(
+                "adding {} detected tracks would exceed maximum {MAX_TRACKS_PER_CLIP} tracks per clip (currently {})",
+                corners.len(),
+                clip.tracks.len()
+            ),
+        ));
     }
 
+    let mut next_num = 1u64;
     let mut added = BTreeMap::new();
     for c in corners {
-        let tid = format!("t{next_num}");
-        next_num += 1;
+        let tid = loop {
+            let cand = format!("t{next_num}");
+            let Some(inc) = next_num.checked_add(1) else {
+                return Err(Error::new(
+                    Code::LimitExceeded,
+                    "/clip",
+                    "exhausted numeric track ID space",
+                ));
+            };
+            next_num = inc;
+            if !clip.tracks.contains_key(&cand) {
+                break cand;
+            }
+        };
         let x = canon_f64(c.x);
         let y = canon_f64(c.y);
         clip.tracks.insert(
@@ -500,6 +553,16 @@ struct SetTracksResult {
 
 fn tracking_set_tracks(cx: &mut EditContext, input: SetTracksInput) -> Result<SetTracksResult> {
     let _ = require_clip(cx.scene(), "/clip", &input.clip)?;
+    if input.tracks.len() > MAX_TRACKS_PER_CLIP {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "/tracks",
+            format!(
+                "track count {} exceeds maximum {MAX_TRACKS_PER_CLIP}",
+                input.tracks.len()
+            ),
+        ));
+    }
     let mut parsed = BTreeMap::new();
     for (tid, tinput) in input.tracks {
         if check_new_id(&format!("/tracks/{tid}"), &tid).is_err() {
@@ -507,6 +570,16 @@ fn tracking_set_tracks(cx: &mut EditContext, input: SetTracksInput) -> Result<Se
                 Code::TrackingInvalidParameter,
                 format!("/tracks/{tid}"),
                 format!("invalid track ID {}", quoted(&tid)),
+            ));
+        }
+        if tinput.observations.len() > MAX_OBSERVATIONS_PER_TRACK {
+            return Err(Error::new(
+                Code::LimitExceeded,
+                format!("/tracks/{tid}/observations"),
+                format!(
+                    "observation count {} exceeds maximum {MAX_OBSERVATIONS_PER_TRACK}",
+                    tinput.observations.len()
+                ),
             ));
         }
         let mut obs_vec = Vec::with_capacity(tinput.observations.len());
@@ -982,8 +1055,37 @@ fn tracking_apply(cx: &mut EditContext, input: ApplyInput) -> Result<ApplyResult
         input.distance_m
     };
 
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(Error::new(
+            Code::TrackingInvalidParameter,
+            "/distance_m",
+            format!("computed camera scale {scale} is not finite and positive"),
+        ));
+    }
+
     let fov_y_deg = 2.0 * libm::atan2(f64::from(clip.source.height()) * 0.5, sol.fy) * (180.0 / PI);
-    let action_id = format!("track_{}_{}", input.clip, input.camera);
+    if !fov_y_deg.is_finite() || fov_y_deg <= 0.0 || fov_y_deg >= 180.0 {
+        return Err(Error::new(
+            Code::TrackingInvalidParameter,
+            "/clip",
+            format!("solved vertical FOV {fov_y_deg} degrees must lie strictly inside (0, 180)"),
+        ));
+    }
+    let raw_action_id = format!("track_{}_{}", input.clip, input.camera);
+    let action_id = if raw_action_id.len() <= 128 && check_new_id("/camera", &raw_action_id).is_ok()
+    {
+        raw_action_id
+    } else {
+        let mut hasher = Sha256::new();
+        hasher.update(input.clip.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(input.camera.as_bytes());
+        let digest = hasher.finalize();
+        format!(
+            "track_{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+            digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7]
+        )
+    };
     let mut channels: BTreeMap<String, Channel> = BTreeMap::new();
     let mut t_keys: [Vec<Keyframe>; 3] = [Vec::new(), Vec::new(), Vec::new()];
     let mut q_keys: [Vec<Keyframe>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
@@ -1003,6 +1105,16 @@ fn tracking_apply(cx: &mut EditContext, input: ApplyInput) -> Result<ApplyResult
             canon_f64((fr.position[1] - origin[1]) * scale),
             canon_f64((fr.position[2] - origin[2]) * scale),
         ];
+        if !pos.iter().all(|v| v.is_finite()) {
+            return Err(Error::new(
+                Code::TrackingInvalidParameter,
+                "/distance_m",
+                format!(
+                    "scaled camera position at frame {} overflowed to a non-finite value",
+                    fr.frame
+                ),
+            ));
+        }
         // Sign-align consecutive quaternions for smooth linear interpolation.
         let mut q = fr.rotation;
         if let Some(pq) = prev_q {

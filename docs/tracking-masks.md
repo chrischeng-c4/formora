@@ -81,6 +81,11 @@ The compositor graph supports the `spline_mask` node:
 | Rule | Limit |
 |---|---|
 | Clip / mask dimensions | `1..=8192 × 1..=8192` pixels |
+| `frame_dir` clip frame count | `1..=100_000` frames (`limit.exceeded` above) |
+| Frame file size (PNG/EXR) | `<= 64 MiB` (`limit.exceeded` above) |
+| AVI clip file size | `<= 2 GiB` (`limit.exceeded` above) |
+| Tracks per clip | `<= 4096` (`limit.exceeded` above) |
+| Observations per track | `<= 100_000` (`limit.exceeded` above) |
 | `tracking.detect` `max` | `1..=10000` (default `200`) |
 | `tracking.track` `min_confidence` | finite, `0.0..=1.0` (default `0.8`) |
 | Minimum valid tracks for solve | `8` tracks with `>= 2` frames |
