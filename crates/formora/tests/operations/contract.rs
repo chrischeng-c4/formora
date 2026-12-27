@@ -88,7 +88,6 @@ fn reference_to(pointer: &str) -> Value {
 
 // ---- the envelope ----
 
-
 #[test]
 fn a_success_has_exactly_these_fields() {
     let workspace = Workspace::room();
@@ -3435,7 +3434,6 @@ fn drawing_failures(table: &mut Table) {
         }),
     );
 }
-
 
 fn video_editing_failures(table: &mut Table) {
     let ws = Workspace::room();

@@ -4,10 +4,10 @@ use crate::avi::{
     MAX_AVI_BYTES, VideoCodec, VideoProbe, decode_png_rgb8, decode_video_frame, demux_avi,
     encode_pcm_s16le_wav, encode_png_rgb8, encode_video_frame, mux_avi, probe_avi,
 };
-use crate::eval::{SequenceEvaluation, evaluate_sequence};
 use crate::drawing::{
     extend_bounds, interpolate_stroke, simplify_points, smooth_points, stroke_length,
 };
+use crate::eval::{SequenceEvaluation, evaluate_sequence};
 use crate::raster::{encode_rgba_png, render_frame_rgba, sha256_hex};
 use formora_core::drawing::{
     DrawingDoc, DrawingLayer, MAX_INTERPOLATE_FRAMES, MAX_ONION_FRAMES, MAX_POINTS_PER_DRAWING,
