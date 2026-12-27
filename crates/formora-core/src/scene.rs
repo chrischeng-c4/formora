@@ -387,11 +387,7 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub constraints: BTreeMap<String, Constraint>,
-<<<<<<< HEAD
     /// Poly and Bezier curves keyed by curve ID. Omitted when empty.
-=======
-    /// Authored material node graphs and parameter instances keyed by material ID. Omitted when empty.
->>>>>>> 8a816fe89 (feat(material): implement JSON material node graph, WGSL compiler, and layered PBR (#148))
     #[serde(
         default,
         deserialize_with = "unique_map",
