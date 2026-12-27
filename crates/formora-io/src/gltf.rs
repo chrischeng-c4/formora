@@ -542,6 +542,11 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                         }
                         prim_targets.push(acc.vec_f64::<3>("target.POSITION")?);
                     } else {
+                        scene.loss(
+                            "morph_targets_omitted",
+                            format!("{name}#{pi}"),
+                            format!("morph target {ti} has no POSITION deltas and was omitted"),
+                        );
                         prim_targets.push(vec![[0.0, 0.0, 0.0]; count]);
                     }
                 }
@@ -761,7 +766,9 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
     }
 
     // Parse skins.
+    let mut skin_index_map: Vec<Option<usize>> = Vec::new();
     if let Some(skins_json) = root.get("skins").and_then(Value::as_array) {
+        skin_index_map.reserve(skins_json.len());
         for (si, skin_obj) in skins_json.iter().enumerate() {
             let name = skin_obj
                 .get("name")
@@ -771,7 +778,13 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                 .unwrap_or_else(|| format!("skin_{si}"));
             let joints = index_list(skin_obj, "joints")?;
             if joints.is_empty() {
-                return Err(invalid(format!("skin {si} has empty joints array")));
+                scene.loss(
+                    "skin_omitted",
+                    &name,
+                    format!("skin {si} has empty joints array and was omitted"),
+                );
+                skin_index_map.push(None);
+                continue;
             }
             for &j in &joints {
                 if j >= scene.nodes.len() {
@@ -792,18 +805,21 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                 }
                 None => vec![DMat4::IDENTITY.to_cols_array_2d(); joints.len()],
             };
+            let new_idx = scene.skins.len();
             scene.skins.push(IoSkin {
                 name,
                 joints,
                 inverse_bind,
             });
+            skin_index_map.push(Some(new_idx));
         }
     }
-    for (ni, node) in scene.nodes.iter().enumerate() {
+    for (ni, node) in scene.nodes.iter_mut().enumerate() {
         if let Some(si) = node.skin {
-            if si >= scene.skins.len() {
-                return Err(invalid(format!("node {ni} skin index {si} out of bounds")));
-            }
+            let &mapped = skin_index_map
+                .get(si)
+                .ok_or_else(|| invalid(format!("node {ni} skin index {si} out of bounds")))?;
+            node.skin = mapped;
         }
     }
 
@@ -1018,6 +1034,14 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                         to: norm_f64(to),
                     });
                 }
+            }
+            if channels.is_empty() {
+                scene.loss(
+                    "animation_omitted",
+                    &name,
+                    format!("animation {ai} has no channels and was omitted"),
+                );
+                continue;
             }
             scene.animations.push(IoAnimation {
                 name,
@@ -2520,5 +2544,27 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn omitted_empty_skin_remaps_node_skin_indices() {
+        let p = Path::new("t.glb");
+        let doc = json!({
+            "asset": {"version": "2.0"},
+            "nodes": [
+                {"name": "joint_node"},
+                {"name": "empty_skin_node", "skin": 0},
+                {"name": "valid_skin_node", "skin": 1}
+            ],
+            "skins": [
+                {"name": "empty_skin", "joints": []},
+                {"name": "valid_skin", "joints": [0]}
+            ]
+        });
+        let scene = parse(p, &make_glb(&doc, &[]), Format::Glb).unwrap();
+        assert_eq!(scene.skins.len(), 1);
+        assert_eq!(scene.skins[0].name, "valid_skin");
+        assert_eq!(scene.nodes[1].skin, None);
+        assert_eq!(scene.nodes[2].skin, Some(0));
     }
 }
