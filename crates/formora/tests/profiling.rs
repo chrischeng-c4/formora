@@ -669,12 +669,7 @@ fn regression_405_profile_compare_bounds_file_size_and_rejects_non_regular_file(
     drop(big);
     let too_big = ws.json(
         &[
-            "profile",
-            "compare",
-            "--left",
-            "big.json",
-            "--right",
-            "a.json",
+            "profile", "compare", "--left", "big.json", "--right", "a.json",
         ],
         1,
     );
