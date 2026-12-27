@@ -156,7 +156,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     if (phase == 0u) {
         // Phase 1: reset slot deterministically.
-        indirect_args[idx] = DrawIndirectArgs(0u, 0u, c.info.x, idx);
+        indirect_args[idx] = DrawIndirectArgs(0u, 0u, c.info.x, 0u);
         cluster_state[idx] = STATE_CULLED;
 
         // 1. Frustum cull.
@@ -183,26 +183,26 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         atomicAdd(&stats.triangles_drawn, c.info.w);
         cluster_state[idx] = STATE_DRAWN;
-        indirect_args[idx] = DrawIndirectArgs(c.info.y, 1u, c.info.x, idx);
+        indirect_args[idx] = DrawIndirectArgs(c.info.y, 1u, c.info.x, 0u);
     } else {
         // Phase 2: re-test only pending clusters against updated depth pyramid.
         if (cluster_state[idx] != STATE_PENDING_PHASE2) {
-            indirect_args[idx] = DrawIndirectArgs(0u, 0u, c.info.x, idx);
+            indirect_args[idx] = DrawIndirectArgs(0u, 0u, c.info.x, 0u);
             return;
         }
         if (occlusion_on && is_occluded_hiz(c.self_sphere.xyz, c.self_sphere.w)) {
-            indirect_args[idx] = DrawIndirectArgs(0u, 0u, c.info.x, idx);
+            indirect_args[idx] = DrawIndirectArgs(0u, 0u, c.info.x, 0u);
             cluster_state[idx] = STATE_CULLED;
             return;
         }
         let prev = atomicAdd(&stats.clusters_drawn, 1u);
         if (prev >= MAX_VISIBLE_CLUSTERS) {
             atomicStore(&stats.overflow, 1u);
-            indirect_args[idx] = DrawIndirectArgs(0u, 0u, c.info.x, idx);
+            indirect_args[idx] = DrawIndirectArgs(0u, 0u, c.info.x, 0u);
             return;
         }
         atomicAdd(&stats.triangles_drawn, c.info.w);
         cluster_state[idx] = STATE_DRAWN;
-        indirect_args[idx] = DrawIndirectArgs(c.info.y, 1u, c.info.x, idx);
+        indirect_args[idx] = DrawIndirectArgs(c.info.y, 1u, c.info.x, 0u);
     }
 }

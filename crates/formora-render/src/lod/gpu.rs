@@ -2420,6 +2420,25 @@ mod tests {
         );
     }
 
+    #[test]
+    fn regression_indirect_draw_args_use_zero_first_instance() {
+        // Without Features::INDIRECT_FIRST_INSTANCE, wgpu-core's indirect validation zeroes out
+        // every draw whose first_instance != 0u (caught on Windows WARP D3D12 AC4).
+        for line in CLUSTER_CULL_SHADER.lines() {
+            if let Some(rest) = line.split("DrawIndirectArgs(").nth(1) {
+                if let Some(args) = rest.split(')').next() {
+                    let fields: Vec<&str> = args.split(',').map(str::trim).collect();
+                    if fields.len() == 4 && !args.contains("vertex_count") {
+                        assert_eq!(
+                            fields[3], "0u",
+                            "DrawIndirectArgs first_instance must be 0u, got line: {line}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[cfg(feature = "preview")]
     #[test]
     fn noop_gpu_cluster_pipeline_compiles_and_runs_two_phase_cull() {
