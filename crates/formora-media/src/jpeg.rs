@@ -732,6 +732,9 @@ pub fn decode_jpeg_rgb8(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
                     if !matches!(h_samp, 1 | 2) || !matches!(v_samp, 1 | 2) || qt_id >= 4 {
                         return Err(corrupt("unsupported JPEG sampling factor or quant table"));
                     }
+                    if components.iter().any(|fc| fc.id == id) {
+                        return Err(corrupt("duplicate JPEG component ID in SOF0"));
+                    }
                     components.push(FrameComponent {
                         id,
                         h_samp,
@@ -764,6 +767,9 @@ pub fn decode_jpeg_rgb8(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
                         .ok_or_else(|| corrupt("JPEG SOS references unknown component"))?;
                     if dc_id >= 4 || ac_id >= 4 {
                         return Err(corrupt("JPEG SOS Huffman table ID out of range"));
+                    }
+                    if scan_components.iter().any(|sc| sc.frame_idx == frame_idx) {
+                        return Err(corrupt("duplicate JPEG component ID in SOS"));
                     }
                     scan_components.push(ScanComponent {
                         frame_idx,
@@ -853,7 +859,8 @@ pub fn decode_jpeg_rgb8(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
                             return Err(corrupt("invalid JPEG DC category"));
                         }
                         let dc_raw = br.read_bits(dc_cat)?;
-                        let dc_val = prev_dc[sc.frame_idx] + extend_sign(dc_raw, dc_cat);
+                        let dc_val =
+                            prev_dc[sc.frame_idx].wrapping_add(extend_sign(dc_raw, dc_cat));
                         prev_dc[sc.frame_idx] = dc_val;
                         coeffs[0] = f64::from(dc_val) * f64::from(qt[0]);
 
@@ -917,14 +924,15 @@ pub fn decode_jpeg_rgb8(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
     } else {
         let (c0, c1, c2) = (components[0], components[1], components[2]);
         let (pw0, pw1, pw2) = (plane_widths[0], plane_widths[1], plane_widths[2]);
+        let sx0 = max_h / usize::from(c0.h_samp);
+        let sy0 = max_v / usize::from(c0.v_samp);
         let sx1 = max_h / usize::from(c1.h_samp);
         let sy1 = max_v / usize::from(c1.v_samp);
         let sx2 = max_h / usize::from(c2.h_samp);
         let sy2 = max_v / usize::from(c2.v_samp);
-        let _ = c0;
         for y in 0..h {
             for x in 0..w {
-                let yv = planes[0][y * pw0 + x];
+                let yv = planes[0][(y / sy0) * pw0 + (x / sx0)];
                 let cb = planes[1][(y / sy1) * pw1 + (x / sx1)] - 128.0;
                 let cr = planes[2][(y / sy2) * pw2 + (x / sx2)] - 128.0;
                 let r = yv + 1.402 * cr;

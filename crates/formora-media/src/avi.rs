@@ -289,6 +289,20 @@ pub fn mux_avi(
             "fps_num and fps_den must both be >= 1",
         ));
     }
+    let fps_num_u32 = u32::try_from(fps_num).map_err(|_| {
+        Error::new(
+            Code::InputInvalid,
+            "/fps_num",
+            format!("fps_num {fps_num} exceeds AVI 32-bit header limit"),
+        )
+    })?;
+    let fps_den_u32 = u32::try_from(fps_den).map_err(|_| {
+        Error::new(
+            Code::InputInvalid,
+            "/fps_den",
+            format!("fps_den {fps_den} exceeds AVI 32-bit header limit"),
+        )
+    })?;
 
     let pcm_bytes = audio.map(sound_buffer_to_pcm_s16le);
     let audio_bytes_len = pcm_bytes.as_ref().map_or(0u64, |b| b.len() as u64);
@@ -346,8 +360,8 @@ pub fn mux_avi(
     v_strh.extend_from_slice(&0u16.to_le_bytes()); // wPriority
     v_strh.extend_from_slice(&0u16.to_le_bytes()); // wLanguage
     v_strh.extend_from_slice(&0u32.to_le_bytes()); // dwInitialFrames
-    v_strh.extend_from_slice(&(fps_den as u32).to_le_bytes()); // dwScale
-    v_strh.extend_from_slice(&(fps_num as u32).to_le_bytes()); // dwRate
+    v_strh.extend_from_slice(&fps_den_u32.to_le_bytes()); // dwScale
+    v_strh.extend_from_slice(&fps_num_u32.to_le_bytes()); // dwRate
     v_strh.extend_from_slice(&0u32.to_le_bytes()); // dwStart
     v_strh.extend_from_slice(&frame_count.to_le_bytes()); // dwLength
     v_strh.extend_from_slice(&max_video_chunk.to_le_bytes()); // dwSuggestedBufferSize

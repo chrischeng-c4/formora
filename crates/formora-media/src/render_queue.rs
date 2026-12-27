@@ -412,6 +412,64 @@ pub fn load_job(job_dir: &Path) -> Result<(RenderJob, JobState)> {
     let job: RenderJob = serde_json::from_slice(&job_bytes)
         .map_err(|e| Error::new(Code::RenderFailed, "/job", format!("corrupt job.json: {e}")))?;
 
+    if !(MIN_QUEUE_SIDE..=MAX_QUEUE_SIDE).contains(&job.width)
+        || !(MIN_QUEUE_SIDE..=MAX_QUEUE_SIDE).contains(&job.height)
+    {
+        return Err(Error::new(
+            Code::RenderQueueInvalidSetting,
+            "/job",
+            format!(
+                "job.json dimensions {}x{} must be in {MIN_QUEUE_SIDE}..={MAX_QUEUE_SIDE}",
+                job.width, job.height
+            ),
+        ));
+    }
+    if !(MIN_SAMPLES_PER_FRAME..=MAX_SAMPLES_PER_FRAME).contains(&job.samples_per_frame) {
+        return Err(Error::new(
+            Code::RenderQueueInvalidSetting,
+            "/job",
+            format!(
+                "job.json samples_per_frame {} must be in {MIN_SAMPLES_PER_FRAME}..={MAX_SAMPLES_PER_FRAME}",
+                job.samples_per_frame
+            ),
+        ));
+    }
+    if !job.shutter_degrees.is_finite()
+        || !(0.0..=MAX_SHUTTER_DEGREES).contains(&job.shutter_degrees)
+    {
+        return Err(Error::new(
+            Code::RenderQueueInvalidSetting,
+            "/job",
+            format!(
+                "job.json shutter_degrees {} must be finite and in 0.0..={MAX_SHUTTER_DEGREES}",
+                job.shutter_degrees
+            ),
+        ));
+    }
+    if job.passes.is_empty() {
+        return Err(Error::new(
+            Code::RenderQueueInvalidSetting,
+            "/job",
+            "job.json passes must contain at least one pass",
+        ));
+    }
+    if job.frame_start >= job.frame_end
+        || job.total_frames() > formora_core::sequence::MAX_SEQUENCE_FRAMES
+    {
+        return Err(Error::new(
+            Code::RenderQueueInvalidSetting,
+            "/job",
+            format!(
+                "job.json frame range {}..{} is invalid or exceeds {} frames",
+                job.frame_start,
+                job.frame_end,
+                formora_core::sequence::MAX_SEQUENCE_FRAMES
+            ),
+        ));
+    }
+    formora_core::sequence::validate_rate(job.fps_num, job.fps_den, "/job")
+        .map_err(|e| Error::new(Code::RenderQueueInvalidSetting, "/job", e.message))?;
+
     let state_path = job_dir.join("state.json");
     let state: JobState = if state_path.is_file() {
         let state_bytes = fs::read(&state_path).map_err(|e| {
