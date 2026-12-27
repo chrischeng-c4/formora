@@ -75,6 +75,70 @@ formora lod cut --project scene.formora --mesh statue --view camera:main --pixel
 | `entity` | auto | Optional entity ID whose world transform positions the mesh (defaults to first visible entity referencing `mesh`, or identity) |
 | `compare_full_res` | `false` | Rasterize both the selected cut and level 0 in memory via the CPU rasterizer and report silhouette mismatch pixels, silhouette perimeter pixels, and mean normal angle difference in degrees |
 
+## GPU Culling and Rendering (`render.image --cluster-lod`)
+
+`render.image` supports cluster-LOD culling and drawing when `cluster_lod` is `true`:
+
+```sh
+formora render image --project scene.formora --view camera:main --engine gpu --cluster-lod true --pixel-error 1 --output lod.png
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `cluster_lod` | `false` | Enable cluster-LOD culling and rendering for visible meshes that have a built `FORLOD\0` asset |
+| `pixel_error` | `1.0` | Maximum allowed projected screen-space error in pixels (`>= 0.0`, finite) |
+| `occlusion_culling` | `true` | Enable two-phase Hi-Z occlusion culling when `cluster_lod` is `true` |
+
+When `cluster_lod` is `true`, the result includes:
+
+| Field | Meaning |
+|---|---|
+| `clusters_total` | Total DAG clusters across all visible cluster-LOD mesh instances |
+| `clusters_drawn` | Clusters surviving frustum culling, LOD cut selection, and (when enabled) Hi-Z occlusion culling |
+| `triangles_drawn` | Sum of triangles in the drawn clusters |
+
+Static non-LOD visible geometry (such as walls or floors) is rasterized as regular geometry and
+contributes to the Phase 1 Hi-Z depth pyramid, but is not counted in `clusters_*` or
+`triangles_drawn`.
+
+### Pass Order and Conventions
+
+Conventions match the rest of Formora: metres, right-handed axes, **Z up**, column-vector matrices,
+DirectX/wgpu clip depth `z` in `[0, 1]` (`0` = near, `1` = far), and top-left texture UV origin
+`(u = 0.5 + 0.5 * x, v = 0.5 - 0.5 * y)`.
+
+The compute culling pipeline (`crates/formora-render/src/lod/gpu.rs`, WGSL shaders
+`cluster_cull.wgsl`, `hiz_downsample.wgsl`, and `cluster_draw.wgsl`) runs in order:
+
+1. **Static occluder depth & Phase 1 Hi-Z pyramid**: rasterize non-LOD visible meshes into depth
+   and reduce with a conservative max-depth mip pyramid (`ceil`/odd-border reduction down to `1x1`).
+2. **Phase 1 compute cull**:
+   - **Frustum culling**: 6 Gribb-Hartmann planes extracted from `view_projection` (near `z >= 0`,
+     far `z <= w`), rejecting spheres strictly outside any plane.
+   - **DAG LOD error cut selection**: exact `lod.cut` rule `self_px <= pixel_error < parent_px`
+     using world-scaled bounding spheres and errors (`parent_error == +inf` for root clusters).
+   - **Hi-Z occlusion culling** (when `occlusion_culling` is `true`): conservative screen-space
+     projection of the cluster bounding cube (`center +/- radius`); if any corner crosses the near
+     plane (`w <= 1e-6`), the cluster stays visible; otherwise it is occluded iff
+     `z_min > max_hiz_depth + 1e-5`.
+   - **Deterministic indirect draw emission**: surviving clusters populate fixed index-ordered
+     indirect draw slots so thread scheduling never changes draw order or output bytes.
+3. **Phase 1 indirect draw & Phase 2 Hi-Z confirm**: draw surviving Phase 1 clusters, rebuild the
+   Hi-Z pyramid from the combined depth buffer, and re-test pending clusters in Phase 2.
+4. **Visible cluster limit**: at most `1,000,000` clusters may be visible at once. Exceeding the
+   limit fails immediately with `lod.cluster_limit` without rendering an incomplete image.
+
+### Adapter Capability Fallback and Errors
+
+- `--engine gpu` with no graphics adapter (or built without `preview`) fails with `render.no_adapter`.
+- If a GPU adapter lacks compute shaders, indirect execution, or required storage buffer limits,
+  cluster selection falls back to the deterministic CPU reference implementation and emits warning
+  `render.gpu_culling_unsupported`.
+- `--engine cpu` executes the same culling, Hi-Z pyramid, and cut-selection algorithm on the CPU
+  and rasterizes through the deterministic CPU rasterizer.
+- `--engine auto` uses the GPU pipeline when an adapter is available and falls back to CPU otherwise.
+- If a visible mesh's base asset hash changed after `lod.build`, rendering fails with `lod.stale`.
+
 Result fields:
 
 | Field | Meaning |
@@ -148,5 +212,7 @@ The header is followed by:
 | Source mesh changed after `lod.build` | `lod.stale` | `/mesh` |
 | Empty, degenerate, or non-manifold mesh | `lod.unsupported_mesh` | `/mesh` |
 | Mesh exceeds `20,000,000` triangles | `lod.triangle_limit` | `/mesh` |
+| More than `1,000,000` clusters visible at once during `render.image --cluster-lod true` | `lod.cluster_limit` | `""` |
+| GPU adapter lacks compute/indirect features for cluster culling (warning, falls back to CPU selection) | `render.gpu_culling_unsupported` | `""` |
 | `cluster_triangles` outside `32..=256`, `threads == 0` or `> 64`, negative/non-finite `pixel_error`, or invalid view/size | `input.invalid` | field pointer |
 | Render viewport outside `16..=8192` | `render.size_limit` | `/width` or `/height` |

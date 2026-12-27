@@ -34,6 +34,9 @@ formora render image --project room.formora --view front --passes color --output
 | `view` | active camera, or `front` | `front`, `back`, `left`, `right`, `top`, `bottom`, `iso`, or `camera:<id>` |
 | `passes` | `["color"]` | List of passes (`color`, `unlit`, `depth`, `normal`, `object_id`, `wireframe`). Writes exactly 1 pass per call; passing more than 1 returns `render.pass_unsupported` |
 | `engine` | `auto` | `auto` (GPU if available, else CPU), `cpu` (always CPU rasterizer), or `gpu` (require GPU adapter) |
+| `cluster_lod` | `false` | Enable cluster-LOD culling and drawing for visible meshes with a built `FORLOD\0` asset (see [lod.md](lod.md)) |
+| `pixel_error` | `1.0` | Maximum projected screen-space error in pixels (`>= 0.0`, finite) when `cluster_lod` is `true` |
+| `occlusion_culling` | `true` | Enable two-phase Hi-Z occlusion culling when `cluster_lod` is `true` |
 
 Result fields:
 
@@ -47,6 +50,9 @@ Result fields:
 | `gpu` | when `engine == "gpu"` | Graphics adapter description |
 | `near`, `far` | when `pass == "depth"` | Camera clipping distances in metres for linear depth decoding |
 | `object_ids` | when `pass == "object_id"` | Sorted map from `"#rrggbb"` hex color to `EvaluatedScene` element ID |
+| `clusters_total` | when `cluster_lod == true` | Total DAG clusters across all visible cluster-LOD mesh instances |
+| `clusters_drawn` | when `cluster_lod == true` | Clusters surviving frustum culling, LOD cut selection, and (when enabled) Hi-Z occlusion culling |
+| `triangles_drawn` | when `cluster_lod == true` | Sum of triangles in the drawn clusters |
 
 ### `render.contact_sheet`
 
@@ -144,6 +150,9 @@ All size and triangle limits are checked before allocating pixel or vertex buffe
 | Scene has no visible drawable geometry | `render.empty_scene` | `""` |
 | Scene has more than `2,000,000` visible triangles | `limit.exceeded` | `""` |
 | `engine: "gpu"` with no adapter available | `render.no_adapter` | `""` |
+| More than `1,000,000` visible clusters when `cluster_lod` is `true` | `lod.cluster_limit` | `""` |
+| Visible mesh changed since `lod.build` when `cluster_lod` is `true` | `lod.stale` | `/mesh` |
+| Negative or non-finite `pixel_error` | `input.invalid` | `/pixel_error` |
 | `camera:<id>` refers to a missing entity | `camera.not_found` | `/view` or `/views/N` |
 | `camera:<id>` refers to a non-camera entity, or unknown view name | `input.invalid` | `/view` or `/views/N` |
 | Output exists and `overwrite` is `false` | `render.output_exists` | `/output` |

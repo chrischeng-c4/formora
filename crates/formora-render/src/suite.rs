@@ -588,6 +588,9 @@ pub fn run_suite_with_gpu_flag(
             view: case.view.clone(),
             passes: case.passes.clone(),
             engine: render_engine,
+            cluster_lod: false,
+            pixel_error: 1.0,
+            occlusion_culling: true,
         };
         let rendered =
             match render_image_bytes(registry, &scene, &req, case.width, MAX_SUITE_IMAGE_SIDE) {
