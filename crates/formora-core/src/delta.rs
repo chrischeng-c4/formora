@@ -62,6 +62,7 @@ pub(crate) struct SceneDelta {
     pub multires: BTreeSet<String>,
     pub material_graphs: BTreeSet<String>,
     pub lod_assets: BTreeSet<String>,
+    pub textures: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -154,6 +155,7 @@ pub(crate) struct SceneUndo {
     pub multires: BTreeMap<String, Option<MultiresHierarchy>>,
     pub material_graphs: BTreeMap<String, Option<MaterialDef>>,
     pub lod_assets: BTreeMap<String, Option<LodEntry>>,
+    pub textures: BTreeMap<String, Option<crate::texture::TextureAsset>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -186,6 +188,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_multires: Option<bool>,
     pub was_empty_material_graphs: Option<bool>,
     pub was_empty_lod_assets: Option<bool>,
+    pub was_empty_textures: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -443,6 +446,7 @@ impl SceneUndo {
         restore_map(&mut scene.multires, &self.multires);
         restore_map(&mut scene.material_graphs, &self.material_graphs);
         restore_map(&mut scene.lod_assets, &self.lod_assets);
+        restore_map(&mut scene.textures, &self.textures);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -574,6 +578,11 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     for mesh_id in &delta.lod_assets {
         if let Some(entry) = scene.lod_assets.get(mesh_id) {
             crate::lod::validate_entry(scene, mesh_id, entry)?;
+        }
+    }
+    for id in &delta.textures {
+        if let Some(tex) = scene.textures.get(id) {
+            crate::texture::check_texture_dimensions(tex.width, tex.height, 16, id)?;
         }
     }
     for rig_id in &delta.rigs {
@@ -1273,6 +1282,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         lod_assets,
         true,
         undo.was_empty_lod_assets,
+        to_sorted_value
+    );
+    diff_map!(
+        "textures",
+        textures,
+        true,
+        undo.was_empty_textures,
         to_sorted_value
     );
     diff_map!(

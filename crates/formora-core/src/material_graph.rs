@@ -1091,6 +1091,157 @@ fn validate_scope(
                 }
                 target
             }
+            "texture" => {
+                if let Some(uv_ref) = node.inputs.get("uv") {
+                    let uv_ty = node_types.get(uv_ref).copied().ok_or_else(|| {
+                        Error::new(
+                            Code::MaterialMissingInput,
+                            format!("{np}/inputs/uv"),
+                            format!("missing node \"{uv_ref}\" referenced by input \"uv\""),
+                        )
+                    })?;
+                    if uv_ty != ValueType::Vec2 {
+                        return Err(Error::new(
+                            Code::MaterialTypeMismatch,
+                            format!("{np}/inputs/uv"),
+                            format!("texture uv input expects vec2, got {}", uv_ty.as_str()),
+                        ));
+                    }
+                }
+                let tex_id = node
+                    .params
+                    .get("texture")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        Error::new(
+                            Code::MaterialMissingInput,
+                            format!("{np}/params/texture"),
+                            "texture node requires string parameter \"texture\"",
+                        )
+                    })?;
+                if tex_id.is_empty() {
+                    return Err(Error::new(
+                        Code::TextureInvalidValue,
+                        format!("{np}/params/texture"),
+                        "texture parameter must be non-empty",
+                    ));
+                }
+                ValueType::Vec4
+            }
+            "noise" | "fbm" | "voronoi" | "checker" | "gradient" => {
+                if let Some(uv_ref) = node.inputs.get("uv") {
+                    let uv_ty = node_types.get(uv_ref).copied().ok_or_else(|| {
+                        Error::new(
+                            Code::MaterialMissingInput,
+                            format!("{np}/inputs/uv"),
+                            format!("missing node \"{uv_ref}\" referenced by input \"uv\""),
+                        )
+                    })?;
+                    if uv_ty != ValueType::Vec2 {
+                        return Err(Error::new(
+                            Code::MaterialTypeMismatch,
+                            format!("{np}/inputs/uv"),
+                            format!(
+                                "{} uv input expects vec2, got {}",
+                                node.node_type,
+                                uv_ty.as_str()
+                            ),
+                        ));
+                    }
+                }
+                if let Some(scale_v) = node.params.get("scale") {
+                    let s = scale_v.as_f64().ok_or_else(|| {
+                        Error::new(
+                            Code::MaterialTypeMismatch,
+                            format!("{np}/params/scale"),
+                            "scale parameter must be a finite positive number",
+                        )
+                    })?;
+                    if !s.is_finite() || s <= 0.0 {
+                        return Err(Error::new(
+                            Code::TextureInvalidValue,
+                            format!("{np}/params/scale"),
+                            "scale parameter must be finite and > 0",
+                        ));
+                    }
+                }
+                if let Some(seed_v) = node.params.get("seed") {
+                    if seed_v.as_u64().is_none() {
+                        return Err(Error::new(
+                            Code::MaterialTypeMismatch,
+                            format!("{np}/params/seed"),
+                            "seed parameter must be a non-negative integer",
+                        ));
+                    }
+                }
+                if node.node_type == "fbm" {
+                    if let Some(oct_v) = node.params.get("octaves") {
+                        let o = oct_v.as_u64().ok_or_else(|| {
+                            Error::new(
+                                Code::MaterialTypeMismatch,
+                                format!("{np}/params/octaves"),
+                                "octaves parameter must be an integer in 1..=16",
+                            )
+                        })?;
+                        if !(1..=16).contains(&o) {
+                            return Err(Error::new(
+                                Code::TextureInvalidValue,
+                                format!("{np}/params/octaves"),
+                                "octaves parameter must be in 1..=16",
+                            ));
+                        }
+                    }
+                    if let Some(lac_v) = node.params.get("lacunarity") {
+                        let lac = lac_v.as_f64().ok_or_else(|| {
+                            Error::new(
+                                Code::MaterialTypeMismatch,
+                                format!("{np}/params/lacunarity"),
+                                "lacunarity parameter must be a finite positive number",
+                            )
+                        })?;
+                        if !lac.is_finite() || lac <= 0.0 {
+                            return Err(Error::new(
+                                Code::TextureInvalidValue,
+                                format!("{np}/params/lacunarity"),
+                                "lacunarity parameter must be finite and > 0",
+                            ));
+                        }
+                    }
+                    if let Some(gain_v) = node.params.get("gain") {
+                        let gain = gain_v.as_f64().ok_or_else(|| {
+                            Error::new(
+                                Code::MaterialTypeMismatch,
+                                format!("{np}/params/gain"),
+                                "gain parameter must be a finite number in 0.0..=1.0",
+                            )
+                        })?;
+                        if !gain.is_finite() || !(0.0..=1.0).contains(&gain) {
+                            return Err(Error::new(
+                                Code::TextureInvalidValue,
+                                format!("{np}/params/gain"),
+                                "gain parameter must be finite and in 0.0..=1.0",
+                            ));
+                        }
+                    }
+                }
+                for key in ["color_a", "color_b"] {
+                    if let Some(cv) = node.params.get(key) {
+                        let pv = ParamValue::from_json(cv, &format!("{np}/params/{key}"))?;
+                        if !pv.is_finite() {
+                            return Err(Error::new(
+                                Code::TextureInvalidValue,
+                                format!("{np}/params/{key}"),
+                                format!("{key} components must be finite"),
+                            ));
+                        }
+                    }
+                }
+                if matches!(node.node_type.as_str(), "checker" | "gradient") {
+                    ValueType::Vec4
+                } else {
+                    ValueType::Float
+                }
+            }
             "fresnel" => {
                 let tn = resolve_input_ty(node, "normal", &node_types, &np)?;
                 let tv = resolve_input_ty(node, "view", &node_types, &np)?;
@@ -1180,6 +1331,12 @@ fn is_known_node_type(ty: &str) -> bool {
             | "separate"
             | "combine"
             | "fresnel"
+            | "texture"
+            | "noise"
+            | "fbm"
+            | "voronoi"
+            | "checker"
+            | "gradient"
             | "call"
     )
 }

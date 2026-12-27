@@ -437,6 +437,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub lod_assets: BTreeMap<String, LodEntry>,
+    /// Content-addressed texture assets (PNG/JPEG/HDR/EXR, UDIM, procedural) keyed by texture ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub textures: BTreeMap<String, crate::texture::TextureAsset>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -529,6 +536,7 @@ impl Default for Scene {
             procedural_bindings: BTreeMap::new(),
             material_graphs: BTreeMap::new(),
             lod_assets: BTreeMap::new(),
+            textures: BTreeMap::new(),
         }
     }
 }
