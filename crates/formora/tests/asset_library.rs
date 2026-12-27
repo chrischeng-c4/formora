@@ -1040,7 +1040,11 @@ fn regression_325_override_kind_checks_and_evaluated_visibility_scope() {
         "material.set",
         &json!({"id": "wood", "base_color": [0.5, 0.3, 0.1, 1.0], "roughness": 0.6, "metallic": 0.0}),
     );
-    ws.op_ok(&lib, "scene.create", &json!({"id": "pivot", "kind": "empty"}));
+    ws.op_ok(
+        &lib,
+        "scene.create",
+        &json!({"id": "pivot", "kind": "empty"}),
+    );
 
     let game = ws.init_project("game.formora");
     ws.op_ok(
