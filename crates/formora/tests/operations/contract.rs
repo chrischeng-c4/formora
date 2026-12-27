@@ -3025,6 +3025,65 @@ fn pcg_failures(table: &mut Table) {
     );
 }
 
+fn world_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "world.not_partitioned",
+        &ws,
+        "world.cells",
+        &json!({"at": [0.0, 0.0, 0.0], "radius_m": 256.0}),
+    );
+    table.run(
+        "world.invalid_parameter",
+        &ws,
+        "world.partition",
+        &json!({"cell_m": 8.0}),
+    );
+    ws.call(
+        "terrain.create",
+        &json!({
+            "id": "land",
+            "size_m": 256.0,
+            "spacing_m": 2.0,
+            "tile_samples": 65,
+            "noise": "fbm",
+            "amplitude_m": 10.0,
+            "seed": 1
+        }),
+        &[],
+        0,
+    );
+    ws.call("world.partition", &json!({"cell_m": 256.0}), &[], 0);
+    let flight = ws.path("flight.json");
+    ws.write("flight.json", r#"[[0.0, 0.0, 10.0]]"#);
+    table.run(
+        "world.budget_too_small",
+        &ws,
+        "world.traverse",
+        &json!({
+            "path": flight.to_str().unwrap(),
+            "budget_mib": 0.1,
+            "load_radius_m": 256.0
+        }),
+    );
+    ws.call(
+        "scene.create",
+        &json!({"id": "new_box", "kind": "cube", "translation": [5.0, 5.0, 0.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "world.partition_stale",
+        &ws,
+        "world.traverse",
+        &json!({
+            "path": flight.to_str().unwrap(),
+            "budget_mib": 64.0,
+            "load_radius_m": 256.0
+        }),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3037,6 +3096,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     constraint_failures(&mut table);
     terrain_failures(&mut table);
     pcg_failures(&mut table);
+    world_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

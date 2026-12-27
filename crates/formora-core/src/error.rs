@@ -252,6 +252,10 @@ codes! {
     UvLayerNotFound "uv.layer_not_found" "The mesh has no corner Vec2 UV layer with this name.",
     UvNeedsSeam "uv.needs_seam" "A closed surface component has no seam or boundary loop to cut it open.",
     UvNonManifold "uv.non_manifold" "An edge has more than two incident face sides or inconsistent winding.",
+    WorldBudgetTooSmall "world.budget_too_small" "The streaming memory budget is smaller than the minimum required resident bytes.",
+    WorldInvalidParameter "world.invalid_parameter" "A world streaming or HLOD parameter is invalid or out of range.",
+    WorldNotPartitioned "world.not_partitioned" "The project has not been partitioned yet.",
+    WorldPartitionStale "world.partition_stale" "Scene, terrain, or PCG content changed after world partitioning.",
 }
 
 impl Code {

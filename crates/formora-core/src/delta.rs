@@ -19,6 +19,7 @@ use crate::scene::{
 };
 use crate::shapekey::MeshShapeKeys;
 use crate::terrain::TerrainData;
+use crate::world_partition::WorldPartitionDoc;
 use crate::{instances, references, transforms};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -60,6 +61,7 @@ pub(crate) struct SceneDelta {
     pub active_camera: bool,
     pub object_context: bool,
     pub render_settings: bool,
+    pub world_partition: bool,
     pub game: bool,
     pub full: bool,
 }
@@ -150,6 +152,7 @@ pub(crate) struct SceneUndo {
     pub authoring_context: Option<Option<Value>>,
     pub object_context: Option<Option<Value>>,
     pub render_settings: Option<Option<RenderSettings>>,
+    pub world_partition: Option<Option<WorldPartitionDoc>>,
     pub game: Option<GameData>,
     pub was_empty_mesh_assets: Option<bool>,
     pub was_empty_mesh_selections: Option<bool>,
@@ -427,6 +430,9 @@ impl SceneUndo {
         if let Some(rs) = &self.render_settings {
             scene.render_settings = rs.clone();
         }
+        if let Some(wp) = &self.world_partition {
+            scene.world_partition = wp.clone();
+        }
         if let Some(game) = &self.game {
             scene.game = game.clone();
         }
@@ -467,6 +473,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         if let Some(settings) = &scene.render_settings {
             settings.validate()?;
         }
+    }
+    if delta.world_partition {
+        crate::world_partition::validate(scene)?;
     }
     // Mesh assets added/modified.
     for id in &delta.mesh_assets {
@@ -1133,6 +1142,23 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changes.insert("render_settings".into(), d.clone());
         } else if diff.get("fields").is_some() {
             changed_fields.push("render_settings");
+        }
+    }
+    if let Some(ref old_wp) = undo.world_partition {
+        let old_val = old_wp.as_ref().map(to_sorted_value);
+        let new_val = after.world_partition.as_ref().map(to_sorted_value);
+        let dummy_before = old_val
+            .map(|r| json!({ "world_partition": r }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|r| json!({ "world_partition": r }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("world_partition") {
+            changes.insert("world_partition".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("world_partition");
         }
     }
     if let Some(ref old_pt) = undo.previous_time_seconds {

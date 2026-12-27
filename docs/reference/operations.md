@@ -176,6 +176,10 @@
 | [`uv.transform`](#uvtransform) | edit | Offset, rotate, and scale a UV island or selected faces |
 | [`uv.unwrap`](#uvunwrap) | edit | Unwrap seam-cut islands into a UV layer using LSCM or SLIM |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
+| [`world.cells`](#worldcells) | query | Query partitioned cells, decoded byte footprints, and streaming states |
+| [`world.hlod_build`](#worldhlod_build) | edit | Build multi-level QEM-simplified HLOD proxy meshes for partitioned cells |
+| [`world.partition`](#worldpartition) | edit | Partition terrains, PCG instances, and entities onto a 2D XY cell grid |
+| [`world.traverse`](#worldtraverse) | external | Simulate deterministic memory-budgeted streaming along a camera path |
 
 ## Aliases
 
@@ -4712,6 +4716,141 @@ formora ops run scene.create --project room.formora --input '{"id":"floor","kind
 formora ops run validate.run --project room.formora --input '{"max_triangles":100000}'
 ```
 
+### world.cells
+
+Query partitioned cells, decoded byte footprints, and streaming states.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at` | list of 3 numbers | required | World query position `[x, y, z]` in meters. |
+| `budget_mib` | number | - | Optional memory budget in MiB for simulating cell residency states. |
+| `load_radius_m` | number | - | Optional load radius in meters (defaults to `radius_m`). |
+| `radius_m` | number | required | Query radius in meters (`>= 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `always_resident_bytes` | integer |  |
+| `always_resident_entities` | list of strings |  |
+| `at` | list of 3 numbers |  |
+| `cell_count` | integer |  |
+| `cell_m` | number |  |
+| `cells` | list of objects |  |
+| `radius_m` | number |  |
+| `stale` | boolean |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":4.0,"tile_samples":65}'
+formora ops run world.partition --project room.formora --input '{"cell_m":256.0}'
+formora ops run world.cells --project room.formora --input '{"at":[0.0,0.0,0.0],"radius_m":512.0}'
+```
+
+### world.hlod_build
+
+Build multi-level QEM-simplified HLOD proxy meshes for partitioned cells.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `levels` | integer | `2` | Number of HLOD hierarchy levels (`1..=4`). Defaults to 2. |
+| `triangle_ratio` | number | `0.1` | Target triangle simplification ratio per level (`0.001..=1.0`). Defaults to 0.1. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `hlod_asset_count` | integer |  |
+| `level_1_cell_count` | integer |  |
+| `level_1_source_triangles` | integer |  |
+| `level_1_triangle_budget` | integer |  |
+| `level_1_triangles` | integer |  |
+| `levels` | integer |  |
+| `manifest_asset` | string |  |
+| `max_aabb_deviation_m` | number |  |
+| `total_hlod_bytes` | integer |  |
+| `triangle_ratio` | number |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":4.0,"tile_samples":65}'
+formora ops run world.partition --project room.formora --input '{"cell_m":256.0}'
+formora ops run world.hlod_build --project room.formora --input '{"levels":2,"triangle_ratio":0.1}'
+```
+
+### world.partition
+
+Partition terrains, PCG instances, and entities onto a 2D XY cell grid.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cell_m` | number | `256.0` | Grid cell edge length in meters (`32.0..=4096.0`). Defaults to 256.0. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `always_resident_bytes` | integer |  |
+| `always_resident_count` | integer |  |
+| `cell_count` | integer |  |
+| `cell_m` | number |  |
+| `cells_index_asset` | string |  |
+| `content_sha256` | string |  |
+| `total_entities` | integer |  |
+| `total_instances` | integer |  |
+| `total_non_boundary_terrain_samples` | integer |  |
+| `total_raw_bytes` | integer |  |
+| `total_terrain_samples` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":4.0,"tile_samples":65}'
+formora ops run world.partition --project room.formora --input '{"cell_m":256.0}'
+```
+
+### world.traverse
+
+Simulate deterministic memory-budgeted streaming along a camera path.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `budget_mib` | number | required | Resident decoded memory budget in MiB (`> 0`). |
+| `include_os_rss` | boolean | `false` | Include non-deterministic OS RSS diagnostic sample on stdout (never in report.json). |
+| `load_radius_m` | number | required | Streaming full-detail load radius in meters (`> 0`). |
+| `max_load_bytes_per_tick` | integer | - | Maximum bytes loaded per tick (defaults to 128 MiB). |
+| `path` | string | required | Path to a flight path JSON file containing camera waypoints. |
+| `report` | string | - | Optional output path for the deterministic JSON traversal report. |
+| `tick_rate` | integer | - | Fixed simulation tick rate in Hz (`1..=240`, defaults to 60). |
+| `unload_radius_m` | number | - | Hysteresis unload radius in meters (defaults to `1.25 * load_radius_m`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `always_resident_bytes` | integer |  |
+| `budget_bytes` | integer |  |
+| `cell_m` | number |  |
+| `load_radius_m` | number |  |
+| `loads_after_initial` | integer |  |
+| `minimum_required_bytes` | integer |  |
+| `os_rss_bytes` | integer |  |
+| `peak_heap_bytes` | integer |  |
+| `peak_heap_limit_bytes` | integer |  |
+| `peak_resident_bytes` | integer |  |
+| `report_path` | string |  |
+| `tick_count` | integer |  |
+| `total_distance_m` | number |  |
+| `total_downgrade_count` | integer |  |
+| `total_load_count` | integer |  |
+| `total_missing_cells` | integer |  |
+| `total_raw_bytes` | integer |  |
+| `total_unload_count` | integer |  |
+| `unload_radius_m` | number |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":4.0,"tile_samples":65}'
+formora ops run world.partition --project room.formora --input '{"cell_m":256.0}'
+formora ops run world.hlod_build --project room.formora --input '{"levels":2,"triangle_ratio":0.1}'
+formora ops run world.traverse --project room.formora --input '{"budget_mib":64.0,"load_radius_m":256.0,"path":"world/flight.json"}'
+```
+
 ## Error and warning codes
 
 | Code | Meaning |
@@ -4935,3 +5074,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `uv.layer_not_found` | The mesh has no corner Vec2 UV layer with this name. |
 | `uv.needs_seam` | A closed surface component has no seam or boundary loop to cut it open. |
 | `uv.non_manifold` | An edge has more than two incident face sides or inconsistent winding. |
+| `world.budget_too_small` | The streaming memory budget is smaller than the minimum required resident bytes. |
+| `world.invalid_parameter` | A world streaming or HLOD parameter is invalid or out of range. |
+| `world.not_partitioned` | The project has not been partitioned yet. |
+| `world.partition_stale` | Scene, terrain, or PCG content changed after world partitioning. |

@@ -3855,24 +3855,36 @@
    "version": "0.7",
    "title": "World partition and streaming",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Building Virtual Worlds",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Grid partition, load radius, hysteresis, memory budget and a traversal report.",
+   "today": "Grid partition (`world.partition`), deterministic distance-ordered fixed-tick streaming with hysteresis and safe-Rust `TrackedBytes` heap accounting (`world.traverse`), cell queries (`world.cells`), content-hash staleness checks, and `Stage::Streaming` evaluator integration.",
+   "gap": "",
    "issue": 185,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "world.partition",
+    "world.traverse",
+    "world.cells"
+   ],
+   "tests": [
+    "crates/formora/tests/world_streaming.rs::ac1_partition_assigns_every_sample_and_instance_exactly_once",
+    "crates/formora/tests/world_streaming.rs::ac2_ac3_ac6_ac8_large_world_budget_heap_determinism_and_coverage",
+    "crates/formora/tests/world_streaming.rs::ac4_hysteresis_zero_loads_after_initial_boundary_oscillation",
+    "crates/formora/tests/world_streaming.rs::ac7_budget_one_mib_fails_with_budget_too_small",
+    "crates/formora/tests/world_streaming.rs::stale_partition_and_invalid_parameters_fail_clearly",
+    "crates/formora-world/src/streaming/evaluator.rs::evaluator_filters_unloaded_cells_and_adds_hlod_proxies",
+    "crates/formora-world/src/streaming/memory.rs::tracked_bytes_updates_live_and_peak_and_releases_on_drop"
+   ]
   },
   {
    "id": "stream.hlod",
    "version": "0.7",
    "title": "Hierarchical LOD proxies",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Decimate Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
@@ -3881,11 +3893,16 @@
     "feature": "Static Mesh Automatic LOD Generation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/static-mesh-automatic-lod-generation-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A merged, simplified proxy for each cell, and switch distances.",
+   "today": "Clean-room Garland-Heckbert QEM edge-collapse HLOD builder (`world.hlod_build`) generating multi-level content-addressed `FMHLOD01` proxies and manifests with AABB face preservation (`<= 0.02 * cell_m`).",
+   "gap": "",
    "issue": 185,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "world.hlod_build"
+   ],
+   "tests": [
+    "crates/formora/tests/world_streaming.rs::ac5_hlod_triangle_ratio_and_aabb_deviation",
+    "crates/formora-world/src/streaming/hlod.rs::qem_reduces_triangles_and_preserves_aabb"
+   ]
   },
   {
    "id": "stream.culling",
