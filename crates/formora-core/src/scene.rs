@@ -245,6 +245,16 @@ pub struct NamedSelection {
     pub ids: Vec<String>,
 }
 
+/// Binds a baked linear HDR OpenEXR lightmap texture asset to a static entity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LightmapBinding {
+    /// Texture asset ID in `scene.textures`.
+    pub texture: String,
+    /// Corner `Vec2` UV layer name used for lightmap sampling.
+    pub uv_layer: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
@@ -464,6 +474,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub camera_lens: BTreeMap<String, crate::postfx::CameraLens>,
+    /// Baked static lightmap bindings keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub lightmaps: BTreeMap<String, LightmapBinding>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -604,6 +621,7 @@ impl Default for Scene {
             environment: None,
             color_view: None,
             camera_lens: BTreeMap::new(),
+            lightmaps: BTreeMap::new(),
         }
     }
 }
@@ -908,6 +926,24 @@ impl Scene {
         }
         // A missing parent has its own message above.
         references::check(self)?;
+        for (entity_id, binding) in &self.lightmaps {
+            if !self.entities.contains_key(entity_id) {
+                return fail(format!(
+                    "lightmap binding references missing entity: {entity_id}"
+                ));
+            }
+            if !self.textures.contains_key(&binding.texture) {
+                return fail(format!(
+                    "lightmap binding for {entity_id} references missing texture: {}",
+                    binding.texture
+                ));
+            }
+            if binding.uv_layer.is_empty() {
+                return fail(format!(
+                    "lightmap binding for {entity_id} has an empty uv_layer"
+                ));
+            }
+        }
         if let Some(id) = &self.active_camera {
             if !matches!(
                 self.entities.get(id).map(|e| &e.content),
@@ -1206,6 +1242,9 @@ impl Command {
                     if scene.characters.contains_key(id) {
                         u.record_character(scene, id);
                     }
+                    if scene.lightmaps.contains_key(id) {
+                        u.record_lightmap(scene, id);
+                    }
                     if scene.camera_lens.contains_key(id) {
                         u.record_camera_lens(scene, id);
                     }
@@ -1410,6 +1449,7 @@ pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
     scene.physics_bodies.remove(id);
     scene.physics_colliders.remove(id);
     scene.characters.remove(id);
+    scene.lightmaps.remove(id);
     scene.camera_lens.remove(id);
     scene.modifiers.remove(id);
     scene.game.components.remove(id);

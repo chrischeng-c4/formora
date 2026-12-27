@@ -60,6 +60,8 @@ pub struct EvaluatedScene {
     pub environment_image: Option<crate::image::ImageAsset>,
     pub render_settings: Option<crate::scene::RenderSettings>,
     pub camera_lens: BTreeMap<String, crate::postfx::CameraLens>,
+    pub lightmaps: BTreeMap<String, crate::scene::LightmapBinding>,
+    pub textures: BTreeMap<String, crate::texture::TextureAsset>,
     pub active_camera: Option<String>,
     pub annotations: Vec<Annotation>,
     pub volumes: BTreeMap<String, Volume>,
@@ -290,6 +292,17 @@ fn expand(scene: &Scene) -> Result<EvaluatedScene> {
             .cloned(),
         render_settings: scene.render_settings.clone(),
         camera_lens: scene.camera_lens.clone(),
+        lightmaps: scene.lightmaps.clone(),
+        textures: scene
+            .lightmaps
+            .values()
+            .filter_map(|b| {
+                scene
+                    .textures
+                    .get(&b.texture)
+                    .map(|t| (b.texture.clone(), t.clone()))
+            })
+            .collect(),
         active_camera: scene.active_camera.clone(),
         annotations: scene.annotations.clone(),
         volumes: BTreeMap::new(),
