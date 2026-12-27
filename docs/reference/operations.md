@@ -17,6 +17,8 @@
 | [`anim.query`](#animquery) | query | List animation actions, channels, keyframes and drivers with paging |
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
+| [`bake.lightmap`](#bakelightmap) | edit | Bake direct and indirect irradiance into linear HDR EXR lightmaps bound on static entities |
+| [`bake.run`](#bakerun) | edit | Bake normal, AO, curvature, or position maps onto a target UV layout into a texture asset |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
 | [`camera.set`](#cameraset) | edit | Set physical lens and shutter parameters on a camera entity |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
@@ -413,6 +415,73 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run annotation.add --project room.formora --input '{"position":[1,0,1.2],"text":"The window goes here"}'
+```
+
+### bake.lightmap
+
+Bake direct and indirect irradiance into linear HDR EXR lightmaps bound on static entities.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `ids` | list of strings | required | Static mesh entity IDs to bake. |
+| `margin` | integer | `8` | Edge dilation margin in pixels (default 8). |
+| `max_bounces` | integer | `4` | Maximum indirect bounce depth (default 4). |
+| `seed` | integer | `0` | Deterministic RNG seed (default 0). |
+| `size` | integer | required | Output square lightmap resolution per entity in pixels (16..=8192). |
+| `spp` | integer | `256` | Cosine-weighted hemisphere indirect GI samples per texel (default 256). |
+| `uv_layer` | string | `"lightmap"` | Secondary corner Vec2 UV layer name (default "lightmap"). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `seed` | integer |  |
+| `spp` | integer |  |
+| `textures` | list of objects |  |
+| `uv_layer` | string |  |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2,3]],"mesh":"floor_m","positions":[[-1.0,-1.0,0.0],[1.0,-1.0,0.0],[1.0,1.0,0.0],[-1.0,1.0,0.0]]}'
+formora ops run uv.project --project room.formora --input '{"axis":"z","layer":"uv:lightmap","mesh":"floor_m","method":"planar"}'
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"mesh","mesh":"floor_m"}'
+formora ops run bake.lightmap --project room.formora --input '{"ids":["floor"],"seed":1,"size":16,"spp":16,"uv_layer":"uv:lightmap"}'
+```
+
+### bake.run
+
+Bake normal, AO, curvature, or position maps onto a target UV layout into a texture asset.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cage` | number | `0.0` | Outward ray-origin cage offset in metres (>= 0). |
+| `margin` | integer | `8` | Edge dilation margin in pixels outside UV islands (default 8). |
+| `max_distance` | number | `1.0` | Maximum ray-cast distance in metres (> 0). |
+| `output_texture` | string | required | Destination texture asset ID in Scene.textures. |
+| `samples` | integer | `128` | Hemisphere ray samples per texel for ao (default 128). |
+| `seed` | integer | `0` | Deterministic RNG seed for ao (default 0). |
+| `size` | integer | required | Output square texture resolution in pixels (16..=8192). |
+| `source` | string | - | Optional high-poly source mesh entity ID for ray-cast baking. |
+| `target` | string | required | Target (low-poly) mesh entity ID. |
+| `type` | "normal" or "ao" or "curvature" or "position" | required | Map type to bake: normal, ao, curvature, or position. |
+| `uv_layer` | string | `"uv"` | Corner Vec2 UV layer name on the target mesh (default "uv"). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `covered_texels` | integer |  |
+| `format` | "png" or "jpeg" or "hdr" or "exr" |  |
+| `missed_texels` | integer |  |
+| `output_texture` | string |  |
+| `sha256` | string |  |
+| `size` | integer |  |
+| `warnings` | list of strings |  |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2,3]],"mesh":"low_m","positions":[[-1.0,-1.0,0.0],[1.0,-1.0,0.0],[1.0,1.0,0.0],[-1.0,1.0,0.0]]}'
+formora ops run uv.project --project room.formora --input '{"axis":"z","layer":"uv","mesh":"low_m","method":"planar"}'
+formora ops run scene.create --project room.formora --input '{"id":"low","kind":"mesh","mesh":"low_m"}'
+formora ops run bake.run --project room.formora --input '{"output_texture":"low_n","size":16,"target":"low","type":"normal"}'
 ```
 
 ### batch.run
@@ -5715,6 +5784,11 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
+| `bake.invalid_value` | A baking parameter is invalid or out of range. |
+| `bake.missed_texels` | One or more bake rays missed the source geometry. |
+| `bake.missing_uv` | The target mesh is missing the required UV layer for baking. |
+| `bake.overlapping_uv` | The target UV layer contains overlapping triangles. |
+| `bake.target_not_found` | The target or source bake entity or mesh asset does not exist. |
 | `camera.not_found` | No camera entity has this ID. |
 | `camera.target_not_found` | The camera target entity does not exist. |
 | `character.invalid_capsule` | The character capsule dimensions or movement parameters are invalid. |

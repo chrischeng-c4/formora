@@ -989,8 +989,9 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 15] = [
+const WARNINGS: [&str; 16] = [
     "anim.ik_unreachable",
+    "bake.missed_texels",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
@@ -3375,6 +3376,77 @@ fn light_failures(table: &mut Table) {
     );
 }
 
+fn bake_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "bake.invalid_value",
+        &ws,
+        "bake.run",
+        &json!({"target": "missing", "type": "normal", "size": 8, "output_texture": "bad"}),
+    );
+    table.run(
+        "bake.target_not_found",
+        &ws,
+        "bake.run",
+        &json!({"target": "missing", "type": "normal", "size": 16, "output_texture": "bad"}),
+    );
+    let no_uv_ops = vec![
+        step(
+            "mesh.create",
+            json!({
+                "mesh": "p",
+                "positions": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+                "faces": [[0, 1, 2, 3]]
+            }),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "p", "kind": "mesh", "mesh": "p"}),
+        ),
+        step(
+            "bake.run",
+            json!({"target": "p", "type": "normal", "size": 16, "output_texture": "bad"}),
+        ),
+    ];
+    table.run(
+        "bake.missing_uv",
+        &ws,
+        "batch.run",
+        &json!({"operations": no_uv_ops}),
+    );
+    let ov_ops = vec![
+        step(
+            "mesh.create",
+            json!({
+                "mesh": "ov",
+                "positions": [
+                    [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
+                    [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]
+                ],
+                "faces": [[0, 1, 2, 3], [4, 5, 6, 7]]
+            }),
+        ),
+        step(
+            "uv.project",
+            json!({"mesh": "ov", "method": "planar", "axis": "z", "layer": "uv"}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "ov", "kind": "mesh", "mesh": "ov"}),
+        ),
+        step(
+            "bake.run",
+            json!({"target": "ov", "type": "normal", "size": 16, "output_texture": "bad"}),
+        ),
+    ];
+    table.run(
+        "bake.overlapping_uv",
+        &ws,
+        "batch.run",
+        &json!({"operations": ov_ops}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3395,6 +3467,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     render_failures(&mut table);
     material_failures(&mut table);
     light_failures(&mut table);
+    bake_failures(&mut table);
     model_failures(&mut table);
     physics_failures(&mut table);
     game_failures(&mut table);

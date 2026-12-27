@@ -303,6 +303,8 @@ pub fn build_render_scene(
                 normals,
                 colors: [base_color; 3],
                 object_rgb: [200, 200, 200],
+                lightmap_uvs: None,
+                lightmap_index: None,
             });
         }
     }
@@ -319,6 +321,7 @@ pub fn build_render_scene(
         render_settings: None,
         bounds,
         object_ids: BTreeMap::new(),
+        lightmaps: Vec::new(),
     }
 }
 

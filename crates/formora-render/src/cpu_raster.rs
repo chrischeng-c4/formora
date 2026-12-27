@@ -158,6 +158,8 @@ pub struct RenderTriangle {
     pub normals: [DVec3; 3],
     pub colors: [[f32; 4]; 3],
     pub object_rgb: [u8; 3],
+    pub lightmap_uvs: Option<[[f64; 2]; 3]>,
+    pub lightmap_index: Option<usize>,
 }
 
 /// A visible point light extracted from an [`EvaluatedScene`].
@@ -202,6 +204,8 @@ pub struct RenderScene {
     pub render_settings: Option<formora_core::scene::RenderSettings>,
     pub bounds: [DVec3; 2],
     pub object_ids: BTreeMap<String, String>,
+    /// Decoded linear HDR OpenEXR lightmaps indexed by `RenderTriangle::lightmap_index`.
+    pub lightmaps: Vec<crate::exr_io::LinearImage>,
 }
 
 /// Build a [`RenderScene`] strictly from an [`EvaluatedScene`].
@@ -275,6 +279,23 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
     let mut object_ids = BTreeMap::new();
     let mut next_id: u32 = 1;
     let mut bounds: Option<(DVec3, DVec3)> = None;
+    let mut decoded_lightmaps: Vec<crate::exr_io::LinearImage> = Vec::new();
+    let mut lightmap_indices: BTreeMap<String, usize> = BTreeMap::new();
+    for (tex_id, tex_asset) in &evaluated.textures {
+        if let Some(blob) = tex_asset.tiles.get(&formora_core::texture::UDIM_BASE) {
+            if let Ok(bytes) = blob.bytes() {
+                if let Ok(img) = crate::exr_io::decode_exr(
+                    &bytes,
+                    std::path::Path::new(tex_id),
+                    "lightmaps",
+                    64 * 1024 * 1024,
+                ) {
+                    lightmap_indices.insert(tex_id.clone(), decoded_lightmaps.len());
+                    decoded_lightmaps.push(img);
+                }
+            }
+        }
+    }
 
     let mut include_point = |p: DVec3| {
         let (min_b, max_b) = bounds.unwrap_or((p, p));
@@ -299,7 +320,45 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
                 next_id = next_id.saturating_add(1);
                 let mut added_any = false;
                 let normal_matrix = world.inverse().transpose();
-                for tri in tris.iter() {
+                let entity_lm = evaluated
+                    .lightmaps
+                    .get(&element.entity)
+                    .or_else(|| evaluated.lightmaps.get(id))
+                    .and_then(|binding| {
+                        let lm_idx = *lightmap_indices.get(&binding.texture)?;
+                        let lm_uvs: Vec<[[f64; 2]; 3]> = match geometry {
+                            Geometry::Asset { id: mesh_id } => evaluated
+                                .meshes
+                                .get(mesh_id)
+                                .and_then(|m| {
+                                    let (poly, _) = m.mesh.topology().ok()?;
+                                    let mut out = Vec::new();
+                                    for face in poly.faces() {
+                                        let corners: Vec<_> = poly.face_corners(face).collect();
+                                        if corners.len() < 3 {
+                                            continue;
+                                        }
+                                        let uv_of = |c| match poly.value(&binding.uv_layer, c) {
+                                            Ok(formora_core::mesh::topology::Value::Vec2(uv)) => uv,
+                                            _ => [0.0, 0.0],
+                                        };
+                                        let u0 = uv_of(corners[0]);
+                                        for i in 1..(corners.len() - 1) {
+                                            out.push([
+                                                u0,
+                                                uv_of(corners[i]),
+                                                uv_of(corners[i + 1]),
+                                            ]);
+                                        }
+                                    }
+                                    Some(out)
+                                })
+                                .unwrap_or_default(),
+                            _ => Vec::new(),
+                        };
+                        Some((lm_idx, lm_uvs))
+                    });
+                for (ti, tri) in tris.iter().enumerate() {
                     let pts = tri.points.map(|p| world.transform_point3(p));
                     if !pts.iter().all(|p| p.is_finite()) {
                         return Err(Error::new(
@@ -412,12 +471,18 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
                         Some(pm) => tri.points.map(|p| pm.transform_point3(p)),
                         None => pts,
                     };
+                    let (lightmap_index, lightmap_uvs) = match &entity_lm {
+                        Some((idx, uvs)) if ti < uvs.len() => (Some(*idx), Some(uvs[ti])),
+                        _ => (None, None),
+                    };
                     triangles.push(RenderTriangle {
                         positions: pts,
                         prev_positions: prev_pts,
                         normals,
                         colors,
                         object_rgb: rgb,
+                        lightmap_uvs,
+                        lightmap_index,
                     });
                     triangle_surfaces.push(surf);
                     added_any = true;
@@ -461,6 +526,8 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
                 normals: [flat; 3],
                 colors: [[1.0, 0.05, 0.05, 1.0]; 3],
                 object_rgb: [0, 0, 0],
+                lightmap_uvs: None,
+                lightmap_index: None,
             });
             triangle_surfaces.push(TriangleSurface {
                 albedo: [1.0, 0.05, 0.05],
@@ -496,6 +563,7 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
         render_settings: evaluated.render_settings.clone(),
         bounds: [min_b, max_b],
         object_ids,
+        lightmaps: decoded_lightmaps,
     })
 }
 
@@ -837,6 +905,48 @@ struct ClipVert {
     world_normal: DVec3,
     color: [f32; 4],
     z_cam: f64,
+    lm_uv: [f64; 2],
+}
+
+fn sample_lightmap_rgb(
+    lm_img: &crate::exr_io::LinearImage,
+    base: [f32; 3],
+    u_raw: f64,
+    v_raw: f64,
+) -> [f32; 3] {
+    let u = u_raw.clamp(0.0, 1.0);
+    let v = v_raw.clamp(0.0, 1.0);
+    let max_x = lm_img.width.saturating_sub(1);
+    let max_y = lm_img.height.saturating_sub(1);
+    let px = (u * (max_x as f64)).min(max_x as f64);
+    let py = ((1.0 - v) * (max_y as f64)).min(max_y as f64);
+    let x0 = libm::floor(px) as usize;
+    let y0 = libm::floor(py) as usize;
+    let x1 = (x0 + 1).min(max_x as usize);
+    let y1 = (y0 + 1).min(max_y as usize);
+    let fx = (px - x0 as f64) as f32;
+    let fy = (py - y0 as f64) as f32;
+    let w = lm_img.width as usize;
+    let sample_px = |x: usize, y: usize| -> [f32; 3] {
+        let i = (y * w + x) * 4;
+        [lm_img.data[i], lm_img.data[i + 1], lm_img.data[i + 2]]
+    };
+    let c00 = sample_px(x0, y0);
+    let c10 = sample_px(x1, y0);
+    let c01 = sample_px(x0, y1);
+    let c11 = sample_px(x1, y1);
+    let mut irr = [0.0_f32; 3];
+    for c in 0..3 {
+        let top = c00[c] + (c10[c] - c00[c]) * fx;
+        let bot = c01[c] + (c11[c] - c01[c]) * fx;
+        irr[c] = (top + (bot - top) * fy).max(0.0);
+    }
+    let inv_pi = std::f32::consts::FRAC_1_PI;
+    [
+        base[0] * irr[0] * inv_pi,
+        base[1] * irr[1] * inv_pi,
+        base[2] * irr[2] * inv_pi,
+    ]
 }
 
 impl ClipVert {
@@ -853,6 +963,10 @@ impl ClipVert {
                 a.color[3] + (b.color[3] - a.color[3]) * tf,
             ],
             z_cam: a.z_cam + (b.z_cam - a.z_cam) * t,
+            lm_uv: [
+                a.lm_uv[0] + (b.lm_uv[0] - a.lm_uv[0]) * t,
+                a.lm_uv[1] + (b.lm_uv[1] - a.lm_uv[1]) * t,
+            ],
         }
     }
 }
@@ -975,6 +1089,7 @@ pub fn rasterize_hdr_cpu(
                 world_normal: tri.normals[i],
                 color: tri.colors[i],
                 z_cam: -view_pos.z,
+                lm_uv: tri.lightmap_uvs.map_or([0.0, 0.0], |uvs| uvs[i]),
             }
         });
 
@@ -1130,7 +1245,16 @@ pub fn rasterize_hdr_cpu(
                     if !front_facing {
                         n = -n;
                     }
-                    let rgb = if use_physical_lighting {
+                    let rgb = if let Some(lm_img) =
+                        tri.lightmap_index.and_then(|i| scene.lightmaps.get(i))
+                    {
+                        sample_lightmap_rgb(
+                            lm_img,
+                            base,
+                            va.lm_uv[0] * p0 + vb.lm_uv[0] * p1 + vc.lm_uv[0] * p2,
+                            va.lm_uv[1] * p0 + vb.lm_uv[1] * p1 + vc.lm_uv[1] * p2,
+                        )
+                    } else if use_physical_lighting {
                         let world_pos = va.world_pos * p0 + vb.world_pos * p1 + vc.world_pos * p2;
                         let albedo = [
                             base[0].clamp(0.0, 1.0) as f64,
@@ -1232,6 +1356,7 @@ pub fn rasterize_cpu(
                 world_normal: tri.normals[i],
                 color: tri.colors[i],
                 z_cam: -view_pos.z,
+                lm_uv: tri.lightmap_uvs.map_or([0.0, 0.0], |uvs| uvs[i]),
             }
         });
 
@@ -1442,7 +1567,16 @@ pub fn rasterize_cpu(
                                 if !front_facing {
                                     n = -n;
                                 }
-                                if use_physical_lighting {
+                                if let Some(lm_img) =
+                                    tri.lightmap_index.and_then(|i| scene.lightmaps.get(i))
+                                {
+                                    sample_lightmap_rgb(
+                                        lm_img,
+                                        base,
+                                        va.lm_uv[0] * p0 + vb.lm_uv[0] * p1 + vc.lm_uv[0] * p2,
+                                        va.lm_uv[1] * p0 + vb.lm_uv[1] * p1 + vc.lm_uv[1] * p2,
+                                    )
+                                } else if use_physical_lighting {
                                     let world_pos =
                                         va.world_pos * p0 + vb.world_pos * p1 + vc.world_pos * p2;
                                     let albedo = [
@@ -1999,6 +2133,8 @@ mod tests {
             normals: [DVec3::new(0.0, 1.0, 0.0); 3],
             colors: [[0.5, 0.5, 0.5, 1.0]; 3],
             object_rgb: [10, 20, 30],
+            lightmap_uvs: None,
+            lightmap_index: None,
         };
         let scene = RenderScene {
             triangles: vec![tri],
@@ -2010,6 +2146,7 @@ mod tests {
             render_settings: None,
             bounds: [DVec3::new(0.0, 0.0, 0.0), DVec3::new(1.0, 0.0, 1.0)],
             object_ids: BTreeMap::new(),
+            lightmaps: vec![],
         };
         let evaluated = Registry::new().evaluate(&Scene::default()).unwrap();
         let cam =

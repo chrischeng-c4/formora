@@ -460,6 +460,8 @@ fn append_instance_triangles(
                 normals,
                 colors: [inst.color; 3],
                 object_rgb: inst.object_rgb,
+                lightmap_uvs: None,
+                lightmap_index: None,
             });
         }
     }
@@ -586,6 +588,8 @@ pub fn prepare_cluster_lod_scene(
                         normals,
                         colors,
                         object_rgb: rgb,
+                        lightmap_uvs: None,
+                        lightmap_index: None,
                     });
                     added_any = true;
                 }
@@ -627,6 +631,8 @@ pub fn prepare_cluster_lod_scene(
                 normals: [flat; 3],
                 colors: [[1.0, 0.05, 0.05, 1.0]; 3],
                 object_rgb: [0, 0, 0],
+                lightmap_uvs: None,
+                lightmap_index: None,
             });
         }
     }
@@ -651,6 +657,7 @@ pub fn prepare_cluster_lod_scene(
         render_settings: None,
         bounds,
         object_ids: object_ids.clone(),
+        lightmaps: Vec::new(),
     };
 
     Ok(ClusterLodScene {
@@ -798,6 +805,7 @@ pub fn assemble_selected_scene(scene: &ClusterLodScene, selected: &[Vec<u32>]) -
         render_settings: None,
         bounds: scene.bounds,
         object_ids: scene.object_ids.clone(),
+        lightmaps: scene.static_scene.lightmaps.clone(),
     }
 }
 
@@ -2253,6 +2261,7 @@ mod tests {
                 render_settings: None,
                 bounds: [DVec3::splat(-1.0), DVec3::splat(1.0)],
                 object_ids: BTreeMap::new(),
+                lightmaps: Vec::new(),
             },
             instances: vec![ClusterLodInstance {
                 entity_id: "e".into(),
@@ -2315,6 +2324,7 @@ mod tests {
                 render_settings: None,
                 bounds: [DVec3::splat(-1.0), DVec3::splat(1.0)],
                 object_ids: BTreeMap::new(),
+                lightmaps: Vec::new(),
             },
             instances: vec![ClusterLodInstance {
                 entity_id: "ico".into(),
@@ -2571,6 +2581,8 @@ mod tests {
                     normals: [DVec3::new(0.0, -1.0, 0.0); 3],
                     colors: [[0.5, 0.5, 0.5, 1.0]; 3],
                     object_rgb: [1, 2, 3],
+                    lightmap_uvs: None,
+                    lightmap_index: None,
                 }],
                 triangle_surfaces: Vec::new(),
                 lights: Vec::new(),
@@ -2580,6 +2592,7 @@ mod tests {
                 render_settings: None,
                 bounds: [DVec3::splat(-2.0), DVec3::splat(2.0)],
                 object_ids: BTreeMap::new(),
+                lightmaps: Vec::new(),
             },
             instances: vec![ClusterLodInstance {
                 entity_id: "e".into(),
