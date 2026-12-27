@@ -2,8 +2,8 @@
 //! See `docs/video-editing.md`.
 use crate::avi::{DemuxedAvi, VideoCodec, decode_video_frame, demux_avi};
 use formora_core::edit_timeline::{
-    EditClipDoc, EditTimelineDoc, EditTransitionDoc, FrameSequenceFormat, MediaAssetDoc, MediaKind,
-    TrackKind, TransitionKind, parse_track_kind, track_sort_key,
+    EditClipDoc, EditTimelineDoc, EditTransitionDoc, FrameSequenceFormat, MAX_EDIT_FRAMES,
+    MediaAssetDoc, MediaKind, TrackKind, TransitionKind, parse_track_kind, track_sort_key,
 };
 use formora_core::error::{Code, Error, quoted};
 use formora_core::image::{linear_to_srgb, srgb_u8_to_linear_rgba};
@@ -385,6 +385,43 @@ where
     F: Fn(&AssetId) -> Result<Arc<[u8]>>,
 {
     let total_frames = edit.total_frames();
+    if total_frames > MAX_EDIT_FRAMES {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "/edit",
+            format!("timeline length {total_frames} exceeds limit {MAX_EDIT_FRAMES}"),
+        ));
+    }
+    let frame_pixels = u64::from(edit.width)
+        .checked_mul(u64::from(edit.height))
+        .ok_or_else(|| Error::new(Code::LimitExceeded, "/width", "frame dimensions overflow"))?;
+    let linear_frame_bytes = frame_pixels
+        .checked_mul(16)
+        .ok_or_else(|| Error::new(Code::LimitExceeded, "/width", "frame buffer size overflows"))?;
+    if linear_frame_bytes > 256 * 1024 * 1024 {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "/width",
+            format!("single linear frame ({linear_frame_bytes} bytes) exceeds 256 MiB limit"),
+        ));
+    }
+    let total_rgb_bytes = total_frames
+        .checked_mul(frame_pixels)
+        .and_then(|n| n.checked_mul(3))
+        .ok_or_else(|| {
+            Error::new(
+                Code::VideoTooLarge,
+                "/output",
+                "video buffer size overflows",
+            )
+        })?;
+    if total_rgb_bytes > 2_147_483_648 {
+        return Err(Error::new(
+            Code::VideoTooLarge,
+            "/output",
+            format!("decoded video frames ({total_rgb_bytes} bytes) exceed 2 GiB limit"),
+        ));
+    }
     let mut track_set: BTreeSet<&str> = BTreeSet::new();
     for clip in edit.clips.values() {
         if parse_track_kind(&clip.track) == Some(TrackKind::Video) {

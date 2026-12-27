@@ -1,9 +1,10 @@
 //! Deterministic `f32` audio timeline mixer for `audio.mixdown` and `edit.render`.
 //! See `docs/video-editing.md`.
 use formora_audio::wav::SoundBuffer;
+use formora_core::audio::MAX_AUDIO_FILE_BYTES;
 use formora_core::edit_timeline::{
-    EditClipDoc, EditTimelineDoc, EditTransitionDoc, TrackKind, TransitionKind, frame_to_sample,
-    parse_track_kind,
+    EditClipDoc, EditTimelineDoc, EditTransitionDoc, MAX_EDIT_FRAMES, TrackKind, TransitionKind,
+    frame_to_sample, parse_track_kind,
 };
 use formora_core::error::{Code, Error, quoted};
 use formora_core::operation::Result;
@@ -103,15 +104,36 @@ pub fn mix_edit_audio(
     sources: &BTreeMap<String, SoundBuffer>,
 ) -> Result<MixResult> {
     let total_frames = edit.total_frames();
-    let total_stereo_frames =
-        frame_to_sample(total_frames, edit.sample_rate, edit.fps_num, edit.fps_den) as usize;
-    let total_scalars = total_stereo_frames.checked_mul(2).ok_or_else(|| {
+    if total_frames > MAX_EDIT_FRAMES {
+        return Err(Error::new(
+            Code::AudioTooLarge,
+            "",
+            format!("timeline length {total_frames} exceeds limit {MAX_EDIT_FRAMES}"),
+        ));
+    }
+    let total_stereo_frames_u64 =
+        frame_to_sample(total_frames, edit.sample_rate, edit.fps_num, edit.fps_den);
+    let total_scalars_u64 = total_stereo_frames_u64.checked_mul(2).ok_or_else(|| {
         Error::new(
             Code::AudioTooLarge,
             "",
             "mixed audio buffer length overflows",
         )
     })?;
+    let total_bytes_u64 = total_scalars_u64
+        .checked_mul(4)
+        .ok_or_else(|| Error::new(Code::AudioTooLarge, "", "mixed audio buffer bytes overflow"))?;
+    if total_bytes_u64 > MAX_AUDIO_FILE_BYTES {
+        return Err(Error::new(
+            Code::AudioTooLarge,
+            "",
+            format!(
+                "mixed audio buffer ({total_bytes_u64} bytes) exceeds 256 MiB limit ({MAX_AUDIO_FILE_BYTES} bytes)"
+            ),
+        ));
+    }
+    let total_stereo_frames = total_stereo_frames_u64 as usize;
+    let total_scalars = total_scalars_u64 as usize;
 
     // Collect audio clips in deterministic order.
     let audio_clips: Vec<&EditClipDoc> = edit

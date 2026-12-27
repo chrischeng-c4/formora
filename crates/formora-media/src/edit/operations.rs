@@ -11,11 +11,13 @@ use formora_audio::wav::{
 use formora_core::edit_timeline::{
     DEFAULT_EDIT_FPS_DEN, DEFAULT_EDIT_FPS_NUM, DEFAULT_EDIT_HEIGHT, DEFAULT_EDIT_SAMPLE_RATE,
     DEFAULT_EDIT_WIDTH, EditClipDoc, EditTimelineDoc, EditTransitionDoc, FrameSequenceFormat,
-    MAX_CLIPS_PER_EDIT, MAX_EDIT_SIDE, MAX_EDITS, MAX_MEDIA_CLIPS, MAX_TRANSITIONS_PER_EDIT,
-    MediaAssetDoc, MediaKind, TrackKind, TransitionKind, check_clip_source_range,
-    check_track_overlaps, frame_to_sample, parse_track_kind, validate_clip_params,
-    validate_edit_settings,
+    MAX_CLIPS_PER_EDIT, MAX_EDIT_FRAMES, MAX_EDIT_SIDE, MAX_EDITS, MAX_MEDIA_CLIPS,
+    MAX_TRANSITIONS_PER_EDIT, MediaAssetDoc, MediaKind, TrackKind, TransitionKind,
+    check_clip_source_range, check_clip_timeline_bounds, check_track_overlaps, frame_to_sample,
+    parse_track_kind, validate_clip_params, validate_edit_settings,
 };
+
+const MAX_FRAME_FILE_BYTES: u64 = 256 * 1024 * 1024;
 use formora_core::error::{Code, Error, quoted};
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, RegistrationError, Registry, Result, Warning,
@@ -443,6 +445,16 @@ fn media_import(cx: &mut EditContext, input: MediaImportInput) -> Result<MediaIm
                 quoted(&path.to_string_lossy())
             )));
         }
+        if entries.len() as u64 > MAX_EDIT_FRAMES {
+            return Err(Error::new(
+                Code::LimitExceeded,
+                "/file",
+                format!(
+                    "frame directory has {} frames, exceeding limit {MAX_EDIT_FRAMES}",
+                    entries.len()
+                ),
+            ));
+        }
         let mut format: Option<FrameSequenceFormat> = None;
         let mut width = 0u32;
         let mut height = 0u32;
@@ -474,6 +486,19 @@ fn media_import(cx: &mut EditContext, input: MediaImportInput) -> Result<MediaIm
                 }
             } else {
                 format = Some(this_fmt);
+            }
+            let frame_meta = fs::metadata(frame_path)
+                .map_err(|e| unsupported_media(format!("cannot stat frame: {e}")))?;
+            if frame_meta.len() > MAX_FRAME_FILE_BYTES {
+                return Err(Error::new(
+                    Code::LimitExceeded,
+                    "/file",
+                    format!(
+                        "frame {} is {} bytes, exceeding 256 MiB limit ({MAX_FRAME_FILE_BYTES} bytes)",
+                        quoted(&frame_path.to_string_lossy()),
+                        frame_meta.len()
+                    ),
+                ));
             }
             let bytes = fs::read(frame_path)
                 .map_err(|e| unsupported_media(format!("cannot read frame: {e}")))?;
@@ -740,6 +765,7 @@ fn edit_add_clip(cx: &mut EditContext, input: EditAddClipInput) -> Result<EditCl
         )?,
     };
     validate_clip_params(frames, input.speed, input.gain_db, input.pan)?;
+    check_clip_timeline_bounds(input.at, frames)?;
     check_clip_source_range(
         scene,
         edit,
@@ -812,6 +838,13 @@ fn edit_split_clip(cx: &mut EditContext, input: EditSplitClipInput) -> Result<Ed
             ),
         )
     })?;
+    if edit.clips.len() >= MAX_CLIPS_PER_EDIT {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "/edit",
+            format!("edit timeline has reached {MAX_CLIPS_PER_EDIT} clips"),
+        ));
+    }
     let clip_end = orig.end();
     if input.frame <= orig.at || input.frame >= clip_end {
         return Err(Error::new(
@@ -827,7 +860,69 @@ fn edit_split_clip(cx: &mut EditContext, input: EditSplitClipInput) -> Result<Ed
     }
     let left_frames = input.frame - orig.at;
     let right_frames = clip_end - input.frame;
-    let src_offset = libm::round((left_frames as f64) * orig.speed) as u64;
+    let src_offset = libm::floor((left_frames as f64) * orig.speed) as u64;
+
+    // Validate transition interactions: refuse splits inside transition windows or leaving
+    // a transition-linked clip shorter than its transition length.
+    let mut repoint_from: Vec<usize> = Vec::new();
+    for (idx, tr) in edit.transitions.iter().enumerate() {
+        if tr.from == orig.id {
+            if input.frame > tr.start_frame {
+                return Err(Error::new(
+                    Code::EditInvalidParameter,
+                    "/frame",
+                    format!(
+                        "cannot split clip {} at frame {} inside or after transition {} start {}",
+                        quoted(&orig.id),
+                        input.frame,
+                        quoted(&tr.id),
+                        tr.start_frame
+                    ),
+                ));
+            }
+            if right_frames < tr.frames {
+                return Err(Error::new(
+                    Code::EditInvalidParameter,
+                    "/frame",
+                    format!(
+                        "splitting clip {} at frame {} would leave right clip shorter than transition {} ({} frames)",
+                        quoted(&orig.id),
+                        input.frame,
+                        quoted(&tr.id),
+                        tr.frames
+                    ),
+                ));
+            }
+            repoint_from.push(idx);
+        } else if tr.to == orig.id {
+            if input.frame < tr.end_frame {
+                return Err(Error::new(
+                    Code::EditInvalidParameter,
+                    "/frame",
+                    format!(
+                        "cannot split clip {} at frame {} inside or before transition {} end {}",
+                        quoted(&orig.id),
+                        input.frame,
+                        quoted(&tr.id),
+                        tr.end_frame
+                    ),
+                ));
+            }
+            if left_frames < tr.frames {
+                return Err(Error::new(
+                    Code::EditInvalidParameter,
+                    "/frame",
+                    format!(
+                        "splitting clip {} at frame {} would leave left clip shorter than transition {} ({} frames)",
+                        quoted(&orig.id),
+                        input.frame,
+                        quoted(&tr.id),
+                        tr.frames
+                    ),
+                ));
+            }
+        }
+    }
 
     let left = EditClipDoc {
         frames: left_frames,
@@ -844,9 +939,34 @@ fn edit_split_clip(cx: &mut EditContext, input: EditSplitClipInput) -> Result<Ed
         ..orig.clone()
     };
 
+    let track_kind = require_track_kind(&orig.track)?;
+    check_clip_source_range(
+        scene,
+        edit,
+        track_kind,
+        &left.media,
+        left.source_start,
+        left.frames,
+        left.speed,
+    )?;
+    check_clip_source_range(
+        scene,
+        edit,
+        track_kind,
+        &right.media,
+        right.source_start,
+        right.frames,
+        right.speed,
+    )?;
+
     if let Some(target_edit) = cx.scene_mut().edits.get_mut(&input.edit) {
         target_edit.clips.insert(left.id.clone(), left.clone());
-        target_edit.clips.insert(right_id, right.clone());
+        target_edit.clips.insert(right_id.clone(), right.clone());
+        for idx in repoint_from {
+            if let Some(tr) = target_edit.transitions.get_mut(idx) {
+                tr.from = right_id.clone();
+            }
+        }
     }
     Ok(EditSplitResult {
         edit: input.edit,
@@ -932,6 +1052,7 @@ fn edit_update_clip(cx: &mut EditContext, input: EditUpdateClipInput) -> Result<
 
     let track_kind = require_track_kind(&updated.track)?;
     validate_clip_params(updated.frames, updated.speed, updated.gain_db, updated.pan)?;
+    check_clip_timeline_bounds(updated.at, updated.frames)?;
     check_clip_source_range(
         scene,
         edit,
@@ -1112,6 +1233,32 @@ fn edit_add_transition(
         }
     };
 
+    // Reject duplicate pair or overlapping transition window on the same track.
+    for existing in &edit.transitions {
+        let same_pair = (existing.from == input.from && existing.to == input.to)
+            || (existing.from == input.to && existing.to == input.from);
+        let same_track = edit
+            .clips
+            .get(&existing.from)
+            .is_some_and(|c| c.track == from_clip.track);
+        if same_pair
+            || (same_track && start_frame < existing.end_frame && existing.start_frame < end_frame)
+        {
+            return Err(Error::new(
+                Code::EditOverlap,
+                "/from",
+                format!(
+                    "transition ({start_frame}..{end_frame}) overlaps existing transition {} ({}..{}) on track {}",
+                    quoted(&existing.id),
+                    existing.start_frame,
+                    existing.end_frame,
+                    quoted(&from_clip.track)
+                ),
+            )
+            .hint("remove or shorten the conflicting transition"));
+        }
+    }
+
     let id = edit.next_transition_id();
     let doc = EditTransitionDoc {
         id: id.clone(),
@@ -1230,6 +1377,13 @@ struct AudioMixdownResult {
 }
 
 fn audio_mixdown(cx: &mut ExternalContext, input: AudioMixdownInput) -> Result<AudioMixdownResult> {
+    if cx.is_in_project(&input.output) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/output",
+            "mixdown output path must be outside the source project folder",
+        ));
+    }
     let scene = cx.scene()?;
     let edit = require_edit(scene, "/edit", &input.edit)?;
     let sources = load_audio_sources(scene, edit, |id| cx.asset(id))?;
@@ -1312,6 +1466,13 @@ fn edit_render(cx: &mut ExternalContext, input: EditRenderInput) -> Result<EditR
             Code::EditInvalidParameter,
             "/quality",
             format!("quality must be in 1..=100, got {}", input.quality),
+        ));
+    }
+    if cx.is_in_project(&input.output) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/output",
+            "rendered AVI output path must be outside the source project folder",
         ));
     }
     if input.output.exists() && !input.overwrite {

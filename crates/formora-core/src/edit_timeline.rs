@@ -283,6 +283,26 @@ pub fn validate_edit_settings(
     Ok(())
 }
 
+/// Validates that a clip's timeline span `[at, at + frames)` does not overflow or exceed `MAX_EDIT_FRAMES`.
+pub fn check_clip_timeline_bounds(at: u64, frames: u64) -> operation::Result<()> {
+    let end = at.checked_add(frames).ok_or_else(|| {
+        Error::new(
+            Code::EditInvalidParameter,
+            "/at",
+            "clip timeline range overflows u64",
+        )
+    })?;
+    if end > MAX_EDIT_FRAMES {
+        return Err(Error::new(
+            Code::EditInvalidParameter,
+            "/at",
+            format!("clip end frame {end} exceeds maximum timeline length {MAX_EDIT_FRAMES}"),
+        )
+        .hint("move the clip earlier or shorten its duration"));
+    }
+    Ok(())
+}
+
 /// Validates clip playback parameters (`speed`, `gain_db`, `pan`, `frames`).
 pub fn validate_clip_params(
     frames: u64,
@@ -538,6 +558,7 @@ pub(crate) fn validate_edit_entry(
         };
         validate_clip_params(clip.frames, clip.speed, clip.gain_db, clip.pan)
             .map_err(|e| SceneError(e.message))?;
+        check_clip_timeline_bounds(clip.at, clip.frames).map_err(|e| SceneError(e.message))?;
         check_clip_source_range(
             scene,
             edit,
