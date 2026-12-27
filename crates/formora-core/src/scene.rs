@@ -1,5 +1,6 @@
 //! Versioned scene data and transactional authoring commands.
 use crate::anim::{Action, Driver};
+use crate::anim_graph::{AnimGraph, NlaTrack};
 use crate::constraints::Constraint;
 use crate::curve::Curve;
 use crate::error::{Code, Error, did_you_mean, quoted, shortened};
@@ -416,6 +417,7 @@ pub struct Scene {
     )]
     pub constraints: BTreeMap<String, Constraint>,
     /// Poly and Bezier curves keyed by curve ID. Omitted when empty.
+    /// NLA tracks keyed by rig ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -423,6 +425,8 @@ pub struct Scene {
     )]
     pub curves: BTreeMap<String, Curve>,
     /// Non-destructive modifier stacks keyed by entity ID. Omitted when empty.
+    pub nla_tracks: BTreeMap<String, Vec<NlaTrack>>,
+    /// Animation graphs (state machines and blend spaces) keyed by graph ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -521,6 +525,12 @@ pub struct Scene {
     /// Never serialized into `project.json`.
     #[serde(skip)]
     pub streaming_state: Option<StreamingState>,
+    /// Physical light definitions keyed by light ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub lights: BTreeMap<String, crate::lighting::LightDef>,
     /// Optional HDRI or solid-color environment lighting settings. Omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -549,6 +559,7 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub lod_assets: BTreeMap<String, LodEntry>,
+    pub anim_graphs: BTreeMap<String, AnimGraph>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -701,6 +712,8 @@ impl Default for Scene {
             color_view: None,
             camera_lens: BTreeMap::new(),
             lod_assets: BTreeMap::new(),
+            nla_tracks: BTreeMap::new(),
+            anim_graphs: BTreeMap::new(),
         }
     }
 }
@@ -1072,6 +1085,7 @@ impl Scene {
         crate::pcg::validate(self)?;
         crate::world_partition::validate(self)?;
         crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
+        crate::anim_graph::validate(self)?;
         crate::anim::validate(self)
     }
 
