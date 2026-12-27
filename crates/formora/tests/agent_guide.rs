@@ -159,16 +159,31 @@ fn extract_relative_links(markdown: &str) -> Vec<String> {
     links
 }
 
+fn bash_program() -> PathBuf {
+    #[cfg(windows)]
+    {
+        for candidate in [
+            r"C:\Program Files\Git\bin\bash.exe",
+            r"C:\Program Files\Git\usr\bin\bash.exe",
+        ] {
+            let path = PathBuf::from(candidate);
+            if path.is_file() {
+                return path;
+            }
+        }
+    }
+    PathBuf::from("bash")
+}
+
 fn run_bash_block_in_dir(block: &str, cwd: &Path, label: &str) {
     let bin_dir = formora_bin()
         .parent()
         .expect("formora bin parent")
         .to_path_buf();
-    let path_env = format!(
-        "{}:{}",
-        bin_dir.display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
+    let existing = std::env::var_os("PATH").unwrap_or_default();
+    let path_env =
+        std::env::join_paths(std::iter::once(bin_dir).chain(std::env::split_paths(&existing)))
+            .expect("join PATH");
     let mut script = String::from("set -u\n");
     let mut pending_case = false;
     for raw_line in block.lines() {
@@ -203,7 +218,7 @@ fn run_bash_block_in_dir(block: &str, cwd: &Path, label: &str) {
             "__out=$({cmd} 2>&1); __rc=$?\nif [ \"$__rc\" -ne {expected_exit} ]; then\n  echo \"FAIL [{label}]: expected exit {expected_exit}, got $__rc for: {cmd}\"\n  echo \"$__out\"\n  exit 1\nfi\n"
         ));
     }
-    let output = Command::new("bash")
+    let output = Command::new(bash_program())
         .arg("-c")
         .arg(&script)
         .current_dir(cwd)
@@ -328,6 +343,19 @@ fn ac4_guide_show_unknown_topic_returns_guide_not_found_with_hint() {
         hint.contains("packaging"),
         "expected hint to recommend 'packaging', got: {hint:?}"
     );
+
+    let (far_code, far_body, _) = run_formora(&["guide", "show", "--topic", "zzzzzzzzz"]);
+    assert_eq!(
+        far_code, 1,
+        "expected exit 1 for distant unknown topic: {far_body}"
+    );
+    assert_eq!(far_body["ok"], false);
+    assert_eq!(far_body["error"]["code"], "guide.not_found");
+    let far_hint = far_body["error"]["hint"].as_str().unwrap_or("");
+    assert!(
+        far_hint.contains("guide.list"),
+        "expected fallback hint to mention 'guide.list', got: {far_hint:?}"
+    );
 }
 
 #[test]
@@ -349,7 +377,9 @@ fn ac5_end_to_end_init_build_render_package_run_from_guides() {
 #[test]
 fn ac6_skill_frontmatter_and_zero_broken_relative_links() {
     let skill_path = repo_root().join("skills").join("formora").join("SKILL.md");
-    let skill = fs::read_to_string(&skill_path).expect("read SKILL.md");
+    let skill = fs::read_to_string(&skill_path)
+        .expect("read SKILL.md")
+        .replace("\r\n", "\n");
     assert!(
         skill.starts_with("---\n"),
         "SKILL.md must start with YAML frontmatter"
