@@ -35,10 +35,12 @@ macro_rules! codes {
 codes! {
     AnimActionExists "anim.action_exists" "An animation action already has this ID.",
     AnimActionNotFound "anim.action_not_found" "No animation action has this ID.",
+    AnimBlendSpaceDegenerate "anim.blend_space_degenerate" "Blend space samples overlap or 2D samples are all collinear.",
     AnimDriverCycle "anim.driver_cycle" "Drivers form a circular dependency.",
     AnimExpressionInvalid "anim.expression_invalid" "A driver expression is not valid.",
     AnimIkUnreachable "anim.ik_unreachable" "An IK target lies beyond the chain reach; the chain straightened toward it.",
     AnimLimitExceeded "anim.limit_exceeded" "An animation channel exceeded the keyframe limit.",
+    AnimParameterUnknown "anim.parameter_unknown" "An animation graph or simulation references an unknown parameter.",
     AnimRotationModeConflict "anim.rotation_mode_conflict" "An action mixes quaternion and Euler rotation channels on the same entity.",
     AnimTargetNotFound "anim.target_not_found" "The target property pointer is invalid or missing.",
     AnimValueNotFinite "anim.value_not_finite" "Animation evaluation produced division by zero or a non-finite value.",

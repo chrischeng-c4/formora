@@ -10,12 +10,18 @@
 | Operation | Effect | Summary |
 |---|---|---|
 | [`anim.action_create`](#animaction_create) | edit | Create an animation action with fps, time range and loop flag |
+| [`anim.bake`](#animbake) | edit | Bake an animation graph or NLA stack evaluation into a reusable action |
 | [`anim.driver_remove`](#animdriver_remove) | edit | Remove a property driver by target pointer |
 | [`anim.driver_set`](#animdriver_set) | edit | Create or replace a safe expression driver on a numeric property |
+| [`anim.event_set`](#animevent_set) | edit | Add or replace a named event interval on an animation action |
+| [`anim.foot_slide`](#animfoot_slide) | query | Measure maximum horizontal foot displacement during contact intervals (exit code 2 on failure) |
+| [`anim.graph_set`](#animgraph_set) | edit | Create or replace an animation graph (parameters, states, transitions, 1D/2D blend spaces, foot lock) |
 | [`anim.key_remove`](#animkey_remove) | edit | Remove keyframes in a time range from an action channel |
 | [`anim.key_set`](#animkey_set) | edit | Add or overwrite keyframes on an action channel |
+| [`anim.nla_set`](#animnla_set) | edit | Replace NLA tracks and strips on a rig (replace or additive, blend in/out, repeat, bone mask) |
 | [`anim.query`](#animquery) | query | List animation actions, channels, keyframes and drivers with paging |
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
+| [`anim.simulate`](#animsimulate) | query | Run a fixed-timestep animation graph simulation and return states, blend weights, root and bone transforms |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
 | [`bake.lightmap`](#bakelightmap) | edit | Bake direct and indirect irradiance into linear HDR EXR lightmaps bound on static entities |
 | [`bake.run`](#bakerun) | edit | Bake normal, AO, curvature, or position maps onto a target UV layout into a texture asset |
@@ -250,6 +256,38 @@ Effect: edit. Needs `--project`.
 formora ops run anim.action_create --project room.formora --input '{"action":"bob","end":1,"fps":30,"loop":true,"start":0}'
 ```
 
+### anim.bake
+
+Bake an animation graph or NLA stack evaluation into a reusable action.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Target action ID to create or replace. |
+| `dt` | number | `0.016666666666666666` | Fixed timestep in seconds. Defaults to `1/60`. |
+| `duration` | number | required | Duration to bake in seconds. |
+| `graph` | string | - | Optional existing animation graph ID (otherwise bakes NLA tracks). |
+| `parameters` | list of objects | `[]` | Optional parameter keyframes (either array directly or `{"parameters": [...]}`). |
+| `rig` | string | required | Existing rig ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string |  |
+| `channel_count` | integer |  |
+| `dt` | number |  |
+| `duration` | number |  |
+| `rig` | string |  |
+| `step_count` | integer |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"walk","end":1.0,"fps":60,"loop":true,"start":0.0}'
+formora ops run anim.action_create --project room.formora --input '{"action":"run","end":0.7,"fps":60,"loop":true,"start":0.0}'
+formora ops run anim.graph_set --project room.formora --input '{"definition":{"initial_state":"move","parameters":{"speed":1.4},"states":[{"kind":"blend_space_1d","name":"move","parameter":"speed","samples":[{"action":"walk","period":1.0,"position":1.4,"speed":1.4},{"action":"run","period":0.7,"position":4.0,"speed":4.0}],"sync_phase":true}],"transitions":[]},"graph":"locomotion"}'
+formora ops run anim.bake --project room.formora --input '{"action":"walk_run","dt":0.1,"duration":0.5,"graph":"locomotion","rig":"hero"}'
+```
+
 ### anim.driver_remove
 
 Remove a property driver by target pointer.
@@ -291,6 +329,93 @@ Effect: edit. Needs `--project`.
 formora ops run scene.create --project room.formora --input '{"id":"cube","kind":"cube"}'
 formora ops run scene.create --project room.formora --input '{"id":"target","kind":"cube"}'
 formora ops run anim.driver_set --project room.formora --input '{"expression":"clamp(a*2, 0, 5)","target":"/entities/target/translation/0","variables":{"a":"/entities/cube/translation/0"}}'
+```
+
+### anim.event_set
+
+Add or replace a named event interval on an animation action.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Existing action ID. |
+| `from` | number | required | Interval start time in seconds. |
+| `name` | string | required | Event name (e.g. `contact.L`). |
+| `to` | number | required | Interval end time in seconds (`>= from`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string |  |
+| `event_count` | integer |  |
+| `from` | number |  |
+| `name` | string |  |
+| `to` | number |  |
+
+```sh
+formora ops run anim.action_create --project room.formora --input '{"action":"walk","end":1.0,"fps":60,"loop":true,"start":0.0}'
+formora ops run anim.event_set --project room.formora --input '{"action":"walk","from":0.0,"name":"contact.L","to":0.45}'
+```
+
+### anim.foot_slide
+
+Measure maximum horizontal foot displacement during contact intervals (exit code 2 on failure).
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Existing action ID. |
+| `feet` | string or list of strings | required | Comma-separated bone names or JSON array of bone names (e.g. `foot.L,foot.R`). |
+| `max` | number | `0.01` | Maximum allowed horizontal foot slide in metres. Defaults to `0.01`. |
+| `rig` | string | required | Existing rig ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string | Action ID. |
+| `feet` | list of objects | Per-foot measurement breakdown. |
+| `max` | number | Threshold in metres. |
+| `max_slide` | number | Overall maximum horizontal foot slide across all checked feet (metres). |
+| `passed` | boolean | Whether every checked foot passed (`max_slide <= max`). |
+| `rig` | string | Rig ID. |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"walk","end":1.0,"fps":60,"loop":true,"start":0.0}'
+formora ops run anim.action_create --project room.formora --input '{"action":"run","end":0.7,"fps":60,"loop":true,"start":0.0}'
+formora ops run anim.event_set --project room.formora --input '{"action":"walk","from":0.0,"name":"contact.L","to":0.45}'
+formora ops run anim.graph_set --project room.formora --input '{"definition":{"initial_state":"move","parameters":{"speed":1.4},"states":[{"kind":"blend_space_1d","name":"move","parameter":"speed","samples":[{"action":"walk","period":1.0,"position":1.4,"speed":1.4},{"action":"run","period":0.7,"position":4.0,"speed":4.0}],"sync_phase":true}],"transitions":[]},"graph":"locomotion"}'
+formora ops run anim.bake --project room.formora --input '{"action":"walk_run","dt":0.1,"duration":0.5,"graph":"locomotion","rig":"hero"}'
+formora ops run anim.foot_slide --project room.formora --input '{"action":"walk_run","feet":"foot.L,foot.R","rig":"hero"}'
+```
+
+### anim.graph_set
+
+Create or replace an animation graph (parameters, states, transitions, 1D/2D blend spaces, foot lock).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `definition` | object | - | Animation graph definition JSON object. |
+| `foot_lock` | object | - | Inline optional foot-lock configuration (when not using `definition`). |
+| `graph` | string | required | Graph ID (1..=128 ASCII chars). |
+| `initial_state` | string | - | Inline initial state name (when not using `definition`). |
+| `parameters` | object | - | Inline declared numeric parameters (when not using `definition`). |
+| `states` | list of objects | - | Inline states list (when not using `definition`). |
+| `transitions` | list of objects | - | Inline transitions list (when not using `definition`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `graph` | string |  |
+| `state_count` | integer |  |
+| `transition_count` | integer |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"walk","end":1.0,"fps":60,"loop":true,"start":0.0}'
+formora ops run anim.action_create --project room.formora --input '{"action":"run","end":0.7,"fps":60,"loop":true,"start":0.0}'
+formora ops run anim.graph_set --project room.formora --input '{"definition":{"initial_state":"move","parameters":{"speed":1.4},"states":[{"kind":"blend_space_1d","name":"move","parameter":"speed","samples":[{"action":"walk","period":1.0,"position":1.4,"speed":1.4},{"action":"run","period":0.7,"position":4.0,"speed":4.0}],"sync_phase":true}],"transitions":[]},"graph":"locomotion"}'
 ```
 
 ### anim.key_remove
@@ -344,6 +469,28 @@ formora ops run anim.action_create --project room.formora --input '{"action":"bo
 formora ops run anim.key_set --project room.formora --input '{"action":"bob","keys":[{"interpolation":"linear","time":0,"value":0},{"time":1,"value":10}],"target":"/entities/cube/translation/2"}'
 ```
 
+### anim.nla_set
+
+Replace NLA tracks and strips on a rig (replace or additive, blend in/out, repeat, bone mask).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `rig` | string | required | Existing rig ID. |
+| `tracks` | list of objects | required | Ordered NLA tracks replacing any previous tracks on this rig. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `rig` | string |  |
+| `track_count` | integer |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"walk","end":1.0,"fps":60,"loop":true,"start":0.0}'
+formora ops run anim.nla_set --project room.formora --input '{"rig":"hero","tracks":[{"name":"base","strips":[{"action":"walk","blend_in":0.1,"repeat":2.0,"start":0.0}]}]}'
+```
+
 ### anim.query
 
 List animation actions, channels, keyframes and drivers with paging.
@@ -387,6 +534,7 @@ Effect: query. Needs `--project`.
 | Result | Type | Meaning |
 |---|---|---|
 | `action` | string | The action evaluated, or null if only drivers ran. |
+| `bone_world_positions` | object | World-space head positions `[x, y, z]` per rig and bone when the scene contains rigs. |
 | `time` | number | Evaluation time in seconds. |
 | `values` | object | Sampled property values keyed by canonical JSON Pointer. |
 
@@ -395,6 +543,37 @@ formora ops run scene.create --project room.formora --input '{"id":"cube","kind"
 formora ops run anim.action_create --project room.formora --input '{"action":"bob","end":1,"fps":30,"loop":false,"start":0}'
 formora ops run anim.key_set --project room.formora --input '{"action":"bob","keys":[{"interpolation":"linear","time":0,"value":0},{"time":1,"value":10}],"target":"/entities/cube/translation/2"}'
 formora ops run anim.sample --project room.formora --input '{"action":"bob","time":0.25}'
+```
+
+### anim.simulate
+
+Run a fixed-timestep animation graph simulation and return states, blend weights, root and bone transforms.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `dt` | number | `0.016666666666666666` | Fixed timestep in seconds. Defaults to `1/60`. |
+| `duration` | number | required | Total simulation duration in seconds. |
+| `graph` | string | required | Existing animation graph ID. |
+| `parameters` | list of objects | `[]` | Optional time-varying parameter keyframes (`[{"time": 0, "speed": 1.4}, ...]`). |
+| `rig` | string | required | Existing rig ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `dt` | number |  |
+| `duration` | number |  |
+| `graph` | string |  |
+| `rig` | string |  |
+| `step_count` | integer |  |
+| `steps` | list of objects |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"walk","end":1.0,"fps":60,"loop":true,"start":0.0}'
+formora ops run anim.action_create --project room.formora --input '{"action":"run","end":0.7,"fps":60,"loop":true,"start":0.0}'
+formora ops run anim.graph_set --project room.formora --input '{"definition":{"initial_state":"move","parameters":{"speed":1.4},"states":[{"kind":"blend_space_1d","name":"move","parameter":"speed","samples":[{"action":"walk","period":1.0,"position":1.4,"speed":1.4},{"action":"run","period":0.7,"position":4.0,"speed":4.0}],"sync_phase":true}],"transitions":[]},"graph":"locomotion"}'
+formora ops run anim.simulate --project room.formora --input '{"dt":0.1,"duration":0.5,"graph":"locomotion","parameters":[{"speed":2.7,"time":0.0}],"rig":"hero"}'
 ```
 
 ### annotation.add
@@ -5777,10 +5956,12 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 |---|---|
 | `anim.action_exists` | An animation action already has this ID. |
 | `anim.action_not_found` | No animation action has this ID. |
+| `anim.blend_space_degenerate` | Blend space samples overlap or 2D samples are all collinear. |
 | `anim.driver_cycle` | Drivers form a circular dependency. |
 | `anim.expression_invalid` | A driver expression is not valid. |
 | `anim.ik_unreachable` | An IK target lies beyond the chain reach; the chain straightened toward it. |
 | `anim.limit_exceeded` | An animation channel exceeded the keyframe limit. |
+| `anim.parameter_unknown` | An animation graph or simulation references an unknown parameter. |
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |

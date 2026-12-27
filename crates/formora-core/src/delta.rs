@@ -3,6 +3,7 @@
 //! When an edit uses tracked `Command` mutations, only touched fields and keys are recorded,
 //! validated, serialized into `changes` and `history::Step`, and spliced into `project.json`.
 use crate::anim::{Action, Driver};
+use crate::anim_graph::{AnimGraph, NlaTrack};
 use crate::constraints::Constraint;
 use crate::curve::Curve;
 use crate::game::GameData;
@@ -68,6 +69,8 @@ pub(crate) struct SceneDelta {
     pub camera_lens: BTreeSet<String>,
     pub environment: bool,
     pub color_view: bool,
+    pub nla_tracks: BTreeSet<String>,
+    pub anim_graphs: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -166,6 +169,8 @@ pub(crate) struct SceneUndo {
     pub camera_lens: BTreeMap<String, Option<crate::postfx::CameraLens>>,
     pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
     pub color_view: Option<Option<crate::color_mgmt::ColorViewSettings>>,
+    pub nla_tracks: BTreeMap<String, Option<Vec<NlaTrack>>>,
+    pub anim_graphs: BTreeMap<String, Option<AnimGraph>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -202,6 +207,8 @@ pub(crate) struct SceneUndo {
     pub was_empty_lightmaps: Option<bool>,
     pub was_empty_lights: Option<bool>,
     pub was_empty_camera_lens: Option<bool>,
+    pub was_empty_nla_tracks: Option<bool>,
+    pub was_empty_anim_graphs: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -484,6 +491,8 @@ impl SceneUndo {
         if let Some(cv) = &self.color_view {
             scene.color_view = cv.clone();
         }
+        restore_map(&mut scene.nla_tracks, &self.nla_tracks);
+        restore_map(&mut scene.anim_graphs, &self.anim_graphs);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -691,6 +700,13 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         if let Some(cv) = &scene.color_view {
             crate::color_mgmt::validate_color_view(cv).map_err(|e| SceneError(e.message))?;
         }
+    }
+    if !delta.nla_tracks.is_empty()
+        || !delta.anim_graphs.is_empty()
+        || !delta.rigs.is_empty()
+        || !delta.actions.is_empty()
+    {
+        crate::anim_graph::validate(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1167,6 +1183,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         }
     }
     diff_map!(
+        "anim_graphs",
+        anim_graphs,
+        true,
+        undo.was_empty_anim_graphs,
+        to_sorted_value
+    );
+    diff_map!(
         "collections",
         collections,
         true,
@@ -1429,6 +1452,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         }
     }
     diff_map!(
+        "nla_tracks",
+        nla_tracks,
+        true,
+        undo.was_empty_nla_tracks,
+        to_sorted_value
+    );
+    diff_map!(
         "ragdolls",
         ragdolls,
         true,
@@ -1667,6 +1697,7 @@ mod tests {
                 start: 0.0,
                 end: 1.0,
                 loop_playback: false,
+                events: Vec::new(),
                 channels: BTreeMap::from([(
                     "/entities/e1/translation/0".into(),
                     Channel {
