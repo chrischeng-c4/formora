@@ -411,6 +411,7 @@ dependencies = [
  "formora-core",
  "formora-game",
  "formora-io",
+ "formora-media",
  "formora-mesh",
  "formora-physics",
  "formora-render",
@@ -500,6 +501,23 @@ dependencies = [
  "formora",
  "pollster",
  "serde_json",
+]
+
+[[package]]
+name = "formora-media"
+version = "0.1.0"
+dependencies = [
+ "formora-anim",
+ "formora-audio",
+ "formora-core",
+ "formora-render",
+ "libm",
+ "nalgebra",
+ "png",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

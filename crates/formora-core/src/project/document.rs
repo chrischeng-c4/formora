@@ -561,6 +561,26 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             mark!(62, "roads");
                             scene.roads = map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "sequences" => {
+                            mark!(63, "sequences");
+                            scene.sequences =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "composite_graphs" => {
+                            mark!(64, "composite_graphs");
+                            scene.composite_graphs =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "tracking_clips" => {
+                            mark!(65, "tracking_clips");
+                            scene.tracking_clips =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "masks" => {
+                            mark!(66, "masks");
+                            scene.masks =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -764,10 +784,13 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "budgets"
             | "camera_lens"
             | "audio"
+            | "audio"
+            | "camera_lens"
             | "characters"
             | "cloth"
             | "collections"
             | "conflicts"
+            | "composite_graphs"
             | "constraints"
             | "curves"
             | "drivers"
@@ -778,6 +801,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "images"
             | "lights"
             | "lod_assets"
+            | "masks"
             | "material_graphs"
             | "mesh_assets"
             | "mesh_selections"
@@ -799,6 +823,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "retarget_maps"
             | "rigs"
             | "roads"
+            | "sequences"
             | "shape_keys"
             | "sim_caches"
             | "skin_bindings"
@@ -807,6 +832,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "lightmaps"
             | "softbodies"
             | "waters"
+            | "tracking_clips"
     )
 }
 

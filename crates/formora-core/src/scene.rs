@@ -608,11 +608,17 @@ pub struct Scene {
     /// Content-addressed cluster LOD DAG entries keyed by mesh asset ID. Omitted when empty.
     pub waters: BTreeMap<String, WaterBodyDoc>,
     /// Spline roads keyed by road ID. Omitted when empty.
+    /// Timeline sequences keyed by sequence ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
         skip_serializing_if = "BTreeMap::is_empty"
     )]
+    pub sequences: BTreeMap<String, crate::sequence::SequenceDoc>,
+    /// Optional color management view transform settings. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_view: Option<crate::color_mgmt::ColorViewSettings>,
+    /// Compositor node graphs keyed by graph ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -621,6 +627,8 @@ pub struct Scene {
     pub lod_assets: BTreeMap<String, LodEntry>,
     pub anim_graphs: BTreeMap<String, AnimGraph>,
     /// Skeletal retarget maps keyed by map ID. Omitted when empty.
+    pub composite_graphs: BTreeMap<String, crate::composite::CompositeGraphDoc>,
+    /// Camera tracking clips keyed by clip ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -628,6 +636,20 @@ pub struct Scene {
     )]
     pub retarget_maps: BTreeMap<String, RetargetMap>,
     pub roads: BTreeMap<String, RoadDoc>,
+    /// Camera tracking clips keyed by clip ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub tracking_clips: BTreeMap<String, crate::tracking_mask::TrackingClipDoc>,
+    /// Keyframable closed cubic Bezier spline masks keyed by mask ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub masks: BTreeMap<String, crate::tracking_mask::SplineMaskDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -793,6 +815,11 @@ impl Default for Scene {
             sky: None,
             waters: BTreeMap::new(),
             roads: BTreeMap::new(),
+            sequences: BTreeMap::new(),
+            composite_graphs: BTreeMap::new(),
+            tracking_clips: BTreeMap::new(),
+            masks: BTreeMap::new(),
+            color_view: None,
         }
     }
 }
@@ -1175,6 +1202,10 @@ impl Scene {
         crate::retarget::validate(self)?;
         crate::sky::validate(self)?;
         crate::water_road::validate(self)?;
+        crate::sequence::validate(self)?;
+        crate::composite::validate(self)?;
+        crate::tracking_mask::validate_clips(self)?;
+        crate::tracking_mask::validate_masks(self)?;
         crate::anim::validate(self)
     }
 

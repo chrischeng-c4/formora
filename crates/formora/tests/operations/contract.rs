@@ -989,7 +989,7 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 20] = [
+const WARNINGS: [&str; 21] = [
     "anim.ik_unreachable",
     "asset.source_changed",
     "audio.clipped",
@@ -1009,12 +1009,15 @@ const WARNINGS: [&str; 20] = [
     "rig.weights_fallback",
     "sculpt.no_effect",
     "ui.missing_glyph",
+    "tracking.high_reprojection_error",
     "usd.corner_colors_not_shaded",
     "usd.ignored",
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 18] = [
+const NOT_RUN: [&str; 19] = [
+    // Tested directly via unit test on mux_avi without allocating a 2 GiB file.
+    "video.too_large",
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // Requires a file larger than MAX_FILE_BYTES (512 MiB); unit-tested in formora-io::read_file_bounded_with_limit.
@@ -4713,6 +4716,58 @@ fn lod_failures(table: &mut Table) {
     }
 }
 
+fn sequence_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "sequence.create",
+        &json!({"id": "main", "fps_num": 24, "fps_den": 1, "frames": 96}),
+        &[],
+        0,
+    );
+    ws.call(
+        "sequence.create",
+        &json!({"id": "child", "fps_num": 24, "fps_den": 1, "frames": 48}),
+        &[],
+        0,
+    );
+    ws.call(
+        "scene.create",
+        &json!({"id": "cam_a", "kind": "camera"}),
+        &[],
+        0,
+    );
+    table.run(
+        "sequence.already_exists",
+        &ws,
+        "sequence.create",
+        &json!({"id": "main", "fps_num": 24, "fps_den": 1, "frames": 96}),
+    );
+    table.run(
+        "sequence.not_found",
+        &ws,
+        "sequence.evaluate",
+        &json!({"sequence": "missing", "frame": 0}),
+    );
+    table.run(
+        "sequence.invalid_range",
+        &ws,
+        "sequence.create",
+        &json!({"id": "too_fast", "fps_num": 2000, "fps_den": 1, "frames": 10}),
+    );
+    table.run(
+        "sequence.duplicate_cut",
+        &ws,
+        "sequence.set_cuts",
+        &json!({"sequence": "main", "cuts": [{"frame": 0, "camera": "cam_a"}, {"frame": 0, "camera": "cam_a"}]}),
+    );
+    table.run(
+        "sequence.nesting_too_deep",
+        &ws,
+        "sequence.add_shot",
+        &json!({"sequence": "child", "source": "child", "at": 0, "source_start": 0, "frames": 10}),
+    );
+}
+
 fn audio_failures(table: &mut Table) {
     let ws = Workspace::room();
     ws.write("bad.ogg", b"OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00");
@@ -4753,6 +4808,9 @@ fn audio_failures(table: &mut Table) {
             step("audio.set_bus", json!({"id": "a", "parent": "b", "gain_db": 0.0})),
             step("audio.set_bus", json!({"id": "b", "parent": "a", "gain_db": 0.0}))
         ]}),
+    );
+}
+
 fn sky_failures(table: &mut Table) {
     let ws = Workspace::room();
     table.run(
@@ -4864,7 +4922,262 @@ fn water_road_building_failures(table: &mut Table) {
     );
 }
 
-#[test]
+fn render_queue_video_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "sequence.create",
+        &json!({"id": "main", "fps_num": 24, "fps_den": 1, "frames": 4}),
+        &[],
+        0,
+    );
+    table.run(
+        "render_queue.invalid_setting",
+        &ws,
+        "render_queue.create",
+        &json!({"sequence": "main", "output": "bad_job", "width": 0, "height": 16}),
+    );
+    table.run(
+        "render_queue.unsupported_pass_format",
+        &ws,
+        "render_queue.create",
+        &json!({"sequence": "main", "output": "bad_fmt", "width": 16, "height": 16, "passes": ["color", "depth"], "format": "png"}),
+    );
+    let out_rq = ws.formora(
+        &[
+            "render-queue",
+            "status",
+            "--job",
+            ws.path("missing_job").to_str().unwrap(),
+        ],
+        b"",
+    );
+    let parsed_rq: Value = serde_json::from_slice(&out_rq.stdout).unwrap();
+    assert_eq!(parsed_rq["error"]["code"], "render_queue.not_found");
+    table.0.insert("render_queue.not_found".into());
+
+    ws.write("trunc.avi", b"RIFF\x10\x00\x00\x00AVI ");
+    let out_vid = ws.formora(
+        &[
+            "video",
+            "probe",
+            "--file",
+            ws.path("trunc.avi").to_str().unwrap(),
+        ],
+        b"",
+    );
+    let parsed_vid: Value = serde_json::from_slice(&out_vid.stdout).unwrap();
+    assert_eq!(parsed_vid["error"]["code"], "video.corrupt");
+    table.0.insert("video.corrupt".into());
+
+    let out_codec = ws.formora(
+        &[
+            "video",
+            "encode",
+            "--dir",
+            ws.path("frames").to_str().unwrap(),
+            "--fps-num",
+            "24",
+            "--fps-den",
+            "1",
+            "--codec",
+            "h264",
+            "--output",
+            ws.path("out.avi").to_str().unwrap(),
+        ],
+        b"",
+    );
+    let parsed_codec: Value = serde_json::from_slice(&out_codec.stdout).unwrap();
+    assert_eq!(parsed_codec["error"]["code"], "video.unsupported_codec");
+    table.0.insert("video.unsupported_codec".into());
+}
+
+fn composite_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "composite.cycle",
+        &ws,
+        "composite.set_graph",
+        &json!({
+            "id": "cyc",
+            "nodes": {
+                "a": {"type": "exposure"},
+                "b": {"type": "exposure"},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "a", "from_socket": "image", "to_node": "b", "to_socket": "image"},
+                {"from_node": "b", "from_socket": "image", "to_node": "a", "to_socket": "image"},
+                {"from_node": "b", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    table.run(
+        "composite.invalid_parameter",
+        &ws,
+        "composite.set_graph",
+        &json!({
+            "id": "bad_p",
+            "nodes": {
+                "s": {"type": "solid_color", "params": {"width": 4, "height": 4}},
+                "b": {"type": "gaussian_blur", "params": {"radius": 900.0}},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "s", "from_socket": "image", "to_node": "b", "to_socket": "image"},
+                {"from_node": "b", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    table.run(
+        "composite.missing_input",
+        &ws,
+        "composite.set_graph",
+        &json!({"id": "miss", "nodes": {"out": {"type": "output"}}, "links": []}),
+    );
+    table.run(
+        "composite.not_found",
+        &ws,
+        "composite.validate",
+        &json!({"graph": "missing"}),
+    );
+    table.run(
+        "composite.size_mismatch",
+        &ws,
+        "composite.set_graph",
+        &json!({
+            "id": "sz",
+            "nodes": {
+                "fg": {"type": "solid_color", "params": {"width": 4, "height": 4}},
+                "bg": {"type": "solid_color", "params": {"width": 8, "height": 8}},
+                "over": {"type": "alpha_over"},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "fg", "from_socket": "image", "to_node": "over", "to_socket": "fg"},
+                {"from_node": "bg", "from_socket": "image", "to_node": "over", "to_socket": "bg"},
+                {"from_node": "over", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    table.run(
+        "composite.type_mismatch",
+        &ws,
+        "composite.set_graph",
+        &json!({
+            "id": "tm",
+            "nodes": {
+                "m": {"type": "box_mask", "params": {"width": 4, "height": 4}},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "m", "from_socket": "mask", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    table.run(
+        "composite.unknown_node",
+        &ws,
+        "composite.set_graph",
+        &json!({
+            "id": "unk",
+            "nodes": {"x": {"type": "no_such_node"}, "out": {"type": "output"}},
+            "links": [
+                {"from_node": "x", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+}
+
+fn tracking_mask_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let sample_avi = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/video/sample.avi")
+        .to_string_lossy()
+        .into_owned();
+    table.run(
+        "mask.invalid_parameter",
+        &ws,
+        "mask.set",
+        &json!({
+            "id": "bad_m",
+            "width": 64,
+            "height": 64,
+            "feather": 900.0,
+            "splines": []
+        }),
+    );
+    table.run(
+        "mask.not_found",
+        &ws,
+        "mask.render",
+        &json!({"mask": "missing", "start": 0, "end": 0, "output": ws.path("m_out")}),
+    );
+    table.run(
+        "tracking.clip_not_found",
+        &ws,
+        "tracking.detect",
+        &json!({"clip": "missing", "frame": 0}),
+    );
+    table.run(
+        "tracking.invalid_parameter",
+        &ws,
+        "tracking.clip_add",
+        &json!({"id": "bad", "file": ws.path("no_such.avi")}),
+    );
+
+    // Import valid fixture clip to test clip_exists, not_enough_tracks, degenerate_motion, not_solved.
+    ws.call(
+        "tracking.clip_add",
+        &json!({"id": "plate", "file": sample_avi}),
+        &[],
+        0,
+    );
+    table.run(
+        "tracking.clip_exists",
+        &ws,
+        "tracking.clip_add",
+        &json!({"id": "plate", "file": sample_avi}),
+    );
+    ws.call(
+        "sequence.create",
+        &json!({"id": "seq", "fps_num": 24, "fps_den": 1, "frames": 10}),
+        &[],
+        0,
+    );
+    table.run(
+        "tracking.not_solved",
+        &ws,
+        "tracking.apply",
+        &json!({"clip": "plate", "sequence": "seq", "camera": "cam"}),
+    );
+    table.run(
+        "tracking.not_enough_tracks",
+        &ws,
+        "tracking.solve",
+        &json!({"clip": "plate", "focal_length_mm": 35.0, "sensor_width_mm": 36.0}),
+    );
+
+    let mut stationary = serde_json::Map::new();
+    for i in 0..10 {
+        stationary.insert(
+            format!("t{}", i + 1),
+            json!({"observations": {"0": [10.0 + i as f64 * 5.0, 20.0], "1": [10.0 + i as f64 * 5.0, 20.0]}}),
+        );
+    }
+    ws.call(
+        "tracking.set_tracks",
+        &json!({"clip": "plate", "tracks": stationary}),
+        &[],
+        0,
+    );
+    table.run(
+        "tracking.degenerate_motion",
+        &ws,
+        "tracking.solve",
+        &json!({"clip": "plate", "focal_length_mm": 35.0, "sensor_width_mm": 36.0}),
+    );
+}
+
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
     scene_failures(&mut table);
@@ -4872,6 +5185,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     cook_package_failures(&mut table);
     mesh_cleanup_failures(&mut table);
     anim_failures(&mut table);
+    sequence_failures(&mut table);
     shapekey_failures(&mut table);
     rig_failures(&mut table);
     retarget_failures(&mut table);
@@ -4905,6 +5219,9 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     fluid_failures(&mut table);
     game_failures(&mut table);
     audio_failures(&mut table);
+    render_queue_video_failures(&mut table);
+    composite_failures(&mut table);
+    tracking_mask_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);
     bench_failures(&mut table);

@@ -98,6 +98,8 @@ fn rewrite_paths(op: &str, input: &Value, ws: &Workspace, tag: &str) -> Value {
         "ours",
         "theirs",
         "path",
+        "job",
+        "dir",
     ] {
         if let Some(Value::String(rel)) = obj.get(key) {
             if !Path::new(rel).is_absolute() {

@@ -83,6 +83,7 @@ lane_features() {
     "$cargo" check --locked -p formora-game &&
     "$cargo" check --locked -p formora-mesh &&
     "$cargo" check --locked -p formora-anim &&
+    "$cargo" check --locked -p formora-media &&
     "$cargo" check --locked -p formora-io &&
     "$cargo" check --locked -p formora-physics &&
     "$cargo" check --locked -p formora-world &&

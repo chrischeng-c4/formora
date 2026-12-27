@@ -277,6 +277,17 @@ fn every_edit_is_one_step_that_undo_takes_back() {
     }
     for operation in edits {
         for example in operation.examples() {
+            let resolve_fixture_file = |mut val: Value| -> Value {
+                if let Some(rel) = val.get("file").and_then(Value::as_str) {
+                    let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../tests/fixtures")
+                        .join(rel);
+                    if candidate.exists() {
+                        val["file"] = json!(candidate.to_string_lossy());
+                    }
+                }
+                val
+            };
             let folder = Folder::new();
             let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
             let rewrite = |value: &Value| {
@@ -301,7 +312,10 @@ fn every_edit_is_one_step_that_undo_takes_back() {
                 out
             };
             for before in &example.after {
-                folder.ok(&before.operation, rewrite(&before.input));
+                folder.ok(
+                    &before.operation,
+                    resolve_fixture_file(rewrite(&before.input)),
+                );
             }
             if operation.name() == "merge.resolve" {
                 folder.ok("scene.create", json!({"id": "box", "kind": "cube"}));
@@ -319,7 +333,7 @@ fn every_edit_is_one_step_that_undo_takes_back() {
                 fs::write(&pj, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
             }
             let before = folder.content();
-            let input = rewrite(&example.input);
+            let input = resolve_fixture_file(rewrite(&example.input));
             folder.ok(operation.name(), input);
             folder.ok("history.undo", json!({}));
             assert_eq!(folder.content(), before, "{}", operation.name());

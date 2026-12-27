@@ -174,6 +174,12 @@ pub enum PropertyTarget {
     CameraFar {
         id: String,
     },
+    CameraFocalMm {
+        id: String,
+    },
+    CameraFocusDistanceM {
+        id: String,
+    },
     MaterialBaseColor {
         id: String,
         component: usize,
@@ -271,6 +277,14 @@ pub fn parse_target(pointer: &str) -> Option<PropertyTarget> {
         ["entities", id, "far"] if valid_id(id) => Some(PropertyTarget::CameraFar {
             id: (*id).to_owned(),
         }),
+        ["entities", id, "focal_mm"] if valid_id(id) => Some(PropertyTarget::CameraFocalMm {
+            id: (*id).to_owned(),
+        }),
+        ["entities", id, "focus_distance_m"] if valid_id(id) => {
+            Some(PropertyTarget::CameraFocusDistanceM {
+                id: (*id).to_owned(),
+            })
+        }
         ["materials", id, "base_color", comp] if valid_id(id) => {
             Some(PropertyTarget::MaterialBaseColor {
                 id: (*id).to_owned(),
@@ -352,6 +366,8 @@ impl PropertyTarget {
             Self::CameraOrthographicScale { id } => format!("/entities/{id}/orthographic_scale"),
             Self::CameraNear { id } => format!("/entities/{id}/near"),
             Self::CameraFar { id } => format!("/entities/{id}/far"),
+            Self::CameraFocalMm { id } => format!("/entities/{id}/focal_mm"),
+            Self::CameraFocusDistanceM { id } => format!("/entities/{id}/focus_distance_m"),
             Self::MaterialBaseColor { id, component } => {
                 format!("/materials/{id}/base_color/{component}")
             }
@@ -387,7 +403,9 @@ impl PropertyTarget {
             | Self::CameraFovYRadians { id }
             | Self::CameraOrthographicScale { id }
             | Self::CameraNear { id }
-            | Self::CameraFar { id } => Some(id),
+            | Self::CameraFar { id }
+            | Self::CameraFocalMm { id }
+            | Self::CameraFocusDistanceM { id } => Some(id),
             Self::MaterialBaseColor { .. }
             | Self::MaterialRoughness { .. }
             | Self::MaterialMetallic { .. }
@@ -456,6 +474,8 @@ impl PropertyTarget {
             Self::CameraOrthographicScale { .. } => Self::CameraOrthographicScale { id },
             Self::CameraNear { .. } => Self::CameraNear { id },
             Self::CameraFar { .. } => Self::CameraFar { id },
+            Self::CameraFocalMm { .. } => Self::CameraFocalMm { id },
+            Self::CameraFocusDistanceM { .. } => Self::CameraFocusDistanceM { id },
             other => other.clone(),
         }
     }
@@ -598,6 +618,22 @@ pub fn read_target_value(scene: &Scene, path: &str, target: &PropertyTarget) -> 
             Some(_) => Err(target_not_found(path, &ptr, "entity is not a camera")),
             None => Err(target_not_found(path, &ptr, "entity does not exist")),
         },
+        PropertyTarget::CameraFocalMm { id } => match scene.entities.get(id).map(|e| &e.content) {
+            Some(EntityKind::Camera { .. }) => {
+                Ok(scene.camera_lens.get(id).map_or(50.0, |lens| lens.focal_mm))
+            }
+            Some(_) => Err(target_not_found(path, &ptr, "entity is not a camera")),
+            None => Err(target_not_found(path, &ptr, "entity does not exist")),
+        },
+        PropertyTarget::CameraFocusDistanceM { id } => {
+            match scene.entities.get(id).map(|e| &e.content) {
+                Some(EntityKind::Camera { .. }) => {
+                    Ok(scene.camera_lens.get(id).map_or(10.0, |lens| lens.focus_m))
+                }
+                Some(_) => Err(target_not_found(path, &ptr, "entity is not a camera")),
+                None => Err(target_not_found(path, &ptr, "entity does not exist")),
+            }
+        }
         PropertyTarget::MaterialBaseColor { id, component } => scene
             .materials
             .get(id)

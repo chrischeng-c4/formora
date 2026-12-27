@@ -139,7 +139,7 @@
    "blender": null,
    "unreal": null,
    "today": "Eight crates: formora-core, formora-mesh, formora-io, formora-anim, formora-render, formora-physics, formora-game and formora. tools/tests/test_workspace.py enforces the dependency DAG. No operation reports the module list.",
-   "gap": "Remaining docs/architecture.md crates (formora-world, formora-audio, formora-media, formora-plugin) arrive with versions 0.2–0.9; core.modular remains partial under parity-check.md because done rows require a registered operation.",
+   "gap": "Remaining docs/architecture.md crates (formora-world, formora-audio, formora-media, formora-plugin) arrive with versions 0.2\u20130.9; core.modular remains partial under parity-check.md because done rows require a registered operation.",
    "issue": 124,
    "operations": [],
    "tests": []
@@ -4771,7 +4771,7 @@
    "version": "0.8",
    "title": "Timeline, frame rate and frame range",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Timeline",
     "url": "https://docs.blender.org/manual/en/5.2/editors/timeline.html"
@@ -4780,18 +4780,25 @@
     "feature": "Sequencer Overview",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-sequencer-movie-tool-overview?application_version=5.8"
    },
-   "today": "crates/formora-core/src/scene.rs has only one time_seconds field.",
-   "gap": "No sequence, frame rate or reproducible evaluation over time.",
+   "today": "crates/formora-media implements sequence.create, sequence.bind_action and sequence.evaluate with rational frame rates (fps_num/fps_den, GCD-reduced u128 seconds), frame range 1..=1000000, and action bindings reusing formora-anim.",
+   "gap": "Event, material and take-record tracks are deferred to later work.",
    "issue": 189,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sequence.create",
+    "sequence.bind_action",
+    "sequence.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/sequence.rs::ac3_bound_action_evaluates_with_exact_frame_to_seconds_offset",
+    "crates/formora/tests/sequence.rs::ac6_ntsc_rational_time_is_exact"
+   ]
   },
   {
    "id": "sequence.shots",
    "version": "0.8",
    "title": "Shot clips and subsequences",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Scene Strip",
     "url": "https://docs.blender.org/manual/en/5.2/video_editing/edit/montage/strips/scene.html"
@@ -4800,18 +4807,22 @@
     "feature": "Sequences, Shots, and Takes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sequences-shots-and-takes-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No shot clips, lengths or source times. Subsequences go one level deep only.",
+   "today": "sequence.add_shot places child sequences onto parent timelines with at, source_start and frames, enforcing 1-level nesting without cycles.",
+   "gap": "Subsequences intentionally go one level deep only.",
    "issue": 189,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sequence.add_shot"
+   ],
+   "tests": [
+    "crates/formora/tests/sequence.rs::shot_nesting_enforces_single_level_and_invalid_ranges"
+   ]
   },
   {
    "id": "sequence.camera-cut",
    "version": "0.8",
    "title": "Camera cuts and markers",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Markers",
     "url": "https://docs.blender.org/manual/en/5.2/animation/markers.html"
@@ -4820,18 +4831,23 @@
     "feature": "Camera Cut Track",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-camera-cut-track-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora-core/src/scene.rs has active_camera and SetActiveCamera.",
-   "gap": "Only one active camera can be set. It cannot change over time.",
+   "today": "sequence.set_cuts stores frame-sorted camera cuts, rejects duplicate cut frames atomically with sequence.duplicate_cut, and verifies camera targets.",
+   "gap": "Drop-frame timecode display and dissolves are deferred to 0.8-04.",
    "issue": 189,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sequence.set_cuts"
+   ],
+   "tests": [
+    "crates/formora/tests/sequence.rs::ac1_camera_cuts_switch_at_exact_frame",
+    "crates/formora/tests/sequence.rs::ac7_duplicate_cut_fails_atomically_without_changing_revision"
+   ]
   },
   {
    "id": "camera.lens",
    "version": "0.8",
    "title": "Focal length, sensor and focus distance",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Cameras",
     "url": "https://docs.blender.org/manual/en/5.2/render/cameras.html"
@@ -4840,18 +4856,24 @@
     "feature": "Cine Camera Actor",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-cameras-in-unreal-engine?application_version=5.8"
    },
-   "today": "Camera in crates/formora-core/src/scene.rs has only vertical_fov_degrees, near and far. render-glb takes a focal length with --lens for its own camera.",
-   "gap": "No focal length, sensor size, aperture or focus distance. The depth of field image belongs to the rendering version.",
+   "today": "camera.set stores focal_mm, f_stop, focus_m, shutter_degrees and sensor_width_mm (default 36 mm); sequence.evaluate computes exact vertical FOV from focal_mm and supports animating focal_mm and focus_distance_m.",
+   "gap": "Lens distortion rendering is outside 0.8-01.",
    "issue": 189,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "camera.set",
+    "sequence.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/sequence.rs::ac2_focal_length_computes_exact_vertical_fov",
+    "crates/formora/tests/sequence.rs::path_points_and_animated_focal_mm_and_focus_distance_work"
+   ]
   },
   {
    "id": "camera.motion",
    "version": "0.8",
    "title": "Camera paths, look-at targets and shake",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Tracking Constraints",
     "url": "https://docs.blender.org/manual/en/5.2/animation/constraints/tracking/index.html"
@@ -4860,18 +4882,24 @@
     "feature": "Camera Rigs",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/camera-jibs-and-dollies-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No motion along a path, look-at target or seeded shake.",
+   "today": "camera.set_rig supports polyline path_points, look_at target tracking (camera local -Z), and pure deterministic seeded shake evaluated with libm.",
+   "gap": "None for 0.8-01.",
    "issue": 189,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "camera.set_rig"
+   ],
+   "tests": [
+    "crates/formora/tests/sequence.rs::ac4_camera_look_at_aligns_forward_vector",
+    "crates/formora/tests/sequence.rs::ac5_deterministic_shake_is_order_independent_and_bounded",
+    "crates/formora/tests/sequence.rs::path_points_and_animated_focal_mm_and_focus_distance_work"
+   ]
   },
   {
    "id": "render.queue",
    "version": "0.8",
    "title": "Frame queue, batch output and resume",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Rendering Animations",
     "url": "https://docs.blender.org/manual/en/5.2/render/output/animation.html"
@@ -4880,18 +4908,27 @@
     "feature": "Movie Render Pipeline",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora-render/src/preview/render.rs only draws the window preview.",
-   "gap": "No frame queue, progress, cancel or resume.",
+   "today": "render_queue.create/run/status/verify in crates/formora-media/src/render_queue.rs snapshot project revisions, write frames atomically with SHA-256 checksums, resume after interruption, and detect missing/corrupted frames (exit 2).",
+   "gap": "",
    "issue": 190,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render_queue.create",
+    "render_queue.run",
+    "render_queue.status",
+    "render_queue.verify"
+   ],
+   "tests": [
+    "crates/formora/tests/render_queue_video.rs::ac1_and_epic9_96_frame_partial_run_and_resume_preserves_first_24_frames",
+    "crates/formora/tests/render_queue_video.rs::ac2_interrupted_rerun_matches_single_pass_hashes",
+    "crates/formora/tests/render_queue_video.rs::ac3_verify_detects_missing_and_corrupted_frame_exit_2_and_run_rerenders_only_that_frame"
+   ]
   },
   {
    "id": "render.motion-blur",
    "version": "0.8",
    "title": "Temporal sampling motion blur",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Motion Blur",
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/motion_blur.html"
@@ -4900,18 +4937,23 @@
     "feature": "Rendering High Quality Frames",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/rendering-high-quality-frames-with-movie-render-queue-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No subframe samples or shutter angle.",
+   "today": "Offline linear-light multi-subframe accumulation across shutter_degrees / 360.0 with samples_per_frame in 1..=64 while disabling real-time motion-vector blur.",
+   "gap": "",
    "issue": 190,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render_queue.create",
+    "render_queue.run"
+   ],
+   "tests": [
+    "crates/formora/tests/render_queue_video.rs::ac6_motion_blur_180_deg_16_samples_matches_half_frame_displacement"
+   ]
   },
   {
    "id": "render.image-output",
    "version": "0.8",
    "title": "Frame formats and multichannel output",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Passes",
     "url": "https://docs.blender.org/manual/en/5.2/render/layers/passes.html"
@@ -4920,18 +4962,24 @@
     "feature": "Export Formats",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-rendering-export-formats-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No PNG or EXR frame sequences and no depth or object_id channels.",
+   "today": "Multi-layer 32-bit float OpenEXR (color, depth, object_id, normal, albedo, position, unlit, wireframe) and color-managed RGBA8 PNG frame sequences.",
+   "gap": "",
    "issue": 190,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render_queue.create",
+    "render_queue.run"
+   ],
+   "tests": [
+    "crates/formora/tests/render_queue_video.rs::ac1_and_epic9_96_frame_partial_run_and_resume_preserves_first_24_frames",
+    "crates/formora/tests/render_queue_video.rs::invalid_settings_and_unsupported_pass_format_errors"
+   ]
   },
   {
    "id": "video.encode",
    "version": "0.8",
    "title": "Video muxing with audio",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Supported Video & Audio Formats",
     "url": "https://docs.blender.org/manual/en/5.2/files/media/video_formats.html"
@@ -4940,11 +4988,19 @@
     "feature": "Command line rendering with MRQ",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/using-command-line-rendering-with-move-render-queue-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Frames and audio cannot be written to a video file.",
+   "today": "Clean-room pure safe-Rust RIFF AVI muxer/demuxer with Baseline DCT MJPEG (YCbCr 4:4:4), lossless MPNG, and PCM s16le audio via video.encode, video.probe, and video.extract_frames.",
+   "gap": "",
    "issue": 190,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "video.encode",
+    "video.probe",
+    "video.extract_frames"
+   ],
+   "tests": [
+    "crates/formora/tests/render_queue_video.rs::ac4_encode_and_probe_96_frames_24fps_with_4s_48khz_wav",
+    "crates/formora/tests/render_queue_video.rs::ac5_png_roundtrip_zero_diff_and_mjpeg_q90_psnr_ge_35db",
+    "crates/formora/tests/render_queue_video.rs::ac7_truncated_avi_probe_returns_video_corrupt_without_panic"
+   ]
   },
   {
    "id": "video.delivery-codecs",
@@ -4971,7 +5027,7 @@
    "version": "0.8",
    "title": "Compositing node graph",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Using The Compositor",
     "url": "https://docs.blender.org/manual/en/5.2/compositing/usage.html"
@@ -4980,18 +5036,30 @@
     "feature": "Real-Time Compositing with Composure",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No node graph, type checks or execution for each frame.",
+   "today": "JSON compositor node graphs with validation, cycle detection, multi-threaded deterministic CPU rendering, and pixel sampling.",
+   "gap": "",
    "issue": 191,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "composite.set_graph",
+    "composite.validate",
+    "composite.node_types",
+    "composite.render",
+    "image.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/compositor.rs::ac6_cycle_rejected_and_revision_unchanged",
+    "crates/formora/tests/compositor.rs::ac7_threads_one_and_eight_produce_identical_hashes",
+    "crates/formora/tests/compositor.rs::epic_step6_exr_sequence_exposure_and_transparent_png_overlay",
+    "crates/formora/tests/compositor.rs::validate_reports_missing_file_exit_2_and_node_types_lists_all_nodes",
+    "crates/formora/tests/compositor.rs::validation_errors_reject_unknown_type_mismatch_missing_size_and_limits"
+   ]
   },
   {
    "id": "composite.color",
    "version": "0.8",
    "title": "Blend, grade and filter nodes",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Color Balance Node",
     "url": "https://docs.blender.org/manual/en/5.2/compositing/types/color/adjust/color_balance.html"
@@ -5000,18 +5068,28 @@
     "feature": "Real-Time Compositing with Composure",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No alpha over, exposure, color balance, blur or warp.",
+   "today": "Linear premultiplied alpha_over, mix (mix/add/multiply/screen), exposure, color_balance (lift/gamma/gain), hue_saturation, gaussian_blur, transform, and box/ellipse/id masks.",
+   "gap": "",
    "issue": 191,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "composite.set_graph",
+    "composite.render",
+    "image.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/compositor.rs::ac1_alpha_over_linear_premultiplied_red_over_blue",
+    "crates/formora/tests/compositor.rs::ac2_exposure_plus_one_doubles_linear_quarter_to_half",
+    "crates/formora/tests/compositor.rs::ac3_gaussian_blur_conserves_impulse_energy",
+    "crates/formora/tests/compositor.rs::ac5_color_balance_identity_matches_passthrough",
+    "crates/formora/tests/compositor.rs::remaining_nodes_mix_hsv_spill_transform_and_masks_work"
+   ]
   },
   {
    "id": "composite.keying",
    "version": "0.8",
    "title": "Chroma keying",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Chroma Key Node",
     "url": "https://docs.blender.org/manual/en/5.2/compositing/types/keying/chroma_key.html"
@@ -5020,11 +5098,18 @@
     "feature": "Real-Time Compositing with Composure",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No chroma key or despill.",
+   "today": "Smoothstep chroma_key (image + mask outputs) and color_spill suppression for green, blue, and red screens.",
+   "gap": "",
    "issue": 191,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "composite.set_graph",
+    "composite.render",
+    "image.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/compositor.rs::ac4_chroma_key_green_screen_with_red_square",
+    "crates/formora/tests/compositor.rs::remaining_nodes_mix_hsv_spill_transform_and_masks_work"
+   ]
   },
   {
    "id": "composite.color-management",
@@ -5216,24 +5301,32 @@
    "version": "0.8",
    "title": "Feature point tracking in video",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Motion Tracking",
     "url": "https://docs.blender.org/manual/en/5.2/movie_clip/tracking/index.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "No clip import or 2D tracking.",
+   "today": "formora-media supports content-addressed AVI/PNG/EXR clip ingestion (tracking.clip_add), deterministic Shi-Tomasi corner detection with quadratic subpixel refinement (tracking.detect), pyramidal Lucas-Kanade optical flow anchored on the initial frame template with ZNCC confidence stopping (tracking.track), and direct 2D track authoring (tracking.set_tracks).",
+   "gap": "",
    "issue": 194,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "tracking.clip_add",
+    "tracking.detect",
+    "tracking.track",
+    "tracking.set_tracks"
+   ],
+   "tests": [
+    "crates/formora/tests/tracking_masks.rs::ac3_subpixel_translation_tracking_30_frames",
+    "crates/formora/tests/tracking_masks.rs::track_stops_on_low_confidence_and_avi_import"
+   ]
   },
   {
    "id": "tracking.solve",
    "version": "0.8",
    "title": "Camera motion solve",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Solve",
     "url": "https://docs.blender.org/manual/en/5.2/movie_clip/tracking/clip/toolbar/solve.html"
@@ -5242,28 +5335,43 @@
     "feature": "Camera Lens Calibration",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/camera-lens-calibration-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No camera solve or reprojection error report. Only a fixed focal length and one set of radial distortion.",
+   "today": "formora-media solves static-scene camera poses and 3D points deterministically via SplitMix64-seeded Hartley-normalized 8-point Essential matrix RANSAC, 4-pose chirality check, incremental RANSAC PnP with warm-start polish, and Schur-complement Levenberg-Marquardt Bundle Adjustment with Cauchy robust outlier rejection (tracking.solve, tracking.high_reprojection_error warning > 2.0 px), plus scale/origin-aligned sequence camera curve application (tracking.apply).",
+   "gap": "Fixed focal length and optional single radial distortion coefficient k1 only (no zoom lenses, rolling shutter, or calibration board workflow).",
    "issue": 194,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "tracking.solve",
+    "tracking.apply"
+   ],
+   "tests": [
+    "crates/formora/tests/tracking_masks.rs::ac1_synthetic_60_frames_100_points_rotation_and_position_accuracy",
+    "crates/formora/tests/tracking_masks.rs::ac2_noisy_with_10_percent_outliers_under_1px_inlier_error",
+    "crates/formora/tests/tracking_masks.rs::ac4_not_enough_tracks_and_degenerate_motion",
+    "crates/formora/tests/tracking_masks.rs::ac5_same_seed_byte_identical_json"
+   ]
   },
   {
    "id": "mask.spline",
    "version": "0.8",
    "title": "Spline masks and their animation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Masking",
     "url": "https://docs.blender.org/manual/en/5.2/movie_clip/masking/index.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "No keyable spline masks or feathering.",
+   "today": "formora-core and formora-media store and rasterize keyframed closed cubic Bezier spline masks with add/subtract accumulation, adaptive de Casteljau flattening, 8x vertical subpixel scanline supersampling with exact horizontal coverage, Gaussian feathering (0..=500 px), grayscale PNG sequence rendering (mask.set, mask.render), and compositor spline_mask node evaluation.",
+   "gap": "",
    "issue": 194,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mask.set",
+    "mask.render"
+   ],
+   "tests": [
+    "crates/formora/tests/tracking_masks.rs::ac6_circle_bezier_mask_area_within_1_percent",
+    "crates/formora/tests/tracking_masks.rs::ac7_keyframed_mask_translation_midpoint_centroid",
+    "crates/formora/tests/tracking_masks.rs::spline_mask_compositor_node_and_subtract_feather"
+   ]
   },
   {
    "id": "media.live-production",

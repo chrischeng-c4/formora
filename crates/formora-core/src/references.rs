@@ -31,6 +31,7 @@ pub(crate) enum Referrer<'a> {
     MaterialGraph(&'a str),
     AssetLink(&'a str),
     PcgGraph(&'a str),
+    Sequence(&'a str),
     ActiveCamera,
 }
 
@@ -60,6 +61,7 @@ impl fmt::Display for Referrer<'_> {
             Self::MaterialGraph(id) => write!(f, "material_graph/{id}"),
             Self::AssetLink(id) => write!(f, "asset_link/{id}"),
             Self::PcgGraph(id) => write!(f, "pcg_graph/{id}"),
+            Self::Sequence(id) => write!(f, "sequence/{id}"),
             Self::ActiveCamera => f.write_str("active_camera"),
         }
     }
@@ -179,6 +181,7 @@ pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Nam
     crate::pcg::visit_references(scene, &mut visit);
     crate::particles::visit_references(scene, &mut visit);
     crate::fracture::visit_references(scene, &mut visit);
+    crate::sequence::visit_references(scene, &mut visit);
 }
 
 /// [`each`] with names that can be changed.
