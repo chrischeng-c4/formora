@@ -1490,6 +1490,21 @@ impl GpuClusterPipeline {
             RenderPass::Normal => (3.0, true, false),
             RenderPass::ObjectId => (4.0, false, false),
             RenderPass::Wireframe => (5.0, true, false),
+            RenderPass::Albedo
+            | RenderPass::Position
+            | RenderPass::Direct
+            | RenderPass::Indirect
+            | RenderPass::Emission => {
+                return Err(Error::new(
+                    Code::RenderPassUnsupported,
+                    "/passes",
+                    format!(
+                        "GPU cluster pass \"{}\" is not supported directly",
+                        pass.as_str()
+                    ),
+                )
+                .hint("use --output *.exr for multi-layer AOV passes"));
+            }
         };
         let out_tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Cluster output"),
@@ -1596,7 +1611,13 @@ impl GpuClusterPipeline {
                 b: 0.0,
                 a: 1.0,
             },
-            RenderPass::Normal | RenderPass::ObjectId => wgpu::Color::BLACK,
+            RenderPass::Normal
+            | RenderPass::ObjectId
+            | RenderPass::Albedo
+            | RenderPass::Position
+            | RenderPass::Direct
+            | RenderPass::Indirect
+            | RenderPass::Emission => wgpu::Color::BLACK,
         };
 
         let mut encoder = self

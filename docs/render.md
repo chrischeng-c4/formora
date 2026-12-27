@@ -1,6 +1,7 @@
 # Headless rendering
 
 Formora renders offscreen images from an [evaluated scene](evaluated-scene.md) without opening a window.
+For multi-layer 32-bit float OpenEXR output, AOV passes, and color management (`standard`, `agx`, `raw`, exposure, white balance), see [color-management.md](color-management.md).
 The unified rendering core lives in `formora-render` (`crates/formora-render/src/core/`) in three layers:
 
 1. **CPU extraction** (`crates/formora-render/src/core/extract.rs`): converts an `EvaluatedScene` into deterministic GPU-ready vertices, lights, bounds, object IDs, and triangle-aligned buffer batch ranges with no GPU dependency.

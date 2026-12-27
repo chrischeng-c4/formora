@@ -454,6 +454,9 @@ pub struct Scene {
     /// Optional HDRI or solid-color environment lighting settings. Omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<crate::lighting::EnvironmentDef>,
+    /// Optional color management view transform settings. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_view: Option<crate::color_mgmt::ColorViewSettings>,
     /// Physical camera lens and shutter parameters keyed by camera entity ID. Omitted when empty.
     #[serde(
         default,
@@ -599,6 +602,7 @@ impl Default for Scene {
             textures: BTreeMap::new(),
             lights: BTreeMap::new(),
             environment: None,
+            color_view: None,
             camera_lens: BTreeMap::new(),
         }
     }
@@ -812,6 +816,9 @@ impl Scene {
                 }
             }
             lens.validate().map_err(|e| SceneError(e.message))?;
+        }
+        if let Some(cv) = &self.color_view {
+            crate::color_mgmt::validate_color_view(cv).map_err(|e| SceneError(e.message))?;
         }
         for (id, asset) in &self.mesh_assets {
             if !valid_id(id) {

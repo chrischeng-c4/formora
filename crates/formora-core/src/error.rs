@@ -225,6 +225,7 @@ codes! {
     RenderSizeLimit "render.size_limit" "The image size is outside the permitted range.",
     RenderTimeLimit "render.time_limit" "The render exceeded the configured time limit and wrote no output.",
     RenderUnavailable "render.unavailable" "This build has no renderer.",
+    RenderUnsupportedFormat "render.unsupported_format" "The output image format is not supported (use .exr or .png).",
     RevisionConflict "revision.conflict" "The project does not have the expected revision.",
     RigBindingStale "rig.binding_stale" "The mesh topology changed after binding to the rig.",
     RigBoneNotFound "rig.bone_not_found" "No bone with this name exists in the rig.",
