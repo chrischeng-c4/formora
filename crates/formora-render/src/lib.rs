@@ -3,6 +3,7 @@
 //! Only `formora` opens windows. A renderer here can draw to a window that its caller owns.
 use formora_core::{json, mesh, scene, scene_store, transforms};
 
+pub mod adapter;
 pub mod bake;
 pub mod core;
 pub mod cpu_raster;

@@ -225,14 +225,12 @@ impl PbrGpuRenderer {
             .map(|w| instance.create_surface(w))
             .transpose()
             .map_err(|e| format!("Failed creating GPU surface: {e}"))?;
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: surface.as_ref(),
-            })
-            .await
-            .map_err(|e| format!("{NO_ADAPTER}: {e}"))?;
+        let adapter = crate::adapter::select_adapter(
+            &instance,
+            &crate::adapter::resolve_adapter_request(None),
+            surface.as_ref(),
+        )
+        .map_err(|e| format!("{NO_ADAPTER}: {}", e.message))?;
         let info = adapter.get_info();
         let adapter_name = format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type);
 
@@ -1623,10 +1621,7 @@ pub(crate) fn draw_glb_png(
     opts: &RenderGlbOptions,
     started: Instant,
 ) -> Result<RenderGlbReport, String> {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::PRIMARY,
-        ..Default::default()
-    });
+    let instance = crate::adapter::primary_instance();
     draw_glb_png_with_instance(instance, scene, out_path, opts, started)
 }
 

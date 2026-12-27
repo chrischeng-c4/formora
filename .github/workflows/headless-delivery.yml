@@ -1,0 +1,159 @@
+name: Headless delivery (3-platform)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: headless-delivery-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'manual' || 'auto' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  headless:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            os_label: linux
+            target: x86_64-unknown-linux-gnu
+            cook_target: linux-x86_64
+            adapter: software
+            exe: formora
+          - os: windows-latest
+            os_label: windows
+            target: x86_64-pc-windows-msvc
+            cook_target: windows-x86_64
+            adapter: software
+            exe: formora.exe
+          - os: macos-14
+            os_label: macos
+            target: aarch64-apple-darwin
+            cook_target: macos-aarch64
+            adapter: hardware
+            exe: formora
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Mesa lavapipe (Linux software Vulkan GPU)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+      - run: python -m pip install -r tools/requirements-mcp.txt
+      - name: Run scripts/verify.sh (requiring GPU execution)
+        shell: bash
+        env:
+          VERIFY_PYTHON: python
+          VERIFY_TARGET_ROOT: ${{ runner.temp }}/formora-target
+          FORMORA_REQUIRE_GPU: '1'
+        run: scripts/verify.sh
+      - name: Build --all-features binary (compiles preview without opening a window)
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/formora-delivery-target
+        run: cargo build --locked --all-features --bin formora
+      - name: Verify system.info, adapter selection, render, cook, package, and accept 0.9
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/formora-delivery-target
+          FORMORA_ADAPTER: ${{ matrix.adapter }}
+          FORMORA_REQUIRE_GPU: '1'
+          MATRIX_TARGET: ${{ matrix.target }}
+          MATRIX_COOK_TARGET: ${{ matrix.cook_target }}
+          MATRIX_EXE: ${{ matrix.exe }}
+        run: |
+          set -euo pipefail
+          bin="$CARGO_TARGET_DIR/debug/$MATRIX_EXE"
+          out_dir="${{ runner.temp }}/platform-artifact"
+          rm -rf "$out_dir"
+          mkdir -p "$out_dir"
+
+          # AC 6: system info target matches matrix target and has >= 1 adapter.
+          "$bin" system info > "$out_dir/system-info.json"
+          python - "$out_dir/system-info.json" "$MATRIX_TARGET" <<'PY'
+          import json, sys
+          doc = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert doc["ok"] is True, doc
+          res = doc["result"]
+          assert res["target"] == sys.argv[2], (res["target"], sys.argv[2])
+          assert len(res["adapters"]) >= 1, res["adapters"]
+          PY
+
+          # Selected platform adapter must resolve cleanly.
+          "$bin" render info > "$out_dir/render-info.json"
+
+          # AC 5: nonexistent adapter returns render.no_adapter with exit 1.
+          set +e
+          bad_out="$("$bin" render info --adapter nonexistent_gpu)"
+          bad_rc=$?
+          set -e
+          test "$bad_rc" -eq 1
+          python - "$bad_out" <<'PY'
+          import json, sys
+          doc = json.loads(sys.argv[1])
+          assert doc["ok"] is False, doc
+          assert doc["error"]["code"] == "render.no_adapter", doc
+          PY
+
+          # Create deterministic project, render fixed camera, cook, package, verify, run.
+          proj="$out_dir/sample.formora"
+          "$bin" project init --project "$proj"
+          cat > "$out_dir/batch.json" <<'JSON'
+          {
+            "operations": [
+              {"operation": "material.set", "input": {"id": "paint", "base_color": [0.2, 0.5, 0.8, 1.0], "roughness": 0.4, "metallic": 0.1}},
+              {"operation": "scene.create", "input": {"id": "cube", "kind": "cube", "size": [1, 1, 1], "material": "paint"}}
+            ]
+          }
+          JSON
+          "$bin" batch --project "$proj" --input "$out_dir/batch.json"
+          cp "$proj/project.json" "$out_dir/project.json"
+
+          "$bin" render image --project "$proj" --view iso --width 256 --height 256 --engine gpu --output "$out_dir/render.png"
+          "$bin" cook build --project "$proj" --target linux-x86_64 --output "$out_dir/cooked"
+          "$bin" package build --project "$proj" --target "$MATRIX_COOK_TARGET" --output "$out_dir/pkg"
+          "$bin" package verify --dir "$out_dir/pkg"
+          "$bin" package run --dir "$out_dir/pkg" --ticks 10 --seed 0
+
+          # AC 1: Run scripts/accept.sh 0.9 when acceptance/0.9/case.py exists; any failure fails the workflow.
+          if [ -f acceptance/0.9/case.py ]; then
+            ACCEPT_PYTHON=python FORMORA_BIN="$bin" scripts/accept.sh 0.9
+          fi
+      - name: Upload platform artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/platform-artifact/project.json
+            ${{ runner.temp }}/platform-artifact/cooked
+            ${{ runner.temp }}/platform-artifact/render.png
+
+  compare:
+    needs: [headless]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Compare project.json, cooked SHA-256, and rendered PNG tolerance
+        run: |
+          python tools/compare_platforms.py \
+            --artifact linux=artifacts/platform-x86_64-unknown-linux-gnu \
+            --artifact windows=artifacts/platform-x86_64-pc-windows-msvc \
+            --artifact macos=artifacts/platform-aarch64-apple-darwin \
+            --channel-threshold 8 \
+            --max-diff-fraction 0.01

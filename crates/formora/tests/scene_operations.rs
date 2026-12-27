@@ -2045,6 +2045,11 @@ fn an_image_shows_copies_and_leaves_out_hidden_entities() {
             Err(error)
                 if ["render.no_adapter", "render.unavailable"].contains(&error.code.as_str()) =>
             {
+                if formora::adapter::require_gpu_enabled()
+                    && (error.code.as_str() == "render.no_adapter" || cfg!(feature = "preview"))
+                {
+                    panic!("render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping: {error}");
+                }
                 eprintln!("skipped: {error}");
                 None
             }
@@ -2182,6 +2187,11 @@ fn drawing_and_export_read_what_the_evaluators_made() {
             Err(error)
                 if ["render.no_adapter", "render.unavailable"].contains(&error.code.as_str()) =>
             {
+                if formora::adapter::require_gpu_enabled()
+                    && (error.code.as_str() == "render.no_adapter" || cfg!(feature = "preview"))
+                {
+                    panic!("render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping: {error}");
+                }
                 eprintln!("skipped: {error}");
                 None
             }
@@ -2226,6 +2236,11 @@ fn a_hidden_camera_still_looks() {
             Err(error)
                 if ["render.no_adapter", "render.unavailable"].contains(&error.code.as_str()) =>
             {
+                if formora::adapter::require_gpu_enabled()
+                    && (error.code.as_str() == "render.no_adapter" || cfg!(feature = "preview"))
+                {
+                    panic!("render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping: {error}");
+                }
                 eprintln!("skipped: {error}");
                 None
             }
@@ -2558,6 +2573,11 @@ fn an_image_leaves_out_a_hidden_light() {
             Err(error)
                 if ["render.no_adapter", "render.unavailable"].contains(&error.code.as_str()) =>
             {
+                if formora::adapter::require_gpu_enabled()
+                    && (error.code.as_str() == "render.no_adapter" || cfg!(feature = "preview"))
+                {
+                    panic!("render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping: {error}");
+                }
                 eprintln!("skipped: {error}");
                 None
             }

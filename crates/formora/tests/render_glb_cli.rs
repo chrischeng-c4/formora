@@ -100,6 +100,12 @@ fn renders_a_generated_glb_to_png() {
         "48",
     ]);
     if out.status.code() == Some(1) && failure(&out).contains("GPU adapter") {
+        if formora::adapter::require_gpu_enabled() {
+            panic!(
+                "render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping GPU render: {}",
+                failure(&out)
+            );
+        }
         eprintln!("skipped GPU render: no adapter");
         return;
     }
@@ -339,6 +345,12 @@ impl Fixture {
         args.extend_from_slice(extra);
         let out = self.run(&args);
         if out.status.code() == Some(1) && failure(&out).contains("GPU adapter") {
+            if formora::adapter::require_gpu_enabled() {
+                panic!(
+                    "render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping GPU render: {}",
+                    failure(&out)
+                );
+            }
             eprintln!("skipped GPU render: no adapter");
             return None;
         }

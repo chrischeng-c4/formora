@@ -347,6 +347,12 @@ fn run_example(operation: &Operation, index: usize) -> bool {
     if ["render.no_adapter", "render.unavailable"].contains(&code)
         || (["net.serve", "net.join"].contains(&name) && code == "net.timeout")
     {
+        if ["render.no_adapter", "render.unavailable"].contains(&code)
+            && formora::adapter::require_gpu_enabled()
+            && (code == "render.no_adapter" || cfg!(feature = "preview"))
+        {
+            panic!("render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping {name}: {code}");
+        }
         eprintln!("skipped an example of {name}: {code}");
         return false;
     }
@@ -1760,6 +1766,9 @@ fn pictures_are_drawn_offscreen() {
         let run = workspace.formora(&arguments, b"");
         let answer: Value = serde_json::from_slice(&run.stdout).unwrap();
         if answer["error"]["code"] == "render.no_adapter" {
+            if formora::adapter::require_gpu_enabled() {
+                panic!("render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping GPU render");
+            }
             eprintln!("skipped GPU render: no adapter");
             return;
         }
