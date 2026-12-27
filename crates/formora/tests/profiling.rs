@@ -641,3 +641,98 @@ fn cooked_bytes_matches_cook_build_and_paths_inside_project_are_rejected() {
     );
     assert_eq!(bad_output["error"]["code"], "input.invalid");
 }
+
+#[test]
+fn regression_405_profile_compare_bounds_file_size_and_rejects_non_regular_file() {
+    let ws = Workspace::new();
+    ws.init("game.formora");
+    ws.json(
+        &[
+            "profile",
+            "run",
+            "--project",
+            "game.formora",
+            "--ticks",
+            "0",
+            "--frames",
+            "0",
+            "--output",
+            "a.json",
+        ],
+        0,
+    );
+
+    // Oversized report (> 16 MiB) must fail with limit.exceeded before reading into memory.
+    let big_path = ws.path("big.json");
+    let big = fs::File::create(&big_path).unwrap();
+    big.set_len(16 * 1024 * 1024 + 1).unwrap();
+    drop(big);
+    let too_big = ws.json(
+        &[
+            "profile",
+            "compare",
+            "--left",
+            "big.json",
+            "--right",
+            "a.json",
+        ],
+        1,
+    );
+    assert_eq!(too_big["error"]["code"], "limit.exceeded");
+
+    // Non-regular file (directory) must fail with input.invalid.
+    fs::create_dir_all(ws.path("dir_not_file")).unwrap();
+    let not_file = ws.json(
+        &[
+            "profile",
+            "compare",
+            "--left",
+            "dir_not_file",
+            "--right",
+            "a.json",
+        ],
+        1,
+    );
+    assert_eq!(not_file["error"]["code"], "input.invalid");
+}
+
+#[test]
+fn regression_405_profile_run_clamps_excessive_texture_mip_count() {
+    let ws = Workspace::new();
+    ws.init("tex.formora");
+    ws.write_rgba8_png("albedo.png", 1024, 1024);
+    ws.json(
+        &[
+            "texture",
+            "import",
+            "--project",
+            "tex.formora",
+            "--id",
+            "albedo",
+            "--file",
+            "albedo.png",
+            "--color-space",
+            "srgb",
+        ],
+        0,
+    );
+    let doc_path = ws.path("tex.formora/project.json");
+    let mut doc: Value = serde_json::from_slice(&fs::read(&doc_path).unwrap()).unwrap();
+    doc["textures"]["albedo"]["mip_count"] = json!(1_000);
+    fs::write(&doc_path, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+
+    let ans = ws.json(
+        &[
+            "profile",
+            "run",
+            "--project",
+            "tex.formora",
+            "--ticks",
+            "0",
+            "--frames",
+            "0",
+        ],
+        0,
+    );
+    assert_eq!(ans["result"]["metrics"]["texture_bytes"], 5_592_404);
+}

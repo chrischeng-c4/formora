@@ -562,4 +562,10 @@ mod tests {
         assert_eq!(stats.p95_ms, None);
         assert_eq!(stats.max_ms, None);
     }
+
+    #[test]
+    fn regression_405_texture_mip_bytes_clamps_excessive_mip_count() {
+        // 1024x1024 RGBA8 has at most 11 mip levels (down to 1x1) = 5,592,404 bytes.
+        assert_eq!(texture_mip_bytes(1024, 1024, 1_000, 4), 5_592_404);
+    }
 }
