@@ -90,7 +90,12 @@ jobs:
           SECONDS=0
           status=0
           scripts/verify.sh || status=$?
-          printf '%s\n' "$SECONDS" > "$VERIFY_TARGET_ROOT/benchmark.seconds"
+          elapsed=$SECONDS
+          target_root="$VERIFY_TARGET_ROOT"
+          if command -v cygpath >/dev/null 2>&1; then
+            target_root="$(cygpath -m "$target_root")"
+          fi
+          printf '%s\n' "$elapsed" > "$target_root/benchmark.seconds" || echo '::error::Could not record verify wall time.'
           exit "$status"
       - name: Report benchmark
         if: always() && matrix.case != ''
@@ -148,6 +153,7 @@ jobs:
           # includes test execution plus cargo/runner overhead and whole-second rounding.
           try:
               log = (root / 'logs' / 'test.log').read_text(errors='replace')
+              log = re.sub(r'\x1b\[[0-9;]*m', '', log)
               finished = re.findall(r'^\s*Finished `test` profile .*? in (?:(\d+)m )?(\d+(?:\.\d+)?)s\s*$', log, re.MULTILINE)
               results = re.findall(r'test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out;', log)
               if len(finished) != 1 or not results or test_seconds is None:
