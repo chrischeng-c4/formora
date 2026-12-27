@@ -136,7 +136,7 @@ No terrain (`terrain.heightfield`, `terrain.layers`, `terrain.erosion`), scatter
 
 ### 0.8 Image and video production
 
-None of the planned 0.8 capabilities are missing; the remaining 8 rows are explicitly out of scope for 0.8 (`video.delivery-codecs`, `composite.color-management`, `audio.effects`, `edit.titles`, `edit.edl`, `stroke.modifiers`, `media.live-production`, `sequence.take-record`).
+None of the planned 0.8 capabilities are missing; the remaining 8 rows are explicitly out of scope for 0.8.
 
 ### 0.9 Production pipeline and delivery
 
