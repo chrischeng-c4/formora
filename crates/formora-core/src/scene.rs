@@ -444,6 +444,16 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub textures: BTreeMap<String, crate::texture::TextureAsset>,
+    /// Physical light definitions keyed by light ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub lights: BTreeMap<String, crate::lighting::LightDef>,
+    /// Optional HDRI or solid-color environment lighting settings. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<crate::lighting::EnvironmentDef>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -537,6 +547,8 @@ impl Default for Scene {
             material_graphs: BTreeMap::new(),
             lod_assets: BTreeMap::new(),
             textures: BTreeMap::new(),
+            lights: BTreeMap::new(),
+            environment: None,
         }
     }
 }
@@ -867,6 +879,7 @@ impl Scene {
         crate::modifier::validate(self)?;
         crate::procedural::validate(self)?;
         crate::material_graph::validate_scene(self)?;
+        crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
         crate::anim::validate(self)
     }
 

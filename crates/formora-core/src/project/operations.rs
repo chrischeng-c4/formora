@@ -128,11 +128,12 @@ fn migrate(_: &mut QueryContext, input: Migrate) -> Result<(Scene, Migrated)> {
     let version: Version = serde_json::from_slice(&bytes).map_err(corrupt)?;
     let known = Scene::default().schema_version;
     check_version(version.schema_version.as_ref(), known, FILE)?;
-    let scene: Scene = serde_json::from_slice(&bytes).map_err(corrupt)?;
+    let mut scene: Scene = serde_json::from_slice(&bytes).map_err(corrupt)?;
     scene.validate().map_err(|error| {
         Error::new(Code::SceneInvalid, FILE, shortened_message(&error.0))
             .hint("formora scene diagnose --scene FILE checks the file")
     })?;
+    crate::lighting::migrate_legacy_lights_in_scene(&mut scene);
     let migrated = Migrated {
         schema_version: SCHEMA_VERSION,
         from_schema_version: known,
