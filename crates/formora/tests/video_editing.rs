@@ -1718,3 +1718,345 @@ fn avi_import_wipe_transition_audio_crossfade_and_equal_power_pan() {
         "expected audible right channel at pan=1.0, got {right_max}"
     );
 }
+
+#[test]
+fn regression_376_at_bounds_and_in_project_output_guard() {
+    let ws = Workspace::new();
+    let project = ws.init_project("bounds.formora");
+    let p = project.to_str().unwrap();
+
+    let dir = ws.path("frames");
+    write_png_sequence(&dir, 8, 8, &[[100, 100, 100, 255]; 4]);
+    ws.ok(&[
+        "media",
+        "import",
+        "--project",
+        p,
+        "--file",
+        dir.to_str().unwrap(),
+        "--id",
+        "m1",
+    ]);
+    let wav = ws.path("tone.wav");
+    fs::write(&wav, synth_sine_wav_pcm16(440.0, 0.5, 48_000, 0.5)).unwrap();
+    ws.ok(&[
+        "audio",
+        "import",
+        "--project",
+        p,
+        "--id",
+        "tone",
+        "--file",
+        wav.to_str().unwrap(),
+    ]);
+    ws.ok(&[
+        "edit", "create", "--project", p, "--id", "cut", "--width", "8", "--height", "8",
+    ]);
+
+    // Huge `at` exceeding MAX_EDIT_FRAMES (1_000_000) must be rejected immediately.
+    ws.err(
+        &[
+            "edit",
+            "add-clip",
+            "--project",
+            p,
+            "--edit",
+            "cut",
+            "--track",
+            "v1",
+            "--media",
+            "m1",
+            "--at",
+            "1000000000",
+            "--frames",
+            "1",
+        ],
+        "edit.invalid_parameter",
+    );
+
+    ws.ok(&[
+        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "v1", "--track", "v1",
+        "--media", "m1", "--at", "0", "--frames", "2",
+    ]);
+    ws.err(
+        &[
+            "edit",
+            "update-clip",
+            "--project",
+            p,
+            "--edit",
+            "cut",
+            "--clip",
+            "v1",
+            "--at",
+            "1000000",
+        ],
+        "edit.invalid_parameter",
+    );
+    ws.ok(&[
+        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "a1", "--track", "a1",
+        "--media", "tone", "--at", "0", "--frames", "2",
+    ]);
+
+    // Writing mixdown or render outputs inside the project folder must fail with input.invalid.
+    let inside_wav = project.join("mix.wav");
+    ws.err(
+        &[
+            "audio",
+            "mixdown",
+            "--project",
+            p,
+            "--edit",
+            "cut",
+            "--output",
+            inside_wav.to_str().unwrap(),
+        ],
+        "input.invalid",
+    );
+    let inside_avi = project.join("out.avi");
+    ws.err(
+        &[
+            "edit",
+            "render",
+            "--project",
+            p,
+            "--edit",
+            "cut",
+            "--output",
+            inside_avi.to_str().unwrap(),
+        ],
+        "input.invalid",
+    );
+}
+
+#[test]
+fn regression_376_split_fractional_speed_and_transition_repointing() {
+    let ws = Workspace::new();
+    let project = ws.init_project("split_tr.formora");
+    let p = project.to_str().unwrap();
+
+    // 9-frame media clip with 6 timeline frames at speed 1.5 -> ceil(6 * 1.5) = 9 (exact fit).
+    // Splitting at frame 1 must NOT round src_offset up to 2 (2 + ceil(5 * 1.5) = 10 > 9).
+    let dir9 = ws.path("seq9");
+    write_png_sequence(&dir9, 8, 8, &[[120, 40, 200, 255]; 9]);
+    ws.ok(&[
+        "media",
+        "import",
+        "--project",
+        p,
+        "--file",
+        dir9.to_str().unwrap(),
+        "--id",
+        "m9",
+    ]);
+    ws.ok(&[
+        "edit", "create", "--project", p, "--id", "cut", "--width", "8", "--height", "8",
+    ]);
+    ws.ok(&[
+        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "c1", "--track", "v1",
+        "--media", "m9", "--at", "0", "--frames", "6", "--speed", "1.5",
+    ]);
+    let split = ws.ok(&[
+        "edit",
+        "split-clip",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--clip",
+        "c1",
+        "--frame",
+        "1",
+    ]);
+    assert_eq!(split["result"]["right"]["source_start"], 1);
+
+    // Adjacent clips with a transition: splitting inside transition window must fail,
+    // and splitting cleanly before transition must re-point `tr.from` to the new right clip.
+    ws.ok(&[
+        "edit", "create", "--project", p, "--id", "trcut", "--width", "8", "--height", "8",
+    ]);
+    ws.ok(&[
+        "edit", "add-clip", "--project", p, "--edit", "trcut", "--id", "a", "--track", "v1",
+        "--media", "m9", "--at", "0", "--frames", "8",
+    ]);
+    ws.ok(&[
+        "edit", "add-clip", "--project", p, "--edit", "trcut", "--id", "b", "--track", "v1",
+        "--media", "m9", "--at", "8", "--frames", "8",
+    ]);
+    ws.ok(&[
+        "edit",
+        "add-transition",
+        "--project",
+        p,
+        "--edit",
+        "trcut",
+        "--from",
+        "a",
+        "--to",
+        "b",
+        "--kind",
+        "cross",
+        "--frames",
+        "4",
+    ]);
+    // Duplicate transition on same pair must fail with edit.overlap.
+    ws.err(
+        &[
+            "edit",
+            "add-transition",
+            "--project",
+            p,
+            "--edit",
+            "trcut",
+            "--from",
+            "a",
+            "--to",
+            "b",
+            "--kind",
+            "cross",
+            "--frames",
+            "4",
+        ],
+        "edit.overlap",
+    );
+    // Split inside transition window [6, 10) must fail.
+    ws.err(
+        &[
+            "edit",
+            "split-clip",
+            "--project",
+            p,
+            "--edit",
+            "trcut",
+            "--clip",
+            "a",
+            "--frame",
+            "7",
+        ],
+        "edit.invalid_parameter",
+    );
+    // Split cleanly before transition window at frame 2 must succeed and re-point `tr.from`.
+    let sp = ws.ok(&[
+        "edit",
+        "split-clip",
+        "--project",
+        p,
+        "--edit",
+        "trcut",
+        "--clip",
+        "a",
+        "--frame",
+        "2",
+    ]);
+    let right_id = sp["result"]["right"]["id"].as_str().unwrap().to_owned();
+    let doc: Value =
+        serde_json::from_slice(&fs::read(project.join("project.json")).unwrap()).unwrap();
+    assert_eq!(doc["edits"]["trcut"]["transitions"][0]["from"], right_id);
+}
+
+#[test]
+fn regression_376_overlapping_transitions_on_same_track_rejected() {
+    let ws = Workspace::new();
+    let project = ws.init_project("ovtr.formora");
+    let p = project.to_str().unwrap();
+
+    let dir = ws.path("frames");
+    write_png_sequence(&dir, 8, 8, &[[50, 150, 200, 255]; 8]);
+    ws.ok(&[
+        "media",
+        "import",
+        "--project",
+        p,
+        "--file",
+        dir.to_str().unwrap(),
+        "--id",
+        "m",
+    ]);
+    ws.ok(&[
+        "edit", "create", "--project", p, "--id", "cut", "--width", "8", "--height", "8",
+    ]);
+    ws.ok(&[
+        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "c1", "--track", "v1",
+        "--media", "m", "--at", "0", "--frames", "4",
+    ]);
+    ws.ok(&[
+        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "c2", "--track", "v1",
+        "--media", "m", "--at", "4", "--frames", "4",
+    ]);
+    ws.ok(&[
+        "edit", "add-clip", "--project", p, "--edit", "cut", "--id", "c3", "--track", "v1",
+        "--media", "m", "--at", "8", "--frames", "4",
+    ]);
+    // First transition covers [2, 6).
+    ws.ok(&[
+        "edit",
+        "add-transition",
+        "--project",
+        p,
+        "--edit",
+        "cut",
+        "--from",
+        "c1",
+        "--to",
+        "c2",
+        "--kind",
+        "cross",
+        "--frames",
+        "4",
+    ]);
+    // Second transition would cover [6, 10) -> non-overlapping, OK.
+    // Instead test a 4-frame transition on c2->c3? Wait: [6, 10) touches 6 (half-open disjoint!).
+    // Test a 6-frame transition on c2->c3? No, max is 4. Use a 6-frame clip so [5, 11) overlaps [2, 6).
+    ws.ok(&[
+        "edit", "create", "--project", p, "--id", "ov", "--width", "8", "--height", "8",
+    ]);
+    ws.ok(&[
+        "edit", "add-clip", "--project", p, "--edit", "ov", "--id", "x1", "--track", "v1",
+        "--media", "m", "--at", "0", "--frames", "4",
+    ]);
+    ws.ok(&[
+        "edit", "add-clip", "--project", p, "--edit", "ov", "--id", "x2", "--track", "v1",
+        "--media", "m", "--at", "4", "--frames", "4",
+    ]);
+    ws.ok(&[
+        "edit", "add-clip", "--project", p, "--edit", "ov", "--id", "x3", "--track", "v1",
+        "--media", "m", "--at", "8", "--frames", "4",
+    ]);
+    // Transition on x1->x2 of 4 frames covers [2, 6).
+    ws.ok(&[
+        "edit",
+        "add-transition",
+        "--project",
+        p,
+        "--edit",
+        "ov",
+        "--from",
+        "x1",
+        "--to",
+        "x2",
+        "--kind",
+        "cross",
+        "--frames",
+        "4",
+    ]);
+    // Duplicate transition on x1->x2 of 2 frames covers [3, 5) which overlaps [2, 6).
+    ws.err(
+        &[
+            "edit",
+            "add-transition",
+            "--project",
+            p,
+            "--edit",
+            "ov",
+            "--from",
+            "x1",
+            "--to",
+            "x2",
+            "--kind",
+            "wipe",
+            "--frames",
+            "2",
+        ],
+        "edit.overlap",
+    );
+}
