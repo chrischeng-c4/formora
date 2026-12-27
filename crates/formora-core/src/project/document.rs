@@ -514,6 +514,35 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.retarget_maps =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "particle_systems" => {
+                            mark!(30, "particle_systems");
+                            scene.particle_systems =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "fractures" => {
+                            mark!(31, "fractures");
+                            scene.fractures =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "cloth" => {
+                            mark!(32, "cloth");
+                            scene.cloth = map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "softbodies" => {
+                            mark!(33, "softbodies");
+                            scene.softbodies =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "gas_domains" => {
+                            mark!(34, "gas_domains");
+                            scene.gas_domains =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "liquid_domains" => {
+                            mark!(35, "liquid_domains");
+                            scene.liquid_domains =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -717,13 +746,16 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "budgets"
             | "camera_lens"
             | "characters"
+            | "cloth"
             | "collections"
             | "conflicts"
             | "constraints"
             | "curves"
             | "drivers"
             | "exclusion_shapes"
+            | "fractures"
             | "game"
+            | "gas_domains"
             | "images"
             | "lights"
             | "lod_assets"
@@ -734,6 +766,10 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "multires"
             | "nla_tracks"
             | "pcg_graphs"
+            | "liquid_domains"
+            | "mesh_assets"
+            | "mesh_selections"
+            | "particle_systems"
             | "physics_bodies"
             | "physics_colliders"
             | "physics_fields"
@@ -749,6 +785,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "terrains"
             | "textures"
             | "lightmaps"
+            | "softbodies"
     )
 }
 

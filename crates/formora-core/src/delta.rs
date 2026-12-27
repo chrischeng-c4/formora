@@ -60,6 +60,8 @@ pub(crate) struct SceneDelta {
     pub rigs: BTreeSet<String>,
     pub skin_bindings: BTreeSet<String>,
     pub characters: BTreeSet<String>,
+    pub cloth: BTreeSet<String>,
+    pub softbodies: BTreeSet<String>,
     pub ragdolls: BTreeSet<String>,
     pub constraints: BTreeSet<String>,
     pub curves: BTreeSet<String>,
@@ -83,6 +85,8 @@ pub(crate) struct SceneDelta {
     pub nla_tracks: BTreeSet<String>,
     pub anim_graphs: BTreeSet<String>,
     pub retarget_maps: BTreeSet<String>,
+    pub gas_domains: BTreeSet<String>,
+    pub liquid_domains: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -169,6 +173,8 @@ pub(crate) struct SceneUndo {
     pub rigs: BTreeMap<String, Option<RigData>>,
     pub skin_bindings: BTreeMap<String, Option<SkinBinding>>,
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
+    pub cloth: BTreeMap<String, Option<crate::cloth::ClothConfig>>,
+    pub softbodies: BTreeMap<String, Option<crate::softbody::SoftBodyConfig>>,
     pub ragdolls: BTreeMap<String, Option<RagdollData>>,
     pub constraints: BTreeMap<String, Option<Constraint>>,
     pub curves: BTreeMap<String, Option<Curve>>,
@@ -194,6 +200,10 @@ pub(crate) struct SceneUndo {
     pub nla_tracks: BTreeMap<String, Option<Vec<NlaTrack>>>,
     pub anim_graphs: BTreeMap<String, Option<AnimGraph>>,
     pub retarget_maps: BTreeMap<String, Option<RetargetMap>>,
+    pub particle_systems: BTreeMap<String, Option<crate::particles::ParticleSystem>>,
+    pub fractures: BTreeMap<String, Option<crate::fracture::FractureSet>>,
+    pub gas_domains: BTreeMap<String, Option<crate::gas::GasDomain>>,
+    pub liquid_domains: BTreeMap<String, Option<crate::liquid::LiquidDomain>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -220,6 +230,8 @@ pub(crate) struct SceneUndo {
     pub was_empty_rigs: Option<bool>,
     pub was_empty_skin_bindings: Option<bool>,
     pub was_empty_characters: Option<bool>,
+    pub was_empty_cloth: Option<bool>,
+    pub was_empty_softbodies: Option<bool>,
     pub was_empty_ragdolls: Option<bool>,
     pub was_empty_constraints: Option<bool>,
     pub was_empty_curves: Option<bool>,
@@ -243,6 +255,10 @@ pub(crate) struct SceneUndo {
     pub was_empty_nla_tracks: Option<bool>,
     pub was_empty_anim_graphs: Option<bool>,
     pub was_empty_retarget_maps: Option<bool>,
+    pub was_empty_particle_systems: Option<bool>,
+    pub was_empty_fractures: Option<bool>,
+    pub was_empty_gas_domains: Option<bool>,
+    pub was_empty_liquid_domains: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -380,6 +396,16 @@ impl SceneUndo {
         record_map_key!(self, scene, modifiers, was_empty_modifiers, entity_id);
         self.delta.modifiers.insert(entity_id.to_owned());
         self.step_delta.modifiers.insert(entity_id.to_owned());
+    pub fn record_cloth(&mut self, scene: &Scene, entity_id: &str) {
+        record_map_key!(self, scene, cloth, was_empty_cloth, entity_id);
+        self.delta.cloth.insert(entity_id.to_owned());
+        self.step_delta.cloth.insert(entity_id.to_owned());
+    }
+
+    pub fn record_softbody(&mut self, scene: &Scene, entity_id: &str) {
+        record_map_key!(self, scene, softbodies, was_empty_softbodies, entity_id);
+        self.delta.softbodies.insert(entity_id.to_owned());
+        self.step_delta.softbodies.insert(entity_id.to_owned());
     }
 
     #[cfg(test)]
@@ -513,6 +539,8 @@ impl SceneUndo {
         restore_map(&mut scene.rigs, &self.rigs);
         restore_map(&mut scene.skin_bindings, &self.skin_bindings);
         restore_map(&mut scene.characters, &self.characters);
+        restore_map(&mut scene.cloth, &self.cloth);
+        restore_map(&mut scene.softbodies, &self.softbodies);
         restore_map(&mut scene.ragdolls, &self.ragdolls);
         restore_map(&mut scene.constraints, &self.constraints);
         restore_map(&mut scene.curves, &self.curves);
@@ -542,6 +570,10 @@ impl SceneUndo {
         restore_map(&mut scene.nla_tracks, &self.nla_tracks);
         restore_map(&mut scene.anim_graphs, &self.anim_graphs);
         restore_map(&mut scene.retarget_maps, &self.retarget_maps);
+        restore_map(&mut scene.particle_systems, &self.particle_systems);
+        restore_map(&mut scene.fractures, &self.fractures);
+        restore_map(&mut scene.gas_domains, &self.gas_domains);
+        restore_map(&mut scene.liquid_domains, &self.liquid_domains);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -1006,6 +1038,21 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     {
         crate::physics::validate(scene)?;
     }
+    if !delta.entities_removed.is_empty() || !delta.cloth.is_empty() || !delta.entities.is_empty() {
+        crate::cloth::validate(scene)?;
+    }
+    if !delta.entities_removed.is_empty()
+        || !delta.softbodies.is_empty()
+        || !delta.entities.is_empty()
+    {
+        crate::softbody::validate(scene)?;
+    }
+    if !delta.gas_domains.is_empty() {
+        crate::gas::validate(scene)?;
+    }
+    if !delta.liquid_domains.is_empty() {
+        crate::liquid::validate(scene)?;
+    }
     if !delta.entities_removed.is_empty() || delta.game {
         crate::game::validate(scene)?;
     }
@@ -1448,6 +1495,14 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         undo.was_empty_characters,
         to_sorted_value
     );
+    diff_map!("cloth", cloth, true, undo.was_empty_cloth, to_sorted_value);
+    diff_map!(
+        "softbodies",
+        softbodies,
+        true,
+        undo.was_empty_softbodies,
+        to_sorted_value
+    );
     diff_map!(
         "modifiers",
         modifiers,
@@ -1523,6 +1578,34 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         sim_caches,
         true,
         undo.was_empty_sim_caches,
+        to_sorted_value
+    );
+    diff_map!(
+        "particle_systems",
+        particle_systems,
+        true,
+        undo.was_empty_particle_systems,
+        to_sorted_value
+    );
+    diff_map!(
+        "fractures",
+        fractures,
+        true,
+        undo.was_empty_fractures,
+        to_sorted_value
+    );
+    diff_map!(
+        "gas_domains",
+        gas_domains,
+        true,
+        undo.was_empty_gas_domains,
+        to_sorted_value
+    );
+    diff_map!(
+        "liquid_domains",
+        liquid_domains,
+        true,
+        undo.was_empty_liquid_domains,
         to_sorted_value
     );
     if let Some(ref old_rs) = undo.render_settings {

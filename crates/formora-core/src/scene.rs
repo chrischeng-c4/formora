@@ -321,6 +321,30 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub sim_caches: BTreeMap<String, crate::sim_cache::SimCacheManifest>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub particle_systems: BTreeMap<String, crate::particles::ParticleSystem>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub fractures: BTreeMap<String, crate::fracture::FractureSet>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub gas_domains: BTreeMap<String, crate::gas::GasDomain>,
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub liquid_domains: BTreeMap<String, crate::liquid::LiquidDomain>,
     #[serde(default, skip_serializing_if = "GameData::is_empty")]
     pub game: GameData,
     pub active_camera: Option<String>,
@@ -403,6 +427,20 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub characters: BTreeMap<String, CharacterConfig>,
+    /// Cloth simulation components keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub cloth: BTreeMap<String, crate::cloth::ClothConfig>,
+    /// Soft-body simulation components keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub softbodies: BTreeMap<String, crate::softbody::SoftBodyConfig>,
     /// Articulated capsule ragdoll definitions keyed by ragdoll ID. Omitted when empty.
     #[serde(
         default,
@@ -681,6 +719,10 @@ impl Default for Scene {
             physics_joints: BTreeMap::new(),
             physics_fields: BTreeMap::new(),
             sim_caches: BTreeMap::new(),
+            particle_systems: BTreeMap::new(),
+            fractures: BTreeMap::new(),
+            gas_domains: BTreeMap::new(),
+            liquid_domains: BTreeMap::new(),
             game: GameData::default(),
             active_camera: None,
             annotations: Vec::new(),
@@ -695,6 +737,8 @@ impl Default for Scene {
             rigs: BTreeMap::new(),
             skin_bindings: BTreeMap::new(),
             characters: BTreeMap::new(),
+            cloth: BTreeMap::new(),
+            softbodies: BTreeMap::new(),
             ragdolls: BTreeMap::new(),
             constraints: BTreeMap::new(),
             curves: BTreeMap::new(),
@@ -1045,6 +1089,8 @@ impl Scene {
                 ));
             }
         }
+        crate::particles::validate_scene(self)?;
+        crate::fracture::validate_scene(self)?;
         if let Some(id) = &self.active_camera {
             if !matches!(
                 self.entities.get(id).map(|e| &e.content),
@@ -1076,6 +1122,10 @@ impl Scene {
             }
         }
         crate::physics::validate(self)?;
+        crate::cloth::validate(self)?;
+        crate::softbody::validate(self)?;
+        crate::gas::validate(self)?;
+        crate::liquid::validate(self)?;
         crate::game::validate(self)?;
         instances::check(self)?;
         crate::shapekey::validate(self)?;
@@ -1356,6 +1406,11 @@ impl Command {
                     }
                     if scene.camera_lens.contains_key(id) {
                         u.record_camera_lens(scene, id);
+                    if scene.cloth.contains_key(id) {
+                        u.record_cloth(scene, id);
+                    }
+                    if scene.softbodies.contains_key(id) {
+                        u.record_softbody(scene, id);
                     }
                     if scene.game.components.contains_key(id) {
                         u.record_game(scene);
@@ -1558,6 +1613,8 @@ pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
     scene.modifiers.remove(id);
     scene.lightmaps.remove(id);
     scene.camera_lens.remove(id);
+    scene.cloth.remove(id);
+    scene.softbodies.remove(id);
     scene.game.components.remove(id);
     forget_placement(&mut scene.object_context, id);
     true

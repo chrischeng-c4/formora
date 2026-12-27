@@ -151,7 +151,13 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         registry.add(operation)?;
     }
     crate::character::register(registry)?;
+    crate::cloth::register(registry)?;
+    crate::softbody::register(registry)?;
     crate::cache::register(registry)?;
+    crate::particles::register(registry)?;
+    crate::fracture::register(registry)?;
+    crate::gas::ops::register(registry)?;
+    crate::liquid::ops::register(registry)?;
     Ok(())
 }
 

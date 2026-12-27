@@ -1912,6 +1912,106 @@ fn model_failures(table: &mut Table) {
     }
 }
 
+/// The cloth codes that operations return.
+fn cloth_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "scene.create",
+        &json!({"id": "sheet", "kind": "plane", "size": [1.0, 1.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "cloth.group_not_found",
+        &ws,
+        "cloth.set",
+        &json!({"entity": "sheet", "pins": {"vertex_group": "missing"}}),
+    );
+    table.run(
+        "cloth.invalid_value",
+        &ws,
+        "cloth.set",
+        &json!({"entity": "sheet", "thickness": 0.0}),
+    );
+    table.run(
+        "cloth.not_found",
+        &ws,
+        "cloth.inspect",
+        &json!({"entity": "sheet", "frame": 0}),
+    );
+    // Mesh exceeding MAX_CLOTH_VERTICES (100,000) returns cloth.limit_exceeded without changing any file.
+    let mut big = formora::mesh::MeshAsset::default();
+    for i in 0..=100_000 {
+        big.vertices.insert(format!("v{i}"), [0.0, 0.0, 0.0]);
+    }
+    let big_bytes = formora::mesh::to_bytes(&big);
+    let big_hash = formora::project::AssetId::of(&big_bytes).to_string();
+    let big_ws = Workspace::room();
+    let asset_dir = big_ws.path(&format!("{}/assets", crate::ROOM));
+    std::fs::create_dir_all(&asset_dir).unwrap();
+    big_ws.write(&format!("{}/assets/{big_hash}", crate::ROOM), &big_bytes);
+    let doc_rel = format!("{}/project.json", crate::ROOM);
+    let mut doc: serde_json::Value = serde_json::from_slice(&big_ws.read(&doc_rel)).unwrap();
+    if !doc.get("mesh_assets").is_some_and(Value::is_object) {
+        doc["mesh_assets"] = json!({});
+    }
+    doc["mesh_assets"]["big_mesh"] = json!({"asset": big_hash});
+    doc["entities"]["big_cloth"] = json!({
+        "name": "big_cloth",
+        "parent": null,
+        "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0]},
+        "content": {"kind": "mesh", "geometry": {"kind": "asset", "id": "big_mesh"}, "material": null}
+    });
+    big_ws.write(&doc_rel, serde_json::to_vec_pretty(&doc).unwrap());
+    table.run(
+        "cloth.limit_exceeded",
+        &big_ws,
+        "cloth.set",
+        &json!({"entity": "big_cloth"}),
+    );
+}
+
+/// The soft-body codes that operations return.
+fn softbody_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "scene.create",
+        &json!({"id": "open_sheet", "kind": "plane", "size": [1.0, 1.0]}),
+        &[],
+        0,
+    );
+    ws.call(
+        "scene.create",
+        &json!({"id": "jelly", "kind": "cube"}),
+        &[],
+        0,
+    );
+    table.run(
+        "softbody.non_manifold",
+        &ws,
+        "softbody.set",
+        &json!({"entity": "open_sheet"}),
+    );
+    table.run(
+        "softbody.invalid_value",
+        &ws,
+        "softbody.set",
+        &json!({"entity": "jelly", "stiffness": 2.0}),
+    );
+    table.run(
+        "softbody.limit_exceeded",
+        &ws,
+        "softbody.set",
+        &json!({"entity": "jelly", "resolution": 64}),
+    );
+    table.run(
+        "softbody.not_found",
+        &ws,
+        "softbody.set",
+        &json!({"entity": "jelly", "remove": true}),
+    );
+}
+
 /// The physics codes that operations return.
 fn sim_cache_failures(table: &mut Table) {
     let ws = Workspace::room();
@@ -2001,6 +2101,186 @@ fn sim_cache_failures(table: &mut Table) {
         &stale_ws,
         "sim.frame_get",
         &json!({"cache": "main", "frame": 1}),
+    );
+}
+
+fn particle_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "particle.not_found",
+        &ws,
+        "particle.query",
+        &json!({"system": "missing", "frame": 1}),
+    );
+    table.run(
+        "particle.limit_exceeded",
+        &ws,
+        "particle.system_set",
+        &json!({
+            "id": "too_big",
+            "emitters": [{
+                "spawn": { "burst": 1_500_000 },
+                "lifetime": 1.0,
+                "modules": []
+            }]
+        }),
+    );
+    table.run(
+        "particle.unknown_module",
+        &ws,
+        "particle.system_set",
+        &json!({
+            "id": "bad_mod",
+            "emitters": [{
+                "spawn": { "burst": 10 },
+                "lifetime": 1.0,
+                "modules": [{ "type": "nonexistent_mod" }]
+            }]
+        }),
+    );
+    table.run(
+        "particle.graph_cycle",
+        &ws,
+        "particle.system_set",
+        &json!({
+            "id": "cyclic",
+            "emitters": [
+                {
+                    "id": "a",
+                    "spawn": { "burst": 1 },
+                    "events": [{ "type": "death", "source_emitter": "b", "count": 1 }],
+                    "lifetime": 1.0,
+                    "modules": []
+                },
+                {
+                    "id": "b",
+                    "spawn": { "burst": 1 },
+                    "events": [{ "type": "collision", "source_emitter": "a", "count": 1 }],
+                    "lifetime": 1.0,
+                    "modules": []
+                }
+            ]
+        }),
+    );
+    ws.call(
+        "particle.system_set",
+        &json!({
+            "id": "cpu_only",
+            "emitters": [{
+                "spawn": { "burst": 10 },
+                "lifetime": 1.0,
+                "modules": [{ "type": "noise", "strength": 1.0 }]
+            }]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "particle.gpu_unsupported",
+        &ws,
+        "sim.bake",
+        &json!({"cache": "g_bad", "ids": ["cpu_only"], "start": 1, "end": 2, "backend": "gpu"}),
+    );
+    ws.call(
+        "particle.system_set",
+        &json!({
+            "id": "gpu_ok",
+            "emitters": [{
+                "spawn": { "burst": 10 },
+                "lifetime": 1.0,
+                "modules": [{ "type": "gravity" }]
+            }]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "gpu.unavailable",
+        &ws,
+        "sim.bake",
+        &json!({"cache": "g_unavail", "ids": ["gpu_ok"], "start": 1, "end": 2, "backend": "gpu"}),
+    );
+}
+
+fn fracture_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "mesh.primitive_plane",
+        &json!({"mesh": "open_plane", "size": [2.0, 2.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "fracture.non_manifold",
+        &ws,
+        "fracture.create",
+        &json!({"entity": "open_plane", "pieces": 4, "seed": 1}),
+    );
+    ws.call(
+        "mesh.primitive_cube",
+        &json!({"mesh": "solid_box", "size": [1.0, 1.0, 1.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "fracture.too_many_pieces",
+        &ws,
+        "fracture.create",
+        &json!({"entity": "solid_box", "pieces": 5001, "seed": 1}),
+    );
+    table.run(
+        "fracture.not_found",
+        &ws,
+        "fracture.inspect",
+        &json!({"entity": "solid_box"}),
+    );
+}
+
+fn fluid_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "fluid.invalid_bounds",
+        &ws,
+        "gas.domain_set",
+        &json!({
+            "id": "bad",
+            "bounds": [[1.0, 0.0, 0.0], [1.0, 2.0, 2.0]],
+            "voxel_size": 0.25
+        }),
+    );
+    table.run(
+        "fluid.domain_too_large",
+        &ws,
+        "gas.domain_set",
+        &json!({
+            "id": "huge",
+            "bounds": [[0.0, 0.0, 0.0], [1000.0, 1000.0, 1000.0]],
+            "voxel_size": 1.0
+        }),
+    );
+    ws.call(
+        "gas.domain_set",
+        &json!({
+            "id": "boom",
+            "bounds": [[-1.0, -1.0, 0.0], [1.0, 1.0, 2.0]],
+            "voxel_size": 0.5,
+            "inflows": [{
+                "shape": {"type": "sphere", "radius": 0.5},
+                "position": [0.0, 0.0, 1.0],
+                "density": 1.0,
+                "temperature": 600.0,
+                "fuel": 0.0,
+                "velocity": [1e8, 0.0, 0.0]
+            }]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "fluid.unstable",
+        &ws,
+        "sim.bake",
+        &json!({"cache": "boom_cache", "ids": ["boom"], "start": 1, "end": 1, "seed": 1}),
     );
 }
 
@@ -4189,7 +4469,13 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     bake_failures(&mut table);
     model_failures(&mut table);
     physics_failures(&mut table);
+    particle_failures(&mut table);
+    fracture_failures(&mut table);
+    fluid_failures(&mut table);
+    cloth_failures(&mut table);
+    softbody_failures(&mut table);
     sim_cache_failures(&mut table);
+    fluid_failures(&mut table);
     game_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);

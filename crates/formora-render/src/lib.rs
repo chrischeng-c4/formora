@@ -22,6 +22,7 @@ pub mod material_renderer;
 pub mod operations;
 pub mod passes;
 pub mod pathtracer;
+pub mod particles_gpu;
 #[cfg(feature = "preview")]
 pub mod pbr_renderer;
 pub mod postfx;

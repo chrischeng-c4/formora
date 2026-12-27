@@ -3107,7 +3107,7 @@
    "version": "0.5",
    "title": "Cloth simulation: pins, bending, collision, self-collision",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Cloth",
     "url": "https://docs.blender.org/manual/en/5.2/physics/cloth/introduction.html"
@@ -3116,18 +3116,28 @@
     "feature": "Cloth Simulation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cloth-simulation-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "XPBD cloth solver with stretch, shear, dihedral bending, pin vertex groups, deterministic sorted graph coloring, collider and spatial-hashed self-collision, and FSMC vertex_positions baking with exact FCPK resume.",
+   "gap": "",
    "issue": 168,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "cloth.set",
+    "cloth.inspect",
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/cloth.rs::ac1_and_ac2_pinned_cloth_stretch_and_pin_drift",
+    "crates/formora/tests/cloth.rs::ac3_cloth_draped_on_sphere_collider",
+    "crates/formora/tests/cloth.rs::ac4_ribbon_self_collision_on_floor",
+    "crates/formora/tests/cloth.rs::ac6_thread_count_determinism",
+    "crates/formora/tests/cloth.rs::ac7_missing_pin_vertex_group_fails_without_changing_revision"
+   ]
   },
   {
    "id": "cloth.pressure_wind",
    "version": "0.5",
    "title": "Cloth wind and internal pressure",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Cloth Physical Properties",
     "url": "https://docs.blender.org/manual/en/5.2/physics/cloth/settings/physical_properties.html"
@@ -3136,18 +3146,25 @@
     "feature": "Clothing Tool Properties",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/clothing-tool-in-unreal-engine---properties-reference?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Force-field aerodynamic wind coupling (uniform, point, vortex, turbulence, drag) and closed-mesh XPBD volume pressure target multiplier.",
+   "gap": "",
    "issue": 168,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "cloth.set",
+    "cloth.inspect",
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/cloth.rs::ac1_and_ac2_pinned_cloth_stretch_and_pin_drift",
+    "crates/formora/tests/cloth.rs::ac5_closed_sphere_pressure_target_volume"
+   ]
   },
   {
    "id": "softbody.simulation",
    "version": "0.5",
    "title": "Soft body deformation with volume preservation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Soft Body",
     "url": "https://docs.blender.org/manual/en/5.2/physics/soft_body/introduction.html"
@@ -3156,18 +3173,27 @@
     "feature": "Chaos Flesh",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-flesh?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists. This version uses XPBD, not FEM muscles.",
+   "today": "Clean-room deterministic volumetric XPBD soft-body solver (alternating 5-tetrahedra voxel lattice coupled to closed manifold surface, edge distance + tetrahedral volume + global surface volume constraints, reusing #168 ColliderObstacle and sorted graph coloring for bit-identical multi-threaded baking). softbody.set configures/removes components, cloth.inspect reports volume/stretch/penetrations/kinetic energy, and sim.bake writes fixed-topology vertex_positions channels with exact FCPK v2 checkpoint resume.",
+   "gap": "",
    "issue": 173,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "softbody.set",
+    "cloth.inspect",
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/softbody.rs::ac1_ac3_unit_cube_drop_preserves_volume_and_never_penetrates_ground",
+    "crates/formora/tests/softbody.rs::ac2_zero_gravity_120_frames_has_sub_nanometer_drift",
+    "crates/formora/tests/softbody.rs::ac4_one_thread_and_eight_threads_produce_bit_identical_hashes",
+    "crates/formora/tests/softbody.rs::ac5_non_manifold_meshes_rejected_without_changing_revision"
+   ]
   },
   {
    "id": "particle.emitter",
    "version": "0.5",
    "title": "Particle emitters and lifetime",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Particle Emission",
     "url": "https://docs.blender.org/manual/en/5.2/physics/particles/emitter/emission.html"
@@ -3176,18 +3202,26 @@
     "feature": "Niagara Overview",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/overview-of-niagara-effects-for-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime/weather.rs has local emitter profiles and a procedural patina.",
-   "gap": "Only the outline of emitter parameters. No particle simulation.",
+   "today": "formora-physics provides deterministic counter-based rate and burst particle emitters with point, box, sphere-surface/volume, and mesh_surface shapes, lifetime ranges, and sim.bake points cache integration.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "particle.system_set",
+    "particle.query",
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::ac1_rate_100_per_sec_life_10_frame_120_has_200_particles",
+    "crates/formora/tests/particles.rs::ac2_burst_500_life_1_to_3_empty_after_frame_180",
+    "crates/formora/tests/particles.rs::ac4_sphere_surface_10000_points_exact_radius_and_centered_mean"
+   ]
   },
   {
    "id": "particle.graph",
    "version": "0.5",
    "title": "JSON particle graph and module composition",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Simulation Nodes",
     "url": "https://docs.blender.org/manual/en/5.2/physics/simulation_nodes.html"
@@ -3196,18 +3230,26 @@
     "feature": "Niagara Key Concepts",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/key-concepts-in-niagara-effects-for-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No node graph.",
+   "today": "formora-core stores particle_systems JSON graphs with 9 modules (initial_velocity, gravity, drag, force_field, noise, collision, size_over_life, color_over_life, kill), 1M limit enforcement, unknown-module detection, cycle detection, and thread-count-independent counter RNG.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "particle.system_set",
+    "particle.validate",
+    "particle.query"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::ac3_gravity_only_matches_analytical_height_at_frame_60",
+    "crates/formora/tests/particles.rs::ac5_threads_identical_hash_and_different_seeds_differ",
+    "crates/formora/tests/particles.rs::ac8_event_cycle_and_errors_and_validate_exit_code_2"
+   ]
   },
   {
    "id": "particle.collision_events",
    "version": "0.5",
    "title": "Particle collision and event spawning",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Newtonian Particle Physics",
     "url": "https://docs.blender.org/manual/en/5.2/physics/particles/emitter/physics/newtonian.html"
@@ -3216,35 +3258,49 @@
     "feature": "Niagara Events",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/events-and-event-handlers-in-niagara-effects-for-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Particles collide with ground/arbitrary planes and 0.5-01 scene colliders, and emit child particles from collision, death, and external event channels with deterministic topological ordering and cycle rejection.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "particle.system_set",
+    "particle.validate",
+    "particle.query"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::ac6_ground_collision_300_frames_no_particle_below_zero",
+    "crates/formora/tests/particles.rs::ac8_event_cycle_and_errors_and_validate_exit_code_2",
+    "crates/formora/tests/particles.rs::events_spawn_children_and_modules_work_deterministically"
+   ]
   },
   {
    "id": "particle.gpu",
    "version": "0.5",
    "title": "GPU particle backend",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "GPU Sprite Effect",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/how-to-create-a-gpu-sprite-effect-in-niagara-for-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Optional acceleration. The CPU result is the reference.",
+   "today": "formora-render provides a wgpu compute shader (validated unconditionally by naga) mirroring the 32-bit counter RNG and Verlet integrator, wired into sim.bake --backend gpu with particle.gpu_unsupported and gpu.unavailable error handling.",
+   "gap": "",
    "issue": 169,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sim.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/particles.rs::gpu_unsupported_module_returns_error",
+    "crates/formora/tests/particles.rs::gpu_backend_returns_unavailable_without_render_feature",
+    "crates/formora-render/src/particles_gpu.rs::wgsl_compute_shader_validates_with_naga"
+   ]
   },
   {
    "id": "gas.smoke_fire",
    "version": "0.5",
    "title": "Grid simulation of smoke and fire",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Gas Domain",
     "url": "https://docs.blender.org/manual/en/5.2/physics/fluid/type/domain/gas/index.html"
@@ -3253,18 +3309,34 @@
     "feature": "Niagara Fluids",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/niagara-fluids-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Staggered MAC-grid incompressible Eulerian smoke/fire solver with clamped MacCormack advection, deterministic Jacobi-PCG pressure projection, Boussinesq buoyancy, vorticity confinement, fuel combustion, static/kinematic collider obstacles, FGAS checkpoint baking/resume, fluid.inspect, and deterministic CPU volume raymarching.",
+   "gap": "",
    "issue": 170,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "gas.domain_set",
+    "sim.bake",
+    "fluid.inspect"
+   ],
+   "tests": [
+    "crates/formora-physics/src/gas/mod.rs::combustion_produces_flame_and_heat",
+    "crates/formora-physics/src/gas/mod.rs::snapshot_restore_is_bit_identical",
+    "crates/formora-physics/src/gas/mod.rs::unstable_solver_returns_fluid_unstable_naming_frame",
+    "crates/formora-physics/src/gas/mod.rs::kinematic_collider_enforces_zero_density",
+    "crates/formora-physics/src/gas/mod.rs::moving_closed_domain_conserves_density_within_10_percent",
+    "crates/formora/tests/gas_smoke_fire.rs::hot_smoke_rises_monotonically_and_stays_divergence_free",
+    "crates/formora/tests/gas_smoke_fire.rs::closed_domain_conserves_density_over_120_frames",
+    "crates/formora/tests/gas_smoke_fire.rs::obstacle_collider_enforces_zero_density_inside",
+    "crates/formora/tests/gas_smoke_fire.rs::deterministic_across_1_and_8_threads",
+    "crates/formora/tests/gas_smoke_fire.rs::oversized_domain_and_invalid_bounds_rejected_without_allocation",
+    "crates/formora/tests/gas_smoke_fire.rs::render_image_raymarches_cached_smoke_and_fire_volume"
+   ]
   },
   {
    "id": "liquid.flip",
    "version": "0.5",
    "title": "Liquid simulation and surface mesh",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Liquid Domain",
     "url": "https://docs.blender.org/manual/en/5.2/physics/fluid/type/domain/liquid/index.html"
@@ -3273,18 +3345,33 @@
     "feature": "Fluid Simulation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/fluid-simulation-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "APIC/FLIP free-surface liquid solver reusing the staggered MAC grid and Jacobi-PCG pressure projection with Dirichlet p=0 free-surface boundaries, static/kinematic collider obstacles, implicit position-only density projection, boundary-padded Kuhn Marching Tetrahedra closed watertight manifold surface meshes, FLIQ checkpoint baking/resume, fluid.inspect, and EvaluatedScene variable-mesh playback/rendering.",
+   "gap": "",
    "issue": 174,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "liquid.domain_set",
+    "sim.bake",
+    "fluid.inspect"
+   ],
+   "tests": [
+    "crates/formora-physics/src/liquid/surface.rs::kuhn_tetrahedra_have_positive_determinant",
+    "crates/formora-physics/src/liquid/surface.rs::box_density_produces_watertight_manifold_with_accurate_volume",
+    "crates/formora-physics/src/liquid/mod.rs::snapshot_restore_is_bit_identical",
+    "crates/formora-physics/src/liquid/mod.rs::unstable_solver_returns_fluid_unstable_naming_frame",
+    "crates/formora-physics/src/liquid/mod.rs::sphere_initial_shape_and_static_obstacle_exclude_particles",
+    "crates/formora/tests/liquids.rs::dam_break_stays_in_bounds_closed_volume_and_divergence_free",
+    "crates/formora/tests/liquids.rs::resting_hydrostatic_tank_settles_below_0_05_mps",
+    "crates/formora/tests/liquids.rs::deterministic_across_1_and_8_threads",
+    "crates/formora/tests/liquids.rs::oversized_domain_and_invalid_bounds_rejected_without_allocation",
+    "crates/formora/tests/liquids.rs::render_image_draws_cached_liquid_surface_mesh"
+   ]
   },
   {
    "id": "fracture.voronoi",
    "version": "0.5",
    "title": "Mesh fracture",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Explode Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/physics/explode.html"
@@ -3293,18 +3380,24 @@
     "feature": "Chaos Destruction",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-destruction-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Deterministic Voronoi cell fracture of closed manifold convex meshes with uniform and radial distributions, watertight half-plane clipping, oriented cap polygons, content-addressed FFRC storage, exact volume conservation (< 1e-6), and Euler characteristic 2 verification.",
+   "gap": "",
    "issue": 171,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "fracture.create",
+    "fracture.inspect"
+   ],
+   "tests": [
+    "crates/formora/tests/fracture.rs::ac1_ac2_ac3_wall_50_pieces_volume_euler_manifold_and_seed_determinism",
+    "crates/formora/tests/fracture.rs::ac7_open_mesh_and_limits_and_error_codes"
+   ]
   },
   {
    "id": "fracture.damage",
    "version": "0.5",
    "title": "Connection strength, breaking under force and events",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Rigid Body Constraints",
     "url": "https://docs.blender.org/manual/en/5.2/physics/rigid_body/constraints/introduction.html"
@@ -3313,11 +3406,20 @@
     "feature": "Chaos Destruction",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/chaos-destruction-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Nothing exists.",
+   "today": "Link strength (N*s), anchor policies (bottom, top, none, indices, bounds), linear radial impulse falloff, rigid-body contact impulse accumulation, brittle crack propagation, dynamic cluster splitting, combined FFCK checkpoint resume, VariableMesh playback, and break event forwarding to particle systems.",
+   "gap": "",
    "issue": 171,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "fracture.damage_set",
+    "fracture.apply",
+    "fracture.inspect"
+   ],
+   "tests": [
+    "crates/formora/tests/fracture.rs::ac4_impulse_below_strength_causes_zero_breaks_and_negligible_displacement",
+    "crates/formora/tests/fracture.rs::ac5_ac6_impulse_2000_breaks_wall_falls_anchors_fixed_and_triggers_particles",
+    "crates/formora/tests/fracture.rs::rigid_body_contact_impulse_breaks_fractured_wall",
+    "crates/formora/tests/fracture.rs::epic6_80_piece_wall_dust_determinism_resume_and_render"
+   ]
   },
   {
    "id": "sim.cache",

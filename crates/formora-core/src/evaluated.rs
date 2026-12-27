@@ -111,15 +111,42 @@ pub struct EvaluatedMesh {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct EvaluatedVolumeData {
+    pub dims: [u32; 3],
+    pub voxel_size: f64,
+    pub origin: [f64; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub density: Option<Vec<f32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<Vec<f32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flame: Option<Vec<f32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_density: Option<Vec<f32>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Volume {
     pub world: Rows,
     pub previous_world: Option<Rows>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<EvaluatedVolumeData>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Particles {
     pub positions: Vec<[f64; 3]>,
     pub previous_positions: Option<Vec<[f64; 3]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub velocities: Option<Vec<[f64; 3]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radii: Option<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors: Option<Vec<[f32; 4]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_mode: Option<crate::particles::ParticleRenderMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_asset: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]

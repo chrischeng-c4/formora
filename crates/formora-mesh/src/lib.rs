@@ -9,6 +9,7 @@ pub mod check;
 pub mod cleanup;
 pub mod feedback;
 pub mod generative;
+pub mod fracture;
 pub mod modeling;
 pub mod modifier;
 pub mod lod;

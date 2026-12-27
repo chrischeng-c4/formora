@@ -551,6 +551,46 @@ fn compare(cx: &mut QueryContext, input: SimCompare) -> Result<SimCompareOutput>
                         }
                     }
                 }
+                (ChannelData::VariableMesh(va), ChannelData::VariableMesh(vb)) => {
+                    let ids: BTreeSet<String> = va.keys().chain(vb.keys()).cloned().collect();
+                    for id in ids {
+                        let (Some(ma), Some(mb)) = (va.get(&id), vb.get(&id)) else {
+                            record(
+                                frame,
+                                &ch,
+                                Some(id),
+                                None,
+                                "variable mesh present in only one cache".into(),
+                            );
+                            continue;
+                        };
+                        if ma.positions.len() != mb.positions.len() || ma.triangles != mb.triangles
+                        {
+                            record(
+                                frame,
+                                &ch,
+                                Some(id),
+                                None,
+                                "variable mesh topology differs".into(),
+                            );
+                            continue;
+                        }
+                        let err = ma
+                            .positions
+                            .iter()
+                            .zip(mb.positions.iter())
+                            .fold(0.0_f64, |m, (x, y)| m.max(max_vec3_diff(*x, *y)));
+                        if err > input.tolerance {
+                            record(
+                                frame,
+                                &ch,
+                                Some(id),
+                                Some(err),
+                                format!("variable mesh positions differ by {err}"),
+                            );
+                        }
+                    }
+                }
                 (ChannelData::Points(pa), ChannelData::Points(pb)) => {
                     let ids: BTreeSet<String> = pa.keys().chain(pb.keys()).cloned().collect();
                     for id in ids {
