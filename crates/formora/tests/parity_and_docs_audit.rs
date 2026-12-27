@@ -706,7 +706,7 @@ fn ac3_all_doc_formora_command_examples_validate_and_execute() {
             .strip_prefix(&root)
             .unwrap()
             .to_string_lossy()
-            .to_string();
+            .replace('\\', "/");
         let text = fs::read_to_string(&path).unwrap();
         for (line_no, cmd) in extract_fenced_formora_commands(&text) {
             let tokens = shell_split(&cmd);
@@ -1034,4 +1034,40 @@ fn ac4_gap_analysis_and_readme_are_honest_and_current() {
         readme.contains("github.com/chrischeng-c4/formora"),
         "README.md must link to github.com/chrischeng-c4/formora"
     );
+
+    let interchange = repo_text("docs/guide/interchange.md");
+    assert!(
+        !interchange.contains("Only formats listed above are supported"),
+        "docs/guide/interchange.md still contains stale false-negative format restriction"
+    );
+    for op in [
+        "usd.import",
+        "usd.inspect",
+        "fbx.export",
+        "fbx.import",
+        "alembic.export",
+        "alembic.import",
+    ] {
+        assert!(
+            interchange.contains(&format!("`{op}`")),
+            "docs/guide/interchange.md must document `{op}`"
+        );
+    }
+    assert!(
+        interchange.len() <= 8_192,
+        "docs/guide/interchange.md exceeds 8192-byte guide limit: {}",
+        interchange.len()
+    );
+
+    let guide_rs = repo_text("crates/formora/src/guide.rs");
+    assert!(
+        !guide_rs.contains("and export USD ASCII (.usda)"),
+        "crates/formora/src/guide.rs still has outdated interchange summary"
+    );
+    for fmt in ["USD", "FBX", "Alembic"] {
+        assert!(
+            guide_rs.contains(fmt),
+            "crates/formora/src/guide.rs interchange summary must mention {fmt}"
+        );
+    }
 }
