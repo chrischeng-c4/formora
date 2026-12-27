@@ -47,6 +47,7 @@ pub mod particles;
 pub mod physics;
 pub mod procedural;
 pub mod postfx;
+pub mod plugin;
 pub mod project;
 mod references;
 pub mod retarget;

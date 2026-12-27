@@ -24,6 +24,7 @@ pub fn registry() -> std::result::Result<Registry, RegistrationError> {
     formora_mesh::operations::register(&mut registry)?;
     formora_io::operations::register(&mut registry)?;
     formora_physics::operations::register(&mut registry)?;
+    formora_plugin::operations::register(&mut registry)?;
     formora_render::operations::register(&mut registry)?;
     formora_world::operations::register(&mut registry)?;
     formora_anim::operations::register(&mut registry)?;

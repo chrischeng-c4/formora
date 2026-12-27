@@ -18,8 +18,9 @@ ALLOWED = {
     'formora-render': {'formora-core', 'formora-mesh'},
     'formora-physics': {'formora-core', 'formora-mesh'},
     'formora-world': {'formora-core', 'formora-mesh'},
+    'formora-plugin': {'formora-core'},
     'formora-game': {'formora-core', 'formora-mesh', 'formora-physics', 'formora-audio'},
-    'formora': {'formora-core', 'formora-game', 'formora-mesh', 'formora-io', 'formora-anim', 'formora-media', 'formora-physics', 'formora-render', 'formora-world', 'formora-audio'},
+    'formora': {'formora-core', 'formora-game', 'formora-mesh', 'formora-io', 'formora-anim', 'formora-media', 'formora-physics', 'formora-plugin', 'formora-render', 'formora-world', 'formora-audio'},
 }
 WINDOW_AND_GPU = {'wgpu', 'winit', 'pollster', 'arboard'}
 
@@ -141,6 +142,10 @@ class Crates(unittest.TestCase):
         self.crate('formora-world')
         self.assertEqual(reached(self.data, 'formora-world') & WINDOW_AND_GPU, set())
 
+    def test_plugin_reaches_no_window_or_gpu(self):
+        self.crate('formora-plugin')
+        self.assertEqual(reached(self.data, 'formora-plugin') & WINDOW_AND_GPU, set())
+
     def test_physics_uses_the_deterministic_math_of_its_library(self):
         names = {p['id']: p['name'] for p in self.data['packages']}
         features = {names[node['id']]: node['features'] for node in self.data['resolve']['nodes']}
@@ -242,7 +247,7 @@ class Paths(unittest.TestCase):
         lane = script[script.index('lane_features()'):].split('\n}')[0]
         for option in ['--no-default-features', '--features render', '--features preview',
                        'formora-core', 'formora-audio', 'formora-mesh', 'formora-anim', 'formora-media', 'formora-io', 'formora-render',
-                       'formora-physics', 'formora-world', 'formora-game']:
+                       'formora-physics', 'formora-world', 'formora-plugin', 'formora-game']:
             with self.subTest(option):
                 self.assertIn(option, lane)
 

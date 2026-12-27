@@ -600,6 +600,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             mark!(70, "geometry_caches");
                             scene.geometry_caches =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "plugins" => {
+                            mark!(71, "plugins");
+                            scene.plugins =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -844,6 +849,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "physics_joints"
             | "procedural_bindings"
             | "procedural_graphs"
+            | "plugins"
             | "ragdolls"
             | "retarget_maps"
             | "rigs"

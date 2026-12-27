@@ -1,0 +1,65 @@
+{
+  "id": "stairs",
+  "version": "0.1.0",
+  "abi": 1,
+  "operations": [
+    {
+      "verb": "build",
+      "summary": "Create a staircase of cube steps in the scene",
+      "effect": "edit",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "steps": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 10,
+            "description": "Number of stair steps to create (1 to 1000). Default is 10."
+          },
+          "step_height": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 0.18,
+            "description": "Height of each step in metres, above 0. Default is 0.18."
+          },
+          "step_depth": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 0.28,
+            "description": "Depth of each step along +Y in metres, above 0. Default is 0.28."
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 1.0,
+            "description": "Width of each step along X in metres, above 0. Default is 1.0."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Explicit deterministic seed. Default is 0."
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["steps", "total_height"],
+        "properties": {
+          "steps": { "type": "integer", "description": "Number of steps created." },
+          "step_height": { "type": "number", "description": "Step height in metres." },
+          "step_depth": { "type": "number", "description": "Step depth in metres." },
+          "width": { "type": "number", "description": "Step width in metres." },
+          "total_height": { "type": "number", "description": "Total staircase height in metres." },
+          "seed": { "type": "integer", "description": "Seed used for generation." }
+        }
+      },
+      "examples": [
+        { "steps": 10, "step_height": 0.18 }
+      ]
+    }
+  ]
+}

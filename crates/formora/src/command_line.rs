@@ -24,12 +24,44 @@ pub fn alias_usage() -> String {
     lines.join("\n")
 }
 
+/// Extracts `--project FOLDER` from `arguments`, returning `(project_path, remaining_args)`.
+fn extract_project_flag(arguments: &[String]) -> (Option<String>, Vec<String>) {
+    let mut project = None;
+    let mut rest = Vec::with_capacity(arguments.len());
+    let mut iter = arguments.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--project" {
+            if let Some(val) = iter.next() {
+                if !val.starts_with("--") {
+                    project = Some(val.clone());
+                    continue;
+                }
+                rest.push(arg.clone());
+                rest.push(val.clone());
+                continue;
+            }
+        }
+        rest.push(arg.clone());
+    }
+    (project, rest)
+}
+
+/// Extends `registry` with operations from plugins installed in `project_path`.
+fn load_project_plugins(registry: &mut Registry, project_path: &str) -> Result<()> {
+    project::read(Path::new(project_path), |scene| {
+        formora_plugin::register_project_plugins(registry, scene)
+            .map(|_| ())
+            .map_err(|e| Error::new(Code::SceneInvalid, "", e.to_string()))
+    })
+    .map(|_| ())
+}
+
 /// Runs the command, or returns `None` if it is not one of an operation.
 pub fn run(arguments: &[String]) -> Option<ExitCode> {
     let (domain, rest) = arguments.split_first()?;
-    let registry = registry().expect("a test registers every operation");
+    let mut registry = registry().expect("a test registers every operation");
     if domain == "ops" {
-        return Some(ops(&registry, rest));
+        return Some(ops(&mut registry, rest));
     }
     // A domain can have the name of an alias. An action tells them apart.
     if rest.first().is_none_or(|next| next.starts_with("--")) {
@@ -39,7 +71,14 @@ pub fn run(arguments: &[String]) -> Option<ExitCode> {
             return Some(command(&registry, operation, rest));
         }
     }
-    let operations = registry.search(Some(&domain.replace('-', "_")), "");
+    let domain_key = domain.replace('-', "_");
+    if registry.search(Some(&domain_key), "").is_empty() {
+        // Check if `--project FOLDER` installs a plugin providing this domain.
+        if let (Some(project_path), _) = extract_project_flag(rest) {
+            let _ = load_project_plugins(&mut registry, &project_path);
+        }
+    }
+    let operations = registry.search(Some(&domain_key), "");
     if operations.is_empty() {
         return None;
     }
@@ -76,7 +115,7 @@ pub fn run(arguments: &[String]) -> Option<ExitCode> {
     Some(command(&registry, operation, rest))
 }
 
-fn ops(registry: &Registry, arguments: &[String]) -> ExitCode {
+fn ops(registry: &mut Registry, arguments: &[String]) -> ExitCode {
     let Some((action, rest)) = arguments.split_first() else {
         let message = "ops needs an action: list, describe, run or reference";
         return usage("ops", None, message);
@@ -101,6 +140,13 @@ fn ops(registry: &Registry, arguments: &[String]) -> ExitCode {
             else {
                 return usage("ops run", None, "ops run needs the name of an operation");
             };
+            if !registry.contains(name) {
+                if let (Some(project_path), _) = extract_project_flag(rest) {
+                    if let Err(err) = load_project_plugins(registry, &project_path) {
+                        return answer(name, false, Err(err));
+                    }
+                }
+            }
             match registry.find(name) {
                 Ok(operation) => match parse(operation, rest, false) {
                     Ok(call) => execute(registry, operation, call),
@@ -119,6 +165,22 @@ fn ops(registry: &Registry, arguments: &[String]) -> ExitCode {
                 usage("ops reference", None, &message)
             }
         },
+        "list" | "describe" if !help => {
+            let op_name = format!("ops.{action}");
+            let (project_path, filtered) = extract_project_flag(rest);
+            if let Some(project_path) = project_path {
+                if let Err(err) = load_project_plugins(registry, &project_path) {
+                    return answer(&op_name, false, Err(err));
+                }
+            }
+            match registry.find(&op_name) {
+                Ok(operation) => command(registry, operation, &filtered),
+                Err(_) => {
+                    let message = format!("ops has no action {}", quoted(action));
+                    usage("ops", None, &message)
+                }
+            }
+        }
         _ => match registry.find(&format!("ops.{action}")) {
             Ok(operation) => command(registry, operation, rest),
             Err(_) => {

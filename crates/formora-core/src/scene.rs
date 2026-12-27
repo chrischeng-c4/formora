@@ -23,6 +23,7 @@ use crate::procedural::{ProceduralBinding, ProceduralGraph};
 pub use crate::references::{ReferencedAssets, referenced_assets};
 use crate::retarget::RetargetMap;
 use crate::sculpt::MultiresHierarchy;
+use crate::plugin::PluginRecord;
 use crate::shapekey::MeshShapeKeys;
 use crate::terrain::TerrainData;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
@@ -471,6 +472,7 @@ pub struct Scene {
     /// Non-destructive modifier stacks keyed by entity ID. Omitted when empty.
     pub nla_tracks: BTreeMap<String, Vec<NlaTrack>>,
     /// Animation graphs (state machines and blend spaces) keyed by graph ID. Omitted when empty.
+    /// Installed sandboxed WASM plugins keyed by plugin ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -683,6 +685,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub geometry_caches: BTreeMap<String, GeometryCacheDoc>,
+    /// Installed sandboxed WASM plugins keyed by plugin ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub plugins: BTreeMap<String, PluginRecord>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -857,6 +866,7 @@ impl Default for Scene {
             edits: BTreeMap::new(),
             drawings: BTreeMap::new(),
             geometry_caches: BTreeMap::new(),
+            plugins: BTreeMap::new(),
         }
     }
 }
@@ -1246,6 +1256,7 @@ impl Scene {
         crate::edit_timeline::validate(self)?;
         crate::drawing::validate(self)?;
         crate::geom_cache::validate(self)?;
+        crate::plugin::validate(self)?;
         crate::anim::validate(self)
     }
 

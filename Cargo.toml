@@ -21,6 +21,7 @@ formora-io = { path = "crates/formora-io" }
 formora-media = { path = "crates/formora-media" }
 formora-mesh = { path = "crates/formora-mesh" }
 formora-physics = { path = "crates/formora-physics" }
+formora-plugin = { path = "crates/formora-plugin" }
 formora-render = { path = "crates/formora-render" }
 formora-world = { path = "crates/formora-world" }
 flate2 = "1.1"
@@ -50,8 +51,11 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = "warn"
 
-# The physics library is many times slower without optimisation, and its tests step large piles.
+# The physics and WASM engines are many times slower without optimisation.
 [profile.dev.package]
 nalgebra.opt-level = 3
 parry3d-f64.opt-level = 3
 rapier3d-f64.opt-level = 3
+wasmi.opt-level = 3
+wasmi_core.opt-level = 3
+wasmi_ir.opt-level = 3

@@ -22,6 +22,7 @@ formora-io.workspace = true
 formora-media.workspace = true
 formora-mesh.workspace = true
 formora-physics.workspace = true
+formora-plugin.workspace = true
 formora-render.workspace = true
 formora-world.workspace = true
 glam.workspace = true
@@ -37,6 +38,7 @@ fs2.workspace = true
 bytemuck.workspace = true
 naga.workspace = true
 png.workspace = true
+wat.workspace = true
 
 [lints]
 workspace = true
