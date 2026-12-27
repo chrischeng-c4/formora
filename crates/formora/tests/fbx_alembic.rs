@@ -112,28 +112,27 @@ fn build_skinned_cylinder_scene() -> Scene {
     let rings = 3usize; // z = 0.0, 1.0, 2.0
     let radius = 0.25_f64;
 
-    let mut mesh = Mesh::new();
-    let mut vhandles = Vec::new();
-    let mut positions = Vec::new();
+    let mut positions = Vec::with_capacity(rings * sides);
     for r in 0..rings {
         let z = r as f64;
         for s in 0..sides {
             let angle = (s as f64 / sides as f64) * std::f64::consts::TAU;
-            let p = [radius * angle.cos(), radius * angle.sin(), z];
-            vhandles.push(mesh.add_vertex(p));
-            positions.push(p);
+            positions.push([radius * angle.cos(), radius * angle.sin(), z]);
         }
     }
+    let mut faces: Vec<Vec<u32>> = Vec::new();
     for r in 0..(rings - 1) {
         for s in 0..sides {
             let s_next = (s + 1) % sides;
-            let v00 = vhandles[r * sides + s];
-            let v01 = vhandles[r * sides + s_next];
-            let v11 = vhandles[(r + 1) * sides + s_next];
-            let v10 = vhandles[(r + 1) * sides + s];
-            mesh.add_face(&[v00, v01, v11, v10]).unwrap();
+            let v00 = (r * sides + s) as u32;
+            let v01 = (r * sides + s_next) as u32;
+            let v11 = ((r + 1) * sides + s_next) as u32;
+            let v10 = ((r + 1) * sides + s) as u32;
+            faces.push(vec![v00, v01, v11, v10]);
         }
     }
+    let mut mesh = Mesh::from_faces(&positions, &faces).unwrap();
+    let vhandles: Vec<_> = mesh.vertices().collect();
     mesh.add_layer("weight:root", Domain::Vertex, AttributeType::F64)
         .unwrap();
     mesh.add_layer("weight:tip", Domain::Vertex, AttributeType::F64)
@@ -538,20 +537,24 @@ fn ac1_ac2_fbx_skinned_cylinder_and_rotation_keyframe_round_trip() {
     let dst_mesh = dst_scene.mesh_assets.values().next().unwrap();
     let (src_topo, _) = src_mesh.topology().unwrap();
     let (dst_topo, _) = dst_mesh.topology().unwrap();
-    assert_eq!(src_topo.vertex_count(), dst_topo.vertex_count());
-    assert_eq!(src_topo.face_count(), dst_topo.face_count());
+    assert_eq!(
+        src_topo.count(Domain::Vertex),
+        dst_topo.count(Domain::Vertex)
+    );
+    assert_eq!(src_topo.count(Domain::Face), dst_topo.count(Domain::Face));
 
     let src_verts: Vec<_> = src_topo.vertices().collect();
     let dst_verts: Vec<_> = dst_topo.vertices().collect();
-    let src_v_idx: BTreeMap<_, usize> = src_verts.iter().enumerate().map(|(i, &v)| (v, i)).collect();
-    let dst_v_idx: BTreeMap<_, usize> = dst_verts.iter().enumerate().map(|(i, &v)| (v, i)).collect();
+    let src_v_idx: BTreeMap<_, usize> =
+        src_verts.iter().enumerate().map(|(i, &v)| (v, i)).collect();
+    let dst_v_idx: BTreeMap<_, usize> =
+        dst_verts.iter().enumerate().map(|(i, &v)| (v, i)).collect();
     let src_faces: Vec<Vec<usize>> = src_topo
         .faces()
         .map(|f| {
             src_topo
-                .face_vertices(f)
-                .into_iter()
-                .map(|v| src_v_idx[&v])
+                .face_corners(f)
+                .map(|c| src_v_idx[&src_topo.corner_vertex(c)])
                 .collect()
         })
         .collect();
@@ -559,9 +562,8 @@ fn ac1_ac2_fbx_skinned_cylinder_and_rotation_keyframe_round_trip() {
         .faces()
         .map(|f| {
             dst_topo
-                .face_vertices(f)
-                .into_iter()
-                .map(|v| dst_v_idx[&v])
+                .face_corners(f)
+                .map(|c| dst_v_idx[&dst_topo.corner_vertex(c)])
                 .collect()
         })
         .collect();
@@ -571,7 +573,10 @@ fn ac1_ac2_fbx_skinned_cylinder_and_rotation_keyframe_round_trip() {
         let sp = src_topo.position(*sv);
         let dp = dst_topo.position(*dv);
         let err = DVec3::from_array(sp).distance(DVec3::from_array(dp));
-        assert!(err <= 1e-5, "vertex pos error {err} > 1e-5: {sp:?} vs {dp:?}");
+        assert!(
+            err <= 1e-5,
+            "vertex pos error {err} > 1e-5: {sp:?} vs {dp:?}"
+        );
     }
 
     let weight_layers: Vec<String> = dst_topo
@@ -584,7 +589,7 @@ fn ac1_ac2_fbx_skinned_cylinder_and_rotation_keyframe_round_trip() {
     for &dv in &dst_verts {
         let mut sum = 0.0_f64;
         for name in &weight_layers {
-            if let Some(Attr::F64(w)) = dst_topo.value(name, dv) {
+            if let Ok(Attr::F64(w)) = dst_topo.value(name, dv) {
                 sum += w;
             }
         }
@@ -607,11 +612,7 @@ fn ac1_ac2_fbx_skinned_cylinder_and_rotation_keyframe_round_trip() {
 
     for frame in [0usize, 12, 24] {
         let t = frame as f64 / 24.0;
-        let eval_world = |rig: &Rig,
-                          rname: &str,
-                          rdata: &RigData,
-                          action: &Action|
-         -> Vec<DMat4> {
+        let eval_world = |rig: &Rig, rname: &str, rdata: &RigData, action: &Action| -> Vec<DMat4> {
             let mut s = Scene::default();
             s.rigs.insert(rname.into(), rdata.clone());
             s.actions.insert("a".into(), action.clone());
@@ -719,27 +720,28 @@ fn ac4_alembic_48_frame_waving_grid_round_trip() {
     let mut scene = Scene::default();
 
     let n = 4usize; // 4x4 grid = 16 verts, 9 quad faces
-    let build_grid = |phase: f64| -> Mesh {
-        let mut m = Mesh::new();
-        let mut vh = Vec::new();
+    let build_grid = |phase: f64| -> (Vec<[f64; 3]>, Vec<Vec<u32>>, Mesh) {
+        let mut pts = Vec::with_capacity(n * n);
         for iy in 0..n {
             for ix in 0..n {
                 let x = ix as f64 * 0.25;
                 let y = iy as f64 * 0.25;
                 let z = 0.1 * (phase + x * 2.0 + y * 1.5).sin();
-                vh.push(m.add_vertex([x, y, z]));
+                pts.push([x, y, z]);
             }
         }
+        let mut faces = Vec::with_capacity((n - 1) * (n - 1));
         for iy in 0..(n - 1) {
             for ix in 0..(n - 1) {
-                let a = vh[iy * n + ix];
-                let b = vh[iy * n + ix + 1];
-                let c = vh[(iy + 1) * n + ix + 1];
-                let d = vh[(iy + 1) * n + ix];
-                m.add_face(&[a, b, c, d]).unwrap();
+                let a = (iy * n + ix) as u32;
+                let b = (iy * n + ix + 1) as u32;
+                let c = ((iy + 1) * n + ix + 1) as u32;
+                let d = ((iy + 1) * n + ix) as u32;
+                faces.push(vec![a, b, c, d]);
             }
         }
-        m
+        let m = Mesh::from_faces(&pts, &faces).unwrap();
+        (pts, faces, m)
     };
 
     let fps = 24.0_f64;
@@ -748,23 +750,12 @@ fn ac4_alembic_48_frame_waving_grid_round_trip() {
     let mut src_positions = Vec::with_capacity(total_frames);
     for f in 0..total_frames {
         let phase = (f as f64 / total_frames as f64) * std::f64::consts::TAU;
-        let m = build_grid(phase);
-        let pts: Vec<[f64; 3]> = m.vertices().map(|v| m.position(v)).collect();
+        let (pts, faces, _) = build_grid(phase);
         src_positions.push(pts.clone());
-        let faces: Vec<Vec<u32>> = m
-            .faces()
-            .map(|fh| {
-                let verts: Vec<_> = m.vertices().collect();
-                m.face_vertices(fh)
-                    .into_iter()
-                    .map(|v| verts.iter().position(|&x| x == v).unwrap() as u32)
-                    .collect()
-            })
-            .collect();
         frames.push(GeometryCacheFrameHandle::from_data(&pts, &faces).unwrap());
     }
 
-    let first_handle = MeshHandle::from_topology(build_grid(0.0), Default::default());
+    let first_handle = MeshHandle::from_topology(build_grid(0.0).2, Default::default());
     scene.mesh_assets.insert("flag_mesh".into(), first_handle);
     scene.entities.insert(
         "flag".into(),
@@ -859,12 +850,12 @@ fn ac5_blackbox_blender_fbx_and_alembic_fixtures() {
     let total_fbx_verts: usize = fbx_scene
         .mesh_assets
         .values()
-        .map(|h| h.topology().unwrap().0.vertex_count())
+        .map(|h| h.topology().unwrap().0.count(Domain::Vertex))
         .sum();
     let total_fbx_faces: usize = fbx_scene
         .mesh_assets
         .values()
-        .map(|h| h.topology().unwrap().0.face_count())
+        .map(|h| h.topology().unwrap().0.count(Domain::Face))
         .sum();
     assert_eq!(
         total_fbx_verts,
@@ -893,12 +884,12 @@ fn ac5_blackbox_blender_fbx_and_alembic_fixtures() {
     let total_abc_verts: usize = abc_scene
         .mesh_assets
         .values()
-        .map(|h| h.topology().unwrap().0.vertex_count())
+        .map(|h| h.topology().unwrap().0.count(Domain::Vertex))
         .sum();
     let total_abc_faces: usize = abc_scene
         .mesh_assets
         .values()
-        .map(|h| h.topology().unwrap().0.face_count())
+        .map(|h| h.topology().unwrap().0.count(Domain::Face))
         .sum();
     assert_eq!(
         total_abc_verts,

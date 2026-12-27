@@ -161,5 +161,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     ] {
         registry.add(operation)?;
     }
+    crate::fbx::register(registry)?;
+    crate::alembic::register(registry)?;
     Ok(())
 }

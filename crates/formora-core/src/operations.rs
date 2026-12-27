@@ -223,6 +223,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     for operation in feedback::operations() {
         registry.add(operation)?;
     }
+    registry.add_evaluator(crate::geom_cache::evaluator())?;
     Ok(())
 }
 

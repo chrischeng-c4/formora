@@ -18,7 +18,9 @@ use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
+pub mod alembic;
 mod anim_bridge;
+pub mod fbx;
 mod gltf;
 mod obj;
 pub mod operations;
