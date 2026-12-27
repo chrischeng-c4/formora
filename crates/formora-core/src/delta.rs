@@ -7,6 +7,7 @@ use crate::anim_graph::{AnimGraph, NlaTrack};
 use crate::constraints::Constraint;
 use crate::curve::Curve;
 use crate::game::GameData;
+use crate::geom_cache::GeometryCacheDoc;
 use crate::image::ImageAsset;
 use crate::material_graph::MaterialDef;
 use crate::mesh::MeshHandle;
@@ -68,6 +69,7 @@ pub(crate) struct SceneDelta {
     pub multires: BTreeSet<String>,
     pub nla_tracks: BTreeSet<String>,
     pub anim_graphs: BTreeSet<String>,
+    pub geometry_caches: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -167,6 +169,7 @@ pub(crate) struct SceneUndo {
     pub multires: BTreeMap<String, Option<MultiresHierarchy>>,
     pub nla_tracks: BTreeMap<String, Option<Vec<NlaTrack>>>,
     pub anim_graphs: BTreeMap<String, Option<AnimGraph>>,
+    pub geometry_caches: BTreeMap<String, Option<GeometryCacheDoc>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -206,6 +209,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_multires: Option<bool>,
     pub was_empty_nla_tracks: Option<bool>,
     pub was_empty_anim_graphs: Option<bool>,
+    pub was_empty_geometry_caches: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -311,6 +315,18 @@ impl SceneUndo {
         record_map_key!(self, scene, characters, was_empty_characters, entity_id);
         self.delta.characters.insert(entity_id.to_owned());
         self.step_delta.characters.insert(entity_id.to_owned());
+    }
+
+    pub fn record_geometry_cache(&mut self, scene: &Scene, entity_id: &str) {
+        record_map_key!(
+            self,
+            scene,
+            geometry_caches,
+            was_empty_geometry_caches,
+            entity_id
+        );
+        self.delta.geometry_caches.insert(entity_id.to_owned());
+        self.step_delta.geometry_caches.insert(entity_id.to_owned());
     }
 
     #[cfg(test)]
@@ -469,6 +485,7 @@ impl SceneUndo {
         restore_map(&mut scene.multires, &self.multires);
         restore_map(&mut scene.nla_tracks, &self.nla_tracks);
         restore_map(&mut scene.anim_graphs, &self.anim_graphs);
+        restore_map(&mut scene.geometry_caches, &self.geometry_caches);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -581,10 +598,20 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         if scene.multires.contains_key(mesh_id) {
             return fail(format!("multires refers to missing mesh asset: {mesh_id}"));
         }
+        if scene.geometry_caches.values().any(|c| c.mesh == *mesh_id) {
+            return fail(format!(
+                "geometry_caches refers to missing mesh asset: {mesh_id}"
+            ));
+        }
     }
     for mesh_id in &delta.multires {
         if let Some(hierarchy) = scene.multires.get(mesh_id) {
             crate::sculpt::validate_entry(scene, mesh_id, hierarchy)?;
+        }
+    }
+    for entity_id in &delta.geometry_caches {
+        if let Some(cache) = scene.geometry_caches.get(entity_id) {
+            crate::geom_cache::validate_entry(scene, entity_id, cache)?;
         }
     }
     for mesh_id in &delta.shape_keys {
@@ -1356,6 +1383,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changed_fields.push("previous_time_seconds");
         }
     }
+    diff_map!(
+        "geometry_caches",
+        geometry_caches,
+        true,
+        undo.was_empty_geometry_caches,
+        to_sorted_value
+    );
     diff_map!(
         "nla_tracks",
         nla_tracks,
