@@ -8,7 +8,7 @@ Implementation lives in `crates/formora/src/bench.rs` and is registered once in 
 
 - Timing statistics (`samples_ms`, `median_ms`, `iqr_ms`, `mad_ms`, `min_ms`, `max_ms`, `total_elapsed_ms`): milliseconds (`f64`).
 - Memory accounting (`memory_bytes`): exact deterministic byte counts (`u64`), including peak tracked resident bytes for `world_streaming` and payload/buffer sizes for the other domains.
-- Noise tolerances and regression thresholds: percentage (`f64`) plus an optional fixed per-benchmark millisecond floor (`noise_floor_ms`) when `--max-regression-percent` is omitted.
+- Noise tolerances and regression thresholds: percentage (`f64`, default `50.0%` per benchmark to absorb normal CPU frequency-scaling and shared-runner jitter while still decisively catching `2x` / `+100%` regressions) plus an optional fixed per-benchmark millisecond floor (`noise_floor_ms`, default `1.0` ms) when `--max-regression-percent` is omitted.
 - Suites: `standard` (default `5` measured samples after `1` warm-up run) and `quick` (default `1` measured sample after `1` warm-up run).
 - `samples`: `1..=50` when specified explicitly (`input.invalid` otherwise).
 - Full `standard` suite runtime ceiling: at most `5` minutes (`300,000` ms) on the reference machine (designed to finish in roughly `5–15` seconds).

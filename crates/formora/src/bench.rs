@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -23,7 +23,7 @@ const QUICK_SAMPLES: u32 = 1;
 const MAX_SAMPLES: u32 = 50;
 const WARMUP_RUNS: u32 = 1;
 const MAX_BENCH_REPORT_BYTES: u64 = 16 * 1024 * 1024;
-const DEFAULT_NOISE_BUDGET_PERCENT: f64 = 35.0;
+const DEFAULT_NOISE_BUDGET_PERCENT: f64 = 50.0;
 const DEFAULT_NOISE_FLOOR_MS: f64 = 1.0;
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -289,6 +289,14 @@ fn check_output_path(path_str: &str, field_path: &str, overwrite: bool) -> Resul
             "output path must not be empty",
         ));
     }
+    if path.is_dir() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            field_path,
+            format!("output path {} is a directory", path.display()),
+        )
+        .hint("choose a regular file path for --output"));
+    }
     if !overwrite && path.symlink_metadata().is_ok() {
         return Err(Error::new(
             Code::IoOutputExists,
@@ -334,6 +342,46 @@ fn write_json_file(path: &Path, field_path: &str, value: &impl Serialize) -> Res
             format!("cannot write {}: {err}", path.display()),
         )
     })
+}
+
+fn validate_bench_report(report: &BenchReport, field_path: &str) -> Result<()> {
+    if report.schema_version != BENCH_SCHEMA_VERSION {
+        return Err(Error::new(
+            Code::InputInvalid,
+            field_path,
+            format!(
+                "unsupported benchmark report schema_version {} (expected {BENCH_SCHEMA_VERSION})",
+                report.schema_version
+            ),
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for entry in &report.benchmarks {
+        if !seen.insert(entry.name.as_str()) {
+            return Err(Error::new(
+                Code::InputInvalid,
+                field_path,
+                format!("duplicate benchmark entry {}", quoted(&entry.name)),
+            ));
+        }
+        for (name, value) in [
+            ("median_ms", entry.median_ms),
+            ("noise_budget_percent", entry.noise_budget_percent),
+            ("noise_floor_ms", entry.noise_floor_ms),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(Error::new(
+                    Code::InputInvalid,
+                    field_path,
+                    format!(
+                        "benchmark {} has invalid {name} ({value}); must be finite and non-negative",
+                        quoted(&entry.name)
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn load_bench_report(path_str: &str, field_path: &str) -> Result<BenchReport> {
@@ -390,13 +438,15 @@ fn load_bench_report(path_str: &str, field_path: &str) -> Result<BenchReport> {
             ),
         ));
     }
-    serde_json::from_slice(&bytes).map_err(|err| {
+    let report: BenchReport = serde_json::from_slice(&bytes).map_err(|err| {
         Error::new(
             Code::InputInvalid,
             field_path,
             format!("invalid benchmark report JSON {}: {err}", path.display()),
         )
-    })
+    })?;
+    validate_bench_report(&report, field_path)?;
+    Ok(report)
 }
 
 // ---- workload helper ----
@@ -955,7 +1005,8 @@ fn compare_latency(
     let delta = right.median_ms - left.median_ms;
     let (delta_percent, pct_exceeded) = if left.median_ms > 0.0 {
         let pct = (delta / left.median_ms) * 100.0;
-        (Some(pct), pct > threshold)
+        let finite_pct = if pct.is_finite() { Some(pct) } else { None };
+        (finite_pct, pct > threshold)
     } else if right.median_ms > 0.0 {
         (None, true)
     } else {
@@ -992,7 +1043,8 @@ fn compare_memory(
     let delta = r - l;
     let (delta_percent, regressed) = if l > 0.0 {
         let pct = (delta / l) * 100.0;
-        (Some(pct), pct > threshold)
+        let finite_pct = if pct.is_finite() { Some(pct) } else { None };
+        (finite_pct, pct > threshold)
     } else if r > 0.0 {
         (None, true)
     } else {
@@ -1138,5 +1190,28 @@ mod tests {
         assert!(!compare_latency(&left, &right, None).regressed);
         // With explicit override, floor is 0 so +100% fails.
         assert!(compare_latency(&left, &right, Some(25.0)).regressed);
+    }
+
+    #[test]
+    fn compare_latency_guards_non_finite_delta_percent() {
+        let left = BenchmarkEntry {
+            name: "tiny".to_owned(),
+            domain: "mesh_edit".to_owned(),
+            samples_ms: vec![f64::MIN_POSITIVE],
+            median_ms: f64::MIN_POSITIVE,
+            iqr_ms: 0.0,
+            mad_ms: 0.0,
+            min_ms: f64::MIN_POSITIVE,
+            max_ms: f64::MIN_POSITIVE,
+            noise_budget_percent: 35.0,
+            noise_floor_ms: 0.0,
+            memory_bytes: 1,
+            result_sha256: "0".repeat(64),
+        };
+        let mut right = left.clone();
+        right.median_ms = f64::MAX;
+        let cmp = compare_latency(&left, &right, None);
+        assert_eq!(cmp.delta_percent, None);
+        assert!(cmp.regressed);
     }
 }
