@@ -18,6 +18,7 @@
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
+| [`building.create`](#buildingcreate) | edit | Generate a watertight closed manifold building mesh from a 2D footprint |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
 | [`character.simulate`](#charactersimulate) | query | Simulate kinematic capsule movement over N frames without modifying the project |
 | [`collection.create`](#collectioncreate) | edit | Make an empty collection |
@@ -151,6 +152,8 @@
 | [`rig.validate`](#rigvalidate) | query | Check unbound vertices, weight sums, zero-length bones, cycles, and stale bindings |
 | [`rig.weights_auto`](#rigweights_auto) | edit | Compute Baran & Popovic (2007) heat-diffusion vertex weights on weight:<bone> layers |
 | [`rig.weights_edit`](#rigweights_edit) | edit | Smooth vertex weights or mirror .L/.R weights across an axis |
+| [`road.create`](#roadcreate) | edit | Create a Catmull-Rom road ribbon mesh, level a dedicated terrain layer, and add a PCG exclusion corridor |
+| [`road.remove`](#roadremove) | edit | Remove a road, its mesh entity, its exclusion corridor, and its terrain leveling layer |
 | [`scene.advance`](#sceneadvance) | edit | Advance the scene time and move the doors |
 | [`scene.create`](#scenecreate) | edit | Create an entity: empty, cube, plane, mesh, camera, light or collection instance |
 | [`scene.delete`](#scenedelete) | edit | Delete an entity, with recursive also its descendants |
@@ -189,6 +192,8 @@
 | [`uv.transform`](#uvtransform) | edit | Offset, rotate, and scale a UV island or selected faces |
 | [`uv.unwrap`](#uvunwrap) | edit | Unwrap seam-cut islands into a UV layer using LSCM or SLIM |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
+| [`water.create`](#watercreate) | edit | Create an ocean, lake, or river water body with optional Gerstner waves |
+| [`water.sample`](#watersample) | query | Sample water surface height and upward unit normal at world (x, y) points and time |
 | [`world.cells`](#worldcells) | query | Query partitioned cells, decoded byte footprints, and streaming states |
 | [`world.hlod_build`](#worldhlod_build) | edit | Build multi-level QEM-simplified HLOD proxy meshes for partitioned cells |
 | [`world.locate`](#worldlocate) | query | Locate a world position's cell coordinates, f64 cell origin, cell-relative f32 offset, and ULP precision |
@@ -417,6 +422,44 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run batch.run --project room.formora --input '{"operations":[{"input":{"id":"floor","kind":"cube"},"operation":"scene.create"},{"input":{"entity":{"$ref":"/results/0/id"},"text":"check the floor"},"operation":"annotation.add"}]}'
+```
+
+### building.create
+
+Generate a watertight closed manifold building mesh from a 2D footprint.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `base_z` | number | - | Optional base elevation in meters (sampled from `terrain` when omitted and `terrain` is given, else 0.0). |
+| `floor_height_m` | number | required | Height per floor in meters (`> 0`). |
+| `floors` | integer | required | Number of floors (`1..=200`). |
+| `footprint` | list of list of 2 numbers | required | Closed 2D footprint polygon `[[x, y], ...]` in meters. |
+| `id` | string | required | Building entity and mesh asset ID. |
+| `openings` | object | - | Optional modular door/window opening bays. When omitted, builds a closed shell with no openings. |
+| `ridge_height_m` | number | - | Optional gable ridge rise above top floor in meters. |
+| `roof` | "flat" or "gable" | `"flat"` | Roof style (`flat` or `gable`). Defaults to `flat`. |
+| `seed` | integer | `0` | Explicit deterministic seed. Defaults to 0. |
+| `terrain` | string | - | Optional terrain ID for automatic base elevation sampling. |
+| `wall_thickness_m` | number | `0.25` | Recess wall thickness in meters for optional openings. Defaults to 0.25. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `base_z` | number |  |
+| `edge_count` | integer |  |
+| `euler_characteristic` | integer |  |
+| `face_count` | integer |  |
+| `floor_height_m` | number |  |
+| `floors` | integer |  |
+| `id` | string |  |
+| `non_manifold_edges` | integer |  |
+| `roof` | "flat" or "gable" |  |
+| `vertex_count` | integer |  |
+| `volume_m3` | number |  |
+
+```sh
+formora ops run building.create --project room.formora --input '{"floor_height_m":3.0,"floors":3,"footprint":[[0.0,0.0],[10.0,0.0],[10.0,8.0],[0.0,8.0]],"id":"b1","roof":"flat","seed":7}'
 ```
 
 ### character.set
@@ -4059,6 +4102,60 @@ formora ops run rig.weights_auto --project room.formora --input '{"max_influence
 formora ops run rig.weights_edit --project room.formora --input '{"from":".L","mesh":"body","mode":"mirror"}'
 ```
 
+### road.create
+
+Create a Catmull-Rom road ribbon mesh, level a dedicated terrain layer, and add a PCG exclusion corridor.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `falloff_m` | number | `4.0` | Side-slope blend width in meters outside the road deck. Defaults to 4.0. |
+| `id` | string | required | Road ID (1 to 123 characters from A-Z, a-z, 0-9, _ or -). |
+| `points` | list of list of numbers | required | Control points: `[[x, y], ...]` (samples terrain height) or `[[x, y, z], ...]`. |
+| `terrain` | string | required | Target terrain ID to level along the road corridor. |
+| `width_m` | number | `8.0` | Full road deck width in meters. Defaults to 8.0. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `centerline_length_m` | number |  |
+| `deck_check_points` | list of list of 3 numbers |  |
+| `exclusion_shape` | string |  |
+| `falloff_m` | number |  |
+| `height_layer` | string |  |
+| `id` | string |  |
+| `projected_area_m2` | number |  |
+| `terrain` | string |  |
+| `tiles_changed` | integer |  |
+| `width_m` | number |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run road.create --project room.formora --input '{"id":"main","points":[[0.0,0.0],[100.0,0.0]],"terrain":"land","width_m":8.0}'
+```
+
+### road.remove
+
+Remove a road, its mesh entity, its exclusion corridor, and its terrain leveling layer.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Road ID to remove. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `terrain` | string |  |
+| `tiles_restored` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run road.create --project room.formora --input '{"id":"main","points":[[0.0,0.0],[100.0,0.0]],"terrain":"land","width_m":8.0}'
+formora ops run road.remove --project room.formora --input '{"id":"main"}'
+```
+
 ### scene.advance
 
 Advance the scene time and move the doors.
@@ -5090,6 +5187,60 @@ formora ops run scene.create --project room.formora --input '{"id":"floor","kind
 formora ops run validate.run --project room.formora --input '{"max_triangles":100000}'
 ```
 
+### water.create
+
+Create an ocean, lake, or river water body with optional Gerstner waves.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bounds` | list of 4 numbers | - | Optional surface bounds `[min_x, min_y, max_x, max_y]` in meters for `ocean` and `lake`. |
+| `id` | string | required | Water body ID (1 to 128 characters from A-Z, a-z, 0-9, _ or -). |
+| `kind` | "ocean" or "lake" or "river" | required | Water body kind (`ocean`, `lake`, or `river`). |
+| `level_m` | number | `0.0` | Base elevation in meters for `ocean` and `lake`. Defaults to 0.0. |
+| `points` | list of list of 3 numbers | - | Downstream control points `[[x, y, z], ...]` for `river` water bodies. |
+| `waves` | list of objects | `[]` | Optional Gerstner wave spectrum (at most 32 waves). |
+| `width_m` | number | - | River ribbon width in meters (default 10.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `centerline_length_m` | number |  |
+| `dominant_period_s` | number |  |
+| `face_count` | integer |  |
+| `id` | string |  |
+| `kind` | "ocean" or "lake" or "river" |  |
+| `level_m` | number |  |
+| `vertex_count` | integer |  |
+| `wave_count` | integer |  |
+
+```sh
+formora ops run water.create --project room.formora --input '{"id":"sea","kind":"ocean","level_m":0.0,"waves":[{"amplitude_m":1.0,"direction_degrees":0.0,"length_m":100.0}]}'
+```
+
+### water.sample
+
+Sample water surface height and upward unit normal at world (x, y) points and time.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `points` | list of list of 2 numbers | required | World `(x, y)` query points in meters. |
+| `time_s` | number | `0.0` | Evaluation time in seconds. Defaults to 0.0. |
+| `water` | string | required | Water body ID to sample. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `samples` | list of objects |  |
+| `time_s` | number |  |
+| `water` | string |  |
+
+```sh
+formora ops run water.create --project room.formora --input '{"id":"sea","kind":"ocean","level_m":0.0,"waves":[{"amplitude_m":1.0,"direction_degrees":0.0,"length_m":100.0}]}'
+formora ops run water.sample --project room.formora --input '{"points":[[0.0,0.0]],"time_s":2.0,"water":"sea"}'
+```
+
 ### world.cells
 
 Query partitioned cells, decoded byte footprints, and streaming states.
@@ -5300,6 +5451,8 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
+| `building.invalid_footprint` | A building footprint polygon is degenerate, self-intersecting, or has fewer than 3 vertices. |
+| `building.invalid_parameter` | A building parameter or ID is invalid or out of range. |
 | `camera.not_found` | No camera entity has this ID. |
 | `camera.target_not_found` | The camera target entity does not exist. |
 | `character.invalid_capsule` | The character capsule dimensions or movement parameters are invalid. |
@@ -5474,6 +5627,8 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `rig.parent_cycle` | The bone parent relationship forms a cycle. |
 | `rig.scale_unsupported` | Dual quaternion skinning does not support non-uniform bone scale. |
 | `rig.weights_fallback` | A mesh component had no visible bones and fell back to smooth distance weights. |
+| `road.invalid_parameter` | A road parameter, ID, or control point list is invalid. |
+| `road.not_found` | No road has this ID. |
 | `scene.has_children` | The entity has children, and the call does not delete them. |
 | `scene.in_use` | Something refers to the entity or collection, or a door sets its rotation. |
 | `scene.instance_cycle` | The collection would contain an instance of itself. |
@@ -5520,6 +5675,10 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `uv.layer_not_found` | The mesh has no corner Vec2 UV layer with this name. |
 | `uv.needs_seam` | A closed surface component has no seam or boundary loop to cut it open. |
 | `uv.non_manifold` | An edge has more than two incident face sides or inconsistent winding. |
+| `water.invalid_parameter` | A water body parameter, ID, bounds, or spline is invalid. |
+| `water.not_found` | No water body has this ID. |
+| `water.uphill` | A river spline rises in elevation along the downstream flow direction. |
+| `water.wave_too_steep` | Water wave steepness or amplitude would cause wave self-intersection. |
 | `world.budget_too_small` | The streaming memory budget is smaller than the minimum required resident bytes. |
 | `world.invalid_parameter` | A world streaming or HLOD parameter is invalid or out of range. |
 | `world.local_extent` | A mesh has local coordinates exceeding 8192 m or cell-relative f32 error exceeds the threshold. |

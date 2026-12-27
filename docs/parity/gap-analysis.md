@@ -33,10 +33,10 @@ A test keeps this table equal to the data.
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
-| 0.7 Worlds and scene generation | 16 | 1 | 5 | 22 | 4 |
+| 0.7 Worlds and scene generation | 17 | 2 | 3 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 91 | 17 | 127 | 235 | 42 |
+| All | 93 | 18 | 124 | 235 | 42 |
 
 ## What works today
 
