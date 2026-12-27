@@ -22,6 +22,7 @@ mod obj;
 pub mod operations;
 mod ply;
 mod stl;
+pub mod usd;
 
 /// Maximum input file size allowed for import and inspection (1 GiB).
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;

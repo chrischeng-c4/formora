@@ -35,8 +35,8 @@ A test keeps this table equal to the data.
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
-| 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 62 | 25 | 148 | 235 | 42 |
+| 0.9 Production pipeline and delivery | 1 | 2 | 20 | 23 | 5 |
+| All | 63 | 24 | 148 | 235 | 42 |
 
 ## What works today
 
@@ -82,8 +82,8 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
-- **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
-  of a scene (`io.usd`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
+- **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA and uncompressed 64-byte-aligned USDZ import, export and inspection
+  (`io.usd`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
   and GLB files (`view.viewport`).
 
 ## Biggest gaps

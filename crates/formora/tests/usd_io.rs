@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -144,7 +144,7 @@ fn build_zip(entries: &[(&str, &[u8], u16, u32)]) -> Vec<u8> {
     out
 }
 
-fn project_json(project: &PathBuf) -> Value {
+fn project_json(project: &Path) -> Value {
     serde_json::from_slice(&fs::read(project.join("project.json")).unwrap()).unwrap()
 }
 
@@ -169,7 +169,7 @@ fn signed_mesh_volume(positions: &[[f64; 3]], faces: &[Vec<usize>]) -> f64 {
     vol.abs()
 }
 
-fn mesh_data(ws: &Workspace, project: &PathBuf, mesh_id: &str) -> (Vec<[f64; 3]>, Vec<Vec<usize>>) {
+fn mesh_data(ws: &Workspace, project: &Path, mesh_id: &str) -> (Vec<[f64; 3]>, Vec<Vec<usize>>) {
     let ans = ws.json(
         &[
             "ops",
@@ -226,13 +226,8 @@ fn read_usda_array_ints(text: &str, attr_name: &str) -> Vec<usize> {
         .lines()
         .find(|l| l.contains(attr_name) && l.contains('='))
         .unwrap_or_else(|| panic!("missing {attr_name} in:\n{text}"));
-    let inside = line
-        .split('[')
-        .nth(1)
-        .unwrap()
-        .split(']')
-        .next()
-        .unwrap();
+    let rhs = line.split('=').nth(1).unwrap();
+    let inside = rhs.split('[').nth(1).unwrap().split(']').next().unwrap();
     if inside.trim().is_empty() {
         return Vec::new();
     }
@@ -247,13 +242,8 @@ fn read_usda_points(text: &str) -> Vec<[f64; 3]> {
         .lines()
         .find(|l| l.contains("point3f[] points") && l.contains('='))
         .unwrap_or_else(|| panic!("missing points in:\n{text}"));
-    let inside = line
-        .split('[')
-        .nth(1)
-        .unwrap()
-        .split(']')
-        .next()
-        .unwrap();
+    let rhs = line.split('=').nth(1).unwrap();
+    let inside = rhs.split('[').nth(1).unwrap().split(']').next().unwrap();
     let mut pts = Vec::new();
     for chunk in inside.split('(').skip(1) {
         let tup = chunk.split(')').next().unwrap();
@@ -410,6 +400,17 @@ fn ac3_export_reimport_preserves_polygon_topology_and_euler() {
             "v6": [0.0, 0.0, 1.0]
         },
         "triangles": {},
+        "edges": {
+            "e0": ["v0", "v1"],
+            "e1": ["v1", "v2"],
+            "e2": ["v2", "v3"],
+            "e3": ["v3", "v4"],
+            "e4": ["v4", "v0"],
+            "e5": ["v0", "v6"],
+            "e6": ["v6", "v5"],
+            "e7": ["v5", "v1"],
+            "e8": ["v4", "v6"]
+        },
         "polygons": {
             "p0": {"vertices": ["v0", "v1", "v2", "v3", "v4"], "uv_layers": {}, "corner_normals": null, "normal": null, "smooth": false, "material_slot": null},
             "p1": {"vertices": ["v0", "v6", "v5", "v1"], "uv_layers": {}, "corner_normals": null, "normal": null, "smooth": false, "material_slot": null},
@@ -576,7 +577,9 @@ fn ac4_repeated_exports_are_bit_identical_and_usdz_64byte_aligned() {
     // Inspect raw ZIP local headers for AOUSD compliance.
     let mut off = 0usize;
     let mut entries = 0usize;
-    while off + 30 <= b1.len() && u32::from_le_bytes(b1[off..off + 4].try_into().unwrap()) == 0x0403_4b50 {
+    while off + 30 <= b1.len()
+        && u32::from_le_bytes(b1[off..off + 4].try_into().unwrap()) == 0x0403_4b50
+    {
         let method = u16::from_le_bytes(b1[off + 8..off + 10].try_into().unwrap());
         let mod_time = u16::from_le_bytes(b1[off + 10..off + 12].try_into().unwrap());
         let mod_date = u16::from_le_bytes(b1[off + 12..off + 14].try_into().unwrap());
@@ -596,7 +599,11 @@ fn ac4_repeated_exports_are_bit_identical_and_usdz_64byte_aligned() {
             "data_offset {data_offset} not 64-byte aligned"
         );
         if extra_len >= 4 {
-            let tag = u16::from_le_bytes(b1[off + 30 + name_len..off + 30 + name_len + 2].try_into().unwrap());
+            let tag = u16::from_le_bytes(
+                b1[off + 30 + name_len..off + 30 + name_len + 2]
+                    .try_into()
+                    .unwrap(),
+            );
             assert_eq!(tag, 0x1986, "USDZ padding extra field tag must be 0x1986");
         }
         let payload = &b1[data_offset..data_offset + usize_];
@@ -677,7 +684,10 @@ def Scope "Materials"
     );
 
     for file in [&out_usda, &out_usdz] {
-        let dst = ws.init_project(&format!("mat_dst_{}.formora", file.extension().unwrap().to_string_lossy()));
+        let dst = ws.init_project(&format!(
+            "mat_dst_{}.formora",
+            file.extension().unwrap().to_string_lossy()
+        ));
         ws.json(
             &[
                 "usd",
@@ -701,7 +711,9 @@ def Scope "Materials"
 
         let graph = &doc["material_graphs"]["Glass"]["graph"];
         let ior_node = graph["outputs"]["ior"].as_str().unwrap();
-        let ior = graph["nodes"][ior_node]["params"]["value"].as_f64().unwrap();
+        let ior = graph["nodes"][ior_node]["params"]["value"]
+            .as_f64()
+            .unwrap();
         assert!((ior - 1.52).abs() <= 1e-6, "ior={ior}");
     }
 }
@@ -717,14 +729,46 @@ fn ac6_ten_malformed_or_truncated_inputs_fail_cleanly_without_revision_change() 
     let bad_crc_zip = build_zip(&[("root.usda", b"#usda 1.0\n", 0, 0xDEAD_BEEF)]);
 
     let cases: [(&str, Vec<u8>, &str); 10] = [
-        ("truncated_header.usda", b"#usda".to_vec(), "usd.parse_error"),
-        ("unclosed_brace.usda", b"#usda 1.0\ndef Xform \"A\" {\n".to_vec(), "usd.parse_error"),
-        ("unclosed_string.usda", b"#usda 1.0\ndef Xform \"A {}\n".to_vec(), "usd.parse_error"),
-        ("bad_array.usda", b"#usda 1.0\ndef Mesh \"M\" { int[] faceVertexCounts = [1, 2 }\n".to_vec(), "usd.parse_error"),
-        ("bad_number.usda", b"#usda 1.0\n(\n    metersPerUnit = 0.0\n)\n".to_vec(), "usd.parse_error"),
-        ("invalid_utf8.usda", vec![0xFF, 0xFE, 0x00, 0x01], "usd.parse_error"),
-        ("usdc_magic.usda", b"PXR-USDC\x00\x08\x00\x00\x00\x00\x00\x00".to_vec(), "usd.unsupported_format"),
-        ("truncated.usdz", vec![0x50, 0x4b, 0x03, 0x04, 0x00], "usd.parse_error"),
+        (
+            "truncated_header.usda",
+            b"#usda".to_vec(),
+            "usd.parse_error",
+        ),
+        (
+            "unclosed_brace.usda",
+            b"#usda 1.0\ndef Xform \"A\" {\n".to_vec(),
+            "usd.parse_error",
+        ),
+        (
+            "unclosed_string.usda",
+            b"#usda 1.0\ndef Xform \"A {}\n".to_vec(),
+            "usd.parse_error",
+        ),
+        (
+            "bad_array.usda",
+            b"#usda 1.0\ndef Mesh \"M\" { int[] faceVertexCounts = [1, 2 }\n".to_vec(),
+            "usd.parse_error",
+        ),
+        (
+            "bad_number.usda",
+            b"#usda 1.0\n(\n    metersPerUnit = 0.0\n)\n".to_vec(),
+            "usd.parse_error",
+        ),
+        (
+            "invalid_utf8.usda",
+            vec![0xFF, 0xFE, 0x00, 0x01],
+            "usd.parse_error",
+        ),
+        (
+            "usdc_magic.usda",
+            b"PXR-USDC\x00\x08\x00\x00\x00\x00\x00\x00".to_vec(),
+            "usd.unsupported_format",
+        ),
+        (
+            "truncated.usdz",
+            vec![0x50, 0x4b, 0x03, 0x04, 0x00],
+            "usd.parse_error",
+        ),
         ("bad_crc.usdz", bad_crc_zip, "usd.parse_error"),
         ("deflated.usdz", deflated_zip, "usd.unsupported_feature"),
     ];
@@ -759,7 +803,10 @@ fn ac6_ten_malformed_or_truncated_inputs_fail_cleanly_without_revision_change() 
     }
 
     assert_eq!(fs::read(proj.join("project.json")).unwrap(), before);
-    assert_eq!(project_json(&proj)["revision"].as_u64().unwrap(), before_rev);
+    assert_eq!(
+        project_json(&proj)["revision"].as_u64().unwrap(),
+        before_rev
+    );
 }
 
 #[test]
@@ -799,9 +846,21 @@ fn epic10_step5_round_trip_entity_count_and_volume() {
     let src = ws.init_project("game.formora");
     let p = src.to_str().unwrap();
     for (id, kind, extra) in [
-        ("floor", "cube", json!({"size": [4.0, 4.0, 0.1], "translation": [0.0, 0.0, -0.05]})),
-        ("table", "cube", json!({"size": [1.2, 0.8, 0.75], "translation": [0.0, 0.0, 0.375]})),
-        ("chair", "cube", json!({"size": [0.5, 0.5, 0.9], "translation": [1.0, 0.0, 0.45]})),
+        (
+            "floor",
+            "cube",
+            json!({"size": [4.0, 4.0, 0.1], "translation": [0.0, 0.0, -0.05]}),
+        ),
+        (
+            "table",
+            "cube",
+            json!({"size": [1.2, 0.8, 0.75], "translation": [0.0, 0.0, 0.375]}),
+        ),
+        (
+            "chair",
+            "cube",
+            json!({"size": [0.5, 0.5, 0.9], "translation": [1.0, 0.0, 0.45]}),
+        ),
         ("camera", "camera", json!({"translation": [0.0, -4.0, 1.5]})),
         ("sun", "light", json!({"translation": [2.0, -2.0, 4.0]})),
     ] {
@@ -809,12 +868,33 @@ fn epic10_step5_round_trip_entity_count_and_volume() {
         for (k, v) in extra.as_object().unwrap() {
             inp[k] = v.clone();
         }
-        ws.json(&["ops", "run", "scene.create", "--project", p, "--input", &inp.to_string()], 0);
+        ws.json(
+            &[
+                "ops",
+                "run",
+                "scene.create",
+                "--project",
+                p,
+                "--input",
+                &inp.to_string(),
+            ],
+            0,
+        );
     }
 
     let expected_vol = 4.0 * 4.0 * 0.1 + 1.2 * 0.8 * 0.75 + 0.5 * 0.5 * 0.9;
     let out_usda = ws.path("game.usda");
-    ws.json(&["usd", "export", "--project", p, "--output", out_usda.to_str().unwrap()], 0);
+    ws.json(
+        &[
+            "usd",
+            "export",
+            "--project",
+            p,
+            "--output",
+            out_usda.to_str().unwrap(),
+        ],
+        0,
+    );
 
     let dst = ws.init_project("game_re.formora");
     ws.json(
@@ -958,7 +1038,12 @@ def Xform "Root"
         1,
     );
     assert_eq!(err["error"]["code"], "usd.unsupported_feature");
-    assert!(err["error"]["message"].as_str().unwrap().contains("/Root/Strands"));
+    assert!(
+        err["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("/Root/Strands")
+    );
     assert_eq!(fs::read(proj_strict.join("project.json")).unwrap(), before);
 }
 

@@ -143,7 +143,9 @@
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
-| [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
+| [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII (.usda) or USDZ (.usdz) file |
+| [`usd.import`](#usdimport) | edit | Import a USD ASCII (.usda) or uncompressed USDZ (.usdz) stage into the project |
+| [`usd.inspect`](#usdinspect) | query | Inspect a USD ASCII (.usda) or uncompressed USDZ (.usdz) file without modifying a project |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
 | [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
 | [`uv.pack`](#uvpack) | edit | Pack UV islands into [0, 1]^2 with deterministic margin |
@@ -3678,14 +3680,14 @@ formora ops run state_machine.set --project room.formora --input '{"entity":"cra
 
 ### usd.export
 
-Write the scene or some entities as a USD ASCII file (.usda).
+Write the scene or some entities as a USD ASCII (.usda) or USDZ (.usdz) file.
 
 Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `ids` | list of strings | - | Entity IDs, each written with its descendants. Without it, the whole scene. |
-| `output` | string | required | The file to write. It ends in `.usda`. |
+| `output` | string | required | The file to write. It ends in `.usda` or `.usdz`. |
 | `overwrite` | boolean | `false` | Replace an existing output. The scene file is never replaced. |
 
 | Result | Type | Meaning |
@@ -3704,6 +3706,64 @@ Effect: external. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run usd.export --project room.formora --input '{"ids":["box"],"output":"box.usda"}'
+```
+
+### usd.import
+
+Import a USD ASCII (.usda) or uncompressed USDZ (.usdz) stage into the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a `.usda` or `.usdz` file (max 256 MiB). |
+| `strict` | boolean | `false` | When true, fail with `usd.unsupported_feature` instead of emitting `usd.ignored` warnings. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cameras` | integer | Number of cameras imported. |
+| `entities` | list of strings | IDs of imported entities. |
+| `format` | string | Detected file format (`usda` or `usdz`). |
+| `lights` | integer | Number of lights imported. |
+| `materials` | list of strings | IDs of imported materials. |
+| `meshes` | list of strings | IDs of imported mesh assets. |
+| `meters_per_unit` | number | Stage `metersPerUnit` used for scaling (defaults to `0.01` when omitted). |
+| `up_axis` | string | Stage `upAxis` converted from (defaults to `"Y"` when omitted). |
+
+```sh
+formora ops run usd.import --project room.formora --input '{"file":"usd/cube.usda"}'
+```
+
+### usd.inspect
+
+Inspect a USD ASCII (.usda) or uncompressed USDZ (.usdz) file without modifying a project.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a `.usda` or `.usdz` file to inspect (max 256 MiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cameras` | integer | Number of `Camera` prims. |
+| `default_prim` | string | Optional stage `defaultPrim`. |
+| `faces` | integer | Total face count across all meshes. |
+| `format` | string | Detected file format (`usda` or `usdz`). |
+| `geom_subsets` | integer | Number of `GeomSubset` prims. |
+| `lights` | integer | Total number of supported light prims. |
+| `lights_by_type` | object | Breakdown of light prims by USD type name. |
+| `materials` | integer | Number of `Material` prims. |
+| `meshes` | integer | Number of `Mesh` prims. |
+| `meters_per_unit` | number | Stage `metersPerUnit` (defaults to `0.01` when omitted). |
+| `prims` | integer | Total prims visited (including root/material/shader prims). |
+| `unsupported` | list of objects | Unsupported prims, attributes, or metadata items. |
+| `up_axis` | string | Stage `upAxis` (defaults to `"Y"` when omitted). |
+| `vertices` | integer | Total vertex count across all meshes. |
+| `xforms` | integer | Number of `Xform` prims. |
+
+```sh
+formora ops run usd.inspect --input '{"file":"usd/cube.usda"}'
 ```
 
 ### uv.check
@@ -4117,7 +4177,10 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `usd.invalid_request` | The list of entities is empty. |
 | `usd.output_exists` | The output exists and overwrite is not true. |
 | `usd.output_is_source` | The output is the project itself. |
-| `usd.unsupported_format` | The output does not end in .usda. |
+| `usd.parse_error` | The USD file has a syntax or structure error. |
+| `usd.unsafe_path` | A member path inside the USDZ archive leaves the root. |
+| `usd.unsupported_feature` | The USD file uses a prim or attribute that is not supported. |
+| `usd.unsupported_format` | The file format is not supported (only .usda and .usdz are supported). |
 | `usd.value_out_of_range` | A number is too large for a USD float. |
 | `usd.write_failed` | The file system refused the write. |
 | `uv.island_not_found` | No UV island has this index on the mesh. |
