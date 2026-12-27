@@ -124,7 +124,7 @@ game UI (`ui.declarative`) or networking (`net.authority-replication`, `net.pred
 
 ### 0.7 Worlds and scene generation
 
-All core 0.7 capabilities are implemented; only triangle frustum culling (`stream.culling`) remains Rust-only.
+All planned 0.7 capabilities are implemented.
 
 ### 0.8 Image and video production
 
