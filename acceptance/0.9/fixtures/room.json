@@ -1,0 +1,43 @@
+{
+  "operations": [
+    {
+      "operation": "mesh.primitive_cube",
+      "input": {
+        "mesh": "floor",
+        "size": [8.0, 8.0, 0.2],
+        "translation": [0.0, 0.0, -0.1]
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "main_cam",
+        "kind": "camera",
+        "translation": [4.2, -4.8, 3.0],
+        "rotation": [0.5777438327613493, 0.23718661493357503, 0.296627079388894, 0.7224727988424308],
+        "near": 0.1,
+        "far": 200.0,
+        "vertical_fov_degrees": 55.0
+      }
+    },
+    {
+      "operation": "scene.create",
+      "input": {
+        "id": "sun",
+        "kind": "light",
+        "translation": [3.5, -3.5, 6.0],
+        "intensity": 5.0
+      }
+    },
+    {
+      "operation": "game.set_camera",
+      "input": {
+        "camera": "main_cam",
+        "target": "table",
+        "mode": "follow",
+        "distance": 5.0,
+        "height": 2.5
+      }
+    }
+  ]
+}
