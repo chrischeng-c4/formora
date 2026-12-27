@@ -50,6 +50,7 @@ Implementation lives in:
 | `pressure`, `opacity`, color channels | Finite, `0.0..=1.0` |
 | Stroke `width`, `tolerance` | Finite, `>= 0.0` |
 | Smooth `iterations` | `1..=100` |
+| Interpolate intermediate frames `to - from - 1` | `<= 10_000` frames per call |
 | Render frame span `end - start + 1` | `<= 10_000` frames per call (inclusive `start..=end`) |
 | `onion_before`, `onion_after` | `<= 32` frames |
 

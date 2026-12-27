@@ -1397,9 +1397,17 @@ fn regression_318_exhausted_stroke_id_counter_fails_cleanly() {
         std::thread::sleep(std::time::Duration::from_millis(25));
     };
     let out = child.wait_with_output().expect("wait output");
-    assert_eq!(status.code(), Some(1), "stdout={}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        status.code(),
+        Some(1),
+        "stdout={}",
+        String::from_utf8_lossy(&out.stdout)
+    );
     let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(parsed["error"]["code"], "drawing.limit_exceeded", "{parsed}");
+    assert_eq!(
+        parsed["error"]["code"], "drawing.limit_exceeded",
+        "{parsed}"
+    );
     assert_eq!(read_revision(&proj), rev_before);
 }
 

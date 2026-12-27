@@ -85,7 +85,7 @@ struct BandContext<'a> {
 /// by OR-ing covered subpixel bits into `band.masks`.
 #[inline]
 fn fill_subrow_span(band: &mut MaskBand<'_>, local_y: usize, sub_y: usize, xa: f64, xb: f64) {
-    if xb < xa {
+    if !xa.is_finite() || !xb.is_finite() || xb < xa {
         return;
     }
     let x_lo_bound = (band.min_x as i64) * (SUBSAMPLES as i64);
@@ -167,9 +167,24 @@ fn rasterize_edges_even_odd(
                 let y0 = a[1];
                 let y1 = b[1];
                 if (y0 <= sy && sy < y1) || (y1 <= sy && sy < y0) {
-                    let t = (sy - y0) / (y1 - y0);
-                    let x = a[0] + t * (b[0] - a[0]);
-                    xs_scratch.push(x);
+                    let dy = y1 - y0;
+                    let t = if dy.is_finite() {
+                        (sy - y0) / dy
+                    } else {
+                        (0.5 * sy - 0.5 * y0) / (0.5 * y1 - 0.5 * y0)
+                    };
+                    if !t.is_finite() {
+                        continue;
+                    }
+                    let dx = b[0] - a[0];
+                    let x = if dx.is_finite() {
+                        a[0] + t * dx
+                    } else {
+                        (1.0 - t) * a[0] + t * b[0]
+                    };
+                    if x.is_finite() {
+                        xs_scratch.push(x);
+                    }
                 }
             }
             if xs_scratch.len() < 2 {
@@ -270,8 +285,22 @@ fn segment_quads(stroke: &Stroke) -> Vec<[([f64; 2], [f64; 2]); 4]> {
         let b = pts[(i + 1) % pts.len()];
         let dx = b.x - a.x;
         let dy = b.y - a.y;
-        let len = libm::hypot(dx, dy);
-        if len == 0.0 {
+        let (nx, ny) = if dx.is_finite() && dy.is_finite() {
+            let len = libm::hypot(dx, dy);
+            if !len.is_finite() || len == 0.0 {
+                continue;
+            }
+            (-dy / len, dx / len)
+        } else {
+            let sdx = 0.5 * b.x - 0.5 * a.x;
+            let sdy = 0.5 * b.y - 0.5 * a.y;
+            let slen = libm::hypot(sdx, sdy);
+            if !slen.is_finite() || slen == 0.0 {
+                continue;
+            }
+            (-sdy / slen, sdx / slen)
+        };
+        if !nx.is_finite() || !ny.is_finite() {
             continue;
         }
         let r0 = 0.5 * stroke.width * a.pressure;
@@ -279,12 +308,16 @@ fn segment_quads(stroke: &Stroke) -> Vec<[([f64; 2], [f64; 2]); 4]> {
         if r0 <= 0.0 && r1 <= 0.0 {
             continue;
         }
-        let nx = -dy / len;
-        let ny = dx / len;
         let c0 = [a.x + nx * r0, a.y + ny * r0];
         let c1 = [b.x + nx * r1, b.y + ny * r1];
         let c2 = [b.x - nx * r1, b.y - ny * r1];
         let c3 = [a.x - nx * r0, a.y - ny * r0];
+        if ![c0, c1, c2, c3]
+            .iter()
+            .all(|pt| pt[0].is_finite() && pt[1].is_finite())
+        {
+            continue;
+        }
         quads.push([(c0, c1), (c1, c2), (c2, c3), (c3, c0)]);
     }
     quads
@@ -611,5 +644,44 @@ mod tests {
             .map(|px| f64::from(px[3]) / 255.0)
             .sum();
         assert!((sum - 1_600.0).abs() <= 16.0, "sum={sum}");
+    }
+
+    #[test]
+    fn extreme_finite_coordinates_produce_no_nan_artifacts() {
+        let stroke = Stroke {
+            id: "s1".into(),
+            points: vec![
+                StrokePoint {
+                    x: -1e308,
+                    y: 32.0,
+                    pressure: 1.0,
+                },
+                StrokePoint {
+                    x: 1e308,
+                    y: 32.0,
+                    pressure: 1.0,
+                },
+            ],
+            width: 4.0,
+            color: [1.0, 0.0, 0.0, 1.0],
+            fill: None,
+            closed: false,
+        };
+        let quads = segment_quads(&stroke);
+        assert_eq!(quads.len(), 1);
+        for &(a, b) in &quads[0] {
+            assert!(a[0].is_finite() && a[1].is_finite());
+            assert!(b[0].is_finite() && b[1].is_finite());
+        }
+        // NaN span must be ignored cleanly.
+        let mut masks = vec![0u64; 8];
+        let mut band = MaskBand {
+            masks: &mut masks,
+            buf_w: 8,
+            min_x: 0,
+            max_x: 8,
+        };
+        fill_subrow_span(&mut band, 0, 0, f64::NAN, 4.0);
+        assert!(masks.iter().all(|&m| m == 0));
     }
 }

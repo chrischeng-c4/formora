@@ -15,6 +15,8 @@ pub const MAX_POINTS_PER_STROKE: usize = 100_000;
 pub const MAX_POINTS_PER_DRAWING: usize = 1_000_000;
 /// Maximum smoothing iterations per edit call.
 pub const MAX_SMOOTH_ITERATIONS: u32 = 100;
+/// Maximum intermediate frames generated in a single `drawing.interpolate` call.
+pub const MAX_INTERPOLATE_FRAMES: u64 = 10_000;
 /// Maximum frames rendered in a single `drawing.render` call (inclusive span).
 pub const MAX_RENDER_FRAMES: u64 = 10_000;
 /// Maximum onion-skin ghost frames before or after the current frame.
@@ -121,17 +123,31 @@ impl DrawingDoc {
         ids
     }
 
-    /// Allocates the next deterministic unused stroke ID (`s1`, `s2`, ...).
-    pub fn allocate_stroke_id(&mut self, used: &mut BTreeSet<String>) -> String {
-        if self.next_stroke_id == 0 {
-            self.next_stroke_id = 1;
+    /// Allocates the next deterministic unused stroke ID (`s1`, `s2`, ...) advancing `*next_id`.
+    /// Returns `drawing.limit_exceeded` if the `u64` ID counter is exhausted without finding a free ID.
+    pub fn allocate_stroke_id(
+        next_id: &mut u64,
+        used: &mut BTreeSet<String>,
+    ) -> operation::Result<String> {
+        if *next_id == 0 {
+            *next_id = 1;
         }
         loop {
-            let candidate = format!("s{}", self.next_stroke_id);
-            self.next_stroke_id = self.next_stroke_id.saturating_add(1);
+            let current = *next_id;
+            let candidate = format!("s{current}");
             if used.insert(candidate.clone()) {
-                return candidate;
+                *next_id = current.checked_add(1).unwrap_or(u64::MAX);
+                return Ok(candidate);
             }
+            let Some(next) = current.checked_add(1) else {
+                return Err(Error::new(
+                    Code::DrawingLimitExceeded,
+                    "/strokes",
+                    "stroke ID counter exhausted at u64::MAX",
+                )
+                .hint("pass explicit unused stroke IDs or create a new drawing"));
+            };
+            *next_id = next;
         }
     }
 
@@ -432,6 +448,19 @@ mod tests {
         };
         assert_eq!(
             validate_stroke(&s, "/s").unwrap_err().code,
+            Code::DrawingLimitExceeded
+        );
+    }
+
+    #[test]
+    fn allocate_stroke_id_returns_limit_exceeded_when_exhausted() {
+        let mut next_id = u64::MAX;
+        let mut used = BTreeSet::new();
+        used.insert(format!("s{}", u64::MAX));
+        assert_eq!(
+            DrawingDoc::allocate_stroke_id(&mut next_id, &mut used)
+                .unwrap_err()
+                .code,
             Code::DrawingLimitExceeded
         );
     }

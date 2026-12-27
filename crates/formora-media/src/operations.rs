@@ -6,9 +6,9 @@ use crate::drawing::{
 use crate::eval::{SequenceEvaluation, evaluate_sequence};
 use crate::raster::{encode_rgba_png, render_frame_rgba, sha256_hex};
 use formora_core::drawing::{
-    DrawingDoc, DrawingLayer, MAX_ONION_FRAMES, MAX_POINTS_PER_DRAWING, MAX_RENDER_FRAMES,
-    MAX_SMOOTH_ITERATIONS, Stroke, StrokePoint, validate_dimensions, validate_opacity,
-    validate_stroke,
+    DrawingDoc, DrawingLayer, MAX_INTERPOLATE_FRAMES, MAX_ONION_FRAMES, MAX_POINTS_PER_DRAWING,
+    MAX_RENDER_FRAMES, MAX_SMOOTH_ITERATIONS, Stroke, StrokePoint, validate_dimensions,
+    validate_opacity, validate_stroke,
 };
 use formora_core::error::{Code, Error, quoted};
 use formora_core::operation::{
@@ -1003,13 +1003,7 @@ fn drawing_add_strokes(
                 }
                 explicit
             }
-            None => loop {
-                let candidate = format!("s{next_id}");
-                next_id = next_id.saturating_add(1);
-                if used_ids.insert(candidate.clone()) {
-                    break candidate;
-                }
-            },
+            None => DrawingDoc::allocate_stroke_id(&mut next_id, &mut used_ids)?,
         };
         let points: Vec<StrokePoint> = si
             .points
@@ -1195,6 +1189,31 @@ fn drawing_edit_strokes(
         target_ids.insert(id.clone());
     }
 
+    if let StrokeEditAction::Move = input.action {
+        let [dx, dy] = input.offset.unwrap_or([0.0, 0.0]);
+        for layer in &doc.layers {
+            for strokes in layer.keyframes.values() {
+                for stroke in strokes {
+                    if target_ids.contains(&stroke.id) {
+                        for (pi, pt) in stroke.points.iter().enumerate() {
+                            if !(pt.x + dx).is_finite() || !(pt.y + dy).is_finite() {
+                                return Err(Error::new(
+                                    Code::DrawingInvalidPoint,
+                                    "/offset",
+                                    format!(
+                                        "moving stroke {} point {pi} by [{dx}, {dy}] overflows to non-finite coordinates",
+                                        quoted(&stroke.id)
+                                    ),
+                                )
+                                .hint("use a smaller finite offset"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let scene_mut = cx.scene_mut();
     let doc_mut = scene_mut.drawings.get_mut(&input.drawing).ok_or_else(|| {
         Error::new(
@@ -1372,6 +1391,23 @@ fn drawing_interpolate(
             frames_generated: 0,
         });
     }
+    if intermediate_count > MAX_INTERPOLATE_FRAMES {
+        return Err(Error::new(
+            Code::DrawingLimitExceeded,
+            "/to",
+            format!(
+                "interpolation span generates {intermediate_count} intermediate frames, exceeding limit of {MAX_INTERPOLATE_FRAMES}"
+            ),
+        )
+        .hint("interpolate in spans of at most 10000 intermediate frames"));
+    }
+    let intermediate_usize = usize::try_from(intermediate_count).map_err(|_| {
+        Error::new(
+            Code::DrawingLimitExceeded,
+            "/to",
+            "interpolation frame span does not fit in memory",
+        )
+    })?;
 
     let points_per_frame: usize = kf0
         .iter()
@@ -1385,7 +1421,7 @@ fn drawing_interpolate(
                 "interpolated point count overflowed",
             )
         })?;
-    let added_points = (intermediate_count as usize)
+    let added_points = intermediate_usize
         .checked_mul(points_per_frame)
         .ok_or_else(|| {
             Error::new(
@@ -1407,20 +1443,14 @@ fn drawing_interpolate(
     let mut next_id = doc.next_stroke_id.max(1);
     let kf0_clone = kf0.clone();
     let kf1_clone = kf1.clone();
-    let mut generated: Vec<(u64, Vec<Stroke>)> = Vec::with_capacity(intermediate_count as usize);
+    let mut generated: Vec<(u64, Vec<Stroke>)> = Vec::with_capacity(intermediate_usize);
 
     for step in 1..span {
         let frame = input.from + step;
         let t = (step as f64) / (span as f64);
         let mut strokes = Vec::with_capacity(kf0_clone.len());
         for (sa, sb) in kf0_clone.iter().zip(kf1_clone.iter()) {
-            let sid = loop {
-                let candidate = format!("s{next_id}");
-                next_id = next_id.saturating_add(1);
-                if used_ids.insert(candidate.clone()) {
-                    break candidate;
-                }
-            };
+            let sid = DrawingDoc::allocate_stroke_id(&mut next_id, &mut used_ids)?;
             strokes.push(interpolate_stroke(sa, sb, t, sid));
         }
         generated.push((frame, strokes));
