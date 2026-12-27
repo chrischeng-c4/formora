@@ -542,6 +542,11 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                         }
                         prim_targets.push(acc.vec_f64::<3>("target.POSITION")?);
                     } else {
+                        scene.loss(
+                            "morph_targets_omitted",
+                            format!("{name}#{pi}"),
+                            format!("morph target {ti} has no POSITION deltas and was omitted"),
+                        );
                         prim_targets.push(vec![[0.0, 0.0, 0.0]; count]);
                     }
                 }
@@ -771,7 +776,12 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                 .unwrap_or_else(|| format!("skin_{si}"));
             let joints = index_list(skin_obj, "joints")?;
             if joints.is_empty() {
-                return Err(invalid(format!("skin {si} has empty joints array")));
+                scene.loss(
+                    "skin_omitted",
+                    &name,
+                    format!("skin {si} has empty joints array and was omitted"),
+                );
+                continue;
             }
             for &j in &joints {
                 if j >= scene.nodes.len() {
@@ -1018,6 +1028,14 @@ pub(crate) fn parse(path: &Path, bytes: &[u8], format: Format) -> Result<IoScene
                         to: norm_f64(to),
                     });
                 }
+            }
+            if channels.is_empty() {
+                scene.loss(
+                    "animation_omitted",
+                    &name,
+                    format!("animation {ai} has no channels and was omitted"),
+                );
+                continue;
             }
             scene.animations.push(IoAnimation {
                 name,
