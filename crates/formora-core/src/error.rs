@@ -48,6 +48,7 @@ codes! {
     AnimRotationModeConflict "anim.rotation_mode_conflict" "An action mixes quaternion and Euler rotation channels on the same entity.",
     AnimTargetNotFound "anim.target_not_found" "The target property pointer is invalid or missing.",
     AnimValueNotFinite "anim.value_not_finite" "Animation evaluation produced division by zero or a non-finite value.",
+    AnnotationTooLong "annotation.too_long" "The annotation text exceeds 2,000 characters.",
     AssetCycle "asset.cycle" "Asset library or linked asset references form a circular dependency.",
     AssetInvalidPattern "asset.invalid_pattern" "A naming regex pattern is malformed or exceeds the complexity bound.",
     AssetLibraryExists "asset.library_exists" "An asset library with this name is already registered.",
@@ -318,6 +319,7 @@ codes! {
     UvLayerNotFound "uv.layer_not_found" "The mesh has no corner Vec2 UV layer with this name.",
     UvNeedsSeam "uv.needs_seam" "A closed surface component has no seam or boundary loop to cut it open.",
     UvNonManifold "uv.non_manifold" "An edge has more than two incident face sides or inconsistent winding.",
+    ViewNoDisplay "view.no_display" "No display server is available to open the view window.",
     VolumeInvalid "volume.invalid" "An implicit volume definition or parameter is invalid or out of range.",
     VolumeLimitExceeded "volume.limit_exceeded" "The implicit volume grid exceeds the 512^3 voxel limit.",
 }

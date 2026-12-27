@@ -243,7 +243,7 @@ fn the_registry_has_no_mistakes() {
 fn run_example(operation: &Operation, index: usize) -> bool {
     let name = operation.name();
     let example = &operation.examples()[index];
-    if name == "play.window" {
+    if name == "play.window" || name == "view.open" {
         assert_eq!(check(&operation.input_schema(), &example.input), Ok(()));
         return false;
     }
@@ -385,6 +385,7 @@ fn every_example_runs_in_a_new_project() {
                         assert!(
                             ran || operation.domain() == "render"
                                 || operation.name() == "play.window"
+                                || operation.name() == "view.open"
                         );
                     }
                 }

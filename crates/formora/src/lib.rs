@@ -17,6 +17,7 @@ pub mod runtime;
 pub mod session;
 pub mod system_info;
 pub mod usd;
+pub mod view_window;
 
 use formora_core::json;
 pub use formora_core::{

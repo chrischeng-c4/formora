@@ -403,6 +403,41 @@ fn matrix_every_registered_operation_describe_help_ops_run_and_cli_flags() {
             };
 
             // Never open an OS window in automated tests (AGENTS.md Rule 6).
+            // Exercise view.open headlessly via FORMORA_NO_DISPLAY=1, invalid state, and --dry-run.
+            if name == "view.open" {
+                let p_dir = ws.init_project(&format!("op{op_idx}-ex{ex_idx}-view.formora"));
+                let p_str = p_dir.to_str().unwrap();
+
+                let no_disp = Command::new(env!("CARGO_BIN_EXE_formora"))
+                    .args(["view", "open", "--project", p_str])
+                    .env("FORMORA_NO_DISPLAY", "1")
+                    .output()
+                    .unwrap();
+                assert_eq!(no_disp.status.code(), Some(1));
+                let no_disp_json = json_out(&no_disp);
+                assert_eq!(no_disp_json["operation"], "view.open");
+                assert_eq!(no_disp_json["error"]["code"], "view.no_display");
+
+                let missing = ws.run_str(&[
+                    "view",
+                    "open",
+                    "--project",
+                    p_str,
+                    "--state",
+                    r#"{"selected":"missing_ent"}"#,
+                ]);
+                assert_eq!(missing.status.code(), Some(1));
+                assert_eq!(json_out(&missing)["error"]["code"], "entity.not_found");
+
+                let dry = ws.run_str(&["view", "open", "--project", p_str, "--dry-run"]);
+                assert_eq!(dry.status.code(), Some(1));
+                assert_eq!(json_out(&dry)["error"]["code"], "input.unsupported");
+
+                ran_examples += 1;
+                continue;
+            }
+
+            // Never open an OS window in automated tests (AGENTS.md Rule 6).
             // Exercise play.window's CLI discovery, alias, flag validation, and dry-run headlessly.
             if name == "play.window" {
                 let p_dir = ws.init_project(&format!("op{op_idx}-ex{ex_idx}-play.formora"));

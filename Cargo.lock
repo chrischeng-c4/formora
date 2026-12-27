@@ -667,6 +667,7 @@ dependencies = [
  "formora-render",
  "fs2",
  "glam",
+ "libm",
  "naga",
  "png",
  "pollster",
