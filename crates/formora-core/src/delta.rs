@@ -64,6 +64,7 @@ pub(crate) struct SceneDelta {
     pub lod_assets: BTreeSet<String>,
     pub textures: BTreeSet<String>,
     pub lights: BTreeSet<String>,
+    pub camera_lens: BTreeSet<String>,
     pub environment: bool,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
@@ -159,6 +160,7 @@ pub(crate) struct SceneUndo {
     pub lod_assets: BTreeMap<String, Option<LodEntry>>,
     pub textures: BTreeMap<String, Option<crate::texture::TextureAsset>>,
     pub lights: BTreeMap<String, Option<crate::lighting::LightDef>>,
+    pub camera_lens: BTreeMap<String, Option<crate::postfx::CameraLens>>,
     pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
@@ -194,6 +196,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_lod_assets: Option<bool>,
     pub was_empty_textures: Option<bool>,
     pub was_empty_lights: Option<bool>,
+    pub was_empty_camera_lens: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -305,6 +308,12 @@ impl SceneUndo {
         record_map_key!(self, scene, characters, was_empty_characters, entity_id);
         self.delta.characters.insert(entity_id.to_owned());
         self.step_delta.characters.insert(entity_id.to_owned());
+    }
+
+    pub fn record_camera_lens(&mut self, scene: &Scene, entity_id: &str) {
+        record_map_key!(self, scene, camera_lens, was_empty_camera_lens, entity_id);
+        self.delta.camera_lens.insert(entity_id.to_owned());
+        self.step_delta.camera_lens.insert(entity_id.to_owned());
     }
 
     pub fn record_modifiers(&mut self, scene: &Scene, entity_id: &str) {
@@ -453,6 +462,7 @@ impl SceneUndo {
         restore_map(&mut scene.lod_assets, &self.lod_assets);
         restore_map(&mut scene.textures, &self.textures);
         restore_map(&mut scene.lights, &self.lights);
+        restore_map(&mut scene.camera_lens, &self.camera_lens);
         if let Some(env) = &self.environment {
             scene.environment = env.clone();
         }
@@ -591,6 +601,22 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if !delta.lights.is_empty() {
         crate::lighting::validate_lights(&scene.lights).map_err(|e| SceneError(e.message))?;
+    }
+    if !delta.camera_lens.is_empty() {
+        for (cam_id, lens) in &scene.camera_lens {
+            if !valid_id(cam_id) {
+                return fail(format!("invalid camera_lens entity ID: {cam_id}"));
+            }
+            match scene.entities.get(cam_id).map(|e| &e.content) {
+                Some(EntityKind::Camera { .. }) => {}
+                _ => {
+                    return fail(format!(
+                        "camera_lens refers to missing or non-camera entity: {cam_id}"
+                    ));
+                }
+            }
+            lens.validate().map_err(|e| SceneError(e.message))?;
+        }
     }
     if delta.environment {
         if let Some(env) = &scene.environment {
@@ -1313,6 +1339,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         lights,
         true,
         undo.was_empty_lights,
+        to_sorted_value
+    );
+    diff_map!(
+        "camera_lens",
+        camera_lens,
+        true,
+        undo.was_empty_camera_lens,
         to_sorted_value
     );
     if let Some(ref old_env) = undo.environment {

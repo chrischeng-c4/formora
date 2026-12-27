@@ -87,6 +87,7 @@ fn apply_id_renames(
             move_keys(&mut scene.physics_bodies, renames);
             move_keys(&mut scene.physics_colliders, renames);
             move_keys(&mut scene.characters, renames);
+            move_keys(&mut scene.camera_lens, renames);
             move_keys(&mut scene.modifiers, renames);
             move_keys(&mut scene.procedural_bindings, renames);
             move_keys(&mut scene.game.components, renames);

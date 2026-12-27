@@ -1557,6 +1557,8 @@ fn render_failures(table: &mut Table) {
     room.write("taken.png", "x");
     let size = json!({"output": "a.png", "width": 1});
     table.run("render.size_limit", &room, "render.image", &size);
+    let bad_taa = json!({"taa": {"samples": 0}});
+    table.run("render.invalid_setting", &room, "render.settings", &bad_taa);
     let taken = json!({"output": "taken.png"});
     table.run("render.output_exists", &room, "render.image", &taken);
     let folder = json!({"output": "absent/a.png"});

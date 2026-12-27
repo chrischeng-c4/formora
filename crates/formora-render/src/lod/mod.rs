@@ -299,6 +299,7 @@ pub fn build_render_scene(
             });
             triangles.push(RenderTriangle {
                 positions: pts,
+                prev_positions: pts,
                 normals,
                 colors: [base_color; 3],
                 object_rgb: [200, 200, 200],
