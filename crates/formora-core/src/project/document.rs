@@ -407,6 +407,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.procedural_bindings =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "multires" => {
+                            mark!(33, "multires");
+                            scene.multires =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -447,6 +452,7 @@ pub(super) fn from_bytes(bytes: &[u8], folder: &Arc<Path>) -> Result<Scene> {
         Ok((mut scene, version)) if de.end().is_ok() => match version {
             Some(RawVersion::U64(v)) if v == u64::from(SCHEMA_VERSION) => {
                 crate::shapekey::attach_folders(&mut scene, folder);
+                crate::sculpt::attach_folders(&mut scene, folder);
                 crate::image::attach_folders(&mut scene, folder);
                 Ok(scene)
             }
@@ -516,6 +522,7 @@ pub(super) fn to_scene(mut document: Value, folder: &Arc<Path>) -> Result<Scene>
         scene.mesh_assets.insert(id, mesh);
     }
     crate::shapekey::attach_folders(&mut scene, folder);
+    crate::sculpt::attach_folders(&mut scene, folder);
     crate::image::attach_folders(&mut scene, folder);
     Ok(scene)
 }
@@ -607,6 +614,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "mesh_assets"
             | "mesh_selections"
             | "modifiers"
+            | "multires"
             | "physics_bodies"
             | "physics_colliders"
             | "physics_fields"

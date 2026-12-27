@@ -28,6 +28,7 @@ mod references;
 pub mod scene;
 pub mod scene_store;
 pub mod schema;
+pub mod sculpt;
 pub mod serve;
 pub mod shapekey;
 pub mod transforms;
