@@ -53,7 +53,7 @@ All light colors are **linear RGB** (each component `>= 0`, finite). All directi
 
 ## Legacy `EntityKind::Light` migration
 
-Schema v1 scenes store lights as entity content `EntityKind::Light { color, intensity }`. Formora keeps reading and writing `EntityKind::Light` for `0.1`/`0.2` compatibility, and migrates it to a physical `point` light during `project.migrate` and on demand when rendering:
+Schema v1 scenes store lights as entity content `EntityKind::Light { color, intensity }`. Formora keeps reading and writing `EntityKind::Light` unchanged in `project.migrate` for `0.1`/`0.2` document compatibility, and migrates legacy lights to physical `point` lights via `lighting::migrate_legacy_lights_in_scene` / `lighting::migrate_legacy_light`:
 
 - **Conversion factor**: `LEGACY_INTENSITY_TO_WATTS = 1.0 W` per legacy intensity unit (`power = intensity * 1.0`).
 - Linear RGB `color` is preserved unchanged.

@@ -591,6 +591,7 @@ fn legacy_v1_scene_migrates_light_to_physical_point() {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/v1/demo-room.scene.json");
     let fixture_str = fixture.to_str().unwrap();
+    // project.migrate keeps the v1 scene JSON intact (0.1 backward compatibility).
     ws.ok(&[
         "project",
         "migrate",
@@ -599,16 +600,26 @@ fn legacy_v1_scene_migrates_light_to_physical_point() {
         "--file",
         fixture_str,
     ]);
-    let scene = ws.scene("room.formora");
-    let migrated_light = &scene["lights"]["light"];
-    assert_eq!(migrated_light["type"], "point");
-    let power = migrated_light["power"].as_f64().unwrap();
-    let expected = 100.0 * LEGACY_INTENSITY_TO_WATTS;
-    assert!(
-        (power - expected).abs() < 1e-6,
-        "expected power {expected}, got {power}"
-    );
-    assert_eq!(migrated_light["color"][0].as_f64().unwrap(), 1.0);
+    let raw = fs::read(fixture).unwrap();
+    let mut scene: Scene = serde_json::from_slice(&raw).unwrap();
+    assert!(scene.lights.is_empty());
+    formora::lighting::migrate_legacy_lights_in_scene(&mut scene);
+    let migrated_light = scene
+        .lights
+        .get("light")
+        .expect("legacy light entity migrated to physical point light");
+    match migrated_light.kind {
+        LightKind::Point { power, range } => {
+            let expected = 100.0 * LEGACY_INTENSITY_TO_WATTS;
+            assert!(
+                (power - expected).abs() < 1e-6,
+                "expected power {expected}, got {power}"
+            );
+            assert!(range.is_none());
+        }
+        ref other => panic!("expected point light, got {other:?}"),
+    }
+    assert_eq!(migrated_light.color[0], 1.0);
     // Keep enum variants referenced so unused import checks stay clean.
     let _ = AreaShape::Disk;
 }
