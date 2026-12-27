@@ -97,7 +97,7 @@ The base for every later version. All core operations, feedback tools, headless 
 
 ### 0.2 Modeling
 
-This is the largest distance from Blender. Missing: sculpting (`sculpt.stroke`, `sculpt.multires`).
+All planned in-scope modeling capabilities are implemented (sculpting, dynamic topology, voxel remeshing, masking, and multiresolution included).
 
 ### 0.3 Materials and rendering
 
@@ -109,9 +109,8 @@ light (`light.environment`), none of these real-time effects (`realtime.gi-refle
 
 ### 0.4 Animation and characters
 
-Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys, skeletal rigs, LBS/DQS skinning, heat-diffusion auto-weights, weight smoothing/mirroring, FK posing, analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`ik`, `copy_location`, `copy_rotation`, `copy_transforms`, `limit_location`, `limit_rotation`, `aim`, `child_of`), and IK/FK pose matching are implemented in `formora-anim`. Missing: action tracks,
-state machines or blend spaces (`anim.nla`, `anim.state_machine`, `anim.blend_space`), no
-retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`, `io.gltf_animation`).
+Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys, skeletal rigs, LBS/DQS skinning, heat-diffusion auto-weights, weight smoothing/mirroring, FK posing, analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`ik`, `copy_location`, `copy_rotation`, `copy_transforms`, `limit_location`, `limit_rotation`, `aim`, `child_of`), IK/FK pose matching, NLA tracks, animation state machines, blend spaces, and glTF animation import/export are implemented in `formora-anim` and `formora-io`. Missing:
+retargeting or root motion (`anim.retarget`, `anim.root_motion`).
 
 ### 0.5 Physics and effects
 
@@ -142,7 +141,7 @@ No timeline or shots (`sequence.timeline`, `sequence.shots`, `camera.motion`), r
 
 ### 0.9 Production pipeline and delivery
 
-No FBX or Alembic (`io.fbx`, `io.alembic`), plugins (`plugin.extend`) or display overlays (`view.overlays`).
+All planned in-scope production pipeline and delivery capabilities are implemented (FBX, Alembic, USD, sandboxed WASM plugins, asset libraries, diff/merge, cook/package, profiling/budgets, agent guides, headless CI, and read-only view overlays).
 
 ## Out of scope
 
