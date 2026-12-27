@@ -398,13 +398,16 @@ pub fn compute_road_layer_tiles(
     let ty_hi = (gy_hi / tq).min((tps - 1) as usize) as u32;
 
     // Pre-bucket spline segments into coarse tile bins so distant tiles stay O(1).
+    // Expand by half a grid step so both tiles sharing an interior seam vertex evaluate
+    // identical candidate segments even when `falloff_m == 0.0`.
+    let bucket_r = outer_r + spacing * 0.5;
     let tile_world_m = (tq as f64) * spacing;
     let mut tile_segs: BTreeMap<(u32, u32), Vec<[[f64; 3]; 2]>> = BTreeMap::new();
     for w in centerline.windows(2) {
-        let sx0 = w[0][0].min(w[1][0]) - outer_r;
-        let sx1 = w[0][0].max(w[1][0]) + outer_r;
-        let sy0 = w[0][1].min(w[1][1]) - outer_r;
-        let sy1 = w[0][1].max(w[1][1]) + outer_r;
+        let sx0 = w[0][0].min(w[1][0]) - bucket_r;
+        let sx1 = w[0][0].max(w[1][0]) + bucket_r;
+        let sy0 = w[0][1].min(w[1][1]) - bucket_r;
+        let sy1 = w[0][1].max(w[1][1]) + bucket_r;
         let stx0 = (libm::floor((sx0 - origin[0]) / tile_world_m) as isize)
             .clamp(tx_lo as isize, tx_hi as isize) as u32;
         let stx1 = (libm::floor((sx1 - origin[0]) / tile_world_m) as isize)

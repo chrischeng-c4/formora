@@ -1033,7 +1033,7 @@ fn regression_328_building_bounds_and_height_overflow() {
     let ps = p.to_str().unwrap();
 
     // Unbounded windows_per_wall rejected cleanly before allocation.
-    ws.err(
+    let err = ws.err(
         &[
             "building",
             "create",
@@ -1048,10 +1048,11 @@ fn regression_328_building_bounds_and_height_overflow() {
             "--floor-height-m",
             "3",
             "--openings",
-            r#"{"windows_per_wall":1000}"#,
+            r#"{"windows_per_wall":4294967295}"#,
         ],
         "building.invalid_parameter",
     );
+    assert_eq!(err["error"]["path"], "/openings/windows_per_wall");
 
     // Footprint exceeding MAX_FOOTPRINT_VERTICES (1024) rejected cleanly.
     let n = 1025_usize;

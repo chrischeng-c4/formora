@@ -74,7 +74,7 @@ For each wave `i`:
 ### Non-destructive terrain leveling and PCG exclusion
 
 - Writes all elevation deltas into a dedicated additive height layer named `"road-<id>"` on the target terrain (computed against the sum of all other height layers).
-- Samples within the road deck (`d <= width_m / 2`) plus a small seam guard margin (`min(spacing_m, falloff_m / 2)` when `falloff_m > 0`) receive full blend weight `1.0`, guaranteeing bilinear terrain queries under the deck match the road surface within `<= 0.05 m`.
+- Samples within the road deck (`d <= width_m / 2`) plus a small seam guard margin (`min(spacing_m * 1.5, falloff_m * 0.75)` when `falloff_m > 0`) receive full blend weight `1.0`, guaranteeing bilinear terrain queries under the deck match the road surface within `<= 0.05 m`.
 - Samples across the outer slope blend smoothly with cosine falloff to `0.0` at `width_m / 2 + falloff_m`.
 - Registers an `ExclusionShapeDoc::Corridor` named `"road-<id>"` in `scene.exclusion_shapes` with `half_width_m = width_m / 2 + falloff_m` along the sampled centerline so `pcg.generate` places `0` instances inside the road exclusion zone.
 - `road.remove --id <id>` deletes the road record, entity, mesh asset, exclusion shape, and `"road-<id>"` height layer, then recomputes affected `composite_tiles` in `f64` (rounded once to `f32`), restoring every terrain tile asset SHA-256 hash bit-for-bit to its pre-road value. `history.undo` after `road.create` likewise restores all pre-road hashes.
@@ -84,15 +84,15 @@ For each wave `i`:
 ### Parameters and limits
 
 - `id`: building entity/mesh asset ID (`1..=128` chars from `A-Z`, `a-z`, `0-9`, `_`, `-`).
-- `footprint`: 2D polygon `[[x, y], ...]` in meters. Must have `>= 3` finite vertices, no consecutive duplicates (including wrap-around), no duplicate non-consecutive vertices, nonzero signed area (`|area| > 1e-9`), and no non-adjacent edge intersections or collinear overlaps. Normalized internally to counter-clockwise (CCW) winding.
+- `footprint`: 2D polygon `[[x, y], ...]` in meters. Must have `3..=1024` finite vertices (`MAX_FOOTPRINT_VERTICES = 1024`), no consecutive duplicates (including wrap-around), no duplicate non-consecutive vertices, nonzero signed area (`|area| > 1e-9`), and no non-adjacent edge intersections or collinear overlaps. Normalized internally to counter-clockwise (CCW) winding.
 - `floors`: integer in `1..=200`.
-- `floor_height_m`: height per floor in meters (`> 0`, finite).
+- `floor_height_m`: height per floor in meters (`> 0`, finite). Total height `floors * floor_height_m`, `base_z + total_h`, and `top_z + ridge_height_m` must all remain finite.
 - `base_z`: optional base elevation in meters. When omitted and `terrain` is given, samples the minimum terrain elevation under footprint vertices; otherwise defaults to `0.0`.
 - `terrain`: optional terrain ID for automatic `base_z` placement.
 - `roof`: `"flat"` (default) or `"gable"`.
 - `ridge_height_m`: gable ridge rise above top floor in meters (default derived from footprint width for `"gable"`, must be `> 0` if supplied for `"gable"`).
 - `wall_thickness_m`: recess depth in meters for optional door/window openings (default `0.25`).
-- `openings`: optional modular opening specification (`door`, `windows_per_wall`, `door_width_m`, `door_height_m`, `window_width_m`, `window_height_m`, `window_sill_m`). Omitted or zero openings produces a clean closed shell with no recesses.
+- `openings`: optional modular opening specification (`door`, `windows_per_wall` in `0..=64` (`MAX_WINDOWS_PER_WALL = 64`), `door_width_m`, `door_height_m`, `window_width_m`, `window_height_m`, `window_sill_m`). Omitted or zero openings produces a clean closed shell with no recesses.
 - `seed`: explicit `u64` seed for deterministic variation (default `0`).
 
 ### Topology and metrics

@@ -83,6 +83,15 @@ pub fn compile_waves(waves: &[WaveDoc]) -> Result<Vec<CompiledWave>> {
         let k = (2.0 * PI) / w.length_m;
         let omega = libm::sqrt(GRAVITY_MPS2 * k);
         let ka = k * w.amplitude_m;
+        if !k.is_finite() || !omega.is_finite() || !ka.is_finite() {
+            return Err(water_invalid(
+                format!("{base_path}/length_m"),
+                format!(
+                    "wave {i} wavelength {} produces non-finite dispersion values",
+                    w.length_m
+                ),
+            ));
+        }
         if ka > 1.0 {
             return Err(Error::new(
                 Code::WaterWaveTooSteep,

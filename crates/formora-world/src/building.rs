@@ -10,6 +10,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Maximum permitted vertices in a building footprint polygon.
+pub const MAX_FOOTPRINT_VERTICES: usize = 1024;
+/// Maximum permitted recessed window bays per wall segment per floor.
+pub const MAX_WINDOWS_PER_WALL: u32 = 64;
+
 /// Roof style for procedural buildings.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -118,6 +123,15 @@ pub fn validate_and_normalize_footprint(points: &[[f64; 2]]) -> Result<Vec<[f64;
         return Err(fp_err(
             "/footprint",
             format!("footprint has {} vertices, need at least 3", points.len()),
+        ));
+    }
+    if points.len() > MAX_FOOTPRINT_VERTICES {
+        return Err(fp_err(
+            "/footprint",
+            format!(
+                "footprint has {} vertices, exceeding maximum {MAX_FOOTPRINT_VERTICES}",
+                points.len()
+            ),
         ));
     }
     for (i, p) in points.iter().enumerate() {
@@ -263,11 +277,17 @@ pub fn build_building(
     let n = fp.len();
     let total_h = (floors as f64) * floor_height_m;
     let top_z = base_z + total_h;
+    if !total_h.is_finite() || !top_z.is_finite() {
+        return Err(param_err(
+            "/floor_height_m",
+            "total building height or top elevation overflows finite f64",
+        ));
+    }
 
     let ridge_h = match roof {
         RoofKind::Flat => 0.0,
         RoofKind::Gable => {
-            if let Some(rh) = ridge_height_m {
+            let rh = if let Some(rh) = ridge_height_m {
                 if !rh.is_finite() || rh <= 0.0 {
                     return Err(param_err(
                         "/ridge_height_m",
@@ -288,12 +308,28 @@ pub fn build_building(
                 }
                 let short_side = (max_x - min_x).min(max_y - min_y);
                 (short_side * 0.35).max(0.5)
+            };
+            if !(top_z + rh).is_finite() {
+                return Err(param_err(
+                    "/ridge_height_m",
+                    "gable ridge elevation overflows finite f64",
+                ));
             }
+            rh
         }
     };
 
     // Resolve optional openings per wall edge.
     let spec = openings.cloned().unwrap_or_default();
+    if spec.windows_per_wall > MAX_WINDOWS_PER_WALL {
+        return Err(param_err(
+            "/openings/windows_per_wall",
+            format!(
+                "windows_per_wall {} exceeds maximum {MAX_WINDOWS_PER_WALL}",
+                spec.windows_per_wall
+            ),
+        ));
+    }
     let door_w = spec.door_width_m.unwrap_or(1.2);
     let door_h = spec.door_height_m.unwrap_or(2.2);
     let win_w = spec.window_width_m.unwrap_or(1.2);
