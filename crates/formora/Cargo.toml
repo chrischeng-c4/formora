@@ -22,6 +22,7 @@ formora-mesh.workspace = true
 formora-physics.workspace = true
 formora-render.workspace = true
 glam.workspace = true
+libm.workspace = true
 pollster = { workspace = true, optional = true }
 schemars.workspace = true
 serde.workspace = true

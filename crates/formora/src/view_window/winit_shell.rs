@@ -154,7 +154,7 @@ impl ApplicationHandler for ViewWindowApp {
                     MouseScrollDelta::PixelDelta(p) => p.y / 60.0,
                 };
                 if scroll != 0.0 {
-                    let factor = 0.9_f64.powf(scroll);
+                    let factor = libm::pow(0.9, scroll);
                     self.session.zoom_by_factor(factor);
                     self.dirty = true;
                 }

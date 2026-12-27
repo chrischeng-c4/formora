@@ -694,8 +694,7 @@ fn regression_355_singular_camera_entity_returns_scene_invalid() {
     };
     let err = cam
         .to_render_camera(&evaluated, 320, 200, "/state/camera")
-        .err()
-        .expect("singular camera transform must return SceneInvalid");
+        .expect_err("singular camera transform must return SceneInvalid");
     assert_eq!(err.code, Code::SceneInvalid);
     assert!(
         err.message.contains("singular"),

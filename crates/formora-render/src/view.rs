@@ -317,6 +317,14 @@ impl ViewCamera {
                 ));
             };
             let world = element.world_matrix();
+            let det = world.determinant();
+            if !det.is_finite() || det.abs() <= 1e-18 {
+                return Err(Error::new(
+                    Code::SceneInvalid,
+                    path,
+                    format!("camera entity {} has a singular transform", quoted(id)),
+                ));
+            }
             let view = world.inverse();
             let position = world.transform_point3(DVec3::ZERO);
             let fov = vertical_fov_degrees.to_radians();
@@ -1222,7 +1230,12 @@ fn replace_bg_with_canvas(buffer: &mut RasterBuffer) {
     }
 }
 
-fn project_point(camera: &RenderCamera, width: u32, height: u32, p: DVec3) -> Option<(i32, i32)> {
+fn project_point_f64(
+    camera: &RenderCamera,
+    width: u32,
+    height: u32,
+    p: DVec3,
+) -> Option<(f64, f64)> {
     let clip = camera.view_projection * DVec4::new(p.x, p.y, p.z, 1.0);
     if clip.w <= 1e-6 || clip.z < 0.0 || !clip.is_finite() {
         return None;
@@ -1233,7 +1246,111 @@ fn project_point(camera: &RenderCamera, width: u32, height: u32, p: DVec3) -> Op
     if !sx.is_finite() || !sy.is_finite() {
         return None;
     }
+    Some((sx, sy))
+}
+
+fn project_point(camera: &RenderCamera, width: u32, height: u32, p: DVec3) -> Option<(i32, i32)> {
+    let (sx, sy) = project_point_f64(camera, width, height, p)?;
+    if sx < -1.0 || sy < -1.0 || sx > (width as f64) || sy > (height as f64) {
+        return None;
+    }
     Some((libm::round(sx) as i32, libm::round(sy) as i32))
+}
+
+/// Clips a 2D line segment to `[0, width - 1] × [0, height - 1]` using Cohen-Sutherland in `f64`
+/// before converting endpoints to `i64` for Bresenham stepping.
+fn clip_segment_to_viewport(
+    mut x0: f64,
+    mut y0: f64,
+    mut x1: f64,
+    mut y1: f64,
+    width: u32,
+    height: u32,
+) -> Option<(i64, i64, i64, i64)> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    if !x0.is_finite() || !y0.is_finite() || !x1.is_finite() || !y1.is_finite() {
+        return None;
+    }
+    let xmin = 0.0;
+    let ymin = 0.0;
+    let xmax = (width - 1) as f64;
+    let ymax = (height - 1) as f64;
+
+    const INSIDE: u8 = 0;
+    const LEFT: u8 = 1;
+    const RIGHT: u8 = 2;
+    const BOTTOM: u8 = 4;
+    const TOP: u8 = 8;
+
+    let outcode = |x: f64, y: f64| -> u8 {
+        let mut code = INSIDE;
+        if x < xmin {
+            code |= LEFT;
+        } else if x > xmax {
+            code |= RIGHT;
+        }
+        if y < ymin {
+            code |= TOP;
+        } else if y > ymax {
+            code |= BOTTOM;
+        }
+        code
+    };
+
+    let mut c0 = outcode(x0, y0);
+    let mut c1 = outcode(x1, y1);
+    for _ in 0..8 {
+        if (c0 | c1) == 0 {
+            return Some((
+                libm::round(x0).clamp(xmin, xmax) as i64,
+                libm::round(y0).clamp(ymin, ymax) as i64,
+                libm::round(x1).clamp(xmin, xmax) as i64,
+                libm::round(y1).clamp(ymin, ymax) as i64,
+            ));
+        }
+        if (c0 & c1) != 0 {
+            return None;
+        }
+        let out = if c0 != 0 { c0 } else { c1 };
+        let dx = x1 - x0;
+        let dy = y1 - y0;
+        let (x, y) = if (out & TOP) != 0 {
+            if dy.abs() <= 1e-18 {
+                return None;
+            }
+            (x0 + dx * (ymin - y0) / dy, ymin)
+        } else if (out & BOTTOM) != 0 {
+            if dy.abs() <= 1e-18 {
+                return None;
+            }
+            (x0 + dx * (ymax - y0) / dy, ymax)
+        } else if (out & RIGHT) != 0 {
+            if dx.abs() <= 1e-18 {
+                return None;
+            }
+            (xmax, y0 + dy * (xmax - x0) / dx)
+        } else {
+            if dx.abs() <= 1e-18 {
+                return None;
+            }
+            (xmin, y0 + dy * (xmin - x0) / dx)
+        };
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        if out == c0 {
+            x0 = x;
+            y0 = y;
+            c0 = outcode(x0, y0);
+        } else {
+            x1 = x;
+            y1 = y;
+            c1 = outcode(x1, y1);
+        }
+    }
+    None
 }
 
 fn draw_ground_grid(buffer: &mut RasterBuffer, camera: &RenderCamera, width: u32, height: u32) {
@@ -1251,14 +1368,14 @@ fn draw_ground_grid(buffer: &mut RasterBuffer, camera: &RenderCamera, width: u32
             [0x2A, 0x2F, 0x3A]
         };
         if let (Some(a), Some(b)) = (
-            project_point(camera, width, height, DVec3::new(-(extent as f64), f, 0.0)),
-            project_point(camera, width, height, DVec3::new(extent as f64, f, 0.0)),
+            project_point_f64(camera, width, height, DVec3::new(-(extent as f64), f, 0.0)),
+            project_point_f64(camera, width, height, DVec3::new(extent as f64, f, 0.0)),
         ) {
             draw_line_under_bg(buffer, width, height, a.0, a.1, b.0, b.1, color_x);
         }
         if let (Some(a), Some(b)) = (
-            project_point(camera, width, height, DVec3::new(f, -(extent as f64), 0.0)),
-            project_point(camera, width, height, DVec3::new(f, extent as f64, 0.0)),
+            project_point_f64(camera, width, height, DVec3::new(f, -(extent as f64), 0.0)),
+            project_point_f64(camera, width, height, DVec3::new(f, extent as f64, 0.0)),
         ) {
             draw_line_under_bg(buffer, width, height, a.0, a.1, b.0, b.1, color_y);
         }
@@ -1299,8 +1416,8 @@ fn draw_selection_box(
     ];
     for (a, b) in edges {
         if let (Some(pa), Some(pb)) = (
-            project_point(camera, width, height, corners[a]),
-            project_point(camera, width, height, corners[b]),
+            project_point_f64(camera, width, height, corners[a]),
+            project_point_f64(camera, width, height, corners[b]),
         ) {
             draw_line(buffer, width, height, pa.0, pa.1, pb.0, pb.1, ACCENT_SELECT);
         }
@@ -1774,32 +1891,39 @@ fn draw_line(
     buffer: &mut RasterBuffer,
     width: u32,
     height: u32,
-    mut x0: i32,
-    mut y0: i32,
-    x1: i32,
-    y1: i32,
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
     rgb: [u8; 3],
 ) {
-    let dx = (x1 - x0).abs();
-    let dy = -(y1 - y0).abs();
-    let sx = if x0 < x1 { 1 } else { -1 };
-    let sy = if y0 < y1 { 1 } else { -1 };
-    let mut err = dx + dy;
+    let Some((mut x0, mut y0, x1, y1)) = clip_segment_to_viewport(x0, y0, x1, y1, width, height)
+    else {
+        return;
+    };
+    let dx = x1.saturating_sub(x0).saturating_abs();
+    let dy = -y1.saturating_sub(y0).saturating_abs();
+    let sx: i64 = if x0 < x1 { 1 } else { -1 };
+    let sy: i64 = if y0 < y1 { 1 } else { -1 };
+    let mut err = dx.saturating_add(dy);
     let mut steps = 0usize;
-    let max_steps = (width as usize + height as usize) * 2 + 16;
+    let max_steps = (width as usize)
+        .saturating_add(height as usize)
+        .saturating_mul(2)
+        + 16;
     while steps < max_steps {
-        put_px(buffer, width, height, x0, y0, rgb);
+        put_px(buffer, width, height, x0 as i32, y0 as i32, rgb);
         if x0 == x1 && y0 == y1 {
             break;
         }
-        let e2 = err * 2;
+        let e2 = err.saturating_mul(2);
         if e2 >= dy {
-            err += dy;
-            x0 += sx;
+            err = err.saturating_add(dy);
+            x0 = x0.saturating_add(sx);
         }
         if e2 <= dx {
-            err += dx;
-            y0 += sy;
+            err = err.saturating_add(dx);
+            y0 = y0.saturating_add(sy);
         }
         steps += 1;
     }
@@ -1813,32 +1937,39 @@ fn draw_line_under_bg(
     buffer: &mut RasterBuffer,
     width: u32,
     height: u32,
-    mut x0: i32,
-    mut y0: i32,
-    x1: i32,
-    y1: i32,
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
     rgb: [u8; 3],
 ) {
-    let dx = (x1 - x0).abs();
-    let dy = -(y1 - y0).abs();
-    let sx = if x0 < x1 { 1 } else { -1 };
-    let sy = if y0 < y1 { 1 } else { -1 };
-    let mut err = dx + dy;
+    let Some((mut x0, mut y0, x1, y1)) = clip_segment_to_viewport(x0, y0, x1, y1, width, height)
+    else {
+        return;
+    };
+    let dx = x1.saturating_sub(x0).saturating_abs();
+    let dy = -y1.saturating_sub(y0).saturating_abs();
+    let sx: i64 = if x0 < x1 { 1 } else { -1 };
+    let sy: i64 = if y0 < y1 { 1 } else { -1 };
+    let mut err = dx.saturating_add(dy);
     let mut steps = 0usize;
-    let max_steps = (width as usize + height as usize) * 2 + 16;
+    let max_steps = (width as usize)
+        .saturating_add(height as usize)
+        .saturating_mul(2)
+        + 16;
     while steps < max_steps {
-        put_px_under_bg(buffer, width, height, x0, y0, rgb);
+        put_px_under_bg(buffer, width, height, x0 as i32, y0 as i32, rgb);
         if x0 == x1 && y0 == y1 {
             break;
         }
-        let e2 = err * 2;
+        let e2 = err.saturating_mul(2);
         if e2 >= dy {
-            err += dy;
-            x0 += sx;
+            err = err.saturating_add(dy);
+            x0 = x0.saturating_add(sx);
         }
         if e2 <= dx {
-            err += dx;
-            y0 += sy;
+            err = err.saturating_add(dx);
+            y0 = y0.saturating_add(sy);
         }
         steps += 1;
     }
