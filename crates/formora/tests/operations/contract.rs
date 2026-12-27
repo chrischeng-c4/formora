@@ -989,7 +989,7 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 14] = [
+const WARNINGS: [&str; 15] = [
     "anim.ik_unreachable",
     "asset.source_changed",
     "budget.exceeded",
@@ -1002,6 +1002,7 @@ const WARNINGS: [&str; 14] = [
     "mesh.snap_out_of_range",
     "ragdoll.short_bone_merged",
     "rig.weights_fallback",
+    "sculpt.no_effect",
     "usd.corner_colors_not_shaded",
     "usd.ignored",
 ];
@@ -3153,6 +3154,53 @@ fn modifier_failures(table: &mut Table) {
     }
 }
 
+fn sculpt_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let setup = vec![step(
+        "mesh.primitive_cube",
+        json!({"mesh": "sculpt_box", "size": [1.0, 1.0, 1.0]}),
+    )];
+    for (code, extra_steps) in [
+        (
+            "sculpt.invalid_value",
+            vec![step(
+                "sculpt.remesh",
+                json!({"mesh": "sculpt_box", "voxel_size": 0.0}),
+            )],
+        ),
+        (
+            "sculpt.limit_exceeded",
+            vec![step(
+                "sculpt.remesh",
+                json!({"mesh": "sculpt_box", "voxel_size": 0.001}),
+            )],
+        ),
+        (
+            "sculpt.multires_conflict",
+            vec![
+                step("sculpt.multires_subdivide", json!({"mesh": "sculpt_box"})),
+                step(
+                    "sculpt.stroke",
+                    json!({
+                        "mesh": "sculpt_box",
+                        "strokes": [{
+                            "brush": "draw",
+                            "radius": 0.5,
+                            "strength": 0.05,
+                            "dyntopo": {"detail_size": 0.1},
+                            "points": [{"position": [0.0, 0.0, 0.5]}]
+                        }]
+                    }),
+                ),
+            ],
+        ),
+    ] {
+        let mut ops = setup.clone();
+        ops.extend(extra_steps);
+        table.run(code, &ws, "batch.run", &json!({"operations": ops}));
+    }
+}
+
 fn procedural_failures(table: &mut Table) {
     let ws = Workspace::room();
     table.run(
@@ -3450,6 +3498,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     modifier_failures(&mut table);
     procedural_failures(&mut table);
     asset_failures(&mut table);
+    sculpt_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

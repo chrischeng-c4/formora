@@ -280,6 +280,26 @@ fn all_assets(completed: &Completed, folder: Option<&Path>) -> Result<NewAssets>
             }
         }
     }
+    for hierarchy in completed
+        .scene
+        .iter()
+        .flat_map(|scene| scene.multires.values())
+    {
+        if !folder.is_some_and(|folder| hierarchy.base_asset.is_stored_in(folder)) {
+            if let Some(bytes) = hierarchy.base_asset.cached_bytes() {
+                assets::check_size(&bytes)?;
+                assets.insert(hierarchy.base_asset.id(), bytes);
+            }
+        }
+        for level in &hierarchy.levels {
+            if !folder.is_some_and(|folder| level.displacements.is_stored_in(folder)) {
+                if let Some(bytes) = level.displacements.cached_bytes() {
+                    assets::check_size(&bytes)?;
+                    assets.insert(level.displacements.id(), bytes);
+                }
+            }
+        }
+    }
     for image in completed
         .scene
         .iter()
