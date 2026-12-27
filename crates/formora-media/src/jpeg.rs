@@ -979,4 +979,26 @@ mod tests {
         let err2 = decode_jpeg_rgb8(b"not a jpeg").unwrap_err();
         assert_eq!(err2.code, Code::VideoCorrupt);
     }
+
+    #[test]
+    fn regression_347_jpeg_non_max_luma_sampling_and_duplicate_ids_do_not_panic() {
+        // Take a valid 16x16 JPEG and craft SOF0 with c0=(1,1), c1=(2,2), c2=(1,1).
+        let base = encode_jpeg_rgb8(16, 16, &vec![128u8; 16 * 16 * 3], 90).unwrap();
+        let mut crafted = base.clone();
+        // Locate SOF0 (0xFF 0xC0).
+        let sof = crafted
+            .windows(2)
+            .position(|w| w == [0xFF, 0xC0])
+            .expect("SOF0 present");
+        // Component 2 sampling factor byte is at sof + 10 (id=1, samp=0x11, qt=0; id=2, samp=0x11, qt=1).
+        // Make component 2 have 2x2 sampling while component 1 stays 1x1.
+        crafted[sof + 14] = 0x22;
+        // Must either decode cleanly with upsampled c0 or return VideoCorrupt — never panic!
+        let _ = decode_jpeg_rgb8(&crafted);
+
+        // Duplicate component ID in SOF0 must be rejected with VideoCorrupt.
+        let mut dup = base;
+        dup[sof + 13] = 1; // duplicate id=1
+        assert_eq!(decode_jpeg_rgb8(&dup).unwrap_err().code, Code::VideoCorrupt);
+    }
 }

@@ -815,4 +815,12 @@ mod tests {
             Code::VideoCorrupt
         );
     }
+
+    #[test]
+    fn regression_347_mux_avi_rejects_fps_overflowing_u32() {
+        let chunk = encode_png_rgb8(1, 1, &[0, 0, 0]).unwrap();
+        let huge = u64::from(u32::MAX) + 1;
+        let err = mux_avi(1, 1, huge, 1, VideoCodec::Png, 90, &[chunk], None).unwrap_err();
+        assert_eq!(err.code, Code::InputInvalid);
+    }
 }

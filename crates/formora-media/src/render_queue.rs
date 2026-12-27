@@ -1080,3 +1080,44 @@ pub fn run_job(
         failed_count: status.failed_count,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regression_347_load_job_rejects_out_of_range_job_json() {
+        let dir = std::env::temp_dir().join(format!(
+            "formora-rq-reg347-{}-{}",
+            std::process::id(),
+            TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let bad_cases = [
+            serde_json::json!({
+                "sequence": "main", "source_revision": 1, "fps_num": 24, "fps_den": 1,
+                "frame_start": 0, "frame_end": u64::MAX, "width": 32, "height": 32,
+                "passes": ["color"], "format": "png", "samples_per_frame": 1,
+                "shutter_degrees": 180.0, "engine": "cpu"
+            }),
+            serde_json::json!({
+                "sequence": "main", "source_revision": 1, "fps_num": 24, "fps_den": 1,
+                "frame_start": 0, "frame_end": 1, "width": 1_000_000, "height": 32,
+                "passes": ["color"], "format": "png", "samples_per_frame": 1,
+                "shutter_degrees": 180.0, "engine": "cpu"
+            }),
+            serde_json::json!({
+                "sequence": "main", "source_revision": 1, "fps_num": 24, "fps_den": 1,
+                "frame_start": 0, "frame_end": 1, "width": 32, "height": 32,
+                "passes": ["color"], "format": "png", "samples_per_frame": 999,
+                "shutter_degrees": 180.0, "engine": "cpu"
+            }),
+        ];
+        for case in bad_cases {
+            fs::write(dir.join("job.json"), serde_json::to_vec(&case).unwrap()).unwrap();
+            let err = load_job(&dir).unwrap_err();
+            assert_eq!(err.code, Code::RenderQueueInvalidSetting);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
