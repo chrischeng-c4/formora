@@ -16,11 +16,8 @@ use crate::operation;
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
-<<<<<<< HEAD
-use crate::procedural::{ProceduralBinding, ProceduralGraph};
-=======
 use crate::plugin::PluginRecord;
->>>>>>> 7e86582cd8
+use crate::procedural::{ProceduralBinding, ProceduralGraph};
 use crate::shapekey::MeshShapeKeys;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};

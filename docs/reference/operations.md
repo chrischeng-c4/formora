@@ -57,11 +57,16 @@
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
 | [`io.inspect`](#ioinspect) | query | Inspect a glTF, GLB, OBJ, STL or PLY file and report lossy features |
+| [`material.compile`](#materialcompile) | query | Compile a material graph or instance into deterministic WGSL and node stats |
+| [`material.create`](#materialcreate) | edit | Create a layered PBR material with a default constant node graph |
+| [`material.evaluate`](#materialevaluate) | query | Evaluate all layered PBR output channels of a material on the CPU at a UV point |
 | [`material.import`](#materialimport) | external | Check a material project and copy it to a new folder |
 | [`material.inspect`](#materialinspect) | query | Check a material project and the hashes of its files |
+| [`material.instance`](#materialinstance) | edit | Create a material instance that overrides declared parameters of a parent material |
 | [`material.sample`](#materialsample) | query | Read texture colors at UV points of a material project |
 | [`material.schema`](#materialschema) | query | Show the JSON Schemas of material projects and their receipts |
 | [`material.set`](#materialset) | edit | Create or replace a material with a color, roughness and metalness |
+| [`material.set_graph`](#materialset_graph) | edit | Validate and replace the JSON node graph of a material |
 | [`measure.angle`](#measureangle) | query | Measure the angle between three 3D points or two entity axes |
 | [`measure.bounds`](#measurebounds) | query | Compute the world-space axis-aligned bounding box of entities |
 | [`measure.distance`](#measuredistance) | query | Measure exact f64 distance between two entities or two 3D points |
@@ -112,6 +117,10 @@
 | [`modifier.move`](#modifiermove) | edit | Reorder a modifier within an entity's stack |
 | [`modifier.remove`](#modifierremove) | edit | Remove a modifier from an entity's stack |
 | [`modifier.set`](#modifierset) | edit | Update parameters or enabled state of a modifier on an entity |
+| [`net.configure`](#netconfigure) | edit | Configure multiplayer replication scope, snapshot rate, interpolation delay, and input speed clamp |
+| [`net.join`](#netjoin) | external | Connect to a net.serve UDP server, send inputs, predict/reconcile, and report replicated state hash |
+| [`net.serve`](#netserve) | external | Run an authoritative UDP server on loopback (no encryption; do not expose to the public internet) |
+| [`net.simulate`](#netsimulate) | query | Run a deterministic single-process simulation of an authoritative server, clients, and simulated network |
 | [`object.apply_transform`](#objectapply_transform) | edit | Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant |
 | [`object.set_origin`](#objectset_origin) | edit | Move an object's origin without changing world-space vertex positions |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
@@ -136,6 +145,10 @@
 | [`play.run`](#playrun) | external | Run fixed ticks without modifying the project and optionally record a replay file |
 | [`play.state`](#playstate) | query | Query entities, game variables, and system snapshots at a given tick with filtering and pagination |
 | [`play.window`](#playwindow) | external | Open a read-only play window reading keyboard, mouse, and gamepad input |
+| [`plugin.inspect`](#plugininspect) | query | Validate a plugin manifest and WASM module without installing it |
+| [`plugin.install`](#plugininstall) | edit | Validate and install a sandboxed WASM plugin into the project |
+| [`plugin.list`](#pluginlist) | query | List installed plugins with their SHA-256 hashes, permissions, and operations |
+| [`plugin.remove`](#pluginremove) | edit | Remove an installed plugin from the project |
 | [`procedural.bind`](#proceduralbind) | edit | Bind an entity to a procedural node graph for evaluated geometry and instances |
 | [`procedural.evaluate`](#proceduralevaluate) | query | Evaluate a procedural node graph with parameter overrides and return stats |
 | [`procedural.nodes`](#proceduralnodes) | query | List procedural node types, sockets, defaults, and executable examples |
@@ -184,7 +197,9 @@
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
 | [`text.to_mesh`](#textto_mesh) | edit | Extrude a UTF-8 string into a closed manifold mesh using a TrueType .ttf font |
-| [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
+| [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII (.usda) or USDZ (.usdz) file |
+| [`usd.import`](#usdimport) | edit | Import a USD ASCII (.usda) or uncompressed USDZ (.usdz) stage into the project |
+| [`usd.inspect`](#usdinspect) | query | Inspect a USD ASCII (.usda) or uncompressed USDZ (.usdz) file without modifying a project |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
 | [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
 | [`uv.pack`](#uvpack) | edit | Pack UV islands into [0, 1]^2 with deterministic margin |
@@ -1458,6 +1473,86 @@ Effect: query. Works without a project.
 formora ops run io.inspect --input '{"file":"triangle.glb"}'
 ```
 
+### material.compile
+
+Compile a material graph or instance into deterministic WGSL and node stats.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Material ID to compile. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `function_count` | integer |  |
+| `id` | string |  |
+| `instruction_count` | integer |  |
+| `model` | "layered" |  |
+| `node_count` | integer |  |
+| `parameter_count` | integer |  |
+| `resolved_from` | string |  |
+| `wgsl` | string |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.compile --project room.formora --input '{"id":"paint"}'
+```
+
+### material.create
+
+Create a layered PBR material with a default constant node graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | New material ID: 1 to 128 of A-Z a-z 0-9 _ - |
+| `model` | "layered" | `"layered"` | Shading model (`layered`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `model` | "layered" |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+```
+
+### material.evaluate
+
+Evaluate all layered PBR output channels of a material on the CPU at a UV point.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Material ID to evaluate. |
+| `normal` | list of 3 numbers | `[0.0,0.0,1.0]` | Surface normal vector (Z up). |
+| `position` | list of 3 numbers | `[0.0,0.0,0.0]` | World-space surface position in metres (Z up). |
+| `uv` | list of 2 numbers | `[0.0,0.0]` | Texture coordinates `[u, v]`. |
+| `vertex_color` | list of 4 numbers | `[1.0,1.0,1.0,1.0]` | Linear RGBA vertex color. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `base_color` | list of 3 numbers |  |
+| `coat` | number |  |
+| `coat_roughness` | number |  |
+| `emission` | list of 3 numbers |  |
+| `id` | string |  |
+| `ior` | number |  |
+| `metallic` | number |  |
+| `normal` | list of 3 numbers |  |
+| `opacity` | number |  |
+| `roughness` | number |  |
+| `sheen` | number |  |
+| `transmission` | number |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.evaluate --project room.formora --input '{"id":"paint","uv":[0.5,0.5]}'
+```
+
 ### material.import
 
 Check a material project and copy it to a new folder.
@@ -1529,6 +1624,30 @@ Effect: query. Works without a project.
 formora ops run material.inspect --input '{"expected_project_sha256":"21ed6a4ded954936347102b1b9d44c2c990aab7aaf0d21ebe1ea1ee911065f0e","file":"texture/project.json"}'
 ```
 
+### material.instance
+
+Create a material instance that overrides declared parameters of a parent material.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | New material instance ID: 1 to 128 of A-Z a-z 0-9 _ - |
+| `params` | object | `{}` | Parameter overrides keyed by parameter name declared in the parent graph. |
+| `parent` | string | required | Parent material ID (graph, instance, or legacy material). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `overridden` | list of strings |  |
+| `parent` | string |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.set_graph --project room.formora --input '{"id":"paint","nodes":{"tint":{"params":{"default":[0.2,0.4,0.8],"name":"tint"},"type":"param"}},"outputs":{"base_color":"tint"}}'
+formora ops run material.instance --project room.formora --input '{"id":"paint_red","params":{"tint":[0.8,0.05,0.05]},"parent":"paint"}'
+```
+
 ### material.sample
 
 Read texture colors at UV points of a material project.
@@ -1598,6 +1717,31 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run material.set --project room.formora --input '{"base_color":[0.5,0.15,0.1,1],"id":"brick","metallic":0,"roughness":0.9}'
+```
+
+### material.set_graph
+
+Validate and replace the JSON node graph of a material.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `functions` | object | `{}` | Reusable function subgraphs callable via `call` nodes (maximum call depth 8). |
+| `id` | string | required | Existing material ID whose graph will be replaced. |
+| `nodes` | object | `{}` | Node definitions keyed by node ID (maximum 256 nodes). |
+| `outputs` | object | `{}` | Output channel connections for layered PBR. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `function_count` | integer |  |
+| `id` | string |  |
+| `node_count` | integer |  |
+| `parameter_count` | integer |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.set_graph --project room.formora --input '{"id":"paint","nodes":{"base":{"params":{"value":[0.2,0.5,0.8]},"type":"constant"},"rough":{"params":{"value":0.4},"type":"constant"}},"outputs":{"base_color":"base","roughness":"rough"}}'
 ```
 
 ### measure.angle
@@ -2972,6 +3116,167 @@ formora ops run modifier.add --project room.formora --input '{"entity":"cube","i
 formora ops run modifier.set --project room.formora --input '{"entity":"cube","modifier":"m1","params":{"levels":2}}'
 ```
 
+### net.configure
+
+Configure multiplayer replication scope, snapshot rate, interpolation delay, and input speed clamp.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `interpolation_ms` | integer | - | Remote entity interpolation delay in milliseconds (0..=5000). Defaults to existing value or 100. |
+| `max_clients` | integer | - | Maximum simultaneous clients (1..=16). Defaults to existing value or 16. |
+| `max_input_speed` | number | - | Optional server-side clamp on client input speed in metres/second. |
+| `replicated_components` | list of strings | - | Replicated entity components (position, rotation, linear_velocity, angular_velocity, variables). |
+| `replicated_entities` | list of strings | - | Optional allow-list of entity IDs to replicate. |
+| `replicated_variables` | list of strings | - | Optional allow-list of global game variable names to replicate. |
+| `snapshot_rate` | integer | - | Snapshot broadcast rate in Hz (1..=240). Defaults to existing value or 20. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `interpolation_ms` | integer |  |
+| `max_clients` | integer |  |
+| `max_input_speed` | number |  |
+| `replicated_components` | list of strings |  |
+| `replicated_entities` | list of strings |  |
+| `replicated_variables` | list of strings |  |
+| `snapshot_rate` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.configure --project room.formora --input '{"interpolation_ms":100,"snapshot_rate":20}'
+```
+
+### net.join
+
+Connect to a net.serve UDP server, send inputs, predict/reconcile, and report replicated state hash.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `input_log` | string | - | Optional path to a standard `InputLog` JSON file. |
+| `protocol_version` | integer | `1` | Protocol version sent in handshake. Defaults to 1. |
+| `server` | string | `"127.0.0.1:47600"` | Server UDP address to connect to. Defaults to `127.0.0.1:47600`. |
+| `timeout_ms` | integer | `5000` | Handshake and session timeout in ms (100..=60000). Defaults to 5000. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `client_id` | integer |  |
+| `corrections` | integer |  |
+| `owned_entity` | string |  |
+| `packets_dropped` | integer |  |
+| `packets_received` | integer |  |
+| `packets_sent` | integer |  |
+| `project_sha256` | string |  |
+| `server` | string |  |
+| `state_sha256` | string |  |
+| `tick_rate` | integer |  |
+| `ticks` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.join --project room.formora --input '{"server":"127.0.0.1:47600","timeout_ms":100}'
+```
+
+### net.serve
+
+Run an authoritative UDP server on loopback (no encryption; do not expose to the public internet).
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bind` | string | `"127.0.0.1:47600"` | UDP bind address. Defaults to `127.0.0.1:47600` (loopback only; no encryption). |
+| `expect_clients` | integer | `1` | Number of clients to wait for before starting simulation (1..=16). Defaults to 1. |
+| `interpolation_ms` | integer | - | Optional interpolation delay override in ms. |
+| `protocol_version` | integer | `1` | Protocol version for handshake checks. Defaults to 1. |
+| `ready_file` | string | - | Optional path to write JSON `{"addr":"...","project_sha256":"..."}` once bound. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `snapshot_rate` | integer | - | Optional snapshot rate override in Hz. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | `60` | Number of fixed ticks to run after expected clients connect. Defaults to 60. |
+| `timeout_ms` | integer | `5000` | Handshake and final acknowledgement timeout in ms (100..=60000). Defaults to 5000. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `addr` | string |  |
+| `bytes_sent` | integer |  |
+| `clamped_inputs` | integer |  |
+| `clients` | integer |  |
+| `completed_ticks` | integer |  |
+| `fragments_sent` | integer |  |
+| `packets_dropped` | integer |  |
+| `packets_received` | integer |  |
+| `packets_sent` | integer |  |
+| `project_sha256` | string |  |
+| `snapshot_rate` | integer |  |
+| `state_sha256` | string |  |
+| `tick_rate` | integer |  |
+| `ticks` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.serve --project room.formora --input '{"bind":"127.0.0.1:0","expect_clients":1,"ticks":1,"timeout_ms":100}'
+```
+
+### net.simulate
+
+Run a deterministic single-process simulation of an authoritative server, clients, and simulated network.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clients` | integer | `2` | Number of simulated clients (1..=16). Defaults to 2. |
+| `fuzz_packets` | integer | `0` | Optional count of seeded random malformed packets to feed through the server decoder (0..=100,000). |
+| `input_log` | string | - | Optional path to an input log JSON file (events may include optional `client` index 0..15). |
+| `interpolation_ms` | integer | - | Optional interpolation delay override in ms (0..=5000). Defaults to project `game.net.interpolation_ms` or 100. |
+| `jitter_ms` | integer | `0` | Simulated one-way latency jitter in milliseconds (+/- jitter, 0..=5,000). Defaults to 0. |
+| `latency_ms` | integer | `0` | Simulated one-way network latency in milliseconds (0..=10,000). Defaults to 0. |
+| `loss` | number | `0.0` | Simulated packet drop probability in 0.0..=1.0. Defaults to 0.0. |
+| `seed` | integer | `0` | Explicit PRNG seed for deterministic network timing and loss. Defaults to 0. |
+| `server_events` | list of objects | `[]` | Optional inline authoritative server-only events (e.g. `teleport`). |
+| `snapshot_rate` | integer | - | Optional snapshot rate override in Hz (1..=240). Defaults to project `game.net.snapshot_rate` or 20. |
+| `tick_rate` | integer | `60` | Fixed simulation tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | `60` | Number of fixed ticks to simulate (0..=1,000,000). Defaults to 60. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes_sent` | integer |  |
+| `clamped_inputs` | integer |  |
+| `client_diagnostics` | list of objects |  |
+| `client_state_sha256` | list of strings |  |
+| `clients` | integer |  |
+| `code` | string |  |
+| `corrections` | list of integers |  |
+| `fragments_sent` | integer |  |
+| `fuzz_dropped_packets` | integer |  |
+| `interpolation_ms` | integer |  |
+| `jitter_ms` | integer |  |
+| `latency_ms` | integer |  |
+| `loss` | number |  |
+| `max_client_position_error` | number |  |
+| `max_datagram_bytes` | integer |  |
+| `max_server_tick_displacement` | number |  |
+| `packets_dropped` | integer |  |
+| `packets_received` | integer |  |
+| `packets_sent` | integer |  |
+| `passed` | boolean |  |
+| `seed` | integer |  |
+| `server_entity_positions` | object |  |
+| `server_state_sha256` | string |  |
+| `snapshot_rate` | integer |  |
+| `teleport_convergence` | list of objects |  |
+| `tick_rate` | integer |  |
+| `ticks` | integer |  |
+| `total_corrections` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.simulate --project room.formora --input '{"clients":2,"jitter_ms":10,"latency_ms":50,"loss":0.05,"seed":7,"ticks":60}'
+```
+
 ### object.apply_transform
 
 Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant.
@@ -3659,6 +3964,95 @@ Effect: external. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run play.window --project room.formora --input '{"window":true}'
+```
+
+### plugin.inspect
+
+Validate a plugin manifest and WASM module without installing it.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the compiled WebAssembly plugin module (`.wasm`, max 16 MiB). |
+| `manifest` | string | required | Path to the plugin manifest JSON document (max 256 KiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `abi` | integer |  |
+| `effects` | list of "query" or "edit" |  |
+| `exports` | list of strings |  |
+| `id` | string |  |
+| `imports` | list of strings |  |
+| `operations` | list of objects |  |
+| `permissions` | list of strings |  |
+| `sha256` | string |  |
+| `size_bytes` | integer |  |
+| `version` | string |  |
+
+```sh
+formora ops run plugin.inspect --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+```
+
+### plugin.install
+
+Validate and install a sandboxed WASM plugin into the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the compiled WebAssembly plugin module (`.wasm`, max 16 MiB). |
+| `manifest` | string | required | Path to the plugin manifest JSON document (max 256 KiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `abi` | integer |  |
+| `effects` | list of "query" or "edit" |  |
+| `id` | string |  |
+| `operations` | list of objects |  |
+| `permissions` | list of strings |  |
+| `sha256` | string |  |
+| `version` | string |  |
+
+```sh
+formora ops run plugin.install --project room.formora --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+```
+
+### plugin.list
+
+List installed plugins with their SHA-256 hashes, permissions, and operations.
+
+Effect: query. Needs `--project`.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `plugins` | list of objects |  |
+
+```sh
+formora ops run plugin.list --project room.formora --input '{}'
+```
+
+### plugin.remove
+
+Remove an installed plugin from the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | ID of the installed plugin to remove. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run plugin.install --project room.formora --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+formora ops run plugin.remove --project room.formora --input '{"id":"stairs"}'
 ```
 
 ### procedural.bind
@@ -4905,14 +5299,14 @@ formora ops run text.to_mesh --project room.formora --input '{"extrude":0.01,"fo
 
 ### usd.export
 
-Write the scene or some entities as a USD ASCII file (.usda).
+Write the scene or some entities as a USD ASCII (.usda) or USDZ (.usdz) file.
 
 Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `ids` | list of strings | - | Entity IDs, each written with its descendants. Without it, the whole scene. |
-| `output` | string | required | The file to write. It ends in `.usda`. |
+| `output` | string | required | The file to write. It ends in `.usda` or `.usdz`. |
 | `overwrite` | boolean | `false` | Replace an existing output. The scene file is never replaced. |
 
 | Result | Type | Meaning |
@@ -4931,6 +5325,64 @@ Effect: external. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run usd.export --project room.formora --input '{"ids":["box"],"output":"box.usda"}'
+```
+
+### usd.import
+
+Import a USD ASCII (.usda) or uncompressed USDZ (.usdz) stage into the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a `.usda` or `.usdz` file (max 256 MiB). |
+| `strict` | boolean | `false` | When true, fail with `usd.unsupported_feature` instead of emitting `usd.ignored` warnings. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cameras` | integer | Number of cameras imported. |
+| `entities` | list of strings | IDs of imported entities. |
+| `format` | string | Detected file format (`usda` or `usdz`). |
+| `lights` | integer | Number of lights imported. |
+| `materials` | list of strings | IDs of imported materials. |
+| `meshes` | list of strings | IDs of imported mesh assets. |
+| `meters_per_unit` | number | Stage `metersPerUnit` used for scaling (defaults to `0.01` when omitted). |
+| `up_axis` | string | Stage `upAxis` converted from (defaults to `"Y"` when omitted). |
+
+```sh
+formora ops run usd.import --project room.formora --input '{"file":"usd/cube.usda"}'
+```
+
+### usd.inspect
+
+Inspect a USD ASCII (.usda) or uncompressed USDZ (.usdz) file without modifying a project.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a `.usda` or `.usdz` file to inspect (max 256 MiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cameras` | integer | Number of `Camera` prims. |
+| `default_prim` | string | Optional stage `defaultPrim`. |
+| `faces` | integer | Total face count across all meshes. |
+| `format` | string | Detected file format (`usda` or `usdz`). |
+| `geom_subsets` | integer | Number of `GeomSubset` prims. |
+| `lights` | integer | Total number of supported light prims. |
+| `lights_by_type` | object | Breakdown of light prims by USD type name. |
+| `materials` | integer | Number of `Material` prims. |
+| `meshes` | integer | Number of `Mesh` prims. |
+| `meters_per_unit` | number | Stage `metersPerUnit` (defaults to `0.01` when omitted). |
+| `prims` | integer | Total prims visited (including root/material/shader prims). |
+| `unsupported` | list of objects | Unsupported prims, attributes, or metadata items. |
+| `up_axis` | string | Stage `upAxis` (defaults to `"Y"` when omitted). |
+| `vertices` | integer | Total vertex count across all meshes. |
+| `xforms` | integer | Number of `Xform` prims. |
+
+```sh
+formora ops run usd.inspect --input '{"file":"usd/cube.usda"}'
 ```
 
 ### uv.check
@@ -5239,6 +5691,7 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `limit.exceeded` | The input is larger than a stated limit. |
 | `material.closure_mismatch` | The material project does not name exactly the files that it uses. |
 | `material.exists` | A material already has this ID. |
+| `material.graph_cycle` | A material node graph, function call graph, or instance chain contains a cycle. |
 | `material.hash_mismatch` | A file of the material project has another SHA-256. |
 | `material.image_missing` | An image of the material project cannot be read. |
 | `material.invalid_binding` | A binding of the material project is not valid. |
@@ -5250,11 +5703,16 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `material.invalid_sample` | A sample point does not exist or is out of range. |
 | `material.invalid_scene` | The scene of the material project is not valid. |
 | `material.io_error` | The file system refused a read or a write. |
+| `material.limit_exceeded` | A material node graph exceeded the node count or function call depth limit. |
+| `material.missing_input` | A material node or output is missing a required input or names a nonexistent node. |
 | `material.missing_uv` | A textured face has no UV layer of the bound name. |
 | `material.not_found` | No material has this ID. |
 | `material.output_exists` | The output folder already exists. |
 | `material.project_missing` | The material project file cannot be read. |
 | `material.scene_missing` | The scene of the material project cannot be read. |
+| `material.type_mismatch` | A material node input, output, or parameter override has an incompatible type. |
+| `material.unknown_node` | A material node specifies an unknown node type. |
+| `material.unknown_parameter` | A material instance overrides a parameter that is not declared by its parent. |
 | `material.unsupported_image` | The image format is not supported. |
 | `material.unsupported_producer` | The producer of the material project is not supported. |
 | `material.unsupported_profile` | The profile of the material project is not supported. |
@@ -5315,6 +5773,12 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `modifier.limit_exceeded` | A modifier stack or its evaluated mesh exceeded a limit. |
 | `modifier.not_found` | No modifier with this ID exists on the entity. |
 | `modifier.target_not_found` | A modifier target entity does not exist or has no mesh. |
+| `net.bind_failed` | Failed to bind the UDP socket on the requested address. |
+| `net.desync` | Final replicated state hashes disagreed between server and clients. |
+| `net.project_mismatch` | Client project content hash differs from the server's project content hash. |
+| `net.server_full` | The server has reached its maximum client capacity. |
+| `net.timeout` | Handshake or server communication timed out. |
+| `net.version_mismatch` | Client protocol version differs from the server's protocol version. |
 | `op.not_found` | No operation has this name. |
 | `paint.image_exists` | An image with this ID already exists. |
 | `paint.image_not_found` | No image with this ID exists in the project. |
@@ -5338,6 +5802,17 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `play.replay_mismatch` | A replay checkpoint hash did not match the recorded hash. |
 | `play.revision_mismatch` | The replay was recorded for a different project revision. |
 | `play.tick_limit` | The requested tick count exceeds the runtime limit of 1,000,000. |
+| `plugin.already_exists` | A plugin with this ID is already installed in the project. |
+| `plugin.corrupt` | The installed plugin WASM file is missing or does not match its locked SHA-256 hash. |
+| `plugin.forbidden_import` | The plugin WASM module imports a host function, which is forbidden by the sandbox. |
+| `plugin.fuel_exhausted` | Plugin execution exceeded the fuel limit of 1,000,000,000. |
+| `plugin.invalid_manifest` | The plugin manifest is malformed, has an invalid ID or ABI, or collides with a built-in domain. |
+| `plugin.invalid_module` | The plugin WASM module is malformed or missing required ABI exports. |
+| `plugin.memory_limit` | The plugin WASM module attempted to use or grow memory beyond 256 MiB. |
+| `plugin.not_found` | No plugin with this ID is installed in the project. |
+| `plugin.output_limit` | The plugin output exceeded 16 MiB or emitted more than 1,000 operations. |
+| `plugin.too_large` | The plugin WASM or manifest file exceeds the size limit. |
+| `plugin.trap` | Plugin execution trapped or returned an invalid ABI response. |
 | `procedural.cycle` | The procedural node graph contains a dependency cycle. |
 | `procedural.invalid_graph` | The procedural node graph JSON or binding is malformed or references a missing node, socket, or graph. |
 | `procedural.limit_exceeded` | A procedural repeat count, face count, or instance count exceeded its limit. |
@@ -5407,7 +5882,10 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `usd.invalid_request` | The list of entities is empty. |
 | `usd.output_exists` | The output exists and overwrite is not true. |
 | `usd.output_is_source` | The output is the project itself. |
-| `usd.unsupported_format` | The output does not end in .usda. |
+| `usd.parse_error` | The USD file has a syntax or structure error. |
+| `usd.unsafe_path` | A member path inside the USDZ archive leaves the root. |
+| `usd.unsupported_feature` | The USD file uses a prim or attribute that is not supported. |
+| `usd.unsupported_format` | The file format is not supported (only .usda and .usdz are supported). |
 | `usd.value_out_of_range` | A number is too large for a USD float. |
 | `usd.write_failed` | The file system refused the write. |
 | `uv.island_not_found` | No UV island has this index on the mesh. |

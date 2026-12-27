@@ -392,7 +392,6 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.curves =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
-<<<<<<< HEAD
                         "modifiers" => {
                             mark!(30, "modifiers");
                             scene.modifiers =
