@@ -447,6 +447,25 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.sim_caches =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "terrains" => {
+                            mark!(41, "terrains");
+                            scene.terrains =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "exclusion_shapes" => {
+                            mark!(42, "exclusion_shapes");
+                            scene.exclusion_shapes =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "pcg_graphs" => {
+                            mark!(43, "pcg_graphs");
+                            scene.pcg_graphs =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "world_partition" => {
+                            mark!(44, "world_partition");
+                            scene.world_partition = map.next_value()?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -649,12 +668,14 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "constraints"
             | "curves"
             | "drivers"
+            | "exclusion_shapes"
             | "game"
             | "images"
             | "material_graphs"
             | "mesh_assets"
             | "mesh_selections"
             | "modifiers"
+            | "pcg_graphs"
             | "physics_bodies"
             | "physics_colliders"
             | "physics_fields"
@@ -666,6 +687,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "shape_keys"
             | "sim_caches"
             | "skin_bindings"
+            | "terrains"
             | "textures"
     )
 }
@@ -674,7 +696,11 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
 pub(crate) fn is_omittable_opt(field: &str) -> bool {
     matches!(
         field,
-        "authoring_context" | "object_context" | "previous_time_seconds" | "render_settings"
+        "authoring_context"
+            | "object_context"
+            | "previous_time_seconds"
+            | "render_settings"
+            | "world_partition"
     )
 }
 

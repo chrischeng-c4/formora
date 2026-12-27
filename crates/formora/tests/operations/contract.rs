@@ -3518,6 +3518,245 @@ fn cook_package_failures(table: &mut Table) {
     );
 }
 
+fn terrain_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "terrain.create",
+        &json!({
+            "id": "land",
+            "size_m": 256.0,
+            "spacing_m": 2.0,
+            "tile_samples": 65,
+            "noise": "fbm",
+            "amplitude_m": 50.0,
+            "seed": 1
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "terrain.exists",
+        &ws,
+        "terrain.create",
+        &json!({
+            "id": "land",
+            "size_m": 256.0,
+            "spacing_m": 2.0,
+            "tile_samples": 65,
+            "noise": "fbm",
+            "seed": 1
+        }),
+    );
+    table.run(
+        "terrain.not_found",
+        &ws,
+        "terrain.sample",
+        &json!({"terrain": "ghost", "points": [[0.0, 0.0]]}),
+    );
+    table.run(
+        "terrain.invalid_parameter",
+        &ws,
+        "terrain.create",
+        &json!({
+            "id": "bad",
+            "size_m": 256.0,
+            "spacing_m": 2.0,
+            "tile_samples": 64,
+            "noise": "fbm",
+            "seed": 1
+        }),
+    );
+    table.run(
+        "terrain.too_large",
+        &ws,
+        "terrain.create",
+        &json!({
+            "id": "huge",
+            "size_m": 1_000_000.0,
+            "spacing_m": 1.0,
+            "noise": "fbm",
+            "seed": 1
+        }),
+    );
+    table.run(
+        "terrain.limit_exceeded",
+        &ws,
+        "terrain.erode",
+        &json!({
+            "terrain": "land",
+            "kind": "thermal",
+            "iterations": 10_001,
+            "seed": 1
+        }),
+    );
+    table.run(
+        "terrain.out_of_bounds",
+        &ws,
+        "terrain.sample",
+        &json!({"terrain": "land", "points": [[9999.0, 0.0]]}),
+    );
+}
+
+fn pcg_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "terrain.create",
+        &json!({
+            "id": "land",
+            "size_m": 128.0,
+            "spacing_m": 2.0,
+            "tile_samples": 65,
+            "noise": "fbm",
+            "amplitude_m": 10.0,
+            "seed": 1
+        }),
+        &[],
+        0,
+    );
+    ws.call(
+        "pcg.graph_set",
+        &json!({
+            "graph": "forest",
+            "nodes": [
+                {"id": "pts", "type": "surface_points", "params": {"mode": "jitter_grid", "density": 0.1}},
+                {"id": "sp", "type": "spawn", "params": {"prototypes": [{"id": "tree", "weight": 1.0}]}}
+            ],
+            "edges": [{"from": "pts", "to": "sp"}]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "pcg.cycle",
+        &ws,
+        "pcg.graph_set",
+        &json!({
+            "graph": "cyc",
+            "nodes": [
+                {"id": "a", "type": "filter_slope", "params": {}},
+                {"id": "b", "type": "filter_height", "params": {}}
+            ],
+            "edges": [
+                {"from": "a", "to": "b"},
+                {"from": "b", "to": "a"}
+            ]
+        }),
+    );
+    table.run(
+        "pcg.unknown_node",
+        &ws,
+        "pcg.graph_set",
+        &json!({
+            "graph": "unk",
+            "nodes": [{"id": "n1", "type": "nope", "params": {}}],
+            "edges": []
+        }),
+    );
+    table.run(
+        "pcg.type_mismatch",
+        &ws,
+        "pcg.graph_set",
+        &json!({
+            "graph": "badty",
+            "nodes": [
+                {"id": "pts", "type": "surface_points", "params": {"mode": "jitter_grid", "density": 0.1}},
+                {"id": "sp", "type": "spawn", "params": {"prototypes": [{"id": "tree", "weight": 1.0}]}},
+                {"id": "sl", "type": "filter_slope", "params": {}}
+            ],
+            "edges": [
+                {"from": "pts", "to": "sp"},
+                {"from": "sp", "to": "sl"}
+            ]
+        }),
+    );
+    table.run(
+        "pcg.invalid_parameter",
+        &ws,
+        "pcg.generate",
+        &json!({
+            "graph": "forest",
+            "terrain": "land",
+            "threads": 0
+        }),
+    );
+    table.run(
+        "pcg.not_found",
+        &ws,
+        "pcg.query",
+        &json!({"graph": "ghost"}),
+    );
+    table.run(
+        "pcg.instance_limit",
+        &ws,
+        "pcg.generate",
+        &json!({
+            "graph": "forest",
+            "terrain": "land",
+            "seed": 1,
+            "instance_limit": 10
+        }),
+    );
+}
+
+fn world_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "world.not_partitioned",
+        &ws,
+        "world.cells",
+        &json!({"at": [0.0, 0.0, 0.0], "radius_m": 256.0}),
+    );
+    table.run(
+        "world.invalid_parameter",
+        &ws,
+        "world.partition",
+        &json!({"cell_m": 8.0}),
+    );
+    ws.call(
+        "terrain.create",
+        &json!({
+            "id": "land",
+            "size_m": 256.0,
+            "spacing_m": 2.0,
+            "tile_samples": 65,
+            "noise": "fbm",
+            "amplitude_m": 10.0,
+            "seed": 1
+        }),
+        &[],
+        0,
+    );
+    ws.call("world.partition", &json!({"cell_m": 256.0}), &[], 0);
+    let flight = ws.path("flight.json");
+    ws.write("flight.json", r#"[[0.0, 0.0, 10.0]]"#);
+    table.run(
+        "world.budget_too_small",
+        &ws,
+        "world.traverse",
+        &json!({
+            "path": flight.to_str().unwrap(),
+            "budget_mib": 0.1,
+            "load_radius_m": 256.0
+        }),
+    );
+    ws.call(
+        "scene.create",
+        &json!({"id": "new_box", "kind": "cube", "translation": [5.0, 5.0, 0.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "world.partition_stale",
+        &ws,
+        "world.traverse",
+        &json!({
+            "path": flight.to_str().unwrap(),
+            "budget_mib": 64.0,
+            "load_radius_m": 256.0
+        }),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3530,6 +3769,9 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     rig_failures(&mut table);
     character_ragdoll_failures(&mut table);
     constraint_failures(&mut table);
+    terrain_failures(&mut table);
+    pcg_failures(&mut table);
+    world_failures(&mut table);
     generative_failures(&mut table);
     modifier_failures(&mut table);
     procedural_failures(&mut table);

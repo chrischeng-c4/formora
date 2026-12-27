@@ -3824,7 +3824,7 @@
    "version": "0.7",
    "title": "Tiled heightfield terrain",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Displace Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/deform/displace.html"
@@ -3833,18 +3833,27 @@
     "feature": "Building Virtual Worlds",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Terrain data, generation from a seed, import and export, sampling and meshing.",
+   "today": "crates/formora-world implements tiled f32 heightfield terrains (65/129/257 tiles, shared boundary samples, total_samples <= 16385 pre-allocation limit) created from world-coordinate deterministic fBm noise or 8/16-bit grayscale PNG heightmaps, plus bilinear height/normal/slope/weight sampling.",
+   "gap": "",
    "issue": 183,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "terrain.create",
+    "terrain.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/terrain.rs::ac1_slope_of_plane_from_16bit_png",
+    "crates/formora/tests/terrain.rs::ac2_determinism_and_seed_sensitivity",
+    "crates/formora/tests/terrain.rs::ac3_shared_tile_boundaries_are_bit_identical",
+    "crates/formora/tests/terrain.rs::ac7_too_large_rejected_without_changing_revision",
+    "crates/formora/tests/terrain.rs::sample_out_of_bounds_reports_point_index"
+   ]
   },
   {
    "id": "terrain.layers",
    "version": "0.7",
    "title": "Terrain layers and weights",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Displacement",
     "url": "https://docs.blender.org/manual/en/5.2/render/materials/components/displacement.html"
@@ -3853,32 +3862,43 @@
     "feature": "Landscape Materials",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/landscape-materials-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Height edit layers, material weight layers and masks by slope and height.",
+   "today": "Ordered additive height layers (base, edits, erosion, ...) and normalized material weight layers stored as content-addressed per-tile f32 assets. terrain.sculpt edits one layer non-destructively (raise/lower/smooth/flatten) with exact undo restoration; terrain.paint applies slope/height rules and circular brushes keeping weights summed to 1 +/- 1e-5.",
+   "gap": "",
    "issue": 183,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "terrain.sculpt",
+    "terrain.paint"
+   ],
+   "tests": [
+    "crates/formora/tests/terrain.rs::ac6_material_weights_sum_to_one",
+    "crates/formora/tests/terrain.rs::ac8_undo_after_sculpt_restores_exact_hashes"
+   ]
   },
   {
    "id": "terrain.erosion",
    "version": "0.7",
    "title": "Hydraulic and thermal erosion",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": null,
-   "today": "",
-   "gap": "Erosion with a fixed seed and a conservation check. The document lists of both products have no matching page.",
+   "today": "terrain.erode runs deterministic closed-boundary 8-neighbor thermal erosion (max 10000 iterations) and droplet hydraulic erosion (max 5000000 droplets) into a dedicated height layer using f64 accumulation with mass conservation <= 1e-6 and finite outputs.",
+   "gap": "",
    "issue": 183,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "terrain.erode"
+   ],
+   "tests": [
+    "crates/formora/tests/terrain.rs::ac4_thermal_erosion_conservation_and_talus_slope",
+    "crates/formora/tests/terrain.rs::ac5_hydraulic_erosion_conservation_and_finiteness"
+   ]
   },
   {
    "id": "pcg.graph",
    "version": "0.7",
    "title": "Procedural content graph",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Geometry Nodes",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/index.html"
@@ -3887,18 +3907,27 @@
     "feature": "PCG Biome Core Overview",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/procedural-content-generation-pcg-biome-core-and-sample-plugins-overview-guide-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A JSON node graph, type checks, deterministic evaluation and local regeneration.",
+   "today": "JSON DAG definition (surface_points, filter_slope, filter_height, filter_layer, exclude_shape, noise_density, random_transform, align_to_normal, merge, spawn) with cycle detection, port type checking, deterministic evaluation, and incremental dirty-tile regeneration (docs/pcg.md).",
+   "gap": "",
    "issue": 184,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "pcg.graph_set",
+    "pcg.generate",
+    "pcg.clear"
+   ],
+   "tests": [
+    "crates/formora/tests/pcg.rs::ac4_region_equals_global_subset",
+    "crates/formora/tests/pcg.rs::ac5_threads_1_vs_8_identical_hashes",
+    "crates/formora/tests/pcg.rs::ac6_terrain_edit_preserves_distant_chunk_hashes",
+    "crates/formora/tests/pcg.rs::ac7_cycle_unknown_node_and_type_mismatch"
+   ]
   },
   {
    "id": "pcg.scatter",
    "version": "0.7",
    "title": "Vegetation and object scattering",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Scatter on Surface Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/scatter_on_surface.html"
@@ -3907,18 +3936,25 @@
     "feature": "PCG Biome",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/procedural-content-generation-pcg-biome-core-and-sample-plugins-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Density, minimum distance, filters by slope and layer, and exclusion zones.",
+   "today": "Deterministic coordinate-hashed jitter_grid and R-round local priority MIS poisson scattering across terrain/mesh chunks with slope/height/layer filters, noise density, transforms, normal alignment, weighted prototypes, and shared exclusion shapes (docs/pcg.md).",
+   "gap": "",
    "issue": 184,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "pcg.generate"
+   ],
+   "tests": [
+    "crates/formora/tests/pcg.rs::ac1_jitter_grid_density_100x100",
+    "crates/formora/tests/pcg.rs::ac2_poisson_min_distance_across_chunks",
+    "crates/formora/tests/pcg.rs::ac3_filter_slope_max_30_degrees",
+    "crates/formora/tests/pcg.rs::exclusion_shapes_corridor_and_clear"
+   ]
   },
   {
    "id": "pcg.instancing",
    "version": "0.7",
    "title": "Storage and query of many instances",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Instance on Points Node",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/instances/instance_on_points.html"
@@ -3927,35 +3963,55 @@
     "feature": "Nanite Foliage",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-foliage?application_version=5.8"
    },
-   "today": "",
-   "gap": "Instances are stored as a binary asset, not expanded into project.json.",
+   "today": "Per-chunk (64 m) canonical little-endian binary assets (FMPCGC01) storing f32 positions relative to f64 chunk origins, quaternions, scales, and prototype indices, with instance_limit enforcement and paged region/prototype querying (docs/pcg.md).",
+   "gap": "",
    "issue": 184,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "pcg.generate",
+    "pcg.query",
+    "pcg.clear"
+   ],
+   "tests": [
+    "crates/formora/tests/pcg.rs::ac1_jitter_grid_density_100x100",
+    "crates/formora/tests/pcg.rs::ac8_instance_limit_aborts_without_writing",
+    "crates/formora/tests/pcg.rs::exclusion_shapes_corridor_and_clear"
+   ]
   },
   {
    "id": "stream.partition",
    "version": "0.7",
    "title": "World partition and streaming",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Building Virtual Worlds",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Grid partition, load radius, hysteresis, memory budget and a traversal report.",
+   "today": "Grid partition (`world.partition`), deterministic distance-ordered fixed-tick streaming with hysteresis and safe-Rust `TrackedBytes` heap accounting (`world.traverse`), cell queries (`world.cells`), content-hash staleness checks, and `Stage::Streaming` evaluator integration.",
+   "gap": "",
    "issue": 185,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "world.partition",
+    "world.traverse",
+    "world.cells"
+   ],
+   "tests": [
+    "crates/formora/tests/world_streaming.rs::ac1_partition_assigns_every_sample_and_instance_exactly_once",
+    "crates/formora/tests/world_streaming.rs::ac2_ac3_ac6_ac8_large_world_budget_heap_determinism_and_coverage",
+    "crates/formora/tests/world_streaming.rs::ac4_hysteresis_zero_loads_after_initial_boundary_oscillation",
+    "crates/formora/tests/world_streaming.rs::ac7_budget_one_mib_fails_with_budget_too_small",
+    "crates/formora/tests/world_streaming.rs::stale_partition_and_invalid_parameters_fail_clearly",
+    "crates/formora-world/src/streaming/evaluator.rs::evaluator_filters_unloaded_cells_and_adds_hlod_proxies",
+    "crates/formora-world/src/streaming/memory.rs::tracked_bytes_updates_live_and_peak_and_releases_on_drop"
+   ]
   },
   {
    "id": "stream.hlod",
    "version": "0.7",
    "title": "Hierarchical LOD proxies",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Decimate Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
@@ -3964,11 +4020,16 @@
     "feature": "Static Mesh Automatic LOD Generation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/static-mesh-automatic-lod-generation-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A merged, simplified proxy for each cell, and switch distances.",
+   "today": "Clean-room Garland-Heckbert QEM edge-collapse HLOD builder (`world.hlod_build`) generating multi-level content-addressed `FMHLOD01` proxies and manifests with AABB face preservation (`<= 0.02 * cell_m`).",
+   "gap": "",
    "issue": 185,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "world.hlod_build"
+   ],
+   "tests": [
+    "crates/formora/tests/world_streaming.rs::ac5_hlod_triangle_ratio_and_aabb_deviation",
+    "crates/formora-world/src/streaming/hlod.rs::qem_reduces_triangles_and_preserves_aabb"
+   ]
   },
   {
    "id": "stream.culling",

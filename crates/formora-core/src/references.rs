@@ -26,6 +26,7 @@ pub(crate) enum Referrer<'a> {
     ProceduralBinding(&'a str),
     MaterialGraph(&'a str),
     AssetLink(&'a str),
+    PcgGraph(&'a str),
     ActiveCamera,
 }
 
@@ -50,6 +51,7 @@ impl fmt::Display for Referrer<'_> {
             Self::ProceduralBinding(id) => write!(f, "procedural_binding/{id}"),
             Self::MaterialGraph(id) => write!(f, "material_graph/{id}"),
             Self::AssetLink(id) => write!(f, "asset_link/{id}"),
+            Self::PcgGraph(id) => write!(f, "pcg_graph/{id}"),
             Self::ActiveCamera => f.write_str("active_camera"),
         }
     }
@@ -154,11 +156,13 @@ pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Nam
     crate::procedural::visit_references(scene, &mut visit);
     crate::motion::visit_references(scene, &mut visit);
     crate::material_graph::visit_references(scene, visit);
+    crate::pcg::visit_references(scene, &mut visit);
 }
 
 /// [`each`] with names that can be changed.
 pub(crate) fn each_mut(scene: &mut Scene, mut visit: impl FnMut(Referrer<'_>, Named, &mut String)) {
     references!(scene, visit, iter_mut, members_mut, mut);
+    crate::pcg::visit_references_mut(scene, visit);
 }
 
 /// The referrers of each item of `target` that has some, written and sorted by bytes.

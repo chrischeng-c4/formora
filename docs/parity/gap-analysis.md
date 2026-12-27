@@ -33,10 +33,10 @@ A test keeps this table equal to the data.
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 11 | 1 | 15 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
-| 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
+| 0.7 Worlds and scene generation | 8 | 4 | 10 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 10 | 3 | 10 | 23 | 5 |
-| All | 93 | 22 | 120 | 235 | 42 |
+| All | 101 | 22 | 112 | 235 | 42 |
 
 ## What works today
 
@@ -77,8 +77,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   follow and first-person cameras with obstacle clipping (`camera.follow`), character collision, hinged doors,
   triggers, and sight queries (`game.collision-trigger`), and melee arc detection (`game.melee`). From Rust only:
   path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
-- **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
-  and weathering functions (`sky.weather`).
+- **Worlds.** The crate `formora-world` and the five terrain operations create tiled heightfields from deterministic world-coordinate fBm noise or grayscale PNGs, sample height/normal/slope/weights (`terrain.heightfield`), sculpt additive height layers and paint normalized material weights (`terrain.layers`), and run closed-boundary thermal and hydraulic erosion (`terrain.erosion`). Four PCG operations author DAG graphs with cycle and port-type validation (`pcg.graph`), scatter instances deterministically with coordinate-hashed `jitter_grid` and R-round local priority MIS `poisson` sampling, filters, transforms, normal alignment, weighted prototypes, and shared exclusion shapes (`pcg.scatter`), and store/query instances in content-addressed binary chunk assets with `instance_limit` enforcement (`pcg.instancing`). Four world streaming operations partition terrains, PCG instances, and entities onto a 2D XY cell grid with content-hash staleness checks, run deterministic memory-budgeted fixed-tick streaming with hysteresis and safe-Rust RAII heap accounting, query cell residency (`stream.partition`), and build multi-level clean-room QEM HLOD proxy meshes (`stream.hlod`), wired to `EvaluatedScene` via a `Stage::Streaming` evaluator. From Rust only: triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness and weathering functions (`sky.weather`).
 - **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
   of a scene (`io.usd`), asset libraries with read-only links, deep-copy append, dependency tracking and checks
   (`asset.library`, `asset.link-append`, `asset.dependencies`, `asset.validation`), semantic scene diff and three-way merge
@@ -128,8 +127,7 @@ game UI (`ui.declarative`) or networking (`net.authority-replication`, `net.pred
 
 ### 0.7 Worlds and scene generation
 
-No terrain (`terrain.heightfield`, `terrain.layers`, `terrain.erosion`), scattering (`pcg.graph`, `pcg.scatter`,
-`pcg.instancing`), streaming (`stream.partition`, `stream.hlod`), sky (`sky.atmosphere`, `sky.time-of-day`,
+There is still no sky (`sky.atmosphere`, `sky.time-of-day`,
 `sky.clouds`, `sky.fog`) or water, roads and buildings (`water.body`, `world.road`, `world.building`).
 
 ### 0.8 Image and video production

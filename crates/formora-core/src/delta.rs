@@ -11,6 +11,7 @@ use crate::material_graph::MaterialDef;
 use crate::mesh::MeshHandle;
 use crate::modifier::Modifier;
 use crate::motion::{RigData, SkinBinding};
+use crate::pcg::{ExclusionShapeDoc, PcgGraphDoc};
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
@@ -21,6 +22,8 @@ use crate::scene::{
     RenderSettings, Result, Scene, SceneError, fail, valid_id,
 };
 use crate::shapekey::MeshShapeKeys;
+use crate::terrain::TerrainData;
+use crate::world_partition::WorldPartitionDoc;
 use crate::{instances, references, transforms};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -63,12 +66,16 @@ pub(crate) struct SceneDelta {
     pub asset_links: BTreeSet<String>,
     pub asset_tags: BTreeSet<String>,
     pub budgets: BTreeSet<String>,
+    pub terrains: BTreeSet<String>,
+    pub exclusion_shapes: BTreeSet<String>,
+    pub pcg_graphs: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
     pub active_camera: bool,
     pub object_context: bool,
     pub render_settings: bool,
+    pub world_partition: bool,
     pub game: bool,
     pub full: bool,
 }
@@ -160,6 +167,9 @@ pub(crate) struct SceneUndo {
     pub conflicts: BTreeMap<String, Option<crate::merge::MergeConflict>>,
     pub budgets: BTreeMap<String, Option<crate::budget::BudgetSpec>>,
     pub sim_caches: BTreeMap<String, Option<crate::sim_cache::SimCacheManifest>>,
+    pub terrains: BTreeMap<String, Option<TerrainData>>,
+    pub exclusion_shapes: BTreeMap<String, Option<ExclusionShapeDoc>>,
+    pub pcg_graphs: BTreeMap<String, Option<PcgGraphDoc>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -168,6 +178,7 @@ pub(crate) struct SceneUndo {
     pub authoring_context: Option<Option<Value>>,
     pub object_context: Option<Option<Value>>,
     pub render_settings: Option<Option<RenderSettings>>,
+    pub world_partition: Option<Option<WorldPartitionDoc>>,
     pub game: Option<GameData>,
     pub was_empty_mesh_assets: Option<bool>,
     pub was_empty_mesh_selections: Option<bool>,
@@ -197,6 +208,9 @@ pub(crate) struct SceneUndo {
     pub was_empty_conflicts: Option<bool>,
     pub was_empty_budgets: Option<bool>,
     pub was_empty_sim_caches: Option<bool>,
+    pub was_empty_terrains: Option<bool>,
+    pub was_empty_exclusion_shapes: Option<bool>,
+    pub was_empty_pcg_graphs: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -452,6 +466,9 @@ impl SceneUndo {
         restore_map(&mut scene.conflicts, &self.conflicts);
         restore_map(&mut scene.budgets, &self.budgets);
         restore_map(&mut scene.sim_caches, &self.sim_caches);
+        restore_map(&mut scene.terrains, &self.terrains);
+        restore_map(&mut scene.exclusion_shapes, &self.exclusion_shapes);
+        restore_map(&mut scene.pcg_graphs, &self.pcg_graphs);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -479,6 +496,9 @@ impl SceneUndo {
         }
         if let Some(rs) = &self.render_settings {
             scene.render_settings = rs.clone();
+        }
+        if let Some(wp) = &self.world_partition {
+            scene.world_partition = wp.clone();
         }
         if let Some(game) = &self.game {
             scene.game = game.clone();
@@ -520,6 +540,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         if let Some(settings) = &scene.render_settings {
             settings.validate()?;
         }
+    }
+    if delta.world_partition {
+        crate::world_partition::validate(scene)?;
     }
     // Mesh assets added/modified.
     for id in &delta.mesh_assets {
@@ -597,6 +620,12 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         || !delta.asset_tags.is_empty()
     {
         crate::asset_lib::validate(scene)?;
+    }
+    if !delta.terrains.is_empty() {
+        crate::terrain::validate(scene)?;
+    }
+    if !delta.exclusion_shapes.is_empty() || !delta.pcg_graphs.is_empty() {
+        crate::pcg::validate(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1299,6 +1328,23 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changed_fields.push("render_settings");
         }
     }
+    if let Some(ref old_wp) = undo.world_partition {
+        let old_val = old_wp.as_ref().map(to_sorted_value);
+        let new_val = after.world_partition.as_ref().map(to_sorted_value);
+        let dummy_before = old_val
+            .map(|r| json!({ "world_partition": r }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|r| json!({ "world_partition": r }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("world_partition") {
+            changes.insert("world_partition".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("world_partition");
+        }
+    }
     if let Some(ref old_pt) = undo.previous_time_seconds {
         let old_val = old_pt.map(|v| to_sorted_value(&v));
         let new_val = after.previous_time_seconds.map(|v| to_sorted_value(&v));
@@ -1336,6 +1382,27 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         skin_bindings,
         true,
         undo.was_empty_skin_bindings,
+        to_sorted_value
+    );
+    diff_map!(
+        "terrains",
+        terrains,
+        true,
+        undo.was_empty_terrains,
+        to_sorted_value
+    );
+    diff_map!(
+        "exclusion_shapes",
+        exclusion_shapes,
+        true,
+        undo.was_empty_exclusion_shapes,
+        to_sorted_value
+    );
+    diff_map!(
+        "pcg_graphs",
+        pcg_graphs,
+        true,
+        undo.was_empty_pcg_graphs,
         to_sorted_value
     );
     if let Some(old_t) = undo.time_seconds {
