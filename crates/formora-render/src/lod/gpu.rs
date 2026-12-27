@@ -643,10 +643,12 @@ pub fn prepare_cluster_lod_scene(
     let bounds = bounds.map_or([DVec3::ZERO, DVec3::ZERO], |(lo, hi)| [lo, hi]);
     let static_scene = RenderScene {
         triangles: static_triangles,
+        triangle_surfaces: Vec::new(),
         lights,
         physical_lights: Vec::new(),
         environment: None,
         environment_image: None,
+        render_settings: None,
         bounds,
         object_ids: object_ids.clone(),
     };
@@ -788,10 +790,12 @@ pub fn assemble_selected_scene(scene: &ClusterLodScene, selected: &[Vec<u32>]) -
     }
     RenderScene {
         triangles,
+        triangle_surfaces: Vec::new(),
         lights: scene.static_scene.lights.clone(),
         physical_lights: scene.static_scene.physical_lights.clone(),
         environment: scene.static_scene.environment.clone(),
         environment_image: scene.static_scene.environment_image.clone(),
+        render_settings: None,
         bounds: scene.bounds,
         object_ids: scene.object_ids.clone(),
     }
@@ -2220,10 +2224,12 @@ mod tests {
         let scene = ClusterLodScene {
             static_scene: RenderScene {
                 triangles: Vec::new(),
+                triangle_surfaces: Vec::new(),
                 lights: Vec::new(),
                 physical_lights: Vec::new(),
                 environment: None,
                 environment_image: None,
+                render_settings: None,
                 bounds: [DVec3::splat(-1.0), DVec3::splat(1.0)],
                 object_ids: BTreeMap::new(),
             },
@@ -2280,10 +2286,12 @@ mod tests {
         let scene = ClusterLodScene {
             static_scene: RenderScene {
                 triangles: Vec::new(),
+                triangle_surfaces: Vec::new(),
                 lights: Vec::new(),
                 physical_lights: Vec::new(),
                 environment: None,
                 environment_image: None,
+                render_settings: None,
                 bounds: [DVec3::splat(-1.0), DVec3::splat(1.0)],
                 object_ids: BTreeMap::new(),
             },
@@ -2543,10 +2551,12 @@ mod tests {
                     colors: [[0.5, 0.5, 0.5, 1.0]; 3],
                     object_rgb: [1, 2, 3],
                 }],
+                triangle_surfaces: Vec::new(),
                 lights: Vec::new(),
                 physical_lights: Vec::new(),
                 environment: None,
                 environment_image: None,
+                render_settings: None,
                 bounds: [DVec3::splat(-2.0), DVec3::splat(2.0)],
                 object_ids: BTreeMap::new(),
             },

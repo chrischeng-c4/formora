@@ -145,14 +145,38 @@ pub struct RenderLight {
     pub intensity: f32,
 }
 
+/// Per-triangle physical surface properties used by real-time GI, SSR, and linear HDR shading.
+#[derive(Clone, Copy, Debug)]
+pub struct TriangleSurface {
+    pub albedo: [f64; 3],
+    pub emission: [f64; 3],
+    pub roughness: f64,
+    pub metallic: f64,
+    pub pure_lambert: bool,
+}
+
+impl Default for TriangleSurface {
+    fn default() -> Self {
+        Self {
+            albedo: [0.65, 0.68, 0.72],
+            emission: [0.0, 0.0, 0.0],
+            roughness: 0.8,
+            metallic: 0.0,
+            pure_lambert: false,
+        }
+    }
+}
+
 /// Everything extracted from an [`EvaluatedScene`] for headless rendering.
 #[derive(Debug)]
 pub struct RenderScene {
     pub triangles: Vec<RenderTriangle>,
+    pub triangle_surfaces: Vec<TriangleSurface>,
     pub lights: Vec<RenderLight>,
     pub physical_lights: Vec<(String, formora_core::lighting::LightDef)>,
     pub environment: Option<formora_core::lighting::EnvironmentDef>,
     pub environment_image: Option<formora_core::image::ImageAsset>,
+    pub render_settings: Option<formora_core::scene::RenderSettings>,
     pub bounds: [DVec3; 2],
     pub object_ids: BTreeMap<String, String>,
 }
@@ -223,6 +247,7 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
     }
 
     let mut triangles = Vec::with_capacity(total_triangles);
+    let mut triangle_surfaces = Vec::with_capacity(total_triangles);
     let mut lights = Vec::new();
     let mut object_ids = BTreeMap::new();
     let mut next_id: u32 = 1;
@@ -274,6 +299,7 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
                         continue;
                     }
                     let binding = material.as_deref().or(tri.material);
+                    let mut surf = TriangleSurface::default();
                     let default_color = match binding {
                         Some(m_id) if evaluated.material_graphs.contains_key(m_id) => {
                             match crate::material_graph::evaluate_material(
@@ -282,20 +308,66 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
                                 m_id,
                                 &crate::material_graph::EvalContext::default(),
                             ) {
-                                Ok(ev) => [
-                                    ev.base_color[0].clamp(0.0, 1.0) as f32,
-                                    ev.base_color[1].clamp(0.0, 1.0) as f32,
-                                    ev.base_color[2].clamp(0.0, 1.0) as f32,
-                                    ev.opacity.clamp(0.0, 1.0) as f32,
-                                ],
+                                Ok(ev) => {
+                                    surf = TriangleSurface {
+                                        albedo: [
+                                            ev.base_color[0].clamp(0.0, 1.0),
+                                            ev.base_color[1].clamp(0.0, 1.0),
+                                            ev.base_color[2].clamp(0.0, 1.0),
+                                        ],
+                                        emission: [
+                                            ev.emission[0].max(0.0),
+                                            ev.emission[1].max(0.0),
+                                            ev.emission[2].max(0.0),
+                                        ],
+                                        roughness: ev.roughness.clamp(0.0, 1.0),
+                                        metallic: ev.metallic.clamp(0.0, 1.0),
+                                        pure_lambert: ev.metallic <= 1e-9
+                                            && ev.ior <= 1.0 + 1e-9
+                                            && ev.coat <= 1e-9
+                                            && ev.sheen <= 1e-9,
+                                    };
+                                    [
+                                        ev.base_color[0].clamp(0.0, 1.0) as f32,
+                                        ev.base_color[1].clamp(0.0, 1.0) as f32,
+                                        ev.base_color[2].clamp(0.0, 1.0) as f32,
+                                        ev.opacity.clamp(0.0, 1.0) as f32,
+                                    ]
+                                }
                                 Err(_) => match evaluated.materials.get(m_id) {
-                                    Some(m) => m.base_color.map(|v| v as f32),
+                                    Some(m) => {
+                                        surf = TriangleSurface {
+                                            albedo: [
+                                                m.base_color[0].clamp(0.0, 1.0),
+                                                m.base_color[1].clamp(0.0, 1.0),
+                                                m.base_color[2].clamp(0.0, 1.0),
+                                            ],
+                                            emission: [0.0; 3],
+                                            roughness: m.roughness.clamp(0.0, 1.0),
+                                            metallic: m.metallic.clamp(0.0, 1.0),
+                                            pure_lambert: m.metallic <= 1e-9,
+                                        };
+                                        m.base_color.map(|v| v as f32)
+                                    }
                                     None => [0.65, 0.68, 0.72, 1.0],
                                 },
                             }
                         }
                         Some(m_id) => match evaluated.materials.get(m_id) {
-                            Some(m) => m.base_color.map(|v| v as f32),
+                            Some(m) => {
+                                surf = TriangleSurface {
+                                    albedo: [
+                                        m.base_color[0].clamp(0.0, 1.0),
+                                        m.base_color[1].clamp(0.0, 1.0),
+                                        m.base_color[2].clamp(0.0, 1.0),
+                                    ],
+                                    emission: [0.0; 3],
+                                    roughness: m.roughness.clamp(0.0, 1.0),
+                                    metallic: m.metallic.clamp(0.0, 1.0),
+                                    pure_lambert: m.metallic <= 1e-9,
+                                };
+                                m.base_color.map(|v| v as f32)
+                            }
                             None => [0.65, 0.68, 0.72, 1.0],
                         },
                         None => [0.65, 0.68, 0.72, 1.0],
@@ -324,6 +396,7 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
                         colors,
                         object_rgb: rgb,
                     });
+                    triangle_surfaces.push(surf);
                     added_any = true;
                 }
                 if added_any {
@@ -366,6 +439,10 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
                 colors: [[1.0, 0.05, 0.05, 1.0]; 3],
                 object_rgb: [0, 0, 0],
             });
+            triangle_surfaces.push(TriangleSurface {
+                albedo: [1.0, 0.05, 0.05],
+                ..TriangleSurface::default()
+            });
         }
     }
 
@@ -388,10 +465,12 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
 
     Ok(RenderScene {
         triangles,
+        triangle_surfaces,
         lights,
         physical_lights,
         environment,
         environment_image,
+        render_settings: evaluated.render_settings.clone(),
         bounds: [min_b, max_b],
         object_ids,
     })
@@ -1889,10 +1968,12 @@ mod tests {
         };
         let scene = RenderScene {
             triangles: vec![tri],
+            triangle_surfaces: vec![],
             lights: vec![],
             physical_lights: vec![],
             environment: None,
             environment_image: None,
+            render_settings: None,
             bounds: [DVec3::new(0.0, 0.0, 0.0), DVec3::new(1.0, 0.0, 1.0)],
             object_ids: BTreeMap::new(),
         };
