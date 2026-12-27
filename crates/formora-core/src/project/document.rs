@@ -392,6 +392,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.curves =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+<<<<<<< HEAD
                         "modifiers" => {
                             mark!(30, "modifiers");
                             scene.modifiers =
@@ -425,6 +426,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                         "geometry_caches" => {
                             mark!(36, "geometry_caches");
                             scene.geometry_caches =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "plugins" => {
+                            mark!(37, "plugins");
+                            scene.plugins =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         other => {
@@ -637,6 +643,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "physics_colliders"
             | "physics_fields"
             | "physics_joints"
+            | "plugins"
             | "procedural_bindings"
             | "procedural_graphs"
             | "ragdolls"

@@ -17,6 +17,7 @@ use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
 use crate::procedural::{ProceduralBinding, ProceduralGraph};
+use crate::plugin::PluginRecord;
 use crate::project::history::{self, Change, Key};
 use crate::scene::{
     Annotation, Collection, Door, Entity, EntityKind, Geometry, Material, NamedSelection,
@@ -63,6 +64,7 @@ pub(crate) struct SceneDelta {
     pub anim_graphs: BTreeSet<String>,
     pub material_graphs: BTreeSet<String>,
     pub geometry_caches: BTreeSet<String>,
+    pub plugins: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -156,6 +158,7 @@ pub(crate) struct SceneUndo {
     pub anim_graphs: BTreeMap<String, Option<AnimGraph>>,
     pub material_graphs: BTreeMap<String, Option<MaterialDef>>,
     pub geometry_caches: BTreeMap<String, Option<GeometryCacheDoc>>,
+    pub plugins: BTreeMap<String, Option<PluginRecord>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -189,6 +192,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_anim_graphs: Option<bool>,
     pub was_empty_material_graphs: Option<bool>,
     pub was_empty_geometry_caches: Option<bool>,
+    pub was_empty_plugins: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -447,6 +451,7 @@ impl SceneUndo {
         restore_map(&mut scene.anim_graphs, &self.anim_graphs);
         restore_map(&mut scene.material_graphs, &self.material_graphs);
         restore_map(&mut scene.geometry_caches, &self.geometry_caches);
+        restore_map(&mut scene.plugins, &self.plugins);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -603,6 +608,11 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if !delta.material_graphs.is_empty() || !delta.materials_removed.is_empty() {
         crate::material_graph::validate_scene(scene)?;
+    }
+    for id in &delta.plugins {
+        if let Some(record) = scene.plugins.get(id) {
+            crate::plugin::validate_record(id, record)?;
+        }
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1220,6 +1230,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         physics_joints,
         true,
         undo.was_empty_physics_joints,
+        to_sorted_value
+    );
+    diff_map!(
+        "plugins",
+        plugins,
+        true,
+        undo.was_empty_plugins,
         to_sorted_value
     );
     diff_map!(

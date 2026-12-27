@@ -4987,7 +4987,7 @@
    "version": "0.9",
    "title": "Install third-party operations",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Creating Extensions",
     "url": "https://docs.blender.org/manual/en/5.2/advanced/extensions/index.html"
@@ -4996,11 +4996,26 @@
     "feature": "Plugins",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/plugins-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Sandboxed WASM plugins that appear in the ops list and in MCP.",
+   "today": "New crate formora-plugin (depends only on formora-core and existing workspace crates) adds plugin.install, plugin.list, plugin.remove, and plugin.inspect with ABI v1 zero-import wasmi sandboxing (fuel 1,000,000,000, memory 256 MiB, output 16 MiB, 1,000 emitted operations), SHA-256 locking in assets/ and project.json, atomic single-undo batch execution, CLI discovery/aliases, and MCP ops_search/ops_describe/ops_run support, plus a clean-room stairs.wat fixture.",
+   "gap": "",
    "issue": 198,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "plugin.install",
+    "plugin.list",
+    "plugin.remove",
+    "plugin.inspect"
+   ],
+   "tests": [
+    "crates/formora/tests/plugins.rs::ac1_stairs_build_bounds_and_single_undo",
+    "crates/formora/tests/plugins.rs::ac2_deterministic_byte_identical_projects",
+    "crates/formora/tests/plugins.rs::ac3_infinite_loop_fuel_exhausted",
+    "crates/formora/tests/plugins.rs::ac4_forbidden_import_rejected_and_not_installed",
+    "crates/formora/tests/plugins.rs::ac5_third_operation_failure_rolls_back_atomically",
+    "crates/formora/tests/plugins.rs::ac6_corrupted_wasm_returns_plugin_corrupt",
+    "crates/formora/tests/plugins.rs::ac7_mcp_matches_cli_byte_for_byte",
+    "crates/formora/tests/plugins.rs::plugin_inspect_list_remove_and_error_cases",
+    "crates/formora-plugin/src/sandbox.rs::stairs_wasm_matches_wat_fixture"
+   ]
   },
   {
    "id": "plugin.repository",

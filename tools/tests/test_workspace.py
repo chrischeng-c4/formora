@@ -15,8 +15,9 @@ ALLOWED = {
     'formora-io': {'formora-core', 'formora-mesh'},
     'formora-render': {'formora-core', 'formora-mesh'},
     'formora-physics': {'formora-core', 'formora-mesh'},
+    'formora-plugin': {'formora-core'},
     'formora-game': {'formora-core', 'formora-mesh', 'formora-physics'},
-    'formora': {'formora-core', 'formora-game', 'formora-mesh', 'formora-io', 'formora-anim', 'formora-physics', 'formora-render'},
+    'formora': {'formora-core', 'formora-game', 'formora-mesh', 'formora-io', 'formora-anim', 'formora-physics', 'formora-plugin', 'formora-render'},
 }
 WINDOW_AND_GPU = {'wgpu', 'winit', 'pollster', 'arboard'}
 
@@ -126,6 +127,10 @@ class Crates(unittest.TestCase):
         self.crate('formora-physics')
         self.assertEqual(reached(self.data, 'formora-physics') & WINDOW_AND_GPU, set())
 
+    def test_plugin_reaches_no_window_or_gpu(self):
+        self.crate('formora-plugin')
+        self.assertEqual(reached(self.data, 'formora-plugin') & WINDOW_AND_GPU, set())
+
     def test_physics_uses_the_deterministic_math_of_its_library(self):
         names = {p['id']: p['name'] for p in self.data['packages']}
         features = {names[node['id']]: node['features'] for node in self.data['resolve']['nodes']}
@@ -227,7 +232,7 @@ class Paths(unittest.TestCase):
         lane = script[script.index('lane_features()'):].split('\n}')[0]
         for option in ['--no-default-features', '--features render', '--features preview',
                        'formora-core', 'formora-mesh', 'formora-anim', 'formora-io', 'formora-render',
-                       'formora-physics', 'formora-game']:
+                       'formora-physics', 'formora-plugin', 'formora-game']:
             with self.subTest(option):
                 self.assertIn(option, lane)
 

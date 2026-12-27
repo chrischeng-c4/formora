@@ -663,6 +663,7 @@ dependencies = [
  "formora-io",
  "formora-mesh",
  "formora-physics",
+ "formora-plugin",
  "formora-render",
  "fs2",
  "glam",
@@ -673,6 +674,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "wat",
  "winit",
 ]
 
@@ -762,6 +764,19 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "formora-plugin"
+version = "0.1.0"
+dependencies = [
+ "formora-core",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+ "wasmi",
+ "wat",
 ]
 
 [[package]]

@@ -16,7 +16,11 @@ use crate::operation;
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
+<<<<<<< HEAD
 use crate::procedural::{ProceduralBinding, ProceduralGraph};
+=======
+use crate::plugin::PluginRecord;
+>>>>>>> 7e86582cd8
 use crate::shapekey::MeshShapeKeys;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};
@@ -444,6 +448,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub geometry_caches: BTreeMap<String, GeometryCacheDoc>,
+    /// Installed sandboxed WASM plugins keyed by plugin ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub plugins: BTreeMap<String, PluginRecord>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -537,6 +548,7 @@ impl Default for Scene {
             anim_graphs: BTreeMap::new(),
             material_graphs: BTreeMap::new(),
             geometry_caches: BTreeMap::new(),
+            plugins: BTreeMap::new(),
         }
     }
 }
@@ -867,6 +879,7 @@ impl Scene {
         crate::anim_graph::validate(self)?;
         crate::material_graph::validate_scene(self)?;
         crate::geom_cache::validate(self)?;
+        crate::plugin::validate(self)?;
         crate::anim::validate(self)
     }
 
