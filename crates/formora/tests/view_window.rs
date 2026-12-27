@@ -588,3 +588,118 @@ fn engine_gpu_without_adapter_returns_render_no_adapter() {
         assert_eq!(j["result"]["engine"], "gpu");
     }
 }
+
+#[test]
+fn regression_355_grid_near_camera_plane_does_not_overflow_draw_line() {
+    let scene = Scene::default();
+    // Place the camera extremely close to the grid plane so projected grid endpoints
+    // exceed i32::MAX / i32::MIN while clip.w remains tiny and positive.
+    let state = ViewState {
+        camera: ViewCamera {
+            entity: None,
+            target: [0.0, 0.0, 0.0],
+            azimuth_degrees: 0.0,
+            elevation_degrees: 0.0,
+            distance: 0.02,
+            fov_degrees: 50.0,
+        },
+        mode: ViewMode::Shaded,
+        selected: None,
+        overlays: ViewOverlays {
+            grid: true,
+            selection_outline: true,
+            annotations: true,
+            hud: true,
+        },
+    };
+    let frame = render_view_frame("grid.formora", &scene, &state, 320, 200, false)
+        .expect("grid near camera plane must not panic or fail");
+    let (w, h, _) = decode_png_rgba(&frame.buffer.encode_png().unwrap());
+    assert_eq!((w, h), (320, 200));
+
+    // Place a huge box face at distance 5e-6 from the eye (clip.w > 1e-6) so projected
+    // corner X coordinates exceed +/- 1e11 and saturate i32::MIN / i32::MAX.
+    let mut big_scene = Scene::default();
+    big_scene.entities.insert(
+        "huge_box".into(),
+        formora_core::scene::Entity {
+            name: "huge_box".into(),
+            parent: None,
+            transform: formora_core::scene::Transform {
+                translation: [0.0, 0.0, 0.0],
+                ..Default::default()
+            },
+            content: formora_core::scene::EntityKind::Mesh {
+                geometry: formora_core::scene::Geometry::Cube {
+                    size: [20_000_000_000.0, 2.0, 2.0],
+                },
+                material: None,
+            },
+        },
+    );
+    let sel_state = ViewState {
+        camera: ViewCamera {
+            entity: None,
+            target: [0.0, 0.0, 0.0],
+            azimuth_degrees: 0.0,
+            elevation_degrees: 0.0,
+            distance: 1.011,
+            fov_degrees: 50.0,
+        },
+        mode: ViewMode::Shaded,
+        selected: Some("huge_box".into()),
+        overlays: ViewOverlays {
+            grid: true,
+            selection_outline: true,
+            annotations: true,
+            hud: true,
+        },
+    };
+    let frame2 = render_view_frame("huge.formora", &big_scene, &sel_state, 320, 200, false)
+        .expect("selection box near camera plane must not panic");
+    let (w2, h2, _) = decode_png_rgba(&frame2.buffer.encode_png().unwrap());
+    assert_eq!((w2, h2), (320, 200));
+}
+
+#[test]
+fn regression_355_singular_camera_entity_returns_scene_invalid() {
+    let mut scene = Scene::default();
+    scene.entities.insert(
+        "singular_cam".into(),
+        formora_core::scene::Entity {
+            name: "singular_cam".into(),
+            parent: None,
+            transform: formora_core::scene::Transform::default(),
+            content: formora_core::scene::EntityKind::Camera {
+                vertical_fov_degrees: 50.0,
+                near: 0.1,
+                far: 100.0,
+            },
+        },
+    );
+    let mut evaluated = formora_core::operation::Registry::new()
+        .evaluate(&scene)
+        .unwrap();
+    // Inject a singular world matrix directly on the evaluated camera element so
+    // ViewCamera::to_render_camera hits the determinant guard instead of panicking.
+    evaluated.elements.get_mut("singular_cam").unwrap().world = [
+        [0.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let cam = ViewCamera {
+        entity: Some("singular_cam".into()),
+        ..ViewCamera::default()
+    };
+    let err = cam
+        .to_render_camera(&evaluated, 320, 200, "/state/camera")
+        .err()
+        .expect("singular camera transform must return SceneInvalid");
+    assert_eq!(err.code, Code::SceneInvalid);
+    assert!(
+        err.message.contains("singular"),
+        "expected singular transform message, got: {}",
+        err.message
+    );
+}
