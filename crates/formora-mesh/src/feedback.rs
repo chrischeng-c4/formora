@@ -1152,35 +1152,23 @@ fn validate_run(cx: &mut QueryContext, input: ValidateRun) -> Result<ValidationR
 
     let mut total_triangles = 0_usize;
     let mut total_vertices = 0_usize;
+    let mut budget_metrics: Option<formora_core::budget::SceneMetrics> = None;
 
     if let Ok(evaluated) = cx.registry().evaluate(scene) {
+        let metrics = formora_core::budget::compute_scene_metrics(scene, &evaluated, None);
+        total_triangles = usize::try_from(metrics.stats.triangles).unwrap_or(usize::MAX);
+        total_vertices = usize::try_from(metrics.stats.vertices).unwrap_or(usize::MAX);
+        budget_metrics = Some(metrics);
         for (elem_id, elem) in &evaluated.elements {
-            let EntityKind::Mesh { geometry, .. } = &elem.content else {
+            let EntityKind::Mesh {
+                geometry: Geometry::Asset { id: mesh_id },
+                ..
+            } = &elem.content
+            else {
                 continue;
             };
-            match geometry {
-                Geometry::Cube { .. } => {
-                    if elem.visible {
-                        total_triangles += 12;
-                        total_vertices += 8;
-                    }
-                }
-                Geometry::Plane { .. } => {
-                    if elem.visible {
-                        total_triangles += 2;
-                        total_vertices += 4;
-                    }
-                }
-                Geometry::Asset { id: mesh_id } => {
-                    let asset = evaluated.meshes[mesh_id].mesh.get()?;
-                    let (tris, verts) =
-                        validate_mesh_asset(elem_id, mesh_id, asset, elem.world_matrix(), &mut out);
-                    if elem.visible {
-                        total_triangles += tris;
-                        total_vertices += verts;
-                    }
-                }
-            }
+            let asset = evaluated.meshes[mesh_id].mesh.get()?;
+            let _ = validate_mesh_asset(elem_id, mesh_id, asset, elem.world_matrix(), &mut out);
         }
     } else {
         // Scene failed validation (e.g. a broken_reference); still validate reachable authored
@@ -1268,6 +1256,27 @@ fn validate_run(cx: &mut QueryContext, input: ValidateRun) -> Result<ValidationR
                 ProblemCode::BudgetExceeded,
                 None,
                 format!("entities:{count}/{limit}"),
+                Severity::Error,
+            );
+        }
+    }
+    if let Some(metrics) = &budget_metrics {
+        for violation in formora_core::budget::check_scene_budgets(scene, metrics) {
+            let actual = match violation.actual {
+                formora_core::budget::MetricValue::Count(n) => n.to_string(),
+                formora_core::budget::MetricValue::Ms(ms) => ms.to_string(),
+            };
+            let limit = match violation.limit {
+                formora_core::budget::MetricValue::Count(n) => n.to_string(),
+                formora_core::budget::MetricValue::Ms(ms) => ms.to_string(),
+            };
+            out.push(
+                ProblemCode::BudgetExceeded,
+                None,
+                format!(
+                    "budget:{}:{}:{actual}/{limit}",
+                    violation.budget, violation.metric
+                ),
                 Severity::Error,
             );
         }

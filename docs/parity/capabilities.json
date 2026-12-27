@@ -5100,51 +5100,72 @@
    "version": "0.9",
    "title": "Frame time and draw statistics",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Stat Commands",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/stat-commands-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Headless measurement of tick time, render time, draw calls, triangles and memory.",
+   "today": "profile.run computes clock-independent triangles, vertices, draw_calls, instances, lights, texture_bytes (including mip chains), mesh_bytes, entities, and cooked_bytes with top-10 contributors, plus warm-up-discarded tick/frame median/p95/max timings and host metadata.",
+   "gap": "",
    "issue": 201,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "profile.run",
+    "profile.compare"
+   ],
+   "tests": [
+    "crates/formora/tests/profiling.rs::ac1_hundred_cube_instances_count_triangles_and_instances",
+    "crates/formora/tests/profiling.rs::ac3_texture_1024_rgba8_full_mip_chain_exact_bytes",
+    "crates/formora/tests/profiling.rs::ac4_profile_run_deterministic_metrics_repeat_identically",
+    "crates/formora/tests/profiling.rs::cooked_bytes_matches_cook_build_and_paths_inside_project_are_rejected"
+   ]
   },
   {
    "id": "profile.budget",
    "version": "0.9",
    "title": "Budget checks",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Performance Budgeting Using Effect Types",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/performance-budgeting-using-effect-types-in-niagara-for-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Limits for each target platform. Exit 2 when one is exceeded.",
+   "today": "budget.set stores named budgets in project.json; budget.check, validate.run, and scene.diagnose share the deterministic cost model and report budget_exceeded with top-10 contributors (exit 2); profile.compare flags metric regressions above threshold (exit 2).",
+   "gap": "",
    "issue": 201,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "budget.set",
+    "budget.check",
+    "profile.compare"
+   ],
+   "tests": [
+    "crates/formora/tests/profiling.rs::ac2_budget_check_exit_codes_and_top_contributors",
+    "crates/formora/tests/profiling.rs::ac6_profile_compare_flags_30_percent_regression_at_20_percent_threshold",
+    "crates/formora/tests/profiling.rs::epic_09_step_9_desktop_budget_flow",
+    "crates/formora/tests/profiling.rs::missing_budget_and_limits_and_validate_run_integration"
+   ]
   },
   {
    "id": "profile.trace",
    "version": "0.9",
    "title": "Timeline traces",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Unreal Insights",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-insights-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Chrome trace JSON output. No interactive analysis interface.",
+   "today": "profile.run --trace writes Chrome Trace Event JSON (traceEvents with name, ph, ts, dur, pid, tid) capped at 1,000,000 events.",
+   "gap": "",
    "issue": 201,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "profile.run"
+   ],
+   "tests": [
+    "crates/formora/tests/profiling.rs::ac5_trace_chrome_json_and_tick_event_count"
+   ]
   },
   {
    "id": "ci.headless",

@@ -62,6 +62,7 @@ pub(crate) struct SceneDelta {
     pub asset_libraries: BTreeSet<String>,
     pub asset_links: BTreeSet<String>,
     pub asset_tags: BTreeSet<String>,
+    pub budgets: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -157,6 +158,7 @@ pub(crate) struct SceneUndo {
     pub asset_links: BTreeMap<String, Option<crate::asset_lib::AssetLink>>,
     pub asset_tags: BTreeMap<String, Option<BTreeSet<String>>>,
     pub conflicts: BTreeMap<String, Option<crate::merge::MergeConflict>>,
+    pub budgets: BTreeMap<String, Option<crate::budget::BudgetSpec>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -192,6 +194,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_asset_links: Option<bool>,
     pub was_empty_asset_tags: Option<bool>,
     pub was_empty_conflicts: Option<bool>,
+    pub was_empty_budgets: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -445,6 +448,7 @@ impl SceneUndo {
         restore_map(&mut scene.asset_links, &self.asset_links);
         restore_map(&mut scene.asset_tags, &self.asset_tags);
         restore_map(&mut scene.conflicts, &self.conflicts);
+        restore_map(&mut scene.budgets, &self.budgets);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -599,6 +603,11 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     for id in &delta.textures {
         if let Some(tex) = scene.textures.get(id) {
             crate::texture::check_texture_dimensions(tex.width, tex.height, 16, id)?;
+        }
+    }
+    for name in &delta.budgets {
+        if let Some(spec) = scene.budgets.get(name) {
+            crate::budget::validate_entry(name, spec)?;
         }
     }
     // Parent hierarchy check only when any parent link changed or entity was removed.
@@ -1069,6 +1078,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changed_fields.push("authoring_context");
         }
     }
+    diff_map!(
+        "budgets",
+        budgets,
+        true,
+        undo.was_empty_budgets,
+        to_sorted_value
+    );
     diff_map!(
         "collections",
         collections,

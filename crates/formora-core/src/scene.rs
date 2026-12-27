@@ -457,6 +457,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub conflicts: BTreeMap<String, crate::merge::MergeConflict>,
+    /// Named performance and resource budgets keyed by budget name. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub budgets: BTreeMap<String, crate::budget::BudgetSpec>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -552,6 +559,7 @@ impl Default for Scene {
             asset_links: BTreeMap::new(),
             asset_tags: BTreeMap::new(),
             conflicts: BTreeMap::new(),
+            budgets: BTreeMap::new(),
         }
     }
 }
@@ -881,6 +889,7 @@ impl Scene {
         crate::procedural::validate(self)?;
         crate::material_graph::validate_scene(self)?;
         crate::asset_lib::validate(self)?;
+        crate::budget::validate(self)?;
         crate::anim::validate(self)
     }
 

@@ -98,6 +98,16 @@ pub(crate) fn diagnose_with(
         checks.0.push(json!({"name":name,"status":status}));
     }
     report["checks"] = Value::Array(checks.0);
+    if !scene.budgets.is_empty() {
+        if let Ok(evaluated) = registry.evaluate(scene) {
+            let metrics = formora_core::budget::compute_scene_metrics(scene, &evaluated, None);
+            let violations = formora_core::budget::check_scene_budgets(scene, &metrics);
+            if !violations.is_empty() {
+                report["passed"] = json!(false);
+                report["budget_exceeded"] = json!(violations);
+            }
+        }
+    }
     report
 }
 

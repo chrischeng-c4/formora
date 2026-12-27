@@ -11,6 +11,7 @@ pub mod pbr_renderer;
 pub mod play_window;
 #[cfg(feature = "preview")]
 pub mod preview;
+pub mod profile;
 pub mod runtime;
 pub mod session;
 pub mod usd;

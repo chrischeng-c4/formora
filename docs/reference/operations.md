@@ -25,6 +25,8 @@
 | [`asset.relink`](#assetrelink) | edit | Update a library path, retarget a link ID, or accept upstream source changes |
 | [`asset.search`](#assetsearch) | query | Search assets in the project or a registered library by name, kind and tag |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
+| [`budget.check`](#budgetcheck) | query | Check a named budget against deterministic scene costs and optional timings |
+| [`budget.set`](#budgetset) | edit | Store or replace a named scene cost and timing budget in the project |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
 | [`character.simulate`](#charactersimulate) | query | Simulate kinematic capsule movement over N frames without modifying the project |
 | [`collection.create`](#collectioncreate) | edit | Make an empty collection |
@@ -149,6 +151,8 @@
 | [`procedural.nodes`](#proceduralnodes) | query | List procedural node types, sockets, defaults, and executable examples |
 | [`procedural.realize`](#proceduralrealize) | edit | Realize an entity's bound procedural geometry and instances into a mesh asset |
 | [`procedural.set_graph`](#proceduralset_graph) | edit | Create or replace a validated procedural JSON node graph |
+| [`profile.compare`](#profilecompare) | query | Compare two saved profile reports and fail with exit 2 on metric regressions |
+| [`profile.run`](#profilerun) | external | Measure deterministic scene costs, tick/frame timings, and optional Chrome trace |
 | [`project.info`](#projectinfo) | query | Show the version, revision and sizes of a project, also of a damaged one |
 | [`project.init`](#projectinit) | edit | Make a new project without entities |
 | [`project.migrate`](#projectmigrate) | edit | Make a new project from a scene file of version 1, which stays as it is |
@@ -612,6 +616,64 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run batch.run --project room.formora --input '{"operations":[{"input":{"id":"floor","kind":"cube"},"operation":"scene.create"},{"input":{"entity":{"$ref":"/results/0/id"},"text":"check the floor"},"operation":"annotation.add"}]}'
+```
+
+### budget.check
+
+Check a named budget against deterministic scene costs and optional timings.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `frames` | integer | - | Offscreen frames to render when `include_timing` is true (0..=100,000). Defaults to 20. |
+| `include_timing` | boolean | `false` | When true, also measure and enforce `tick_p95_ms` and `frame_p95_ms`. Defaults to false. |
+| `name` | string | required | Name of the stored budget to check. |
+| `ticks` | integer | - | Simulation ticks to run when `include_timing` is true (0..=100,000). Defaults to 60. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `budget_exceeded` | list of objects |  |
+| `frame_ms` | object |  |
+| `include_timing` | boolean |  |
+| `metrics` | object |  |
+| `name` | string |  |
+| `passed` | boolean |  |
+| `tick_ms` | object |  |
+
+```sh
+formora ops run budget.set --project room.formora --input '{"name":"desktop","triangles":2000000}'
+formora ops run budget.check --project room.formora --input '{"name":"desktop"}'
+```
+
+### budget.set
+
+Store or replace a named scene cost and timing budget in the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cooked_bytes` | integer | - | Maximum total cooked payload bytes. |
+| `draw_calls` | integer | - | Maximum deterministic draw-call batches. |
+| `entities` | integer | - | Maximum authored entity count. |
+| `frame_p95_ms` | number | - | Maximum p95 offscreen frame render duration in milliseconds. |
+| `instances` | integer | - | Maximum visible expanded instance copies. |
+| `lights` | integer | - | Maximum visible lights. |
+| `mesh_bytes` | integer | - | Maximum deterministic GPU vertex + index bytes. |
+| `name` | string | required | Budget name (1..=128 ASCII letters, digits, `_`, or `-`). |
+| `texture_bytes` | integer | - | Maximum GPU resident texture/image bytes (including mip chains). |
+| `tick_p95_ms` | number | - | Maximum p95 simulation tick duration in milliseconds. |
+| `triangles` | integer | - | Maximum evaluated triangles across visible mesh elements (including instances). |
+| `vertices` | integer | - | Maximum evaluated vertices across visible mesh elements. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `budget` | object |  |
+| `name` | string |  |
+
+```sh
+formora ops run budget.set --project room.formora --input '{"draw_calls":1500,"name":"desktop","triangles":2000000}'
 ```
 
 ### character.set
@@ -4008,6 +4070,67 @@ Effect: edit. Needs `--project`.
 formora ops run procedural.set_graph --project room.formora --input '{"graph":"fence","inputs":{},"links":[{"from_node":"grid","from_socket":"geometry","to_node":"inst","to_socket":"points"},{"from_node":"cube","from_socket":"geometry","to_node":"inst","to_socket":"instance"},{"from_node":"inst","from_socket":"instances","to_node":"out","to_socket":"geometry"}],"nodes":[{"id":"grid","inputs":{"size_x":4.0,"size_y":4.0,"vertices_x":3,"vertices_y":3},"type":"grid"},{"id":"cube","inputs":{"size":[0.5,0.5,0.5]},"type":"cube"},{"id":"inst","type":"instance_on_points"},{"id":"out","type":"group_output"}],"outputs":{"geometry":{"type":"geometry"}},"version":1}'
 ```
 
+### profile.compare
+
+Compare two saved profile reports and fail with exit 2 on metric regressions.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `include_timing` | boolean | `false` | When true, also compare `tick_ms` and `frame_ms` timings when non-null on both sides. |
+| `left` | string | required | Baseline profile report JSON file path. |
+| `max_regression_percent` | number | `20.0` | Maximum permitted percentage increase before flagging a regression. Defaults to 20.0. |
+| `right` | string | required | Candidate profile report JSON file path. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `comparisons` | list of objects |  |
+| `include_timing` | boolean |  |
+| `max_regression_percent` | number |  |
+| `passed` | boolean |  |
+| `regressions` | list of objects |  |
+
+```sh
+formora ops run profile.compare --input '{"left":"a.json","max_regression_percent":20.0,"right":"b.json"}'
+```
+
+### profile.run
+
+Measure deterministic scene costs, tick/frame timings, and optional Chrome trace.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `frames` | integer | `10` | Number of offscreen GPU frames to render (0..=100,000). Defaults to 10. |
+| `height` | integer | `256` | Offscreen render height in pixels (16..=8192). Defaults to 256. |
+| `output` | string | - | Optional path to write the profile report JSON (outside the project folder). |
+| `overwrite` | boolean | `false` | Allow overwriting existing trace/output files. Defaults to false. |
+| `seed` | integer | `0` | Explicit deterministic PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | `60` | Number of fixed simulation ticks to run (0..=100,000). Defaults to 60. |
+| `trace` | string | - | Optional path to write Chrome Trace Event JSON (outside the project folder). |
+| `width` | integer | `256` | Offscreen render width in pixels (16..=8192). Defaults to 256. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `contributors` | object |  |
+| `frame_ms` | object |  |
+| `frames` | integer |  |
+| `host` | object |  |
+| `metrics` | object |  |
+| `output` | string |  |
+| `schema_version` | integer |  |
+| `tick_ms` | object |  |
+| `ticks` | integer |  |
+| `trace` | string |  |
+| `trace_events` | integer |  |
+
+```sh
+formora ops run profile.run --project room.formora --input '{"frames":0,"ticks":0}'
+```
+
 ### project.info
 
 Show the version, revision and sizes of a project, also of a damaged one.
@@ -5543,6 +5666,8 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `asset.not_found` | No asset with this ID exists in the library or project. |
 | `asset.override_unsupported` | Only transform, material and visible can be overridden on a linked asset. |
 | `asset.source_changed` | A linked asset changed in its source library since it was linked. |
+| `budget.exceeded` | One or more scene cost or timing budgets were exceeded. |
+| `budget.not_found` | No budget with this name exists in the project. |
 | `camera.not_found` | No camera entity has this ID. |
 | `camera.target_not_found` | The camera target entity does not exist. |
 | `character.invalid_capsule` | The character capsule dimensions or movement parameters are invalid. |

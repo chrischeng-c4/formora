@@ -49,6 +49,8 @@ codes! {
     AssetNotFound "asset.not_found" "No asset with this ID exists in the library or project.",
     AssetOverrideUnsupported "asset.override_unsupported" "Only transform, material and visible can be overridden on a linked asset.",
     AssetSourceChanged "asset.source_changed" "A linked asset changed in its source library since it was linked.",
+    BudgetExceeded "budget.exceeded" "One or more scene cost or timing budgets were exceeded.",
+    BudgetNotFound "budget.not_found" "No budget with this name exists in the project.",
     CameraNotFound "camera.not_found" "No camera entity has this ID.",
     CameraTargetNotFound "camera.target_not_found" "The camera target entity does not exist.",
     CharacterInvalidCapsule "character.invalid_capsule" "The character capsule dimensions or movement parameters are invalid.",

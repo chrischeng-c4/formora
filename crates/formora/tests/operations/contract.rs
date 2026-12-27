@@ -989,9 +989,10 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 13] = [
+const WARNINGS: [&str; 14] = [
     "anim.ik_unreachable",
     "asset.source_changed",
+    "budget.exceeded",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
@@ -3320,6 +3321,12 @@ fn cook_package_failures(table: &mut Table) {
     } else {
         "linux-x86_64"
     };
+    table.run(
+        "budget.not_found",
+        &ws,
+        "budget.check",
+        &json!({"name": "no_such_budget"}),
+    );
     table.run(
         "cook.unsupported_target",
         &ws,

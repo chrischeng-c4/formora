@@ -285,6 +285,18 @@ fn run_example(operation: &Operation, index: usize) -> bool {
             &json!({"target": target, "output": "pkg"}),
         );
     }
+    if name == "profile.compare" {
+        workspace.run(
+            "profile.run",
+            NEW,
+            &json!({"ticks": 0, "frames": 0, "output": "a.json", "overwrite": true}),
+        );
+        workspace.run(
+            "profile.run",
+            NEW,
+            &json!({"ticks": 0, "frames": 0, "output": "b.json", "overwrite": true}),
+        );
+    }
     assert_eq!(check(&operation.input_schema(), &example.input), Ok(()));
     let mut example_input = example.input.clone();
     if name == "package.build" {

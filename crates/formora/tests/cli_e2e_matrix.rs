@@ -175,6 +175,37 @@ fn rewrite_paths(op: &str, input: &Value, ws: &Workspace, tag: &str) -> Value {
         }
         obj.insert("dir".into(), json!(pkg.to_str().unwrap()));
     }
+    if op == "profile.compare" {
+        let src = ws.path("fixture-profile-src.formora");
+        let rep_a = ws.path("fixture-profile-a.json");
+        let rep_b = ws.path("fixture-profile-b.json");
+        if !rep_a.exists() || !rep_b.exists() {
+            let init = ws.run_str(&["project", "init", "--project", src.to_str().unwrap()]);
+            assert!(init.status.success());
+            let run = ws.run_str(&[
+                "profile",
+                "run",
+                "--project",
+                src.to_str().unwrap(),
+                "--ticks",
+                "0",
+                "--frames",
+                "0",
+                "--output",
+                rep_a.to_str().unwrap(),
+                "--overwrite",
+                "true",
+            ]);
+            assert!(
+                run.status.success(),
+                "fixture profile.run failed: {}",
+                String::from_utf8_lossy(&run.stdout)
+            );
+            std::fs::copy(&rep_a, &rep_b).unwrap();
+        }
+        obj.insert("left".into(), json!(rep_a.to_str().unwrap()));
+        obj.insert("right".into(), json!(rep_b.to_str().unwrap()));
+    }
     if let Some(Value::String(rel)) = obj.get("output") {
         let unique = ws.path(&format!("{tag}-{rel}"));
         obj.insert("output".into(), json!(unique.to_str().unwrap()));

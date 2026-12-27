@@ -374,7 +374,11 @@ fn ac6_profile_compare_flags_30_percent_regression_at_20_percent_threshold() {
         serde_json::from_str(&fs::read_to_string(ws.path("a.json")).unwrap()).unwrap();
     // Increase triangles by +30%: 1200 -> 1560.
     report_b["metrics"]["triangles"] = json!(1560);
-    fs::write(ws.path("b.json"), serde_json::to_vec_pretty(&report_b).unwrap()).unwrap();
+    fs::write(
+        ws.path("b.json"),
+        serde_json::to_vec_pretty(&report_b).unwrap(),
+    )
+    .unwrap();
 
     let cmp_fail = ws.json(
         &[
@@ -430,8 +434,7 @@ fn epic_09_step_9_desktop_budget_flow() {
             "--kind",
             "plane",
             "--size",
-            "10",
-            "10",
+            "10,10",
         ],
         0,
     );

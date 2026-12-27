@@ -480,6 +480,25 @@ pub(crate) fn cook_scene(
     })
 }
 
+/// Computes deterministic cooked payload byte size and per-file byte breakdown in memory
+/// without writing any files or temporary directories to disk.
+pub fn measure_cooked_bytes(
+    scene: &Scene,
+    load_asset: impl Fn(&AssetId) -> Result<Arc<[u8]>>,
+) -> Result<(u64, BTreeMap<String, u64>)> {
+    let cooked = cook_scene(scene, load_asset)?;
+    let mut breakdown = BTreeMap::new();
+    let project_len = cooked.project_bytes.len() as u64;
+    breakdown.insert("project.json".to_owned(), project_len);
+    let mut total = project_len;
+    for (id, bytes) in &cooked.assets {
+        let len = bytes.len() as u64;
+        breakdown.insert(format!("assets/{id}"), len);
+        total = total.saturating_add(len);
+    }
+    Ok((total, breakdown))
+}
+
 /// Checks whether `dir` looks like a directory previously created by `cook.build` or `package.build`.
 fn is_existing_cook_or_package_dir(dir: &Path) -> bool {
     let manifest_path = dir.join("manifest.json");

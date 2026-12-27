@@ -437,6 +437,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.conflicts =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "budgets" => {
+                            mark!(39, "budgets");
+                            scene.budgets =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -632,6 +637,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "asset_libraries"
             | "asset_links"
             | "asset_tags"
+            | "budgets"
             | "characters"
             | "collections"
             | "conflicts"

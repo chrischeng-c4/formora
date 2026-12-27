@@ -5,6 +5,7 @@
 pub mod anim;
 pub mod asset_lib;
 mod batch;
+pub mod budget;
 pub mod call;
 pub mod changes;
 pub mod constraints;
