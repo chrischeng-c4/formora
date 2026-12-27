@@ -509,6 +509,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.anim_graphs =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "retarget_maps" => {
+                            mark!(31, "retarget_maps");
+                            scene.retarget_maps =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -736,6 +741,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "procedural_bindings"
             | "procedural_graphs"
             | "ragdolls"
+            | "retarget_maps"
             | "rigs"
             | "shape_keys"
             | "sim_caches"

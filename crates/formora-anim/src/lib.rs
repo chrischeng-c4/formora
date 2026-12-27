@@ -5,6 +5,8 @@ pub mod constraints;
 pub mod curve;
 pub mod driver;
 pub mod eval;
+pub mod gait_op;
 pub mod operations;
+pub mod retarget;
 pub mod rig;
 pub mod shapekey;

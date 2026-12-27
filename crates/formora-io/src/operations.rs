@@ -1,7 +1,7 @@
 //! Registered operations for `formora-io`: `io.import`, `io.export`, `io.inspect`.
 use crate::{
-    ExportResult, FormatArg, ImportResult, InspectResult, UpAxisArg, export_from_scene,
-    import_into_scene, inspect_file,
+    ExportResult, FormatArg, ImportResult, InspectResult, UpAxisArg,
+    export_from_scene_with_options, import_into_scene, inspect_file,
 };
 use formora_core::error::{Code, Error};
 use formora_core::operation::{
@@ -47,6 +47,10 @@ struct ExportInput {
     format: FormatArg,
     /// Optional entity IDs to export (includes descendants and referenced meshes). Omit for whole scene.
     ids: Option<Vec<String>>,
+    /// Optional animation action IDs to export into glTF/GLB.
+    actions: Option<Vec<String>>,
+    /// Frame rate (1..=240, default 30) used when baking non-glTF drivers, constraints, or state machines.
+    bake_fps: Option<f64>,
     /// Target up axis; auto uses y for glTF/GLB and z for OBJ/STL/PLY.
     #[serde(default)]
     up_axis: UpAxisArg,
@@ -101,16 +105,22 @@ fn export_op(cx: &mut ExternalContext, input: ExportInput) -> Result<ExportResul
         )
         .hint("choose an output path outside the project folder"));
     }
-    export_from_scene(
+    let (result, warnings) = export_from_scene_with_options(
         cx.scene()?,
         out_path,
         input.format,
         input.ids.as_deref(),
+        input.actions.as_deref(),
+        input.bake_fps,
         input.up_axis,
         input.scale,
         input.ascii,
         input.overwrite,
-    )
+    )?;
+    for w in warnings {
+        cx.warn(w);
+    }
+    Ok(result)
 }
 
 fn inspect_op(_cx: &mut QueryContext, input: InspectInput) -> Result<InspectResult> {

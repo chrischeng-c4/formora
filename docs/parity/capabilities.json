@@ -2674,41 +2674,57 @@
    "version": "0.4",
    "title": "Animation retargeting",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "The inventory has no page for retargeting. The Blender manual has no page for a built-in feature.",
+   "today": "World-space rest-pose delta retargeting (T/A-pose alignment), normalized bone auto-mapping, arc-length chain rotation distribution, leg-length-ratio hip scaling, IK foot tracking, and contact foot_lock in crates/formora-anim/src/retarget/.",
+   "gap": "",
    "issue": 164,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "retarget.map_set",
+    "retarget.apply"
+   ],
+   "tests": [
+    "crates/formora/tests/retargeting.rs::identical_rigs_preserve_joint_rotations_within_1e6_rad",
+    "crates/formora/tests/retargeting.rs::double_scale_rig_doubles_hip_displacement_and_keeps_rotations",
+    "crates/formora/tests/retargeting.rs::a_pose_target_matches_t_pose_upper_arm_world_direction_within_0_1_deg",
+    "crates/formora/tests/retargeting.rs::foot_lock_keeps_slide_below_5mm_at_0_6_leg_ratio",
+    "crates/formora/tests/retargeting.rs::missing_left_leg_mapping_returns_chain_missing_without_revision_change"
+   ]
   },
   {
    "id": "anim.root_motion",
    "version": "0.4",
    "title": "Root motion extraction and application",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Skeletal Mesh Animation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-animation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "The inventory has no page for root motion.",
+   "today": "World-space root-motion extraction (with CycleOffset looping) and removal (in_place and merge_to_hips round-trip) preserving z bob on hips in crates/formora-anim/src/retarget/root_motion.rs.",
+   "gap": "",
    "issue": 164,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "anim.root_motion_extract",
+    "anim.root_motion_remove"
+   ],
+   "tests": [
+    "crates/formora/tests/retargeting.rs::root_motion_extract_loops_4_2m_in_3s_and_roundtrips_within_1e5_m",
+    "crates/formora/tests/retargeting.rs::root_motion_extract_preserves_vertical_z_bob_on_hips",
+    "crates/formora/tests/retargeting.rs::root_motion_errors_when_root_missing_or_action_exists"
+   ]
   },
   {
    "id": "io.gltf_animation",
    "version": "0.4",
    "title": "glTF import and export of skeletons, skins, morphs and animation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "glTF 2.0",
     "url": "https://docs.blender.org/manual/en/5.2/addons/scene_gltf2.html"
@@ -2717,25 +2733,37 @@
     "feature": "glTF",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/the-gl-transmission-format-gltf-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/model_package imports static model packages only.",
-   "gap": "Needs a round trip of skins, animations and morph targets.",
+   "today": "crates/formora-io imports and exports glTF 2.0 (.gltf/.glb) skins (JOINTS_0/WEIGHTS_0 and JOINTS_1/WEIGHTS_1 up to 8 influences, inverseBindMatrices), morph targets (extras.targetNames, weights), and animations (LINEAR, STEP, CUBICSPLINE) with consistent Z-up/Y-up similarity transforms, baking of non-glTF drivers/constraints/state machines (io.baked), 512 MiB budget (io.limit_exceeded), and byte-identical deterministic output.",
+   "gap": "",
    "issue": 165,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "io.import",
+    "io.export"
+   ],
+   "tests": [
+    "crates/formora/tests/gltf_anim_gait.rs::ac1_import_simple_skin_and_simple_morph",
+    "crates/formora/tests/gltf_anim_gait.rs::ac2_ac3_ac4_roundtrip_determinism_and_independent_reader",
+    "crates/formora/tests/gltf_anim_gait.rs::ac5_truncated_glb_rejected_without_changing_project",
+    "crates/formora/tests/gltf_anim_gait.rs::export_bakes_drivers_with_io_baked_warning"
+   ]
   },
   {
    "id": "anim.gait",
    "version": "0.4",
    "title": "Procedural gait",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": null,
-   "today": "Gait::sample in crates/formora/src/runtime/motion.rs. Only Rust code can call it.",
-   "gap": "The CLI must be able to generate walk and run actions that can be saved.",
+   "today": "crates/formora-anim/src/gait_op.rs exposes anim.gait_generate (formora anim gait-generate) using formora_core::motion::Gait::sample and analytical 2-bone IK to generate seamless cyclic biped locomotion actions and foot contact events.",
+   "gap": "",
    "issue": 165,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "anim.gait_generate"
+   ],
+   "tests": [
+    "crates/formora/tests/gltf_anim_gait.rs::ac6_ac7_ac8_gait_generate_slide_loop_and_validation"
+   ]
   },
   {
    "id": "anim.pose_library",

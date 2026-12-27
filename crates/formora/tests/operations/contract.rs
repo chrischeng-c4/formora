@@ -989,11 +989,12 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 17] = [
+const WARNINGS: [&str; 18] = [
     "anim.ik_unreachable",
     "asset.source_changed",
     "bake.missed_texels",
     "budget.exceeded",
+    "io.baked",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
@@ -1014,6 +1015,8 @@ const WARNINGS: [&str; 17] = [
 const NOT_RUN: [&str; 15] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
+    // Requires a file larger than MAX_FILE_BYTES (512 MiB); unit-tested in formora-io::read_file_bounded_with_limit.
+    "io.limit_exceeded",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
     // every feature and with none.
     if cfg!(feature = "preview") {
@@ -2455,6 +2458,88 @@ fn call_failures(table: &mut Table) {
     );
 }
 
+fn retarget_failures(table: &mut Table) {
+    let room = Workspace::room();
+    let rig_src = step(
+        "rig.template",
+        json!({"kind": "biped", "rig": "src", "mesh": "src_m", "height": 1.8}),
+    );
+    let rig_dst = step(
+        "rig.template",
+        json!({"kind": "biped", "rig": "dst", "mesh": "dst_m", "height": 1.8}),
+    );
+    let walk = step(
+        "anim.action_create",
+        json!({"action": "walk", "fps": 30, "start": 0.0, "end": 1.0, "loop": true}),
+    );
+    let no_root = step("rig.create", json!({"rig": "nr"}));
+    let nr_hips = step(
+        "rig.bone_set",
+        json!({"rig": "nr", "bone": "hips", "head": [0, 0, 0.9], "tail": [0, 0, 1.0]}),
+    );
+    let degen = step(
+        "rig.bone_set",
+        json!({
+            "rig": "dst",
+            "bone": "thigh.L",
+            "parent": "hips",
+            "head": [0.1, 0.0, 0.86],
+            "tail": [0.1, 0.0, 0.86000001]
+        }),
+    );
+    table.run(
+        "retarget.map_not_found",
+        &room,
+        "retarget.apply",
+        &json!({"map": "missing", "action": "walk", "new_action": "out"}),
+    );
+    for (code, steps) in [
+        (
+            "anim.root_missing",
+            vec![
+                no_root,
+                nr_hips,
+                walk.clone(),
+                step(
+                    "anim.root_motion_extract",
+                    json!({"action": "walk", "rig": "nr", "new_action": "walk_rm"}),
+                ),
+            ],
+        ),
+        (
+            "retarget.chain_missing",
+            vec![
+                rig_src.clone(),
+                rig_dst.clone(),
+                step(
+                    "retarget.map_set",
+                    json!({
+                        "map": "bad",
+                        "source": "src",
+                        "target": "dst",
+                        "auto": false,
+                        "bones": {"hips": "hips"}
+                    }),
+                ),
+            ],
+        ),
+        (
+            "retarget.rest_pose_invalid",
+            vec![
+                rig_src,
+                rig_dst,
+                degen,
+                step(
+                    "retarget.map_set",
+                    json!({"map": "bad_rest", "source": "src", "target": "dst", "auto": true}),
+                ),
+            ],
+        ),
+    ] {
+        table.run(code, &room, "batch.run", &json!({"operations": steps}));
+    }
+}
+
 fn anim_failures(table: &mut Table) {
     let room = Workspace::room();
     let act = step(
@@ -2489,6 +2574,21 @@ fn anim_failures(table: &mut Table) {
             "target": "/entities/floor/translation/0",
             "expression": "1 + ",
             "variables": {}
+        }),
+    );
+    table.run(
+        "anim.gait_invalid",
+        &room,
+        "anim.gait_generate",
+        &json!({
+            "rig": "hero",
+            "action": "bad",
+            "stride": 1.4,
+            "duration": 1.0,
+            "stance": 1.0,
+            "lift": 0.12,
+            "heel_pitch_degrees": 15.0,
+            "toe_pitch_degrees": 25.0
         }),
     );
     let mut too_many = Vec::with_capacity(100_001);
@@ -4069,6 +4169,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     anim_failures(&mut table);
     shapekey_failures(&mut table);
     rig_failures(&mut table);
+    retarget_failures(&mut table);
     character_ragdoll_failures(&mut table);
     constraint_failures(&mut table);
     terrain_failures(&mut table);

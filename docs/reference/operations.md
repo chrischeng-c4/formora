@@ -15,11 +15,14 @@
 | [`anim.driver_set`](#animdriver_set) | edit | Create or replace a safe expression driver on a numeric property |
 | [`anim.event_set`](#animevent_set) | edit | Add or replace a named event interval on an animation action |
 | [`anim.foot_slide`](#animfoot_slide) | query | Measure maximum horizontal foot displacement during contact intervals (exit code 2 on failure) |
+| [`anim.gait_generate`](#animgait_generate) | edit | Generate a cyclic two-leg locomotion action and contact events from Gait and 2-bone IK |
 | [`anim.graph_set`](#animgraph_set) | edit | Create or replace an animation graph (parameters, states, transitions, 1D/2D blend spaces, foot lock) |
 | [`anim.key_remove`](#animkey_remove) | edit | Remove keyframes in a time range from an action channel |
 | [`anim.key_set`](#animkey_set) | edit | Add or overwrite keyframes on an action channel |
 | [`anim.nla_set`](#animnla_set) | edit | Replace NLA tracks and strips on a rig (replace or additive, blend in/out, repeat, bone mask) |
 | [`anim.query`](#animquery) | query | List animation actions, channels, keyframes and drivers with paging |
+| [`anim.root_motion_extract`](#animroot_motion_extract) | edit | Extract hips horizontal translation and yaw onto the root bone into a new action |
+| [`anim.root_motion_remove`](#animroot_motion_remove) | edit | Discard root motion (in_place) or merge it back onto hips (merge_to_hips) into a new action |
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`anim.simulate`](#animsimulate) | query | Run a fixed-timestep animation graph simulation and return states, blend weights, root and bone transforms |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
@@ -176,6 +179,8 @@
 | [`render.image`](#renderimage) | external | Render one view and pass of the scene to a PNG file |
 | [`render.info`](#renderinfo) | query | Report available GPU adapters, device limits, HDR format, and supported passes |
 | [`render.settings`](#rendersettings) | edit | Store real-time render settings in the project |
+| [`retarget.apply`](#retargetapply) | edit | Retarget an animation action onto a target rig using a saved retarget map |
+| [`retarget.map_set`](#retargetmap_set) | edit | Create or replace a bone and chain retarget map between two rigs (auto or explicit) |
 | [`rig.bind`](#rigbind) | edit | Bind a mesh asset to a rig with inverse-bind matrices and topology hash |
 | [`rig.bone_remove`](#rigbone_remove) | edit | Remove a bone and reparent its direct children to its parent |
 | [`rig.bone_set`](#rigbone_set) | edit | Add or update a bone (head, tail, roll, parent) on a rig |
@@ -413,6 +418,43 @@ formora ops run anim.bake --project room.formora --input '{"action":"walk_run","
 formora ops run anim.foot_slide --project room.formora --input '{"action":"walk_run","feet":"foot.L,foot.R","rig":"hero"}'
 ```
 
+### anim.gait_generate
+
+Generate a cyclic two-leg locomotion action and contact events from Gait and 2-bone IK.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Action ID to create (or replace when overwrite is true). |
+| `duration` | number | required | Duration of one full cycle in seconds (> 0). |
+| `forward_offset` | number | `0.0` | Optional constant forward offset relative to the hips in metres. |
+| `fps` | number | `30.0` | Action playback FPS metadata (1..=240, default 30). |
+| `heel_pitch_degrees` | number | `15.0` | Toe-up pitch magnitude at heel strike in degrees (0..=90, default 15). |
+| `lift` | number | required | Maximum foot swing clearance above ground in metres (>= 0). |
+| `overwrite` | boolean | `false` | Replace an existing action with the same ID. |
+| `phase_offset_r` | number | `0.5` | Phase offset in cycles for the right foot (default 0.5). |
+| `rig` | string | required | Existing rig ID (must contain thigh.L/R, shin.L/R, foot.L/R). |
+| `samples` | integer | `30` | Number of keyframe intervals across [0, duration] (4..=240, default 30). |
+| `stance` | number | required | Fraction of the cycle each foot stays planted on the ground, strictly in (0, 1). |
+| `stride` | number | required | Signed forward travel per cycle in metres. |
+| `toe_pitch_degrees` | number | `25.0` | Toe-down pitch magnitude at toe-off in degrees (0..=90, default 25). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string |  |
+| `channels` | integer |  |
+| `duration` | number |  |
+| `events` | integer |  |
+| `hips_drop_z` | number |  |
+| `rig` | string |  |
+| `samples` | integer |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"body","rig":"hero"}'
+formora ops run anim.gait_generate --project room.formora --input '{"action":"walk","duration":1.0,"heel_pitch_degrees":15.0,"lift":0.12,"rig":"hero","stance":0.6,"stride":1.4,"toe_pitch_degrees":25.0}'
+```
+
 ### anim.graph_set
 
 Create or replace an animation graph (parameters, states, transitions, 1D/2D blend spaces, foot lock).
@@ -542,6 +584,68 @@ formora ops run scene.create --project room.formora --input '{"id":"cube","kind"
 formora ops run anim.action_create --project room.formora --input '{"action":"bob","end":1,"fps":30,"loop":false,"start":0}'
 formora ops run anim.key_set --project room.formora --input '{"action":"bob","keys":[{"interpolation":"linear","time":0,"value":0},{"time":1,"value":10}],"target":"/entities/cube/translation/2"}'
 formora ops run anim.query --project room.formora --input '{"action":"bob","limit":100}'
+```
+
+### anim.root_motion_extract
+
+Extract hips horizontal translation and yaw onto the root bone into a new action.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Existing source action ID. |
+| `axes` | string or list of strings | - | Axes to extract (`x`, `y`, `z`, `xy`, `xz`, `yz`, `xyz`, `yaw`). Defaults to `"xy,yaw"`. |
+| `new_action` | string | required | ID for the new action (must not already exist). |
+| `rig` | string | required | Existing rig ID containing a `root` bone. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string |  |
+| `axes` | list of strings |  |
+| `channel_count` | integer |  |
+| `hips_bone` | string |  |
+| `loop_playback` | boolean |  |
+| `new_action` | string |  |
+| `rig` | string |  |
+| `root_bone` | string |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"hero_mesh","rig":"hero"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"walk","end":1.0,"fps":30,"loop":true,"start":0.0}'
+formora ops run anim.root_motion_extract --project room.formora --input '{"action":"walk","axes":"xy,yaw","new_action":"walk_rm","rig":"hero"}'
+```
+
+### anim.root_motion_remove
+
+Discard root motion (in_place) or merge it back onto hips (merge_to_hips) into a new action.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Existing source action ID. |
+| `axes` | string or list of strings | - | Axes to remove/merge. Defaults to `"xy,yaw"`. |
+| `mode` | "in_place" or "merge_to_hips" | required | Removal mode: `in_place` (discard root motion) or `merge_to_hips` (transfer back to hips). |
+| `new_action` | string | required | ID for the new action (must not already exist). |
+| `rig` | string | required | Existing rig ID containing a `root` bone. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string |  |
+| `axes` | list of strings |  |
+| `channel_count` | integer |  |
+| `hips_bone` | string |  |
+| `mode` | "in_place" or "merge_to_hips" |  |
+| `new_action` | string |  |
+| `rig` | string |  |
+| `root_bone` | string |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"hero_mesh","rig":"hero"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"walk","end":1.0,"fps":30,"loop":true,"start":0.0}'
+formora ops run anim.root_motion_extract --project room.formora --input '{"action":"walk","axes":"xy,yaw","new_action":"walk_rm","rig":"hero"}'
+formora ops run anim.root_motion_remove --project room.formora --input '{"action":"walk_rm","mode":"in_place","new_action":"walk_ip","rig":"hero"}'
 ```
 
 ### anim.sample
@@ -1644,7 +1748,9 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `actions` | list of strings | - | Optional animation action IDs to export into glTF/GLB. |
 | `ascii` | boolean | `false` | Write ASCII instead of binary little-endian (STL and PLY only). |
+| `bake_fps` | number | - | Frame rate (1..=240, default 30) used when baking non-glTF drivers, constraints, or state machines. |
 | `format` | "auto" or "gltf" or "glb" or "obj" or "stl" or "ply" | `"auto"` | Output format; auto infers from output extension. |
 | `ids` | list of strings | - | Optional entity IDs to export (includes descendants and referenced meshes). Omit for whole scene. |
 | `output` | string | required | Destination file path outside the project folder. |
@@ -1683,11 +1789,14 @@ Effect: edit. Needs `--project`.
 
 | Result | Type | Meaning |
 |---|---|---|
+| `actions` | list of strings | IDs of imported animation actions. |
 | `entities` | list of strings | IDs of imported entities. |
 | `format` | string | Detected or selected format. |
 | `loss_report` | list of objects | Features or details that were dropped or converted during import. |
 | `materials` | list of strings | IDs of imported materials. |
 | `meshes` | list of strings | IDs of imported mesh assets. |
+| `rigs` | list of strings | IDs of imported rigs. |
+| `shape_keys` | list of strings | IDs of imported shape keys (`<mesh>/<key>`). |
 
 ```sh
 formora ops run io.import --project room.formora --input '{"file":"triangle.glb"}'
@@ -4816,6 +4925,71 @@ Effect: edit. Needs `--project`.
 formora ops run render.settings --project room.formora --input '{"exposure":-0.5,"quality":"high","shadows":true,"ssao":true}'
 ```
 
+### retarget.apply
+
+Retarget an animation action onto a target rig using a saved retarget map.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Existing source action ID. |
+| `foot_lock` | boolean | `false` | Lock feet to ground anchors during contact event intervals. Defaults to `false`. |
+| `map` | string | required | Existing retarget map ID. |
+| `new_action` | string | required | ID for the new retargeted action (must not already exist). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string |  |
+| `channel_count` | integer |  |
+| `foot_lock` | boolean |  |
+| `key_count` | integer |  |
+| `leg_length_ratio` | number |  |
+| `map` | string |  |
+| `new_action` | string |  |
+| `source_rig` | string |  |
+| `target_rig` | string |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"hero_mesh","rig":"hero"}'
+formora ops run rig.template --project room.formora --input '{"height":3.6,"kind":"biped","mesh":"giant_mesh","rig":"giant"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"walk","end":1.0,"fps":30,"loop":true,"start":0.0}'
+formora ops run retarget.map_set --project room.formora --input '{"auto":true,"map":"a_to_b","source":"hero","target":"giant"}'
+formora ops run retarget.apply --project room.formora --input '{"action":"walk","foot_lock":true,"map":"a_to_b","new_action":"giant_walk"}'
+```
+
+### retarget.map_set
+
+Create or replace a bone and chain retarget map between two rigs (auto or explicit).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `auto` | boolean | `false` | Automatically match bones by normalized name and hierarchy. Defaults to `false`. |
+| `bones` | object | `{}` | Optional explicit source-bone -> target-bone overrides. |
+| `chains` | object | `{}` | Optional explicit chain overrides (`hips`, `left_leg`, `right_leg`, `spine`, etc.). |
+| `map` | string | required | Retarget map ID (`1..=128` ASCII ID chars). |
+| `source` | string | required | Existing source rig ID. |
+| `source_root` | string | - | Optional explicit root bone name on the source rig. |
+| `target` | string | required | Existing target rig ID. |
+| `target_root` | string | - | Optional explicit root bone name on the target rig. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bones` | object |  |
+| `chains` | object |  |
+| `map` | string |  |
+| `source` | string |  |
+| `target` | string |  |
+| `unmapped` | list of strings |  |
+
+```sh
+formora ops run rig.template --project room.formora --input '{"height":1.8,"kind":"biped","mesh":"hero_mesh","rig":"hero"}'
+formora ops run rig.template --project room.formora --input '{"height":3.6,"kind":"biped","mesh":"giant_mesh","rig":"giant"}'
+formora ops run retarget.map_set --project room.formora --input '{"auto":true,"map":"a_to_b","source":"hero","target":"giant"}'
+```
+
 ### rig.bind
 
 Bind a mesh asset to a rig with inverse-bind matrices and topology hash.
@@ -6635,9 +6809,11 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `anim.blend_space_degenerate` | Blend space samples overlap or 2D samples are all collinear. |
 | `anim.driver_cycle` | Drivers form a circular dependency. |
 | `anim.expression_invalid` | A driver expression is not valid. |
+| `anim.gait_invalid` | A gait generation parameter is invalid or out of range. |
 | `anim.ik_unreachable` | An IK target lies beyond the chain reach; the chain straightened toward it. |
 | `anim.limit_exceeded` | An animation channel exceeded the keyframe limit. |
 | `anim.parameter_unknown` | An animation graph or simulation references an unknown parameter. |
+| `anim.root_missing` | The rig does not have a root bone for root motion extraction or removal. |
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
@@ -6689,7 +6865,9 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `input.unknown_field` | The input has a field that the operation does not know. |
 | `input.unsupported` | The operation cannot be used in this way. |
 | `input.value_out_of_range` | An input action or axis value is outside -1.0 to 1.0. |
+| `io.baked` | Non-glTF drivers, constraints, or state machines were baked to keyframes on export. |
 | `io.invalid_file` | The file is absent, truncated, malformed or breaks format rules. |
+| `io.limit_exceeded` | The file exceeds the import size limit. |
 | `io.output_exists` | The output file already exists and overwrite was not set. |
 | `io.path_escape` | An external URI or companion file path leaves the source folder. |
 | `io.unsupported_feature` | The file requires an extension or feature that is not supported. |
@@ -6836,6 +7014,9 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `render.pass_unsupported` | This version writes only one render pass per call. |
 | `render.size_limit` | The image size is outside the permitted range. |
 | `render.unavailable` | This build has no renderer. |
+| `retarget.chain_missing` | A retarget map is missing a required chain (hips, left_leg, or right_leg). |
+| `retarget.map_not_found` | No retarget map has this ID. |
+| `retarget.rest_pose_invalid` | A source or target rig has a degenerate or invalid rest pose for retargeting. |
 | `revision.conflict` | The project does not have the expected revision. |
 | `rig.binding_stale` | The mesh topology changed after binding to the rig. |
 | `rig.bone_not_found` | No bone with this name exists in the rig. |

@@ -36,6 +36,7 @@ pub mod procedural;
 pub mod postfx;
 pub mod project;
 mod references;
+pub mod retarget;
 pub mod scene;
 pub mod scene_store;
 pub mod schema;

@@ -118,11 +118,13 @@ fn parse_binary(bytes: &[u8], tri_count: usize) -> Result<IoScene, Error> {
         corner_normals: Some(corner_normals),
         corner_colors: None,
         face_materials: None,
+        ..IoMesh::default()
     });
     scene.nodes.push(IoNode {
         name: "stl_mesh".into(),
         parent: None,
         mesh: Some(0),
+        skin: None,
         translation: [0.0, 0.0, 0.0],
         rotation: [0.0, 0.0, 0.0, 1.0],
         scale: [1.0, 1.0, 1.0],
@@ -227,11 +229,13 @@ fn parse_ascii(text: &str) -> Result<IoScene, Error> {
         corner_normals: Some(corner_normals),
         corner_colors: None,
         face_materials: None,
+        ..IoMesh::default()
     });
     scene.nodes.push(IoNode {
         name,
         parent: None,
         mesh: Some(0),
+        skin: None,
         translation: [0.0, 0.0, 0.0],
         rotation: [0.0, 0.0, 0.0, 1.0],
         scale: [1.0, 1.0, 1.0],
@@ -392,6 +396,7 @@ mod tests {
                     name: "p".into(),
                     parent: None,
                     mesh: None,
+                    skin: None,
                     translation: [1.0, 0.0, 0.0],
                     rotation: [0.0, 0.0, 0.0, 1.0],
                     scale: [1.0, 1.0, 1.0],
@@ -400,6 +405,7 @@ mod tests {
                     name: "c".into(),
                     parent: Some(0),
                     mesh: Some(0),
+                    skin: None,
                     translation: [0.0, 0.0, 0.0],
                     rotation: [0.0, 0.0, 0.0, 1.0],
                     scale: [1.0, 1.0, 1.0],

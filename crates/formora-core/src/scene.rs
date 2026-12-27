@@ -19,6 +19,7 @@ use crate::physics::{
 };
 use crate::procedural::{ProceduralBinding, ProceduralGraph};
 pub use crate::references::{ReferencedAssets, referenced_assets};
+use crate::retarget::RetargetMap;
 use crate::sculpt::MultiresHierarchy;
 use crate::shapekey::MeshShapeKeys;
 use crate::terrain::TerrainData;
@@ -560,6 +561,13 @@ pub struct Scene {
     )]
     pub lod_assets: BTreeMap<String, LodEntry>,
     pub anim_graphs: BTreeMap<String, AnimGraph>,
+    /// Skeletal retarget maps keyed by map ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub retarget_maps: BTreeMap<String, RetargetMap>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -714,6 +722,7 @@ impl Default for Scene {
             lod_assets: BTreeMap::new(),
             nla_tracks: BTreeMap::new(),
             anim_graphs: BTreeMap::new(),
+            retarget_maps: BTreeMap::new(),
         }
     }
 }
@@ -1086,6 +1095,7 @@ impl Scene {
         crate::world_partition::validate(self)?;
         crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
         crate::anim_graph::validate(self)?;
+        crate::retarget::validate(self)?;
         crate::anim::validate(self)
     }
 
