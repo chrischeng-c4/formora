@@ -581,6 +581,15 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.masks =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "media_clips" => {
+                            mark!(67, "media_clips");
+                            scene.media_clips =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "edits" => {
+                            mark!(68, "edits");
+                            scene.edits = map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -796,6 +805,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "drivers"
             | "exclusion_shapes"
             | "fractures"
+            | "edits"
             | "game"
             | "gas_domains"
             | "images"
@@ -803,6 +813,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "lod_assets"
             | "masks"
             | "material_graphs"
+            | "media_clips"
             | "mesh_assets"
             | "mesh_selections"
             | "modifiers"
