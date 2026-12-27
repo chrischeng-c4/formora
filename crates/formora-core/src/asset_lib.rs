@@ -541,6 +541,9 @@ impl RawLibrary {
     }
 
     fn read_raw_asset(&self, sha: &str) -> std::result::Result<(Vec<u8>, bool), String> {
+        if sha.parse::<AssetId>().is_err() {
+            return Err("invalid asset SHA-256".to_owned());
+        }
         let path = self.canonical.join("assets").join(sha);
         let bytes = read_file_bounded(&path, MAX_ASSET_BYTES)?;
         let ok = sha256_hex(&bytes) == sha;
@@ -719,6 +722,22 @@ impl AssetClosure {
                         format!("mesh {} does not exist in library", quoted(id)),
                     )
                 })?;
+                if sha.parse::<AssetId>().is_err() {
+                    if strict_blobs {
+                        return Err(Error::new(
+                            Code::ProjectCorrupt,
+                            format!("/mesh_assets/{id}/asset"),
+                            format!("source mesh asset {} has an invalid SHA-256", quoted(id)),
+                        ));
+                    }
+                    if self.blob_hash_mismatch.is_none() {
+                        self.blob_hash_mismatch = Some(format!(
+                            "source mesh asset {} has an invalid SHA-256",
+                            quoted(id)
+                        ));
+                    }
+                    return Ok(());
+                }
                 self.mesh_assets.insert(id.to_owned(), sha.clone());
                 match lib.read_raw_asset(sha) {
                     Ok((bytes, hash_ok)) => {
@@ -1257,6 +1276,27 @@ fn build_overrides(
         }
         None => None,
     };
+
+    if raw_visible.is_some() && base_entity.is_none() {
+        return Err(Error::new(
+            Code::AssetOverrideUnsupported,
+            "/visible",
+            "visible override applies only to entity assets",
+        ));
+    }
+
+    if raw_material.is_some()
+        && !matches!(
+            base_entity.map(|e| &e.content),
+            Some(EntityKind::Mesh { .. })
+        )
+    {
+        return Err(Error::new(
+            Code::AssetOverrideUnsupported,
+            "/material",
+            "material override applies only to mesh entity assets",
+        ));
+    }
 
     if let Some(mat_id) = &raw_material {
         if !scene.materials.contains_key(mat_id) {
@@ -2456,6 +2496,17 @@ fn check(cx: &mut QueryContext, input: CheckInput) -> Result<CheckResult> {
     // 3. Check local binary assets referenced by mesh_assets and asset_links.
     type AddIssueFn<'a> = dyn FnMut(&str, &str, String, String, String, &str) + 'a;
     let check_local_blob = |sha: &str, path: String, id: String, add: &mut AddIssueFn<'_>| {
+        if sha.parse::<AssetId>().is_err() {
+            add(
+                "hash_mismatch",
+                "project.corrupt",
+                path,
+                id,
+                format!("local asset hash {} is not a valid SHA-256", quoted(sha)),
+                "restore the asset reference",
+            );
+            return;
+        }
         let file = root_canonical.join("assets").join(sha);
         match read_file_bounded(&file, MAX_ASSET_BYTES) {
             Ok(bytes) => {
@@ -2565,12 +2616,14 @@ fn check(cx: &mut QueryContext, input: CheckInput) -> Result<CheckResult> {
                         "restore the missing source asset file",
                     );
                 } else if new_sha != link.sha256 {
+                    let old_prefix: String = link.sha256.chars().take(8).collect();
+                    let new_prefix: String = new_sha.chars().take(8).collect();
                     let msg = format!(
                         "linked asset {} changed in library {} (locked {}, now {})",
                         quoted(link_id),
                         quoted(&link.library),
-                        &link.sha256[..8],
-                        &new_sha[..8]
+                        old_prefix,
+                        new_prefix
                     );
                     cx.warn(Warning {
                         code: Code::AssetSourceChanged,

@@ -223,7 +223,12 @@ fn expand(scene: &Scene) -> Result<EvaluatedScene> {
     for (id, entity) in &scene.entities {
         let mut visible = !hidden.contains(id);
         let mut content = entity.content.clone();
-        if let Some(overrides) = scene.asset_links.get(id).and_then(|l| l.overrides.as_ref()) {
+        if let Some(overrides) = scene
+            .asset_links
+            .get(id)
+            .filter(|link| link.kind == crate::asset_lib::AssetKind::Entity)
+            .and_then(|link| link.overrides.as_ref())
+        {
             if let Some(v) = overrides.visible {
                 visible = visible && v;
             }
