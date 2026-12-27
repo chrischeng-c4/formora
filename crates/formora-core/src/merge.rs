@@ -488,8 +488,17 @@ fn is_empty_normalized(key: &str, val: Option<&Value>) -> bool {
     }
 }
 
-fn normalize_top_field<'a>(key: &str, val: Option<&'a Value>) -> Option<&'a Value> {
-    if is_empty_normalized(key, val) {
+fn normalize_top_field<'a>(
+    key: &str,
+    val: Option<&'a Value>,
+    empty_map: &'a Value,
+) -> Option<&'a Value> {
+    if document::is_omittable_map(key) {
+        match val {
+            None | Some(Value::Null) => Some(empty_map),
+            Some(v) => Some(v),
+        }
+    } else if is_empty_normalized(key, val) {
         None
     } else {
         val
@@ -510,14 +519,15 @@ pub fn diff_documents(left: &Value, right: &Value) -> Vec<DiffEntry> {
         }
         return out;
     };
+    let empty_map = Value::Object(Map::new());
     let keys: BTreeSet<&String> = l_map
         .keys()
         .chain(r_map.keys())
         .filter(|k| k.as_str() != "revision")
         .collect();
     for key in keys {
-        let lv = normalize_top_field(key, l_map.get(key));
-        let rv = normalize_top_field(key, r_map.get(key));
+        let lv = normalize_top_field(key, l_map.get(key), &empty_map);
+        let rv = normalize_top_field(key, r_map.get(key), &empty_map);
         let path = pointer("", key);
         diff_value(&path, lv, rv, &mut out);
     }
@@ -577,6 +587,7 @@ pub fn merge_documents(
             .unwrap_or(Value::Null);
         return (merged, conflicts);
     };
+    let empty_map = Value::Object(Map::new());
     let keys: BTreeSet<&String> = b_map
         .keys()
         .chain(o_map.keys())
@@ -585,9 +596,9 @@ pub fn merge_documents(
         .collect();
     let mut out = Map::new();
     for key in keys {
-        let bv = normalize_top_field(key, b_map.get(key));
-        let ov = normalize_top_field(key, o_map.get(key));
-        let tv = normalize_top_field(key, t_map.get(key));
+        let bv = normalize_top_field(key, b_map.get(key), &empty_map);
+        let ov = normalize_top_field(key, o_map.get(key), &empty_map);
+        let tv = normalize_top_field(key, t_map.get(key), &empty_map);
         let path = pointer("", key);
         if let Some(val) = merge_value(&path, bv, ov, tv, &mut conflicts) {
             if !is_empty_normalized(key, Some(&val)) {
@@ -1241,16 +1252,20 @@ fn apply_pointer_value(doc: &mut Value, segments: &[String], value: Value) -> Re
         ));
     };
 
-    // Deleting a top-level map entry (e.g. `/entities/chair` with `null`).
+    // Deleting a top-level map entry (e.g. `/entities/chair` or `/collections/shared` with `null`).
     if value.is_null() && parents.len() == 1 {
         let top = &parents[0];
         if let Some(root) = doc.as_object_mut() {
-            if let Some(map) = root.get_mut(top).and_then(Value::as_object_mut) {
-                map.remove(last);
-                if map.is_empty() && document::is_omittable_map(top) {
-                    root.remove(top);
+            match root.get_mut(top) {
+                Some(Value::Object(map)) => {
+                    map.remove(last);
+                    if map.is_empty() && document::is_omittable_map(top) {
+                        root.remove(top);
+                    }
+                    return Ok(());
                 }
-                return Ok(());
+                None if document::is_omittable_map(top) => return Ok(()),
+                _ => {}
             }
         }
     }
