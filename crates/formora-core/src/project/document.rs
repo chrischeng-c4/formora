@@ -407,6 +407,16 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.procedural_bindings =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "nla_tracks" => {
+                            mark!(33, "nla_tracks");
+                            scene.nla_tracks =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "anim_graphs" => {
+                            mark!(34, "anim_graphs");
+                            scene.anim_graphs =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -597,6 +607,7 @@ fn is_omittable_map(field: &str) -> bool {
     matches!(
         field,
         "actions"
+            | "anim_graphs"
             | "characters"
             | "collections"
             | "constraints"
@@ -607,6 +618,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "mesh_assets"
             | "mesh_selections"
             | "modifiers"
+            | "nla_tracks"
             | "physics_bodies"
             | "physics_colliders"
             | "physics_fields"

@@ -30,13 +30,13 @@ A test keeps this table equal to the data.
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
 | 0.2 Modeling | 26 | 1 | 3 | 30 | 1 |
 | 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
-| 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
+| 0.4 Animation and characters | 18 | 0 | 8 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 76 | 24 | 135 | 235 | 42 |
+| All | 83 | 21 | 131 | 235 | 42 |
 
 ## What works today
 
@@ -57,14 +57,14 @@ Everything here is partial, except the rows that are done. Much of the runtime c
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), cleanup, symmetry, and angle-weighted normal recalculation (`mesh.cleanup`, `mesh.symmetrize`, `mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
   checks (`uv.unwrap`, `uv.pack-check`), generative curves, text extrusion and implicit volumes (`curve.mesh`, `text.mesh`, `volume.mesh`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
-  (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), hard-surface modeling (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`), element and object transforms with spaces, pivots, proportional editing and snapping (`mesh.transform`, `mesh.proportional`, `mesh.snap`), conditional selection with combinators and named selections (`mesh.selection`), exact CSG booleans and self-union on closed orientable meshes (`mesh.boolean`), a non-destructive modifier stack with Catmull-Clark subdivision, QEM decimation, voxel Surface Nets remesh, mirror, array, solidify, shrinkwrap, displace, boolean, triangulate, and weld (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`), JSON procedural node graphs with 37 deterministic nodes, fields, instancing and realization (`procedural.graph`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
+  (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), hard-surface modeling (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`), element and object transforms with spaces, pivots, proportional editing and snapping (`mesh.transform`, `mesh.proportional`, `mesh.snap`), conditional selection with combinators and named selections (`mesh.selection`), exact CSG booleans and self-union on closed orientable meshes (`mesh.boolean`), a non-destructive modifier stack with Catmull-Clark subdivision, QEM decimation, voxel Surface Nets remesh, mirror, array, solidify, shrinkwrap, displace, boolean, triangulate, and weld (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`), JSON procedural node graphs with 37 deterministic nodes, fields, instancing and realization (`procedural.graph`), glTF 2.0 (including skins, morph targets, and animations via `io.gltf_animation`), OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
 - **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
   (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
   (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
   rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
   HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
   A four-pixel reference check covers the material renderer (`quality.image-regression`).
-- **Animation.** Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys with sparse binary delta storage (`Stage::ShapeKey`), and skeletal rigging with LBS/DQS skinning (`Stage::Skinning`), Baran & Popović (2007) heat-diffusion auto-weights, weight smooth/mirror editing, and FK posing (`rig.skeleton`, `rig.skinning`, `rig.auto_weights`, `rig.weight_edit`, `rig.pose_fk`), plus analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`Stage::Constraint`), and IK/FK pose matching (`rig.ik`, `rig.constraints`) are available through the animation, rig, and constraint operations (`anim.keyframes`, `anim.curves`, `anim.drivers`, `anim.shape_keys`). From Rust only: pose blending (`anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
+- **Animation.** Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys with sparse binary delta storage (`Stage::ShapeKey`), skeletal rigging with LBS/DQS skinning (`Stage::Skinning`), Baran & Popović (2007) heat-diffusion auto-weights, weight smooth/mirror editing, and FK posing (`rig.skeleton`, `rig.skinning`, `rig.auto_weights`, `rig.weight_edit`, `rig.pose_fk`), analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`Stage::Constraint`), and IK/FK pose matching (`rig.ik`, `rig.constraints`), plus NLA tracks/strips (`replace`/`additive`, fades, bone masks), animation state machines with crossfades, 1D/2D Delaunay blend spaces with phase synchronization, named action events, contact-interval `foot_lock` IK, baking, horizontal foot-slide checking, and cyclic two-leg gait generation (`anim.blend`, `anim.nla`, `anim.state_machine`, `anim.blend_space`, `anim.events`, `anim.gait`) are available through the animation, rig, and constraint operations (`anim.keyframes`, `anim.curves`, `anim.drivers`, `anim.shape_keys`).
 - **Physics and effects.** The crate `formora-physics` and the eight physics operations author and simulate rigid bodies with gravity and force fields
   in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
   materials (`physics.colliders`), joints without motors (`physics.joints`), ray, sweep and overlap queries
@@ -106,9 +106,7 @@ light (`light.environment`), none of these real-time effects (`realtime.gi-refle
 
 ### 0.4 Animation and characters
 
-Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys, skeletal rigs, LBS/DQS skinning, heat-diffusion auto-weights, weight smoothing/mirroring, FK posing, analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`ik`, `copy_location`, `copy_rotation`, `copy_transforms`, `limit_location`, `limit_rotation`, `aim`, `child_of`), and IK/FK pose matching are implemented in `formora-anim`. Missing: action tracks,
-state machines or blend spaces (`anim.nla`, `anim.state_machine`, `anim.blend_space`), no
-retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`, `io.gltf_animation`).
+Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys, skeletal rigs, LBS/DQS skinning, heat-diffusion auto-weights, weight smoothing/mirroring, FK posing, analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`ik`, `copy_location`, `copy_rotation`, `copy_transforms`, `limit_location`, `limit_rotation`, `aim`, `child_of`), IK/FK pose matching, NLA tracks/strips, animation state machines, 1D/2D blend spaces, action events, contact-interval `foot_lock` IK, baking, horizontal foot-slide validation, cyclic two-leg gait generation, and glTF 2.0 skeleton/morph/animation interchange are implemented in `formora-anim` and `formora-io`. Missing: retargeting or root motion (`anim.retarget`, `anim.root_motion`).
 
 ### 0.5 Physics and effects
 

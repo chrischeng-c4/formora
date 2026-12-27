@@ -991,6 +991,7 @@ fn the_alias_and_the_domain_command_are_the_same() {
 /// Codes that only warnings have: no call can fail with them.
 const WARNINGS: [&str; 12] = [
     "anim.ik_unreachable",
+    "io.baked",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
@@ -1005,9 +1006,11 @@ const WARNINGS: [&str; 12] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 13] = [
+const NOT_RUN: [&str; 14] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
+    // Requires a file larger than MAX_FILE_BYTES (512 MiB); unit-tested in formora-io::read_file_bounded_with_limit.
+    "io.limit_exceeded",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
     // every feature and with none.
     if cfg!(feature = "preview") {
@@ -2220,12 +2223,79 @@ fn anim_failures(table: &mut Table) {
             "variables": {}
         }),
     );
+    table.run(
+        "anim.gait_invalid",
+        &room,
+        "anim.gait_generate",
+        &json!({
+            "rig": "hero",
+            "action": "bad",
+            "stride": 1.4,
+            "duration": 1.0,
+            "stance": 1.0,
+            "lift": 0.12,
+            "heel_pitch_degrees": 15.0,
+            "toe_pitch_degrees": 25.0
+        }),
+    );
     let mut too_many = Vec::with_capacity(100_001);
     for i in 0..100_001 {
         too_many.push(json!({"time": i as f64 * 0.001, "value": 0.0}));
     }
     for (code, steps) in [
         ("anim.action_exists", vec![act.clone(), act.clone()]),
+        (
+            "anim.blend_space_degenerate",
+            vec![
+                act.clone(),
+                step(
+                    "anim.graph_set",
+                    json!({
+                        "graph": "degen",
+                        "definition": {
+                            "parameters": {"speed": 0.0},
+                            "initial_state": "s",
+                            "states": [{
+                                "name": "s",
+                                "kind": "blend_space_1d",
+                                "parameter": "speed",
+                                "samples": [
+                                    {"action": "bob", "position": 1.0},
+                                    {"action": "bob", "position": 1.0}
+                                ]
+                            }],
+                            "transitions": []
+                        }
+                    }),
+                ),
+            ],
+        ),
+        (
+            "anim.parameter_unknown",
+            vec![
+                act.clone(),
+                step(
+                    "anim.graph_set",
+                    json!({
+                        "graph": "unknown_param",
+                        "definition": {
+                            "parameters": {"speed": 0.0},
+                            "initial_state": "s",
+                            "states": [{
+                                "name": "s",
+                                "kind": "blend_space_1d",
+                                "parameter": "missing",
+                                "samples": [
+                                    {"action": "bob", "position": 1.0},
+                                    {"action": "bob", "position": 2.0}
+                                ]
+                            }],
+                            "transitions": []
+                        }
+                    }),
+                ),
+            ],
+        ),
         (
             "anim.rotation_mode_conflict",
             vec![

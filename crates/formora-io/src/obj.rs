@@ -167,11 +167,13 @@ pub(crate) fn parse(path: &Path, bytes: &[u8]) -> Result<IoScene, Error> {
                 corner_normals: self.any_vn.then_some(self.normals),
                 corner_colors: None,
                 face_materials: self.any_mat.then_some(self.face_mats),
+                ..IoMesh::default()
             });
             scene.nodes.push(IoNode {
                 name,
                 parent: None,
                 mesh: Some(mi),
+                skin: None,
                 translation: [0.0, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],
                 scale: [1.0, 1.0, 1.0],
@@ -517,6 +519,7 @@ mod tests {
                     name: "p".into(),
                     parent: None,
                     mesh: None,
+                    skin: None,
                     translation: [1.0, 0.0, 0.0],
                     rotation: [0.0, 0.0, 0.0, 1.0],
                     scale: [1.0, 1.0, 1.0],
@@ -525,6 +528,7 @@ mod tests {
                     name: "c".into(),
                     parent: Some(0),
                     mesh: Some(0),
+                    skin: None,
                     translation: [0.0, 2.0, 0.0],
                     rotation: [0.0, 0.0, 0.0, 1.0],
                     scale: [1.0, 1.0, 1.0],
@@ -538,6 +542,7 @@ mod tests {
                 corner_normals: None,
                 corner_colors: None,
                 face_materials: Some(vec![Some(0)]),
+                ..IoMesh::default()
             }],
             materials: vec![IoMaterial::default()],
             ..IoScene::default()
@@ -590,6 +595,7 @@ mod tests {
                 name: "n".into(),
                 parent: None,
                 mesh: Some(0),
+                skin: None,
                 translation: [0.0; 3],
                 rotation: [0.0, 0.0, 0.0, 1.0],
                 scale: [1.0; 3],
@@ -602,6 +608,7 @@ mod tests {
                 corner_normals: Some(vec![vec![[0.0, 0.0, 1.0]; 3]]),
                 corner_colors: None,
                 face_materials: None,
+                ..IoMesh::default()
             }],
             ..IoScene::default()
         };
