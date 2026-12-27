@@ -7,6 +7,7 @@ use crate::constraints::Constraint;
 use crate::curve::Curve;
 use crate::game::GameData;
 use crate::image::ImageAsset;
+use crate::material_graph::MaterialDef;
 use crate::mesh::MeshHandle;
 use crate::modifier::Modifier;
 use crate::motion::{RigData, SkinBinding};
@@ -47,6 +48,7 @@ pub(crate) struct SceneDelta {
     pub drivers: BTreeSet<String>,
     pub shape_keys: BTreeSet<String>,
     pub images: BTreeSet<String>,
+    pub textures: BTreeSet<String>,
     pub rigs: BTreeSet<String>,
     pub skin_bindings: BTreeSet<String>,
     pub characters: BTreeSet<String>,
@@ -56,6 +58,7 @@ pub(crate) struct SceneDelta {
     pub modifiers: BTreeSet<String>,
     pub procedural_graphs: BTreeSet<String>,
     pub procedural_bindings: BTreeSet<String>,
+    pub material_graphs: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -136,6 +139,7 @@ pub(crate) struct SceneUndo {
     pub drivers: BTreeMap<String, Option<Driver>>,
     pub shape_keys: BTreeMap<String, Option<MeshShapeKeys>>,
     pub images: BTreeMap<String, Option<ImageAsset>>,
+    pub textures: BTreeMap<String, Option<crate::texture::TextureAsset>>,
     pub rigs: BTreeMap<String, Option<RigData>>,
     pub skin_bindings: BTreeMap<String, Option<SkinBinding>>,
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
@@ -145,6 +149,7 @@ pub(crate) struct SceneUndo {
     pub modifiers: BTreeMap<String, Option<Vec<Modifier>>>,
     pub procedural_graphs: BTreeMap<String, Option<ProceduralGraph>>,
     pub procedural_bindings: BTreeMap<String, Option<ProceduralBinding>>,
+    pub material_graphs: BTreeMap<String, Option<MaterialDef>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -165,6 +170,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_drivers: Option<bool>,
     pub was_empty_shape_keys: Option<bool>,
     pub was_empty_images: Option<bool>,
+    pub was_empty_textures: Option<bool>,
     pub was_empty_rigs: Option<bool>,
     pub was_empty_skin_bindings: Option<bool>,
     pub was_empty_characters: Option<bool>,
@@ -174,6 +180,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_modifiers: Option<bool>,
     pub was_empty_procedural_graphs: Option<bool>,
     pub was_empty_procedural_bindings: Option<bool>,
+    pub was_empty_material_graphs: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -225,6 +232,12 @@ impl SceneUndo {
         }
         self.delta.touch_material(id);
         self.step_delta.touch_material(id);
+    }
+
+    pub fn record_material_graph(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(self, scene, material_graphs, was_empty_material_graphs, id);
+        self.delta.material_graphs.insert(id.to_owned());
+        self.step_delta.material_graphs.insert(id.to_owned());
     }
 
     pub fn record_mesh_asset(&mut self, scene: &Scene, id: &str) {
@@ -401,6 +414,7 @@ impl SceneUndo {
         restore_map(&mut scene.drivers, &self.drivers);
         restore_map(&mut scene.shape_keys, &self.shape_keys);
         restore_map(&mut scene.images, &self.images);
+        restore_map(&mut scene.textures, &self.textures);
         restore_map(&mut scene.rigs, &self.rigs);
         restore_map(&mut scene.skin_bindings, &self.skin_bindings);
         restore_map(&mut scene.characters, &self.characters);
@@ -410,6 +424,7 @@ impl SceneUndo {
         restore_map(&mut scene.modifiers, &self.modifiers);
         restore_map(&mut scene.procedural_graphs, &self.procedural_graphs);
         restore_map(&mut scene.procedural_bindings, &self.procedural_bindings);
+        restore_map(&mut scene.material_graphs, &self.material_graphs);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -547,9 +562,17 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     if !delta.modifiers.is_empty() || !delta.entities_removed.is_empty() {
         crate::modifier::validate(scene)?;
     }
+    if !delta.material_graphs.is_empty() || !delta.materials_removed.is_empty() {
+        crate::material_graph::validate_scene(scene)?;
+    }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
             crate::image::validate_entry(id, image)?;
+        }
+    }
+    for id in &delta.textures {
+        if let Some(tex) = scene.textures.get(id) {
+            crate::texture::check_texture_dimensions(tex.width, tex.height, 16, id)?;
         }
     }
     // Parent hierarchy check only when any parent link changed or entity was removed.
@@ -1049,6 +1072,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         undo.was_empty_drivers,
         to_sorted_value
     );
+    diff_map!(
+        "material_graphs",
+        material_graphs,
+        true,
+        undo.was_empty_material_graphs,
+        to_sorted_value
+    );
     diff_map!("entities", entities, false, None::<bool>, to_sorted_value);
     if let Some(ref old_game) = undo.game {
         let old_val = (!old_game.is_empty()).then(|| to_sorted_value(old_game));
@@ -1069,6 +1099,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         images,
         true,
         undo.was_empty_images,
+        to_sorted_value
+    );
+    diff_map!(
+        "textures",
+        textures,
+        true,
+        undo.was_empty_textures,
         to_sorted_value
     );
     diff_map!("materials", materials, false, None::<bool>, to_sorted_value);

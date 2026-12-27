@@ -10,6 +10,7 @@ pub mod geometry;
 pub mod glb;
 pub mod headless;
 pub mod image_diff;
+pub mod material_graph;
 pub mod material_project;
 #[cfg(feature = "render")]
 pub mod material_renderer;
@@ -18,3 +19,4 @@ pub mod operations;
 pub mod pbr_renderer;
 #[cfg(feature = "preview")]
 pub mod preview;
+pub mod texture;

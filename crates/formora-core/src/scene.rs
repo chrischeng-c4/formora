@@ -6,6 +6,7 @@ use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::json::pointer;
+use crate::material_graph::MaterialDef;
 use crate::mesh::{MeshAsset, MeshHandle};
 use crate::modifier::Modifier;
 use crate::motion::{RigData, SkinBinding};
@@ -347,6 +348,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub images: BTreeMap<String, ImageAsset>,
+    /// Content-addressed texture assets (PNG/JPEG/HDR/EXR, UDIM, procedural) keyed by texture ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub textures: BTreeMap<String, crate::texture::TextureAsset>,
     /// Optional previous sample time (seconds) for motion-vector evaluation. Omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_time_seconds: Option<f64>,
@@ -413,6 +421,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub procedural_bindings: BTreeMap<String, ProceduralBinding>,
+    /// Authored material node graphs and parameter instances keyed by material ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub material_graphs: BTreeMap<String, MaterialDef>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -502,6 +517,8 @@ impl Default for Scene {
             modifiers: BTreeMap::new(),
             procedural_graphs: BTreeMap::new(),
             procedural_bindings: BTreeMap::new(),
+            material_graphs: BTreeMap::new(),
+            textures: BTreeMap::new(),
         }
     }
 }
@@ -829,6 +846,7 @@ impl Scene {
         crate::curve::validate(self)?;
         crate::modifier::validate(self)?;
         crate::procedural::validate(self)?;
+        crate::material_graph::validate_scene(self)?;
         crate::anim::validate(self)
     }
 
@@ -1089,8 +1107,12 @@ impl Command {
             Self::SetMaterial { id, material } => {
                 if let Some(u) = undo.as_deref_mut() {
                     u.record_material(scene, id);
+                    if scene.material_graphs.contains_key(id) {
+                        u.record_material_graph(scene, id);
+                    }
                 }
                 scene.materials.insert(id.clone(), material.clone());
+                scene.material_graphs.remove(id);
             }
             Self::SetActiveCamera { id } => {
                 if let Some(u) = undo.as_deref_mut() {

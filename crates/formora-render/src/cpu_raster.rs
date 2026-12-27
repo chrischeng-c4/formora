@@ -269,8 +269,30 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
                         continue;
                     }
                     let binding = material.as_deref().or(tri.material);
-                    let default_color = match binding.and_then(|m| evaluated.materials.get(m)) {
-                        Some(m) => m.base_color.map(|v| v as f32),
+                    let default_color = match binding {
+                        Some(m_id) if evaluated.material_graphs.contains_key(m_id) => {
+                            match crate::material_graph::evaluate_material(
+                                &evaluated.materials,
+                                &evaluated.material_graphs,
+                                m_id,
+                                &crate::material_graph::EvalContext::default(),
+                            ) {
+                                Ok(ev) => [
+                                    ev.base_color[0].clamp(0.0, 1.0) as f32,
+                                    ev.base_color[1].clamp(0.0, 1.0) as f32,
+                                    ev.base_color[2].clamp(0.0, 1.0) as f32,
+                                    ev.opacity.clamp(0.0, 1.0) as f32,
+                                ],
+                                Err(_) => match evaluated.materials.get(m_id) {
+                                    Some(m) => m.base_color.map(|v| v as f32),
+                                    None => [0.65, 0.68, 0.72, 1.0],
+                                },
+                            }
+                        }
+                        Some(m_id) => match evaluated.materials.get(m_id) {
+                            Some(m) => m.base_color.map(|v| v as f32),
+                            None => [0.65, 0.68, 0.72, 1.0],
+                        },
                         None => [0.65, 0.68, 0.72, 1.0],
                     };
                     let normals = [0, 1, 2]

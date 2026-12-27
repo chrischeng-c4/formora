@@ -5,12 +5,17 @@ use crate::cpu_raster::{
 };
 use crate::headless::{DiagnoseRequest, diagnose_with};
 use crate::image_diff::{self, DiffImages, ImageDiff};
+use crate::material_graph::{self, CompiledMaterial, EvalContext};
 use crate::material_project::{self as project, Failure, Query, Receipt, Success};
 use formora_core::error::{Code, Error};
+use formora_core::material_graph::{
+    GraphFunction, GraphNode, MaterialDef, MaterialGraph, MaterialModel, MaterialOutputs,
+    ParamValue, default_layered_graph, legacy_summary, resolve_material, validate_graph,
+};
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
-use formora_core::scene::{RenderQuality, RenderSettings};
+use formora_core::scene::{RenderQuality, RenderSettings, check_new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -115,6 +120,107 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         .example(json!({
             "file": file, "expected_project_sha256": hash, "output": "imported"
         })),
+        Operation::edit(
+            "material.create",
+            "Create a layered PBR material with a default constant node graph",
+            material_create,
+        )
+        .example(json!({"id": "paint", "model": "layered"})),
+        Operation::edit(
+            "material.set_graph",
+            "Validate and replace the JSON node graph of a material",
+            material_set_graph,
+        )
+        .example_after(
+            [("material.create", json!({"id": "paint", "model": "layered"}))],
+            json!({
+                "id": "paint",
+                "nodes": {
+                    "base": {"type": "constant", "params": {"value": [0.2, 0.5, 0.8]}},
+                    "rough": {"type": "constant", "params": {"value": 0.4}}
+                },
+                "outputs": {"base_color": "base", "roughness": "rough"}
+            }),
+        ),
+        Operation::edit(
+            "material.instance",
+            "Create a material instance that overrides declared parameters of a parent material",
+            material_instance,
+        )
+        .example_after(
+            [
+                ("material.create", json!({"id": "paint", "model": "layered"})),
+                (
+                    "material.set_graph",
+                    json!({
+                        "id": "paint",
+                        "nodes": {
+                            "tint": {"type": "param", "params": {"name": "tint", "default": [0.2, 0.4, 0.8]}}
+                        },
+                        "outputs": {"base_color": "tint"}
+                    }),
+                ),
+            ],
+            json!({"id": "paint_red", "parent": "paint", "params": {"tint": [0.8, 0.05, 0.05]}}),
+        ),
+        Operation::query(
+            "material.compile",
+            "Compile a material graph or instance into deterministic WGSL and node stats",
+            material_compile,
+        )
+        .example_after(
+            [("material.create", json!({"id": "paint", "model": "layered"}))],
+            json!({"id": "paint"}),
+        ),
+        Operation::query(
+            "material.evaluate",
+            "Evaluate all layered PBR output channels of a material on the CPU at a UV point",
+            material_evaluate,
+        )
+        .example_after(
+            [("material.create", json!({"id": "paint", "model": "layered"}))],
+            json!({"id": "paint", "uv": [0.5, 0.5]}),
+        ),
+        Operation::edit(
+            "texture.import",
+            "Import a PNG, JPEG, Radiance HDR, or OpenEXR image (or {udim} tile set) as a content-addressed texture asset",
+            texture_import,
+        )
+        .example(json!({
+            "id": "wood",
+            "file": "texture/four-colors.png",
+            "color_space": "srgb"
+        })),
+        Operation::edit(
+            "texture.generate",
+            "Generate a deterministic procedural texture asset (noise, fbm, voronoi, checker, or gradient)",
+            texture_generate,
+        )
+        .example(json!({
+            "id": "n1",
+            "type": "noise",
+            "size": [64, 64],
+            "scale": 8.0,
+            "seed": 42
+        })),
+        Operation::query(
+            "texture.info",
+            "Inspect metadata, mip count, sampler settings, UDIM tiles, and content SHA-256 of a texture asset",
+            texture_info,
+        )
+        .example_after(
+            [("texture.generate", json!({"id": "n1", "type": "checker", "size": [16, 16], "scale": 2.0}))],
+            json!({"id": "n1"}),
+        ),
+        Operation::query(
+            "texture.sample",
+            "Sample a texture asset at UV coordinates (bottom-left origin) and mip level or trilinear LOD",
+            texture_sample,
+        )
+        .example_after(
+            [("texture.generate", json!({"id": "n1", "type": "checker", "size": [16, 16], "scale": 2.0}))],
+            json!({"id": "n1", "uv": [0.25, 0.75], "mip": 0}),
+        ),
     ] {
         registry.add(operation)?;
     }
@@ -1161,6 +1267,778 @@ fn material_import(_: &mut ExternalContext, input: Import) -> Result<Success> {
 
 fn diff_images(_: &mut QueryContext, input: DiffImages) -> Result<ImageDiff> {
     image_diff::compare_pngs(&input.a, &input.b, input.tolerance)
+}
+
+// ---- material node graphs ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialCreateInput {
+    /// New material ID: 1 to 128 of A-Z a-z 0-9 _ -
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Shading model (`layered`).
+    #[serde(default)]
+    model: MaterialModel,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialTargetOutput {
+    id: String,
+    model: MaterialModel,
+}
+
+fn material_create(
+    cx: &mut EditContext,
+    input: MaterialCreateInput,
+) -> Result<MaterialTargetOutput> {
+    check_new_id("/id", &input.id)?;
+    let scene = cx.scene();
+    if scene.materials.contains_key(&input.id) || scene.material_graphs.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::MaterialExists,
+            "/id",
+            format!("material \"{}\" already exists", input.id),
+        ));
+    }
+    let graph = default_layered_graph();
+    let def = MaterialDef::Graph {
+        model: input.model,
+        graph: graph.clone(),
+    };
+    let mut temp_graphs = BTreeMap::new();
+    temp_graphs.insert(input.id.clone(), def.clone());
+    let resolved = resolve_material(&BTreeMap::new(), &temp_graphs, &input.id)?;
+    let summary = legacy_summary(&resolved);
+    let scene = cx.scene_mut();
+    scene.materials.insert(input.id.clone(), summary);
+    scene.material_graphs.insert(input.id.clone(), def);
+    Ok(MaterialTargetOutput {
+        id: input.id,
+        model: input.model,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialSetGraphInput {
+    /// Existing material ID whose graph will be replaced.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Node definitions keyed by node ID (maximum 256 nodes).
+    #[serde(default)]
+    nodes: BTreeMap<String, GraphNode>,
+    /// Output channel connections for layered PBR.
+    #[serde(default)]
+    outputs: MaterialOutputs,
+    /// Reusable function subgraphs callable via `call` nodes (maximum call depth 8).
+    #[serde(default)]
+    functions: BTreeMap<String, GraphFunction>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialSetGraphOutput {
+    id: String,
+    node_count: usize,
+    function_count: usize,
+    parameter_count: usize,
+}
+
+fn material_set_graph(
+    cx: &mut EditContext,
+    input: MaterialSetGraphInput,
+) -> Result<MaterialSetGraphOutput> {
+    let scene = cx.scene();
+    if !scene.materials.contains_key(&input.id) && !scene.material_graphs.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::MaterialNotFound,
+            "/id",
+            format!("material \"{}\" does not exist", input.id),
+        )
+        .hint("create it with material.create or material.set"));
+    }
+    let model = match scene.material_graphs.get(&input.id) {
+        Some(MaterialDef::Graph { model, .. }) => *model,
+        _ => MaterialModel::Layered,
+    };
+    let graph = MaterialGraph {
+        nodes: input.nodes,
+        outputs: input.outputs,
+        functions: input.functions,
+    };
+    let validated = validate_graph(&graph)?;
+    let node_count = graph.nodes.len()
+        + graph
+            .functions
+            .values()
+            .map(|f| f.nodes.len())
+            .sum::<usize>();
+    let function_count = graph.functions.len();
+    let parameter_count = validated.parameters.len();
+    let def = MaterialDef::Graph { model, graph };
+    let mut trial_graphs = scene.material_graphs.clone();
+    trial_graphs.insert(input.id.clone(), def.clone());
+    let resolved = resolve_material(&scene.materials, &trial_graphs, &input.id)?;
+    let summary = legacy_summary(&resolved);
+    let mut updated_summaries = vec![(input.id.clone(), summary)];
+    // Trial-resolve every instance before mutating the scene so breaking a child returns
+    // `material.unknown_parameter` / `material.type_mismatch` instead of `scene.invalid`.
+    for (other_id, other_def) in &trial_graphs {
+        if other_id != &input.id && matches!(other_def, MaterialDef::Instance { .. }) {
+            let child_resolved = resolve_material(&scene.materials, &trial_graphs, other_id)?;
+            updated_summaries.push((other_id.clone(), legacy_summary(&child_resolved)));
+        }
+    }
+    let scene = cx.scene_mut();
+    for (mat_id, mat_summary) in updated_summaries {
+        scene.materials.insert(mat_id, mat_summary);
+    }
+    scene.material_graphs.insert(input.id.clone(), def);
+    Ok(MaterialSetGraphOutput {
+        id: input.id,
+        node_count,
+        function_count,
+        parameter_count,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialInstanceInput {
+    /// New material instance ID: 1 to 128 of A-Z a-z 0-9 _ -
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Parent material ID (graph, instance, or legacy material).
+    #[schemars(length(min = 1, max = 128))]
+    parent: String,
+    /// Parameter overrides keyed by parameter name declared in the parent graph.
+    #[serde(default)]
+    params: BTreeMap<String, ParamValue>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialInstanceOutput {
+    id: String,
+    parent: String,
+    overridden: Vec<String>,
+}
+
+fn material_instance(
+    cx: &mut EditContext,
+    input: MaterialInstanceInput,
+) -> Result<MaterialInstanceOutput> {
+    check_new_id("/id", &input.id)?;
+    let scene = cx.scene();
+    if scene.materials.contains_key(&input.id) || scene.material_graphs.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::MaterialExists,
+            "/id",
+            format!("material \"{}\" already exists", input.id),
+        ));
+    }
+    if !scene.materials.contains_key(&input.parent)
+        && !scene.material_graphs.contains_key(&input.parent)
+    {
+        return Err(Error::new(
+            Code::MaterialNotFound,
+            "/parent",
+            format!("parent material \"{}\" does not exist", input.parent),
+        ));
+    }
+    let def = MaterialDef::Instance {
+        parent: input.parent.clone(),
+        params: input.params.clone(),
+    };
+    let mut trial_graphs = scene.material_graphs.clone();
+    trial_graphs.insert(input.id.clone(), def.clone());
+    let resolved = resolve_material(&scene.materials, &trial_graphs, &input.id)?;
+    let summary = legacy_summary(&resolved);
+    let overridden: Vec<String> = input.params.keys().cloned().collect();
+    let scene = cx.scene_mut();
+    scene.materials.insert(input.id.clone(), summary);
+    scene.material_graphs.insert(input.id.clone(), def);
+    Ok(MaterialInstanceOutput {
+        id: input.id,
+        parent: input.parent,
+        overridden,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialCompileInput {
+    /// Material ID to compile.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+}
+
+fn material_compile(
+    cx: &mut QueryContext,
+    input: MaterialCompileInput,
+) -> Result<CompiledMaterial> {
+    let scene = cx.scene()?;
+    material_graph::compile_material(&scene.materials, &scene.material_graphs, &input.id)
+}
+
+fn default_eval_normal() -> [f64; 3] {
+    [0.0, 0.0, 1.0]
+}
+
+fn default_eval_vcol() -> [f64; 4] {
+    [1.0, 1.0, 1.0, 1.0]
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MaterialEvaluateInput {
+    /// Material ID to evaluate.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Texture coordinates `[u, v]`.
+    #[serde(default)]
+    uv: [f64; 2],
+    /// World-space surface position in metres (Z up).
+    #[serde(default)]
+    position: [f64; 3],
+    /// Surface normal vector (Z up).
+    #[serde(default = "default_eval_normal")]
+    normal: [f64; 3],
+    /// Linear RGBA vertex color.
+    #[serde(default = "default_eval_vcol")]
+    vertex_color: [f64; 4],
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MaterialEvaluateOutput {
+    id: String,
+    base_color: [f64; 3],
+    metallic: f64,
+    roughness: f64,
+    ior: f64,
+    normal: [f64; 3],
+    emission: [f64; 3],
+    opacity: f64,
+    coat: f64,
+    coat_roughness: f64,
+    sheen: f64,
+    transmission: f64,
+}
+
+fn material_evaluate(
+    cx: &mut QueryContext,
+    input: MaterialEvaluateInput,
+) -> Result<MaterialEvaluateOutput> {
+    let scene = cx.scene()?;
+    let ctx = EvalContext {
+        uv: input.uv,
+        position: input.position,
+        normal: input.normal,
+        vertex_color: input.vertex_color,
+    };
+    let ev = material_graph::eval::evaluate_material_with_textures(
+        &scene.materials,
+        &scene.material_graphs,
+        &scene.textures,
+        &input.id,
+        &ctx,
+    )?;
+    Ok(MaterialEvaluateOutput {
+        id: input.id,
+        base_color: ev.base_color,
+        metallic: ev.metallic,
+        roughness: ev.roughness,
+        ior: ev.ior,
+        normal: ev.normal,
+        emission: ev.emission,
+        opacity: ev.opacity,
+        coat: ev.coat,
+        coat_roughness: ev.coat_roughness,
+        sheen: ev.sheen,
+        transmission: ev.transmission,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Texture asset operations (`texture.import`, `texture.generate`, `texture.info`, `texture.sample`)
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TextureImportInput {
+    /// Texture asset ID.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// File path or `{udim}` pattern (starting at 1001).
+    file: String,
+    /// Color space interpretation (`srgb`, `linear`, or `normal`).
+    #[serde(default)]
+    color_space: formora_core::texture::TextureColorSpace,
+    /// Sampling filter (`nearest`, `linear`, or `trilinear`).
+    #[serde(default)]
+    filter: formora_core::texture::TextureFilter,
+    /// Wrap mode (`repeat`, `clamp`, or `mirror`).
+    #[serde(default)]
+    wrap: formora_core::texture::TextureWrap,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct TextureMetaOutput {
+    id: String,
+    format: formora_core::texture::TextureFormat,
+    color_space: formora_core::texture::TextureColorSpace,
+    filter: formora_core::texture::TextureFilter,
+    wrap: formora_core::texture::TextureWrap,
+    width: u32,
+    height: u32,
+    mip_count: u32,
+    tile_count: usize,
+    udim_tiles: Vec<u32>,
+    sha256: String,
+    source: formora_core::texture::TextureSourceKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seed: Option<u64>,
+}
+
+fn meta_output(id: String, asset: &formora_core::texture::TextureAsset) -> TextureMetaOutput {
+    let udim_tiles: Vec<u32> = asset.tiles.keys().copied().collect();
+    let sha256 = asset
+        .primary_tile()
+        .map(|h| h.id().to_string())
+        .unwrap_or_default();
+    TextureMetaOutput {
+        id,
+        format: asset.format,
+        color_space: asset.color_space,
+        filter: asset.filter,
+        wrap: asset.wrap,
+        width: asset.width,
+        height: asset.height,
+        mip_count: asset.mip_count,
+        tile_count: asset.tiles.len(),
+        udim_tiles,
+        sha256,
+        source: asset.source,
+        seed: asset.procedural.as_ref().map(|p| p.seed),
+    }
+}
+
+fn discover_udim_files(pattern: &str) -> Result<Vec<(u32, PathBuf)>> {
+    let base_path = Path::new(pattern);
+    let parent = base_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_pattern = base_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| {
+            Error::new(
+                Code::TextureInvalidValue,
+                "/file",
+                "UDIM pattern must contain valid UTF-8 filename with {udim}",
+            )
+        })?;
+    let (prefix, suffix) = file_pattern.split_once("{udim}").ok_or_else(|| {
+        Error::new(
+            Code::TextureInvalidValue,
+            "/file",
+            "UDIM pattern must include {udim} placeholder",
+        )
+    })?;
+
+    let mut found = Vec::new();
+    let entries = std::fs::read_dir(parent).map_err(|e| {
+        Error::new(
+            Code::TextureUdimMissing,
+            "/file",
+            format!("cannot read UDIM directory {}: {e}", parent.display()),
+        )
+    })?;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if let Some(mid) = name_str
+            .strip_prefix(prefix)
+            .and_then(|s| s.strip_suffix(suffix))
+        {
+            if mid.len() == 4 && mid.bytes().all(|b| b.is_ascii_digit()) {
+                if let Ok(tile) = mid.parse::<u32>() {
+                    if tile >= formora_core::texture::UDIM_BASE {
+                        found.push((tile, entry.path()));
+                    }
+                }
+            }
+        }
+    }
+    found.sort_by_key(|(tile, _)| *tile);
+    if found.is_empty() || found[0].0 != formora_core::texture::UDIM_BASE {
+        return Err(Error::new(
+            Code::TextureUdimMissing,
+            "/file",
+            format!("UDIM pattern \"{pattern}\" is missing base tile 1001"),
+        )
+        .hint("ensure tile 1001 exists alongside additional tiles"));
+    }
+
+    // Group by row (decade) and check no gaps in any row or missing intermediate rows.
+    let min_row = (found[0].0 - formora_core::texture::UDIM_BASE) / 10;
+    let max_row = (found.last().unwrap().0 - formora_core::texture::UDIM_BASE) / 10;
+    for row in min_row..=max_row {
+        let row_base = formora_core::texture::UDIM_BASE + row * 10;
+        let row_tiles: Vec<u32> = found
+            .iter()
+            .map(|(t, _)| *t)
+            .filter(|t| *t >= row_base && *t < row_base + 10)
+            .collect();
+        if row_tiles.is_empty() {
+            return Err(Error::new(
+                Code::TextureUdimMissing,
+                "/file",
+                format!("UDIM row starting at {row_base} is missing"),
+            ));
+        }
+        let max_col = row_tiles.last().unwrap() - row_base;
+        for col in 0..=max_col {
+            let expected = row_base + col;
+            if !row_tiles.contains(&expected) {
+                return Err(Error::new(
+                    Code::TextureUdimMissing,
+                    "/file",
+                    format!("UDIM tile {expected} is missing (gap in sequence)"),
+                )
+                .hint(format!(
+                    "add the missing tile {expected} or remove higher tiles in that row"
+                )));
+            }
+        }
+    }
+
+    Ok(found)
+}
+
+fn texture_import(cx: &mut EditContext, input: TextureImportInput) -> Result<TextureMetaOutput> {
+    if !formora_core::texture::is_valid_texture_id(&input.id) {
+        return Err(Error::new(
+            Code::TextureInvalidValue,
+            "/id",
+            format!("invalid texture ID \"{}\"", input.id),
+        ));
+    }
+    if cx.scene().textures.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::TextureExists,
+            "/id",
+            format!("texture \"{}\" already exists", input.id),
+        ));
+    }
+
+    let tile_paths = if input.file.contains("{udim}") {
+        discover_udim_files(&input.file)?
+    } else {
+        vec![(formora_core::texture::UDIM_BASE, PathBuf::from(&input.file))]
+    };
+
+    let mut tiles = BTreeMap::new();
+    let mut primary_format = None;
+    let mut primary_w = 0u32;
+    let mut primary_h = 0u32;
+
+    for (udim, path) in tile_paths {
+        let max_bytes = formora_core::project::MAX_ASSET_BYTES;
+        let meta = std::fs::metadata(&path).map_err(|e| {
+            Error::new(
+                Code::TextureDecodeFailed,
+                "/file",
+                format!("cannot stat texture file {}: {e}", path.display()),
+            )
+        })?;
+        if meta.len() > max_bytes {
+            return Err(Error::new(
+                Code::TextureSizeLimit,
+                "/file",
+                format!(
+                    "texture file size ({} bytes) exceeds maximum {max_bytes} bytes",
+                    meta.len()
+                ),
+            ));
+        }
+        let file = std::fs::File::open(&path).map_err(|e| {
+            Error::new(
+                Code::TextureDecodeFailed,
+                "/file",
+                format!("cannot read texture file {}: {e}", path.display()),
+            )
+        })?;
+        let mut raw = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(file, max_bytes + 1), &mut raw)
+            .map_err(|e| {
+                Error::new(
+                    Code::TextureDecodeFailed,
+                    "/file",
+                    format!("cannot read texture file {}: {e}", path.display()),
+                )
+            })?;
+        if raw.len() as u64 > max_bytes {
+            return Err(Error::new(
+                Code::TextureSizeLimit,
+                "/file",
+                format!("texture file exceeds maximum {max_bytes} bytes"),
+            ));
+        }
+        // Precheck header & decode to validate format and size limits before storing.
+        let decoded = crate::texture::codecs::decode_image(&raw, input.color_space, "/file")?;
+        if primary_format.is_none() {
+            primary_format = Some(decoded.format);
+            primary_w = decoded.image.width;
+            primary_h = decoded.image.height;
+        }
+        let handle = formora_core::texture::TextureBlobHandle::from_bytes(raw);
+        tiles.insert(udim, handle);
+    }
+
+    let asset = formora_core::texture::TextureAsset {
+        format: primary_format.unwrap_or(formora_core::texture::TextureFormat::Png),
+        color_space: input.color_space,
+        filter: input.filter,
+        wrap: input.wrap,
+        width: primary_w,
+        height: primary_h,
+        mip_count: formora_core::texture::mip_count_for(primary_w, primary_h),
+        tiles,
+        source: formora_core::texture::TextureSourceKind::Imported,
+        procedural: None,
+    };
+    let out = meta_output(input.id.clone(), &asset);
+    cx.scene_mut().textures.insert(input.id, asset);
+    Ok(out)
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TextureGenerateInput {
+    /// Texture asset ID.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// Procedural generator type.
+    #[serde(rename = "type")]
+    kind: formora_core::texture::ProceduralKind,
+    /// Output dimensions `[width, height]`.
+    #[serde(default = "default_gen_size")]
+    size: [u32; 2],
+    /// Pattern scale (default `1.0` for `gradient`, `4.0` otherwise).
+    #[serde(default)]
+    scale: Option<f64>,
+    /// Number of fBM octaves (`1..=16`, default `4`).
+    #[serde(default = "default_gen_octaves")]
+    octaves: u32,
+    /// fBM frequency multiplier per octave (default `2.0`).
+    #[serde(default = "default_gen_lacunarity")]
+    lacunarity: f64,
+    /// fBM amplitude multiplier per octave (default `0.5`).
+    #[serde(default = "default_gen_gain")]
+    gain: f64,
+    /// Deterministic PRNG seed (default `0`).
+    #[serde(default)]
+    seed: u64,
+    /// First color for `checker`/`gradient` (default opaque black).
+    #[serde(default = "default_gen_color_a")]
+    color_a: [f64; 4],
+    /// Second color for `checker`/`gradient` (default opaque white).
+    #[serde(default = "default_gen_color_b")]
+    color_b: [f64; 4],
+    /// Color space interpretation (default `linear`).
+    #[serde(default = "default_gen_color_space")]
+    color_space: formora_core::texture::TextureColorSpace,
+    /// Sampling filter.
+    #[serde(default)]
+    filter: formora_core::texture::TextureFilter,
+    /// Wrap mode.
+    #[serde(default)]
+    wrap: formora_core::texture::TextureWrap,
+}
+
+fn default_gen_size() -> [u32; 2] {
+    [256, 256]
+}
+fn default_gen_octaves() -> u32 {
+    4
+}
+fn default_gen_lacunarity() -> f64 {
+    2.0
+}
+fn default_gen_gain() -> f64 {
+    0.5
+}
+fn default_gen_color_a() -> [f64; 4] {
+    [0.0, 0.0, 0.0, 1.0]
+}
+fn default_gen_color_b() -> [f64; 4] {
+    [1.0, 1.0, 1.0, 1.0]
+}
+fn default_gen_color_space() -> formora_core::texture::TextureColorSpace {
+    formora_core::texture::TextureColorSpace::Linear
+}
+
+fn texture_generate(
+    cx: &mut EditContext,
+    input: TextureGenerateInput,
+) -> Result<TextureMetaOutput> {
+    if !formora_core::texture::is_valid_texture_id(&input.id) {
+        return Err(Error::new(
+            Code::TextureInvalidValue,
+            "/id",
+            format!("invalid texture ID \"{}\"", input.id),
+        ));
+    }
+    if cx.scene().textures.contains_key(&input.id) {
+        return Err(Error::new(
+            Code::TextureExists,
+            "/id",
+            format!("texture \"{}\" already exists", input.id),
+        ));
+    }
+    let scale = input.scale.unwrap_or(match input.kind {
+        formora_core::texture::ProceduralKind::Gradient => 1.0,
+        _ => 4.0,
+    });
+    let spec = formora_core::texture::ProceduralSpec {
+        kind: input.kind,
+        size: input.size,
+        scale,
+        octaves: input.octaves,
+        lacunarity: input.lacunarity,
+        gain: input.gain,
+        seed: input.seed,
+        color_a: input.color_a,
+        color_b: input.color_b,
+    };
+    let png_bytes = crate::texture::procedural::generate_rgba8_png(&spec)?;
+    let handle = formora_core::texture::TextureBlobHandle::from_bytes(png_bytes);
+    let mut tiles = BTreeMap::new();
+    tiles.insert(formora_core::texture::UDIM_BASE, handle);
+
+    let asset = formora_core::texture::TextureAsset {
+        format: formora_core::texture::TextureFormat::Png,
+        color_space: input.color_space,
+        filter: input.filter,
+        wrap: input.wrap,
+        width: input.size[0],
+        height: input.size[1],
+        mip_count: formora_core::texture::mip_count_for(input.size[0], input.size[1]),
+        tiles,
+        source: formora_core::texture::TextureSourceKind::Procedural,
+        procedural: Some(spec),
+    };
+    let out = meta_output(input.id.clone(), &asset);
+    cx.scene_mut().textures.insert(input.id, asset);
+    Ok(out)
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TextureInfoInput {
+    /// Texture asset ID.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+}
+
+fn texture_info(cx: &mut QueryContext, input: TextureInfoInput) -> Result<TextureMetaOutput> {
+    let scene = cx.scene()?;
+    let asset = scene.textures.get(&input.id).ok_or_else(|| {
+        Error::new(
+            Code::TextureNotFound,
+            "/id",
+            format!("texture \"{}\" does not exist", input.id),
+        )
+    })?;
+    Ok(meta_output(input.id, asset))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TextureSampleInput {
+    /// Texture asset ID.
+    #[schemars(length(min = 1, max = 128))]
+    id: String,
+    /// UV coordinates `[u, v]` (bottom-left origin).
+    #[serde(default)]
+    uv: [f64; 2],
+    /// Explicit mip level (default `0`).
+    #[serde(default)]
+    mip: u32,
+    /// Optional continuous LOD for trilinear filtering.
+    #[serde(default)]
+    lod: Option<f64>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct TextureSampleOutput {
+    id: String,
+    uv: [f64; 2],
+    mip: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    udim_tile: Option<u32>,
+    color_space: formora_core::texture::TextureColorSpace,
+    linear: [f64; 4],
+    srgb: [u8; 4],
+}
+
+fn texture_sample(cx: &mut QueryContext, input: TextureSampleInput) -> Result<TextureSampleOutput> {
+    if !input.uv[0].is_finite() || !input.uv[1].is_finite() {
+        return Err(Error::new(
+            Code::TextureInvalidValue,
+            "/uv",
+            "UV coordinates must be finite",
+        ));
+    }
+    let scene = cx.scene()?;
+    let asset = scene.textures.get(&input.id).ok_or_else(|| {
+        Error::new(
+            Code::TextureNotFound,
+            "/id",
+            format!("texture \"{}\" does not exist", input.id),
+        )
+    })?;
+    if input.mip >= asset.mip_count {
+        return Err(Error::new(
+            Code::TextureInvalidValue,
+            "/mip",
+            format!(
+                "mip level {} out of range for texture \"{}\" (0..{})",
+                input.mip, input.id, asset.mip_count
+            ),
+        ));
+    }
+    if let Some(lod) = input.lod {
+        if !lod.is_finite() || lod < 0.0 {
+            return Err(Error::new(
+                Code::TextureInvalidValue,
+                "/lod",
+                format!("lod must be finite and >= 0.0, got {lod}"),
+            ));
+        }
+    }
+    let tiles = crate::texture::decode_texture_tiles(asset, "/id")?;
+    let (udim_tile, linear) = crate::texture::sample::sample_udim(
+        &tiles,
+        input.uv,
+        input.mip,
+        input.lod,
+        asset.filter,
+        asset.wrap,
+    );
+    let srgb = crate::texture::linear_to_output_bytes(linear, asset.color_space);
+    Ok(TextureSampleOutput {
+        id: input.id,
+        uv: input.uv,
+        mip: input.mip,
+        udim_tile,
+        color_space: asset.color_space,
+        linear,
+        srgb,
+    })
 }
 
 #[cfg(test)]
