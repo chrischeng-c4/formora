@@ -17,6 +17,7 @@ pub mod constraints;
 pub mod curve;
 pub(crate) mod delta;
 pub mod edit_timeline;
+pub mod drawing;
 pub mod error;
 pub mod evaluated;
 pub mod files;

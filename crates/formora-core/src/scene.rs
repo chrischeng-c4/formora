@@ -620,6 +620,7 @@ pub struct Scene {
     pub color_view: Option<crate::color_mgmt::ColorViewSettings>,
     /// Compositor node graphs keyed by graph ID. Omitted when empty.
     /// Imported video/frame-sequence media clips keyed by media ID. Omitted when empty.
+    /// 2D layered vector stroke drawings keyed by drawing ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -666,6 +667,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub edits: BTreeMap<String, crate::edit_timeline::EditTimelineDoc>,
+    /// 2D layered vector stroke drawings keyed by drawing ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub drawings: BTreeMap<String, crate::drawing::DrawingDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -838,6 +846,7 @@ impl Default for Scene {
             color_view: None,
             media_clips: BTreeMap::new(),
             edits: BTreeMap::new(),
+            drawings: BTreeMap::new(),
         }
     }
 }
@@ -1225,6 +1234,7 @@ impl Scene {
         crate::tracking_mask::validate_clips(self)?;
         crate::tracking_mask::validate_masks(self)?;
         crate::edit_timeline::validate(self)?;
+        crate::drawing::validate(self)?;
         crate::anim::validate(self)
     }
 

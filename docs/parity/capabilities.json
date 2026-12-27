@@ -5276,7 +5276,7 @@
    "version": "0.8",
    "title": "2D strokes, layers, materials and fills",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Grease Pencil Structure",
     "url": "https://docs.blender.org/manual/en/5.2/grease_pencil/structure.html"
@@ -5285,28 +5285,48 @@
     "feature": "Paper 2D",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/paper-2d-overview-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No stroke data, layers, line width or fill.",
+   "today": "Layered 2D vector strokes with pressure-scaled butt caps, even-odd fills, RDP simplify, Laplacian smooth, and 8x8 supersampled CPU rasterization to transparent RGBA8 PNGs.",
+   "gap": "",
    "issue": 193,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "drawing.create",
+    "drawing.add_strokes",
+    "drawing.edit_strokes",
+    "drawing.query",
+    "drawing.render"
+   ],
+   "tests": [
+    "crates/formora/tests/drawing.rs::ac1_filled_square_even_odd_coverage",
+    "crates/formora/tests/drawing.rs::ac2_butt_capped_segment_coverage",
+    "crates/formora/tests/drawing.rs::ac4_simplify_collinear_points",
+    "crates/formora/tests/drawing.rs::ac7_undo_add_strokes_restores_count",
+    "crates/formora/tests/drawing.rs::epic9_step5_red_line_overlay_transparent"
+   ]
   },
   {
    "id": "stroke.animation",
    "version": "0.8",
    "title": "Frame-by-frame animation, onion skin and interpolation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Onion Skinning",
     "url": "https://docs.blender.org/manual/en/5.2/grease_pencil/properties/onion_skinning.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "No frame-by-frame keyframes, onion skin or stroke interpolation.",
+   "today": "Sparse keyframe hold animation, arc-length resampled stroke interpolation between matching keyframes, and preview-only onion skin rendering.",
+   "gap": "",
    "issue": 193,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "drawing.interpolate",
+    "drawing.render"
+   ],
+   "tests": [
+    "crates/formora/tests/drawing.rs::ac3_interpolate_endpoints_at_midpoint",
+    "crates/formora/tests/drawing.rs::ac5_keyframe_hold_identical_hashes",
+    "crates/formora/tests/drawing.rs::ac6_interpolate_stroke_mismatch_leaves_revision_unchanged",
+    "crates/formora/tests/drawing.rs::onion_skin_preview_is_non_destructive"
+   ]
   },
   {
    "id": "stroke.modifiers",
