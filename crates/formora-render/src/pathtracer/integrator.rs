@@ -105,6 +105,20 @@ impl PathRenderSettings {
 pub struct PathRenderOutput {
     pub image: LinearImage,
     pub aovs: ExrAovs,
+    /// Linear camera-space depth in metres (`+Inf` background).
+    pub depth: Vec<f32>,
+    /// World-space hit position (`(0, 0, 0)` background).
+    pub position: Vec<[f32; 3]>,
+    /// 1-based object index (`0` background).
+    pub object_id: Vec<u32>,
+    /// Direct radiance component (linear Rec.709).
+    pub direct: Vec<[f32; 3]>,
+    /// Indirect radiance component (linear Rec.709).
+    pub indirect: Vec<[f32; 3]>,
+    /// Primary-hit emitted radiance component (linear Rec.709).
+    pub emission: Vec<[f32; 3]>,
+    /// Deterministic map from `"1"`, `"2"`, ... to `EvaluatedScene` element ID.
+    pub object_ids: BTreeMap<String, String>,
     pub discarded_samples: u64,
 }
 
@@ -127,6 +141,7 @@ struct TriangleAttribs {
     has_vertex_colors: bool,
     material_idx: Option<usize>,
     geo_normal: DVec3,
+    object_id: u32,
 }
 
 enum PreparedEnvironment {
@@ -192,6 +207,7 @@ pub struct PathTracerScene {
     raw_graphs: BTreeMap<String, MaterialDef>,
     lights: Vec<LightDef>,
     env: Option<PreparedEnvironment>,
+    object_ids: BTreeMap<String, String>,
 }
 
 fn graph_is_dynamic(
@@ -368,6 +384,8 @@ impl PathTracerScene {
         let mut positions = Vec::with_capacity(total_tris);
         let mut attribs = Vec::with_capacity(total_tris);
         let mut lights: Vec<LightDef> = evaluated.lights.values().cloned().collect();
+        let mut object_ids: BTreeMap<String, String> = BTreeMap::new();
+        let mut next_obj_id = 1u32;
 
         for (id, element) in &evaluated.elements {
             if !element.visible {
@@ -376,6 +394,8 @@ impl PathTracerScene {
             let world = element.world_matrix();
             match &element.content {
                 EntityKind::Mesh { geometry, material } => {
+                    let obj_id = next_obj_id;
+                    let start_tris = positions.len();
                     let tris = surfaces
                         .triangles(geometry)
                         .map_err(|e| Error::new(Code::SceneInvalid, "", e.0))?;
@@ -427,7 +447,12 @@ impl PathTracerScene {
                             has_vertex_colors,
                             material_idx: mat_idx,
                             geo_normal,
+                            object_id: obj_id,
                         });
+                    }
+                    if positions.len() > start_tris {
+                        object_ids.insert(obj_id.to_string(), id.clone());
+                        next_obj_id += 1;
                     }
                 }
                 EntityKind::Light { color, intensity } => {
@@ -477,6 +502,7 @@ impl PathTracerScene {
             raw_graphs: evaluated.material_graphs.clone(),
             lights,
             env,
+            object_ids,
         })
     }
 
@@ -917,18 +943,27 @@ fn eval_direct_lights(
     sum
 }
 
-/// Trace a single path sample and return `(radiance, primary_albedo, primary_normal)`.
+/// Decomposed radiance components returned by [`trace_path`].
+struct PathSample {
+    direct: [f64; 3],
+    indirect: [f64; 3],
+    emission: [f64; 3],
+    primary_albedo: [f32; 3],
+}
+
+/// Trace a single path sample and return decomposed `(direct, indirect, emission)` plus primary AOVs.
 fn trace_path(
     scene: &PathTracerScene,
     mut origin: DVec3,
     mut dir: DVec3,
     settings: &PathRenderSettings,
     rng: &mut PathRng,
-) -> ([f64; 3], [f32; 3], [f32; 3]) {
-    let mut radiance = [0.0_f64; 3];
+) -> PathSample {
+    let mut direct_out = [0.0_f64; 3];
+    let mut indirect_out = [0.0_f64; 3];
+    let mut emission_out = [0.0_f64; 3];
     let mut throughput = [1.0_f64; 3];
     let mut primary_albedo = [0.0_f32; 3];
-    let mut primary_normal = [0.0_f32; 3];
     let mut prev_bsdf_pdf = 0.0_f64;
 
     for depth in 0..=settings.max_bounces {
@@ -953,9 +988,13 @@ fn trace_path(
                     if let Some(limit) = settings.clamp_indirect {
                         contrib = clamp_rgb_luminance(contrib, limit);
                     }
-                }
-                for c in 0..3 {
-                    radiance[c] += contrib[c];
+                    for c in 0..3 {
+                        indirect_out[c] += contrib[c];
+                    }
+                } else {
+                    for c in 0..3 {
+                        direct_out[c] += contrib[c];
+                    }
                 }
             }
             break;
@@ -992,7 +1031,6 @@ fn trace_path(
                 params.base_color[1] as f32,
                 params.base_color[2] as f32,
             ];
-            primary_normal = [shading_n.x as f32, shading_n.y as f32, shading_n.z as f32];
         }
 
         // Emissive contribution.
@@ -1006,9 +1044,13 @@ fn trace_path(
                 if let Some(limit) = settings.clamp_indirect {
                     em = clamp_rgb_luminance(em, limit);
                 }
-            }
-            for c in 0..3 {
-                radiance[c] += em[c];
+                for c in 0..3 {
+                    indirect_out[c] += em[c];
+                }
+            } else {
+                for c in 0..3 {
+                    emission_out[c] += em[c];
+                }
             }
         }
 
@@ -1039,9 +1081,13 @@ fn trace_path(
             if let Some(limit) = settings.clamp_indirect {
                 direct = clamp_rgb_luminance(direct, limit);
             }
-        }
-        for c in 0..3 {
-            radiance[c] += direct[c];
+            for c in 0..3 {
+                indirect_out[c] += direct[c];
+            }
+        } else {
+            for c in 0..3 {
+                direct_out[c] += direct[c];
+            }
         }
 
         // Next Event Estimation for environment lighting (combined with BSDF ray via Power Heuristic).
@@ -1079,9 +1125,13 @@ fn trace_path(
                         if let Some(limit) = settings.clamp_indirect {
                             env_c = clamp_rgb_luminance(env_c, limit);
                         }
-                    }
-                    for c in 0..3 {
-                        radiance[c] += env_c[c];
+                        for c in 0..3 {
+                            indirect_out[c] += env_c[c];
+                        }
+                    } else {
+                        for c in 0..3 {
+                            direct_out[c] += env_c[c];
+                        }
                     }
                 }
             }
@@ -1127,7 +1177,12 @@ fn trace_path(
         dir = l_world;
     }
 
-    (radiance, primary_albedo, primary_normal)
+    PathSample {
+        direct: direct_out,
+        indirect: indirect_out,
+        emission: emission_out,
+        primary_albedo,
+    }
 }
 
 /// Render `scene` through `camera` into linear RGBA HDR + albedo/normal AOV guides.
@@ -1157,6 +1212,12 @@ pub fn render_path(
     let mut rgba = vec![0.0_f32; rgba_len];
     let mut albedo_out = vec![[0.0_f32; 3]; pixels];
     let mut normal_out = vec![[0.0_f32; 3]; pixels];
+    let mut depth_out = vec![f32::INFINITY; pixels];
+    let mut pos_out = vec![[0.0_f32; 3]; pixels];
+    let mut obj_out = vec![0u32; pixels];
+    let mut direct_out = vec![[0.0_f32; 3]; pixels];
+    let mut indirect_out = vec![[0.0_f32; 3]; pixels];
+    let mut emission_out = vec![[0.0_f32; 3]; pixels];
 
     let num_threads = (settings.threads as usize).min(h).max(1);
     let rows_per_chunk = h.div_ceil(num_threads);
@@ -1168,15 +1229,32 @@ pub fn render_path(
             albedo_out.chunks_mut(rows_per_chunk * w).collect();
         let mut normal_chunks: Vec<&mut [[f32; 3]]> =
             normal_out.chunks_mut(rows_per_chunk * w).collect();
+        let mut depth_chunks: Vec<&mut [f32]> = depth_out.chunks_mut(rows_per_chunk * w).collect();
+        let mut pos_chunks: Vec<&mut [[f32; 3]]> = pos_out.chunks_mut(rows_per_chunk * w).collect();
+        let mut obj_chunks: Vec<&mut [u32]> = obj_out.chunks_mut(rows_per_chunk * w).collect();
+        let mut dir_chunks: Vec<&mut [[f32; 3]]> =
+            direct_out.chunks_mut(rows_per_chunk * w).collect();
+        let mut ind_chunks: Vec<&mut [[f32; 3]]> =
+            indirect_out.chunks_mut(rows_per_chunk * w).collect();
+        let mut emi_chunks: Vec<&mut [[f32; 3]]> =
+            emission_out.chunks_mut(rows_per_chunk * w).collect();
         let mut discarded_per_chunk = vec![0u64; rgba_chunks.len()];
 
         std::thread::scope(|scope| {
             let mut handles = Vec::with_capacity(rgba_chunks.len());
-            for (chunk_idx, ((rc, ac), (nc, disc_slot))) in rgba_chunks
-                .iter_mut()
-                .zip(albedo_chunks.iter_mut())
-                .zip(normal_chunks.iter_mut().zip(discarded_per_chunk.iter_mut()))
-                .enumerate()
+            for (chunk_idx, ((((rc, ac), (nc, dc)), ((pc, oc), (drc, inc))), (emc, disc_slot))) in
+                rgba_chunks
+                    .iter_mut()
+                    .zip(albedo_chunks.iter_mut())
+                    .zip(normal_chunks.iter_mut().zip(depth_chunks.iter_mut()))
+                    .zip(
+                        pos_chunks
+                            .iter_mut()
+                            .zip(obj_chunks.iter_mut())
+                            .zip(dir_chunks.iter_mut().zip(ind_chunks.iter_mut())),
+                    )
+                    .zip(emi_chunks.iter_mut().zip(discarded_per_chunk.iter_mut()))
+                    .enumerate()
             {
                 let y_start = chunk_idx * rows_per_chunk;
                 let y_count = rc.len() / (w * 4);
@@ -1198,9 +1276,51 @@ pub fn render_path(
                         }
                         let y = (y_start + dy) as u32;
                         for x in 0..width {
-                            let mut acc = [0.0_f64; 3];
+                            let local_px = dy * w + (x as usize);
+                            // Pixel-center ray for crisp geometry AOVs matching the rasterizer.
+                            let c_ndc_x = ((f64::from(x) + 0.5) / wf) * 2.0 - 1.0;
+                            let c_ndc_y = 1.0 - ((f64::from(y) + 0.5) / hf) * 2.0;
+                            let c_near4 = inv_vp * DVec4::new(c_ndc_x, c_ndc_y, 0.0, 1.0);
+                            let c_far4 = inv_vp * DVec4::new(c_ndc_x, c_ndc_y, 1.0, 1.0);
+                            let c_origin = c_near4.truncate() / c_near4.w;
+                            let c_target = c_far4.truncate() / c_far4.w;
+                            if let Some(c_dir) = safe_normalize(c_target - c_origin) {
+                                if let Some(hit) = scene.bvh.intersect(
+                                    &scene.positions,
+                                    c_origin,
+                                    c_dir,
+                                    1e-6,
+                                    1e12,
+                                ) {
+                                    let wp = c_origin + c_dir * hit.t;
+                                    let vp = camera.view * DVec4::new(wp.x, wp.y, wp.z, 1.0);
+                                    dc[local_px] = (-vp.z) as f32;
+                                    pc[local_px] = [wp.x as f32, wp.y as f32, wp.z as f32];
+                                    let attr = &scene.attribs[hit.tri_index];
+                                    oc[local_px] = attr.object_id;
+                                    let b1 = hit.u;
+                                    let b2 = hit.v;
+                                    let b0 = 1.0 - b1 - b2;
+                                    let mut geo_n = attr.geo_normal;
+                                    let raw_sn = attr.normals[0] * b0
+                                        + attr.normals[1] * b1
+                                        + attr.normals[2] * b2;
+                                    let mut sn = safe_normalize(raw_sn).unwrap_or(geo_n);
+                                    if geo_n.dot(-c_dir) < 0.0 {
+                                        geo_n = -geo_n;
+                                        sn = -sn;
+                                    }
+                                    if sn.dot(-c_dir) <= 0.0 {
+                                        sn = geo_n;
+                                    }
+                                    nc[local_px] = [sn.x as f32, sn.y as f32, sn.z as f32];
+                                }
+                            }
+
+                            let mut dir_acc = [0.0_f64; 3];
+                            let mut ind_acc = [0.0_f64; 3];
+                            let mut emi_acc = [0.0_f64; 3];
                             let mut alb_acc = [0.0_f64; 3];
-                            let mut nrm_acc = [0.0_f64; 3];
                             let mut valid = 0u32;
 
                             for s in 0..settings.spp {
@@ -1232,47 +1352,47 @@ pub fn render_path(
                                     continue;
                                 };
 
-                                let (rad, alb, nrm) =
-                                    trace_path(scene, origin, dir, settings, &mut rng);
-                                if rad[0].is_finite() && rad[1].is_finite() && rad[2].is_finite() {
-                                    acc[0] += rad[0];
-                                    acc[1] += rad[1];
-                                    acc[2] += rad[2];
-                                    alb_acc[0] += f64::from(alb[0]);
-                                    alb_acc[1] += f64::from(alb[1]);
-                                    alb_acc[2] += f64::from(alb[2]);
-                                    nrm_acc[0] += f64::from(nrm[0]);
-                                    nrm_acc[1] += f64::from(nrm[1]);
-                                    nrm_acc[2] += f64::from(nrm[2]);
+                                let sample = trace_path(scene, origin, dir, settings, &mut rng);
+                                let finite = sample.direct.iter().all(|v| v.is_finite())
+                                    && sample.indirect.iter().all(|v| v.is_finite())
+                                    && sample.emission.iter().all(|v| v.is_finite());
+                                if finite {
+                                    for c in 0..3 {
+                                        dir_acc[c] += sample.direct[c];
+                                        ind_acc[c] += sample.indirect[c];
+                                        emi_acc[c] += sample.emission[c];
+                                        alb_acc[c] += f64::from(sample.primary_albedo[c]);
+                                    }
                                     valid += 1;
                                 } else {
                                     local_discarded += 1;
                                 }
                             }
 
-                            let local_px = dy * w + (x as usize);
                             let out_off = local_px * 4;
                             if valid > 0 {
                                 let inv = 1.0 / f64::from(valid);
-                                rc[out_off] = (acc[0] * inv) as f32;
-                                rc[out_off + 1] = (acc[1] * inv) as f32;
-                                rc[out_off + 2] = (acc[2] * inv) as f32;
+                                let d0 = (dir_acc[0] * inv) as f32;
+                                let d1 = (dir_acc[1] * inv) as f32;
+                                let d2 = (dir_acc[2] * inv) as f32;
+                                let i0 = (ind_acc[0] * inv) as f32;
+                                let i1 = (ind_acc[1] * inv) as f32;
+                                let i2 = (ind_acc[2] * inv) as f32;
+                                let e0 = (emi_acc[0] * inv) as f32;
+                                let e1 = (emi_acc[1] * inv) as f32;
+                                let e2 = (emi_acc[2] * inv) as f32;
+                                drc[local_px] = [d0, d1, d2];
+                                inc[local_px] = [i0, i1, i2];
+                                emc[local_px] = [e0, e1, e2];
+                                rc[out_off] = d0 + i0 + e0;
+                                rc[out_off + 1] = d1 + i1 + e1;
+                                rc[out_off + 2] = d2 + i2 + e2;
                                 rc[out_off + 3] = 1.0;
                                 ac[local_px] = [
                                     (alb_acc[0] * inv) as f32,
                                     (alb_acc[1] * inv) as f32,
                                     (alb_acc[2] * inv) as f32,
                                 ];
-                                let nvec = DVec3::new(
-                                    nrm_acc[0] * inv,
-                                    nrm_acc[1] * inv,
-                                    nrm_acc[2] * inv,
-                                );
-                                if let Some(un) = safe_normalize(nvec) {
-                                    nc[local_px] = [un.x as f32, un.y as f32, un.z as f32];
-                                } else {
-                                    nc[local_px] = [0.0, 0.0, 0.0];
-                                }
                             } else {
                                 rc[out_off] = 0.0;
                                 rc[out_off + 1] = 0.0;
@@ -1316,6 +1436,13 @@ pub fn render_path(
             albedo: Some(albedo_out),
             normal: Some(normal_out),
         },
+        depth: depth_out,
+        position: pos_out,
+        object_id: obj_out,
+        direct: direct_out,
+        indirect: indirect_out,
+        emission: emission_out,
+        object_ids: scene.object_ids.clone(),
         discarded_samples: discarded_total,
     })
 }

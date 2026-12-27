@@ -6,6 +6,7 @@ pub mod anim;
 mod batch;
 pub mod call;
 pub mod changes;
+pub mod color_mgmt;
 pub mod constraints;
 pub mod curve;
 pub(crate) mod delta;
