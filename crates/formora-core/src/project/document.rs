@@ -471,6 +471,34 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.multires =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "lights" => {
+                            mark!(46, "lights");
+                            scene.lights =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "environment" => {
+                            mark!(47, "environment");
+                            scene.environment = map.next_value()?;
+                        }
+                        "lightmaps" => {
+                            mark!(48, "lightmaps");
+                            scene.lightmaps =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "color_view" => {
+                            mark!(49, "color_view");
+                            scene.color_view = map.next_value()?;
+                        }
+                        "camera_lens" => {
+                            mark!(50, "camera_lens");
+                            scene.camera_lens =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "lod_assets" => {
+                            mark!(51, "lod_assets");
+                            scene.lod_assets =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -514,6 +542,7 @@ pub(super) fn from_bytes(bytes: &[u8], folder: &Arc<Path>) -> Result<Scene> {
                 crate::sculpt::attach_folders(&mut scene, folder);
                 crate::image::attach_folders(&mut scene, folder);
                 crate::texture::attach_folders(&mut scene, folder);
+                crate::lod::attach_folders(&mut scene, folder);
                 Ok(scene)
             }
             _ => fallback_from_bytes(bytes, folder),
@@ -585,6 +614,7 @@ pub(crate) fn to_scene(mut document: Value, folder: &Arc<Path>) -> Result<Scene>
     crate::sculpt::attach_folders(&mut scene, folder);
     crate::image::attach_folders(&mut scene, folder);
     crate::texture::attach_folders(&mut scene, folder);
+    crate::lod::attach_folders(&mut scene, folder);
     Ok(scene)
 }
 
@@ -669,6 +699,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "asset_links"
             | "asset_tags"
             | "budgets"
+            | "camera_lens"
             | "characters"
             | "collections"
             | "conflicts"
@@ -678,6 +709,8 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "exclusion_shapes"
             | "game"
             | "images"
+            | "lights"
+            | "lod_assets"
             | "material_graphs"
             | "mesh_assets"
             | "mesh_selections"
@@ -697,6 +730,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "skin_bindings"
             | "terrains"
             | "textures"
+            | "lightmaps"
     )
 }
 
@@ -705,6 +739,8 @@ pub(crate) fn is_omittable_opt(field: &str) -> bool {
     matches!(
         field,
         "authoring_context"
+            | "color_view"
+            | "environment"
             | "object_context"
             | "previous_time_seconds"
             | "render_settings"

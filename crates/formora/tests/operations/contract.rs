@@ -989,9 +989,10 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 14] = [
+const WARNINGS: [&str; 17] = [
     "anim.ik_unreachable",
     "asset.source_changed",
+    "bake.missed_texels",
     "budget.exceeded",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
@@ -1001,6 +1002,8 @@ const WARNINGS: [&str; 14] = [
     "mesh.self_intersecting_polygon",
     "mesh.snap_out_of_range",
     "ragdoll.short_bone_merged",
+    "render.gpu_culling_unsupported",
+    "render.non_finite_sample",
     "rig.weights_fallback",
     "sculpt.no_effect",
     "usd.corner_colors_not_shaded",
@@ -1008,7 +1011,7 @@ const WARNINGS: [&str; 14] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 13] = [
+const NOT_RUN: [&str; 15] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -1032,6 +1035,10 @@ const NOT_RUN: [&str; 13] = [
     "physics.snapshot_invalid",
     "physics.snapshot_unsupported",
     "physics.wrong_kind",
+    // Upfront 20M triangle limit exceeds project topology MAX_FACES (tested in formora_mesh::lod::tests).
+    "lod.triangle_limit",
+    // 1,000,000 visible cluster limit exceeds fixture size (tested in formora_render::lod::gpu::tests).
+    "lod.cluster_limit",
 ];
 
 #[derive(Default)]
@@ -1554,6 +1561,8 @@ fn render_failures(table: &mut Table) {
     room.write("taken.png", "x");
     let size = json!({"output": "a.png", "width": 1});
     table.run("render.size_limit", &room, "render.image", &size);
+    let bad_taa = json!({"taa": {"samples": 0}});
+    table.run("render.invalid_setting", &room, "render.settings", &bad_taa);
     let taken = json!({"output": "taken.png"});
     table.run("render.output_exists", &room, "render.image", &taken);
     let folder = json!({"output": "absent/a.png"});
@@ -1562,6 +1571,19 @@ fn render_failures(table: &mut Table) {
     table.run("render.pass_unsupported", &room, "render.image", &multi);
     let missing_cam = json!({"output": "a.png", "view": "camera:missing", "engine": "cpu"});
     table.run("camera.not_found", &room, "render.image", &missing_cam);
+    let bad_spp = json!({"output": "a.exr", "engine": "path", "spp": 0});
+    table.run("render.invalid_setting", &room, "render.image", &bad_spp);
+    let too_many_probes = json!({"gi": {"enabled": true, "grid_dims": [33, 32, 32]}});
+    table.run(
+        "render.probe_limit",
+        &room,
+        "render.settings",
+        &too_many_probes,
+    );
+    let timeout = json!({"output": "a.exr", "engine": "path", "width": 64, "height": 64, "spp": 65536, "time_limit": 0.000001});
+    table.run("render.time_limit", &room, "render.image", &timeout);
+    let bad_fmt = json!({"output": "a.bmp", "engine": "cpu"});
+    table.run("render.unsupported_format", &room, "render.image", &bad_fmt);
     let empty = Workspace::new();
     empty.ok(&["project", "init", "--project", "empty.formora"]);
     let empty_input = json!({"output": "empty.png", "engine": "cpu"});
@@ -3840,6 +3862,149 @@ fn bench_failures(table: &mut Table) {
         "bench.compare",
         &json!({"left": left, "right": right}),
     );
+fn light_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "light.invalid_value",
+        &ws,
+        "light.add",
+        &json!({"id": "bad", "type": "point", "power": -10.0}),
+    );
+    table.run(
+        "light.not_found",
+        &ws,
+        "light.set",
+        &json!({"id": "missing", "power": 10.0}),
+    );
+    let mut ops = Vec::new();
+    for i in 0..17 {
+        ops.push(step(
+            "light.add",
+            json!({"id": format!("sh_{i}"), "type": "point", "power": 10.0, "cast_shadows": true}),
+        ));
+    }
+    table.run(
+        "light.limit_exceeded",
+        &ws,
+        "batch.run",
+        &json!({"operations": ops}),
+    );
+}
+
+fn bake_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "bake.invalid_value",
+        &ws,
+        "bake.run",
+        &json!({"target": "missing", "type": "normal", "size": 8, "output_texture": "bad"}),
+    );
+    table.run(
+        "bake.target_not_found",
+        &ws,
+        "bake.run",
+        &json!({"target": "missing", "type": "normal", "size": 16, "output_texture": "bad"}),
+    );
+    // Mesh without UV -> bake.missing_uv
+    let no_uv_ops = vec![
+        step(
+            "mesh.create",
+            json!({
+                "mesh": "p",
+                "positions": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+                "faces": [[0, 1, 2, 3]]
+            }),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "p", "kind": "mesh", "mesh": "p"}),
+        ),
+        step(
+            "bake.run",
+            json!({"target": "p", "type": "normal", "size": 16, "output_texture": "bad"}),
+        ),
+    ];
+    table.run(
+        "bake.missing_uv",
+        &ws,
+        "batch.run",
+        &json!({"operations": no_uv_ops}),
+    );
+    // Overlapping UV triangles -> bake.overlapping_uv
+    let ov_ops = vec![
+        step(
+            "mesh.create",
+            json!({
+                "mesh": "ov",
+                "positions": [
+                    [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
+                    [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]
+                ],
+                "faces": [[0, 1, 2, 3], [4, 5, 6, 7]]
+            }),
+        ),
+        step(
+            "uv.project",
+            json!({"mesh": "ov", "method": "planar", "axis": "z", "layer": "uv"}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "ov", "kind": "mesh", "mesh": "ov"}),
+        ),
+        step(
+            "bake.run",
+            json!({"target": "ov", "type": "normal", "size": 16, "output_texture": "bad"}),
+        ),
+    ];
+    table.run(
+        "bake.overlapping_uv",
+        &ws,
+        "batch.run",
+        &json!({"operations": ov_ops}),
+    );
+}
+
+fn lod_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let step = |op: &str, input: Value| json!({"operation": op, "input": input});
+    let ico = step(
+        "mesh.primitive_ico_sphere",
+        json!({"mesh": "ico", "radius": 1.0, "level": 3}),
+    );
+    let build = step("lod.build", json!({"mesh": "ico", "cluster_triangles": 64}));
+    let replace = step(
+        "mesh.create",
+        json!({
+            "mesh": "ico",
+            "positions": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            "faces": [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]
+        }),
+    );
+    let empty = step(
+        "mesh.create",
+        json!({"mesh": "empty", "positions": [], "faces": []}),
+    );
+    for (code, steps) in [
+        (
+            "lod.not_found",
+            vec![ico.clone(), step("lod.info", json!({"mesh": "ico"}))],
+        ),
+        (
+            "lod.stale",
+            vec![
+                ico,
+                build,
+                replace,
+                step("lod.info", json!({"mesh": "ico"})),
+            ],
+        ),
+        (
+            "lod.unsupported_mesh",
+            vec![empty, step("lod.build", json!({"mesh": "empty"}))],
+        ),
+    ] {
+        table.run(code, &ws, "batch.run", &json!({"operations": steps}));
+    }
 }
 
 #[test]
@@ -3862,10 +4027,13 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     procedural_failures(&mut table);
     asset_failures(&mut table);
     sculpt_failures(&mut table);
+    lod_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);
     material_failures(&mut table);
+    light_failures(&mut table);
+    bake_failures(&mut table);
     model_failures(&mut table);
     physics_failures(&mut table);
     sim_cache_failures(&mut table);

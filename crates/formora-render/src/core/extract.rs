@@ -40,13 +40,27 @@ pub struct ExtractedScene {
     pub bounds: [DVec3; 2],
     pub object_ids: BTreeMap<String, String>,
     pub triangle_count: usize,
+    /// Bound static lightmap textures keyed by entity ID (read in place of dynamic GI).
+    pub lightmaps: BTreeMap<String, formora_core::scene::LightmapBinding>,
 }
 
 impl ExtractedScene {
     /// Extract directly from an [`EvaluatedScene`].
     pub fn from_evaluated(evaluated: &EvaluatedScene) -> Result<Self> {
         let scene = crate::cpu_raster::prepare_scene(evaluated)?;
-        Ok(Self::from_render_scene(&scene))
+        let mut out = Self::from_render_scene(&scene);
+        out.lightmaps = evaluated.lightmaps.clone();
+        Ok(out)
+    }
+
+    /// Returns the bound lightmap for `entity_id`, if static lighting has been baked for it.
+    pub fn lightmap_for(&self, entity_id: &str) -> Option<&formora_core::scene::LightmapBinding> {
+        self.lightmaps.get(entity_id)
+    }
+
+    /// Returns `true` when `entity_id` has a baked lightmap replacing dynamic GI.
+    pub fn has_lightmap(&self, entity_id: &str) -> bool {
+        self.lightmaps.contains_key(entity_id)
     }
 
     /// Convert a prepared [`RenderScene`] into a GPU-ready [`ExtractedScene`].
@@ -88,6 +102,7 @@ impl ExtractedScene {
             lights,
             bounds: scene.bounds,
             object_ids: scene.object_ids.clone(),
+            lightmaps: BTreeMap::new(),
         }
     }
 }

@@ -89,6 +89,7 @@ fn apply_id_renames(
             move_keys(&mut scene.characters, renames);
             move_keys(&mut scene.modifiers, renames);
             move_keys(&mut scene.procedural_bindings, renames);
+            move_keys(&mut scene.camera_lens, renames);
             move_keys(&mut scene.game.components, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Entity {
@@ -112,6 +113,7 @@ fn apply_id_renames(
                     states.insert(new_id, state);
                 }
             }
+            move_keys(&mut scene.lightmaps, renames);
             anim::rename_entity_targets(scene, renames);
             crate::constraints::rename_entity_targets(scene, renames);
             crate::modifier::rename_entity_targets(scene, renames);
@@ -123,6 +125,7 @@ fn apply_id_renames(
             move_keys(&mut scene.shape_keys, renames);
             move_keys(&mut scene.multires, renames);
             move_keys(&mut scene.skin_bindings, renames);
+            move_keys(&mut scene.lod_assets, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Mesh {
                     if let Some(new_id) = renames.get(reference.as_str()) {

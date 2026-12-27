@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "single_cube",
+      "operations": [
+        {
+          "operation": "scene.create",
+          "input": { "id": "cube", "kind": "cube" }
+        }
+      ],
+      "engine": "cpu",
+      "width": 64,
+      "height": 64,
+      "view": "iso",
+      "passes": ["color"],
+      "seed": 0,
+      "metric": "max_abs",
+      "max": 0.0,
+      "reference": "references/single_cube.png"
+    },
+    {
+      "name": "multi_object_occlusion",
+      "operations": [
+        {
+          "operation": "material.set",
+          "input": {
+            "id": "front_mat",
+            "base_color": [0.85, 0.25, 0.2, 1.0],
+            "roughness": 0.5,
+            "metallic": 0.0
+          }
+        },
+        {
+          "operation": "material.set",
+          "input": {
+            "id": "back_mat",
+            "base_color": [0.2, 0.45, 0.85, 1.0],
+            "roughness": 0.6,
+            "metallic": 0.0
+          }
+        },
+        {
+          "operation": "scene.create",
+          "input": {
+            "id": "front_box",
+            "kind": "cube",
+            "size": [0.8, 0.8, 0.8],
+            "translation": [0.0, -1.0, 0.0],
+            "material": "front_mat"
+          }
+        },
+        {
+          "operation": "scene.create",
+          "input": {
+            "id": "back_box",
+            "kind": "cube",
+            "size": [1.8, 1.0, 1.8],
+            "translation": [0.0, 1.0, 0.0],
+            "material": "back_mat"
+          }
+        }
+      ],
+      "engine": "cpu",
+      "width": 64,
+      "height": 64,
+      "view": "front",
+      "passes": ["color"],
+      "seed": 0,
+      "metric": "max_abs",
+      "max": 0.0,
+      "reference": "references/multi_object_occlusion.png"
+    },
+    {
+      "name": "material_base_color",
+      "operations": [
+        {
+          "operation": "material.set",
+          "input": {
+            "id": "terracotta",
+            "base_color": [0.72, 0.31, 0.18, 1.0],
+            "roughness": 0.8,
+            "metallic": 0.0
+          }
+        },
+        {
+          "operation": "scene.create",
+          "input": {
+            "id": "slab",
+            "kind": "cube",
+            "size": [1.5, 1.0, 0.8],
+            "material": "terracotta"
+          }
+        }
+      ],
+      "engine": "cpu",
+      "width": 64,
+      "height": 64,
+      "view": "iso",
+      "passes": ["color"],
+      "seed": 0,
+      "metric": "max_abs",
+      "max": 0.0,
+      "reference": "references/material_base_color.png"
+    },
+    {
+      "name": "camera_perspective",
+      "operations": [
+        {
+          "operation": "scene.create",
+          "input": { "id": "target_box", "kind": "cube", "size": [1.0, 1.0, 1.0] }
+        },
+        {
+          "operation": "scene.create",
+          "input": {
+            "id": "main_cam",
+            "kind": "camera",
+            "translation": [0.0, -4.0, 0.0],
+            "rotation_euler_degrees": [90.0, 0.0, 0.0],
+            "vertical_fov_degrees": 45.0
+          }
+        },
+        {
+          "operation": "scene.set_active_camera",
+          "input": { "id": "main_cam" }
+        }
+      ],
+      "engine": "cpu",
+      "width": 64,
+      "height": 64,
+      "view": "camera:main_cam",
+      "passes": ["color"],
+      "seed": 0,
+      "metric": "max_abs",
+      "max": 0.0,
+      "reference": "references/camera_perspective.png"
+    },
+    {
+      "name": "single_cube_gpu",
+      "operations": [
+        {
+          "operation": "scene.create",
+          "input": { "id": "cube", "kind": "cube" }
+        }
+      ],
+      "engine": "gpu",
+      "width": 64,
+      "height": 64,
+      "view": "iso",
+      "passes": ["color"],
+      "seed": 0,
+      "metric": "rmse",
+      "max": 0.05,
+      "reference": "references/single_cube_gpu.png"
+    }
+  ]
+}
