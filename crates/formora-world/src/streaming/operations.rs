@@ -9,12 +9,13 @@ use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
 use formora_core::world_partition::{
-    DEFAULT_CELL_SIZE_M, DEFAULT_HLOD_LEVELS, DEFAULT_HLOD_TRIANGLE_RATIO,
+    DEFAULT_CELL_SIZE_M, DEFAULT_HLOD_LEVELS, DEFAULT_HLOD_TRIANGLE_RATIO, MAX_FLIGHT_FILE_BYTES,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Registers all `world.*` operations and the `Stage::Streaming` evaluator.
@@ -273,13 +274,34 @@ fn traverse_op(cx: &mut ExternalContext, input: TraverseInput) -> Result<Travers
             input.path.clone()
         }
     };
-    let flight_bytes = fs::read(&resolved_path).map_err(|e| {
+    let mut file = File::open(&resolved_path).map_err(|e| {
         Error::new(
             Code::WorldInvalidParameter,
             "/path",
             format!("cannot read flight path {:?}: {e}", input.path),
         )
     })?;
+    let mut flight_bytes = Vec::new();
+    file.by_ref()
+        .take(MAX_FLIGHT_FILE_BYTES.saturating_add(1))
+        .read_to_end(&mut flight_bytes)
+        .map_err(|e| {
+            Error::new(
+                Code::WorldInvalidParameter,
+                "/path",
+                format!("cannot read flight path {:?}: {e}", input.path),
+            )
+        })?;
+    if (flight_bytes.len() as u64) > MAX_FLIGHT_FILE_BYTES {
+        return Err(Error::new(
+            Code::WorldInvalidParameter,
+            "/path",
+            format!(
+                "flight path {:?} exceeds maximum size of {MAX_FLIGHT_FILE_BYTES} bytes",
+                input.path
+            ),
+        ));
+    }
     let flight = parse_flight_path(&flight_bytes)?;
     let (report, os_rss_bytes) = simulate_traverse(
         cx.scene()?,

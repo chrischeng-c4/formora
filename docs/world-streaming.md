@@ -28,6 +28,10 @@ Implementation lives in:
 | HLOD `levels` | `2` | `1..=4` | `world.invalid_parameter` at `/levels` |
 | HLOD `triangle_ratio` | `0.1` | `0.001..=1.0` (finite) | `world.invalid_parameter` at `/triangle_ratio` |
 | `unload_radius_m` | `1.25 * load_radius_m` | `>= load_radius_m` (finite) | `world.invalid_parameter` at `/unload_radius_m` |
+| `budget_mib` | – | `(0.0, 16_384.0]` (finite) | `world.invalid_parameter` at `/budget_mib` |
+| `load_radius_m` (`world.cells`) | `radius_m` | `>= 0.0` (finite) | `world.invalid_parameter` at `/load_radius_m` |
+| Flight path file size | – | `<= 64 MiB` | `world.invalid_parameter` at `/path` |
+| Flight path waypoints | – | `1..=100_000` | `world.invalid_parameter` at `/path` |
 | `max_load_bytes_per_tick` | `134_217_728` (128 MiB) | `>= 1` | `world.invalid_parameter` at `/max_load_bytes_per_tick` |
 | `tick_rate` | `60` | `1..=240` | `world.invalid_parameter` at `/tick_rate` |
 

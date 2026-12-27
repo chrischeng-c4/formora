@@ -31,6 +31,14 @@ pub const DEFAULT_TICK_RATE: u32 = 60;
 pub const MAX_TICK_RATE: u32 = 240;
 /// Default per-tick streaming load budget (128 MiB).
 pub const DEFAULT_MAX_LOAD_BYTES_PER_TICK: u64 = 128 * 1024 * 1024;
+/// Maximum allowed resident memory budget in MiB (16 GiB).
+pub const MAX_BUDGET_MIB: f64 = 16_384.0;
+/// Maximum allowed resident memory budget in bytes (16 GiB).
+pub const MAX_BUDGET_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+/// Maximum allowed flight path JSON file size in bytes (64 MiB).
+pub const MAX_FLIGHT_FILE_BYTES: u64 = crate::project::MAX_DOCUMENT_BYTES;
+/// Maximum allowed waypoints in a flight path JSON document.
+pub const MAX_FLIGHT_WAYPOINTS: usize = 100_000;
 /// Peak heap safety allowance added on top of `budget * 1.25` (128 MiB).
 pub const PEAK_HEAP_ALLOWANCE_BYTES: u64 = 128 * 1024 * 1024;
 

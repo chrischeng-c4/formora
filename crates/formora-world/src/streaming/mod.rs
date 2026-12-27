@@ -17,10 +17,11 @@ use formora_core::terrain::{TerrainData, tile_key};
 use formora_core::transforms::world_matrices_validated;
 use formora_core::world_partition::{
     CUBE_DECODED_BYTES, DEFAULT_MAX_LOAD_BYTES_PER_TICK, DEFAULT_TICK_RATE,
-    DEFAULT_UNLOAD_RADIUS_FACTOR, HlodManifest, HlodProxyEntry, HlodSummaryDoc, MAX_HLOD_LEVELS,
-    MAX_TICK_RATE, MAX_WORLD_CELLS, PCG_DECODED_BYTES_PER_INSTANCE, PEAK_HEAP_ALLOWANCE_BYTES,
-    PLANE_DECODED_BYTES, TERRAIN_DECODED_BYTES_PER_QUAD, TERRAIN_DECODED_BYTES_PER_SAMPLE,
-    WorldCellRecord, WorldPartitionDoc, cell_center, cell_distance, cell_key, decoded_hlod_bytes,
+    DEFAULT_UNLOAD_RADIUS_FACTOR, HlodManifest, HlodProxyEntry, HlodSummaryDoc, MAX_BUDGET_BYTES,
+    MAX_BUDGET_MIB, MAX_FLIGHT_WAYPOINTS, MAX_HLOD_LEVELS, MAX_TICK_RATE, MAX_WORLD_CELLS,
+    PCG_DECODED_BYTES_PER_INSTANCE, PEAK_HEAP_ALLOWANCE_BYTES, PLANE_DECODED_BYTES,
+    TERRAIN_DECODED_BYTES_PER_QUAD, TERRAIN_DECODED_BYTES_PER_SAMPLE, WorldCellRecord,
+    WorldPartitionDoc, cell_center, cell_distance, cell_key, decoded_hlod_bytes,
     decoded_mesh_bytes, hlod_proxy_key, world_to_cell,
 };
 use glam::{DMat4, DVec3};
@@ -835,7 +836,8 @@ pub fn build_hlod(
                 expand_aabb_point(&mut parent_aabb, [caabb[1], caabb[3], caabb[5]]);
                 merged.merge(&cmesh);
             }
-            let target_tris = ((merged.triangles.len() as f64) * triangle_ratio).floor() as usize;
+            let target_tris =
+                libm::floor((merged.triangles.len() as f64) * triangle_ratio) as usize;
             let simplified = simplify_qem(&merged, target_tris.max(12), parent_aabb, aabb_tol);
             let hlod_aabb = simplified.aabb().unwrap_or(parent_aabb);
             let dev = max_aabb_deviation(parent_aabb, hlod_aabb);
@@ -987,7 +989,26 @@ pub fn parse_flight_path(bytes: &[u8]) -> Result<FlightPath> {
             }
             None => None,
         };
-        let ml = obj.get("max_load_bytes_per_tick").and_then(Value::as_u64);
+        let ml = match obj.get("max_load_bytes_per_tick") {
+            Some(v) => {
+                let raw = v.as_u64().ok_or_else(|| {
+                    Error::new(
+                        Code::WorldInvalidParameter,
+                        "/path/max_load_bytes_per_tick",
+                        "max_load_bytes_per_tick must be a positive integer",
+                    )
+                })?;
+                if raw == 0 {
+                    return Err(Error::new(
+                        Code::WorldInvalidParameter,
+                        "/path/max_load_bytes_per_tick",
+                        "max_load_bytes_per_tick must be >= 1",
+                    ));
+                }
+                Some(raw)
+            }
+            None => None,
+        };
         (wps.as_slice(), tr, ml)
     } else {
         return Err(Error::new(
@@ -1001,6 +1022,16 @@ pub fn parse_flight_path(bytes: &[u8]) -> Result<FlightPath> {
             Code::WorldInvalidParameter,
             "/path",
             "flight path must contain at least one waypoint",
+        ));
+    }
+    if wp_vals.len() > MAX_FLIGHT_WAYPOINTS {
+        return Err(Error::new(
+            Code::WorldInvalidParameter,
+            "/path",
+            format!(
+                "flight path has {} waypoints, exceeding limit {MAX_FLIGHT_WAYPOINTS}",
+                wp_vals.len()
+            ),
         ));
     }
     let mut waypoints = Vec::with_capacity(wp_vals.len());
@@ -1080,6 +1111,43 @@ struct ResidentCell {
     _payload: TrackedBytes,
 }
 
+fn parse_budget_bytes(budget_mib: f64) -> Result<u64> {
+    if !budget_mib.is_finite() || budget_mib <= 0.0 || budget_mib > MAX_BUDGET_MIB {
+        return Err(Error::new(
+            Code::WorldInvalidParameter,
+            "/budget_mib",
+            format!("budget_mib must be finite, > 0, and <= {MAX_BUDGET_MIB} (got {budget_mib})"),
+        ));
+    }
+    let budget_bytes = libm::floor(budget_mib * 1024.0 * 1024.0) as u64;
+    if budget_bytes == 0 || budget_bytes > MAX_BUDGET_BYTES {
+        return Err(Error::new(
+            Code::WorldInvalidParameter,
+            "/budget_mib",
+            format!("budget_mib must resolve to between 1 and {MAX_BUDGET_BYTES} bytes"),
+        ));
+    }
+    Ok(budget_bytes)
+}
+
+fn alloc_tracked(bytes: u64, counter: &HeapCounter) -> Result<TrackedBytes> {
+    if bytes > MAX_BUDGET_BYTES {
+        return Err(Error::new(
+            Code::WorldInvalidParameter,
+            "/budget_mib",
+            format!("resident payload {bytes} bytes exceeds maximum {MAX_BUDGET_BYTES}"),
+        ));
+    }
+    let len = usize::try_from(bytes).map_err(|_| {
+        Error::new(
+            Code::WorldInvalidParameter,
+            "/budget_mib",
+            format!("resident payload {bytes} bytes does not fit in platform address space"),
+        )
+    })?;
+    Ok(TrackedBytes::allocate(len, counter))
+}
+
 /// Runs deterministic fixed-tick streaming along `params.flight` with real `TrackedBytes` RAII
 /// heap accounting and strict eviction-before-load ordering.
 pub fn simulate_traverse(
@@ -1087,24 +1155,7 @@ pub fn simulate_traverse(
     params: TraverseParams<'_>,
     read_asset: &impl Fn(&AssetId) -> Result<Arc<[u8]>>,
 ) -> Result<(TraverseReport, Option<u64>)> {
-    if !params.budget_mib.is_finite() || params.budget_mib <= 0.0 {
-        return Err(Error::new(
-            Code::WorldInvalidParameter,
-            "/budget_mib",
-            format!(
-                "budget_mib must be finite and positive (got {})",
-                params.budget_mib
-            ),
-        ));
-    }
-    let budget_bytes = libm::floor(params.budget_mib * 1024.0 * 1024.0) as u64;
-    if budget_bytes == 0 {
-        return Err(Error::new(
-            Code::WorldInvalidParameter,
-            "/budget_mib",
-            "budget_mib must be at least 1 byte",
-        ));
-    }
+    let budget_bytes = parse_budget_bytes(params.budget_mib)?;
     if !params.load_radius_m.is_finite() || params.load_radius_m <= 0.0 {
         return Err(Error::new(
             Code::WorldInvalidParameter,
@@ -1229,10 +1280,7 @@ pub fn simulate_traverse(
 
     let counter = HeapCounter::new();
     let _always_buf = if wp.always_resident_bytes > 0 {
-        Some(TrackedBytes::allocate(
-            wp.always_resident_bytes as usize,
-            &counter,
-        ))
+        Some(alloc_tracked(wp.always_resident_bytes, &counter)?)
     } else {
         None
     };
@@ -1338,7 +1386,7 @@ pub fn simulate_traverse(
                         resident_bytes = resident_bytes.saturating_sub(removed.logical_bytes);
                         drop(removed);
                     }
-                    let buf = TrackedBytes::allocate(hb as usize, &counter);
+                    let buf = alloc_tracked(hb, &counter)?;
                     live.insert(
                         dk,
                         ResidentCell {
@@ -1354,7 +1402,7 @@ pub fn simulate_traverse(
                 }
             }
             if resident_bytes.saturating_add(target_bytes) <= budget_bytes {
-                let buf = TrackedBytes::allocate(target_bytes as usize, &counter);
+                let buf = alloc_tracked(target_bytes, &counter)?;
                 live.insert(
                     m.key,
                     ResidentCell {
@@ -1428,7 +1476,7 @@ pub fn simulate_traverse(
                             resident_bytes = resident_bytes.saturating_sub(removed.logical_bytes);
                             drop(removed);
                         }
-                        let buf = TrackedBytes::allocate(hb as usize, &counter);
+                        let buf = alloc_tracked(hb, &counter)?;
                         live.insert(
                             dk,
                             ResidentCell {
@@ -1454,7 +1502,7 @@ pub fn simulate_traverse(
                     resident_bytes = resident_bytes.saturating_sub(old.logical_bytes);
                     drop(old);
                 }
-                let buf = TrackedBytes::allocate(m.full_bytes as usize, &counter);
+                let buf = alloc_tracked(m.full_bytes, &counter)?;
                 live.insert(
                     m.key,
                     ResidentCell {
@@ -1606,15 +1654,15 @@ pub fn query_cells(
     let cells_map = load_cells_index(wp, read_asset)?;
     let hlod_manifest = load_hlod_manifest(wp, read_asset)?;
     let load_r = load_radius_m.unwrap_or(radius_m);
+    if !load_r.is_finite() || load_r < 0.0 {
+        return Err(Error::new(
+            Code::WorldInvalidParameter,
+            "/load_radius_m",
+            format!("load_radius_m must be finite and non-negative (got {load_r})"),
+        ));
+    }
     let budget_bytes = match budget_mib {
-        Some(mib) if mib.is_finite() && mib > 0.0 => libm::floor(mib * 1024.0 * 1024.0) as u64,
-        Some(_) => {
-            return Err(Error::new(
-                Code::WorldInvalidParameter,
-                "/budget_mib",
-                "budget_mib must be finite and positive",
-            ));
-        }
+        Some(mib) => parse_budget_bytes(mib)?,
         None => u64::MAX,
     };
 
