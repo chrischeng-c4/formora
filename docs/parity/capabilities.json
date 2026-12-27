@@ -5054,7 +5054,7 @@
    "version": "0.9",
    "title": "A window to look at results",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "3D Viewport",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/index.html"
@@ -5063,28 +5063,45 @@
     "feature": "Cinematic Viewport",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-viewport-controls-in-unreal-engine?application_version=5.8"
    },
-   "today": "preview shows a project with cubes, planes, materials and point lights. It can open doors and leave notes. preview-glb shows a GLB file with orbit, pan and zoom.",
-   "gap": "View a project with the new renderer, switch display modes and reload automatically.",
+   "today": "view.open and view.snapshot share the read-only Formora Design compositor with orbit, pan, zoom, camera switching, 250 ms lock-free revision reload, click-to-select dimensions readout, annotation.add (<= 2,000 chars) and annotation.list.",
+   "gap": "",
    "issue": 203,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "view.open",
+    "view.snapshot",
+    "annotation.add",
+    "annotation.list"
+   ],
+   "tests": [
+    "crates/formora/tests/view_window.rs::ac1_view_snapshot_1280x800_is_valid_and_bit_identical",
+    "crates/formora/tests/view_window.rs::ac3_orbit_360_returns_within_1e9_and_zoom_clamps_above_near_plane",
+    "crates/formora/tests/view_window.rs::ac4_and_ac5_session_reloads_within_1s_without_locking_cli_edits",
+    "crates/formora/tests/view_window.rs::ac6_annotation_length_limit_revision_increment_and_list",
+    "crates/formora/tests/view_window.rs::ac7_view_open_without_display_returns_view_no_display_exit_1"
+   ]
   },
   {
    "id": "view.overlays",
    "version": "0.9",
    "title": "Display modes and overlays",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Viewport Overlays",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/display/overlays.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "Wireframe, normals, object IDs, grid and selection outlines.",
+   "today": "shaded, wireframe, normal, and object_id modes with deterministic pixel-to-ID lookup map, Z-up reference grid, selection bounding-box outline, projected #idx annotation pins, and translucent edge HUD chrome.",
+   "gap": "",
    "issue": 203,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "view.snapshot",
+    "view.open"
+   ],
+   "tests": [
+    "crates/formora/tests/view_window.rs::ac2_object_id_mode_center_pixel_maps_to_selected_cube_id",
+    "crates/formora/tests/view_window.rs::snapshot_rejects_missing_entity_and_renders_all_modes_and_design_states"
+   ]
   },
   {
    "id": "view.gizmo-editing",

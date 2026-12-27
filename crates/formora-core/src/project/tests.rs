@@ -499,7 +499,7 @@ fn the_oldest_step_goes_when_there_are_too_many() {
 #[test]
 fn the_files_of_the_history_stay_below_the_limit() {
     let limits = HistoryLimits {
-        bytes: 20_000,
+        bytes: 8_000,
         ..HistoryLimits::default()
     };
     let folder = Temporary::new();
@@ -513,16 +513,21 @@ fn the_files_of_the_history_stay_below_the_limit() {
         info["undo_steps"].as_u64().unwrap()
     };
     for _ in 0..8 {
-        let input = note(&"x".repeat(5000));
+        let input = note(&"x".repeat(1800));
         folder.limited("annotation.add", &input, limits).unwrap();
         assert!(steps(&folder) >= 1);
     }
-    // Three notes of 5000 bytes fit with everything around them, and four do not.
+    // Three notes of 1800 bytes fit with everything around them, and four do not.
     assert_eq!(steps(&folder), 3);
     folder.limited("history.undo", &json!({}), limits).unwrap();
     // A step over the limit is saved, and it cannot be undone. Neither can those before it.
-    let input = note(&"x".repeat(20_000));
-    folder.limited("annotation.add", &input, limits).unwrap();
+    let big_batch = json!({
+        "operations": (0..5).map(|_| json!({
+            "operation": "annotation.add",
+            "input": note(&"x".repeat(1800))
+        })).collect::<Vec<_>>()
+    });
+    folder.limited("batch.run", &big_batch, limits).unwrap();
     assert_eq!(steps(&folder), 0);
     let error = folder
         .limited("history.undo", &json!({}), limits)

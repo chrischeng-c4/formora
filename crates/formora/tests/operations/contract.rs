@@ -868,13 +868,13 @@ fn references_cannot_make_the_inputs_larger_than_the_limit() {
     let workspace = large_room();
     let inspect = step("scene.inspect", json!({}));
     let note = reference_to("/results/0/scene/annotations/0/text");
-    let add = step("annotation.add", json!({"text": note}));
+    let add = step("ops.list", json!({"search": note}));
     let mut steps = vec![inspect.clone()];
     steps.resize(21, add);
     // The inputs of the steps 1 to 16 are over 16 MiB together.
     workspace.batch_error(json!(steps), "limit.exceeded", "/operations/16/input");
     // Also in one input, which the schema would refuse later.
-    let many = step("annotation.add", json!({"text": vec![note; 2000]}));
+    let many = step("ops.list", json!({"search": vec![note; 2000]}));
     workspace.batch_error(
         json!([inspect, many]),
         "limit.exceeded",
@@ -2996,6 +2996,28 @@ fn modifier_failures(table: &mut Table) {
     }
 }
 
+fn view_and_annotation_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "annotation.too_long",
+        &ws,
+        "annotation.add",
+        &json!({"text": "x".repeat(2001)}),
+    );
+    let before = ws.hashes();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_formora"))
+        .args(["view", "open", "--project"])
+        .arg(ws.path(PROJECT))
+        .env("FORMORA_NO_DISPLAY", "1")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let j: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(j["error"]["code"], "view.no_display");
+    assert_eq!(ws.hashes(), before, "view.no_display must change no file");
+    table.0.insert("view.no_display".into());
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3017,6 +3039,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     game_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);
+    view_and_annotation_failures(&mut table);
     let mut covered = table.0;
     covered.extend(WARNINGS.iter().chain(&NOT_RUN).map(ToString::to_string));
     let all: BTreeSet<_> = Code::ALL.iter().map(ToString::to_string).collect();

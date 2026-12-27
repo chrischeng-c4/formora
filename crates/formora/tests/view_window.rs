@@ -138,8 +138,18 @@ fn ac1_view_snapshot_1280x800_is_valid_and_bit_identical() {
         "--output",
         out2.to_str().unwrap(),
     ]);
-    assert_eq!(r1.status.code(), Some(0), "{}", String::from_utf8_lossy(&r1.stdout));
-    assert_eq!(r2.status.code(), Some(0), "{}", String::from_utf8_lossy(&r2.stdout));
+    assert_eq!(
+        r1.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&r1.stdout)
+    );
+    assert_eq!(
+        r2.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&r2.stdout)
+    );
 
     let j1 = json_out(&r1);
     assert_eq!(j1["ok"], true);
@@ -150,7 +160,10 @@ fn ac1_view_snapshot_1280x800_is_valid_and_bit_identical() {
     let bytes2 = fs::read(&out2).unwrap();
     let (w, h, _) = decode_png_rgba(&bytes1);
     assert_eq!((w, h), (1280, 800));
-    assert_eq!(bytes1, bytes2, "two snapshots with same input must be bit-identical");
+    assert_eq!(
+        bytes1, bytes2,
+        "two snapshots with same input must be bit-identical"
+    );
 }
 
 #[test]
@@ -187,7 +200,12 @@ fn ac2_object_id_mode_center_pixel_maps_to_selected_cube_id() {
         "--output",
         out_png.to_str().unwrap(),
     ]);
-    assert_eq!(res.status.code(), Some(0), "{}", String::from_utf8_lossy(&res.stdout));
+    assert_eq!(
+        res.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&res.stdout)
+    );
     let j = json_out(&res);
     let id_map = j["result"]["object_id_map"]
         .as_object()
@@ -196,7 +214,12 @@ fn ac2_object_id_mode_center_pixel_maps_to_selected_cube_id() {
     let (w, h, rgba) = decode_png_rgba(&fs::read(&out_png).unwrap());
     assert_eq!((w, h), (1280, 800));
     let off = (((h / 2) * w + (w / 2)) * 4) as usize;
-    let hex = format!("#{:02x}{:02x}{:02x}", rgba[off], rgba[off + 1], rgba[off + 2]);
+    let hex = format!(
+        "#{:02x}{:02x}{:02x}",
+        rgba[off],
+        rgba[off + 1],
+        rgba[off + 2]
+    );
     assert_eq!(
         id_map.get(&hex).and_then(Value::as_str),
         Some("target_cube"),
@@ -226,15 +249,16 @@ fn ac3_orbit_360_returns_within_1e9_and_zoom_clamps_above_near_plane() {
     );
 
     cam.zoom_by_factor(0.0001);
+    assert_eq!(NEAR_PLANE, 0.01);
     assert!(
-        cam.distance > NEAR_PLANE && cam.distance > 0.01,
+        cam.distance > NEAR_PLANE,
         "distance {} must stay strictly above near plane {}",
         cam.distance,
         NEAR_PLANE
     );
     cam.zoom_by_delta(100.0);
     assert!(
-        cam.distance > NEAR_PLANE && cam.distance > 0.01,
+        cam.distance > NEAR_PLANE,
         "distance {} must stay strictly above near plane {}",
         cam.distance,
         NEAR_PLANE
@@ -298,8 +322,12 @@ fn ac6_annotation_length_limit_revision_increment_and_list() {
     let project = ws.init_project("notes.formora");
     ws.create_cube(&project, "chair");
 
-    let rev_before = json_out(&ws.run(&["project", "info", "--project", project.to_str().unwrap()]))
-        ["result"]["revision"]
+    let rev_before = json_out(&ws.run(&[
+        "project",
+        "info",
+        "--project",
+        project.to_str().unwrap(),
+    ]))["result"]["revision"]
         .as_u64()
         .unwrap();
 
@@ -320,11 +348,14 @@ fn ac6_annotation_length_limit_revision_increment_and_list() {
     assert_eq!(bad_json["ok"], false);
     assert_eq!(bad_json["error"]["code"], "annotation.too_long");
 
-    let rev_after_bad =
-        json_out(&ws.run(&["project", "info", "--project", project.to_str().unwrap()]))["result"]
-            ["revision"]
-            .as_u64()
-            .unwrap();
+    let rev_after_bad = json_out(&ws.run(&[
+        "project",
+        "info",
+        "--project",
+        project.to_str().unwrap(),
+    ]))["result"]["revision"]
+        .as_u64()
+        .unwrap();
     assert_eq!(rev_after_bad, rev_before);
 
     // Exactly 2,000 characters succeeds and increments revision by 1.
@@ -341,7 +372,12 @@ fn ac6_annotation_length_limit_revision_increment_and_list() {
         "--text",
         &exact,
     ]);
-    assert_eq!(ok.status.code(), Some(0), "{}", String::from_utf8_lossy(&ok.stdout));
+    assert_eq!(
+        ok.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&ok.stdout)
+    );
     let ok_json = json_out(&ok);
     assert_eq!(ok_json["revision"], rev_before + 1);
 
@@ -407,7 +443,12 @@ fn snapshot_rejects_missing_entity_and_renders_all_modes_and_design_states() {
         "--output",
         empty_png.to_str().unwrap(),
     ]);
-    assert_eq!(empty_out.status.code(), Some(0), "{}", String::from_utf8_lossy(&empty_out.stdout));
+    assert_eq!(
+        empty_out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&empty_out.stdout)
+    );
     assert_eq!(json_out(&empty_out)["result"]["entity_count"], 0);
     let (ew, eh, _) = decode_png_rgba(&fs::read(&empty_png).unwrap());
     assert_eq!((ew, eh), (640, 400));
@@ -472,7 +513,12 @@ fn snapshot_rejects_missing_entity_and_renders_all_modes_and_design_states() {
             "--output",
             out_file.to_str().unwrap(),
         ]);
-        assert_eq!(res.status.code(), Some(0), "mode {mode}: {}", String::from_utf8_lossy(&res.stdout));
+        assert_eq!(
+            res.status.code(),
+            Some(0),
+            "mode {mode}: {}",
+            String::from_utf8_lossy(&res.stdout)
+        );
         let (w, h, _) = decode_png_rgba(&fs::read(&out_file).unwrap());
         assert_eq!((w, h), (640, 400));
     }

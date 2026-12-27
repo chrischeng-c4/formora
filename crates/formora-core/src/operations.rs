@@ -217,6 +217,18 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             annotate,
         )
         .example(json!({"text": "The window goes here", "position": [1, 0, 1.2]})),
+        Operation::query(
+            "annotation.list",
+            "List scene annotations in order, optionally filtered by entity ID",
+            list_annotations,
+        )
+        .example_after(
+            [(
+                "annotation.add",
+                json!({"text": "Check clearance", "position": [1, 0, 1]}),
+            )],
+            json!({}),
+        ),
     ] {
         registry.add(operation)?;
     }
@@ -1065,10 +1077,13 @@ fn trigger_door(cx: &mut EditContext, input: TriggerDoor) -> Result<Target> {
     apply(cx, input.id, |id| Command::TriggerDoor { id, open })
 }
 
+/// Maximum number of Unicode scalar values permitted in one annotation.
+pub const MAX_ANNOTATION_CHARS: usize = 2000;
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Annotate {
-    /// The note. It needs more than spaces.
+    /// The note. Needs non-whitespace characters and at most 2,000 characters.
     #[schemars(length(min = 1))]
     text: String,
     /// A point in world space, in metres.
@@ -1092,6 +1107,20 @@ fn annotate(cx: &mut EditContext, input: Annotate) -> Result<Annotated> {
     if input.text.trim().is_empty() {
         return Err(invalid("/text", "the note has no text"));
     }
+    let char_count = input.text.chars().count();
+    if char_count > MAX_ANNOTATION_CHARS {
+        return Err(Error::new(
+            Code::AnnotationTooLong,
+            "/text",
+            format!(
+                "annotation text has {char_count} characters and the limit is {MAX_ANNOTATION_CHARS}"
+            ),
+        )
+        .hint("shorten the text to 2,000 characters or fewer"));
+    }
+    if !input.position.iter().all(|v| v.is_finite()) {
+        return Err(invalid("/position", "position coordinates must be finite"));
+    }
     let annotation = Annotation {
         entity: input.entity,
         position: input.position,
@@ -1100,4 +1129,58 @@ fn annotate(cx: &mut EditContext, input: Annotate) -> Result<Annotated> {
     let index = scene.annotations.len();
     cx.apply_command(Command::Annotate { annotation })?;
     Ok(Annotated { index })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ListAnnotations {
+    /// Only return annotations attached to this entity ID.
+    entity: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct AnnotationEntry {
+    /// 0-based position in `annotations`.
+    index: usize,
+    /// World-space position in metres.
+    position: [f64; 3],
+    /// Attached entity ID, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    entity: Option<String>,
+    /// Note text.
+    text: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ListedAnnotations {
+    /// Total number of returned annotations.
+    total: usize,
+    /// Ordered annotations.
+    annotations: Vec<AnnotationEntry>,
+}
+
+fn list_annotations(cx: &mut QueryContext, input: ListAnnotations) -> Result<ListedAnnotations> {
+    let scene = cx.scene()?;
+    if let Some(entity) = &input.entity {
+        require_entity(scene, "/entity", entity)?;
+    }
+    let annotations: Vec<AnnotationEntry> = scene
+        .annotations
+        .iter()
+        .enumerate()
+        .filter(|(_, note)| match &input.entity {
+            Some(target) => note.entity.as_deref() == Some(target.as_str()),
+            None => true,
+        })
+        .map(|(index, note)| AnnotationEntry {
+            index,
+            position: note.position,
+            entity: note.entity.clone(),
+            text: note.text.clone(),
+        })
+        .collect();
+    Ok(ListedAnnotations {
+        total: annotations.len(),
+        annotations,
+    })
 }

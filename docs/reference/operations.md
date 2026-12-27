@@ -17,6 +17,7 @@
 | [`anim.query`](#animquery) | query | List animation actions, channels, keyframes and drivers with paging |
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
+| [`annotation.list`](#annotationlist) | query | List scene annotations in order, optionally filtered by entity ID |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
 | [`character.simulate`](#charactersimulate) | query | Simulate kinematic capsule movement over N frames without modifying the project |
@@ -176,6 +177,8 @@
 | [`uv.transform`](#uvtransform) | edit | Offset, rotate, and scale a UV island or selected faces |
 | [`uv.unwrap`](#uvunwrap) | edit | Unwrap seam-cut islands into a UV layer using LSCM or SLIM |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
+| [`view.open`](#viewopen) | external | Open a read-only inspection window over a project with 250 ms live reload |
+| [`view.snapshot`](#viewsnapshot) | external | Render the inspection viewer layout and HUD offscreen to a PNG file |
 | [`volume.to_mesh`](#volumeto_mesh) | edit | Extract a watertight mesh from an SDF, CSG, or metaball implicit volume |
 
 ## Aliases
@@ -373,7 +376,7 @@ Effect: edit. Needs `--project`.
 |---|---|---|---|
 | `entity` | string | - | The entity that the note is about. |
 | `position` | list of 3 numbers | `[0.0,0.0,0.0]` | A point in world space, in metres. |
-| `text` | string | required | The note. It needs more than spaces. |
+| `text` | string | required | The note. Needs non-whitespace characters and at most 2,000 characters. |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -381,6 +384,26 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run annotation.add --project room.formora --input '{"position":[1,0,1.2],"text":"The window goes here"}'
+```
+
+### annotation.list
+
+List scene annotations in order, optionally filtered by entity ID.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | - | Only return annotations attached to this entity ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `annotations` | list of objects | Ordered annotations. |
+| `total` | integer | Total number of returned annotations. |
+
+```sh
+formora ops run annotation.add --project room.formora --input '{"position":[1,0,1],"text":"Check clearance"}'
+formora ops run annotation.list --project room.formora --input '{}'
 ```
 
 ### batch.run
@@ -4686,6 +4709,66 @@ formora ops run scene.create --project room.formora --input '{"id":"floor","kind
 formora ops run validate.run --project room.formora --input '{"max_triangles":100000}'
 ```
 
+### view.open
+
+Open a read-only inspection window over a project with 250 ms live reload.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `height` | integer | `800` | Window height in pixels (16..=8192). Defaults to 800. |
+| `state` | string or object | - | Optional view state JSON file path or inline object (camera, mode, selected, overlays). |
+| `width` | integer | `1280` | Window width in pixels (16..=8192). Defaults to 1280. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `mode` | "shaded" or "wireframe" or "normal" or "object_id" | Display mode active when closed. |
+| `reloads` | integer | Number of revisions reloaded while the viewer was open. |
+| `revision` | integer | Last loaded project revision before the window closed. |
+| `selected` | string | Selected entity ID when closed, if any. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run view.open --project room.formora --input '{"height":800,"width":1280}'
+```
+
+### view.snapshot
+
+Render the inspection viewer layout and HUD offscreen to a PNG file.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (default), cpu, or gpu. |
+| `height` | integer | `800` | Output image height in pixels (16..=8192). Defaults to 800. |
+| `output` | string | required | Destination PNG file path (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Replace an existing output file. Defaults to false. |
+| `state` | string or object | - | Optional view state JSON file path or inline object (camera, mode, selected, overlays). |
+| `width` | integer | `1280` | Output image width in pixels (16..=8192). Defaults to 1280. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `annotation_count` | integer | Number of annotations in the scene. |
+| `camera` | object | Resolved camera state. |
+| `engine` | string | Engine used (`cpu` or `gpu`). |
+| `entity_count` | integer | Number of entities in the scene. |
+| `gpu` | string | Graphics adapter name when rendered with `gpu`. |
+| `height` | integer | Image height in pixels. |
+| `mode` | "shaded" or "wireframe" or "normal" or "object_id" | Active display mode. |
+| `object_id_map` | object | Map from `"#rrggbb"` pixel color to entity ID (present in `object_id` mode). |
+| `output` | string | Written PNG file path. |
+| `revision` | integer | Project revision that was rendered. |
+| `selected` | string | Selected entity ID, if any. |
+| `selected_dimensions` | list of 3 numbers | World-space bounding dimensions `[dx, dy, dz]` in metres for the selected entity. |
+| `width` | integer | Image width in pixels. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run view.snapshot --project room.formora --input '{"height":800,"output":"view.png","width":1280}'
+```
+
 ### volume.to_mesh
 
 Extract a watertight mesh from an SDF, CSG, or metaball implicit volume.
@@ -4729,6 +4812,7 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
+| `annotation.too_long` | The annotation text exceeds 2,000 characters. |
 | `camera.not_found` | No camera entity has this ID. |
 | `camera.target_not_found` | The camera target entity does not exist. |
 | `character.invalid_capsule` | The character capsule dimensions or movement parameters are invalid. |
@@ -4939,5 +5023,6 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `uv.layer_not_found` | The mesh has no corner Vec2 UV layer with this name. |
 | `uv.needs_seam` | A closed surface component has no seam or boundary loop to cut it open. |
 | `uv.non_manifold` | An edge has more than two incident face sides or inconsistent winding. |
+| `view.no_display` | No display server is available to open the view window. |
 | `volume.invalid` | An implicit volume definition or parameter is invalid or out of range. |
 | `volume.limit_exceeded` | The implicit volume grid exceeds the 512^3 voxel limit. |
