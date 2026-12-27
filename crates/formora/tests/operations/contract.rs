@@ -989,7 +989,7 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 23] = [
+const WARNINGS: [&str; 25] = [
     "alembic.ignored",
     "anim.ik_unreachable",
     "asset.source_changed",
@@ -1018,7 +1018,7 @@ const WARNINGS: [&str; 23] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 19] = [
+const NOT_RUN: [&str; 20] = [
     // Tested directly via unit test on mux_avi without allocating a 2 GiB file.
     "video.too_large",
     // Only a machine without a graphics adapter has it.
@@ -4687,6 +4687,8 @@ fn bench_failures(table: &mut Table) {
         "bench.compare",
         &json!({"left": left, "right": right}),
     );
+}
+
 fn light_failures(table: &mut Table) {
     let ws = Workspace::room();
     table.run(
@@ -5200,6 +5202,10 @@ fn composite_failures(table: &mut Table) {
             "links": [
                 {"from_node": "x", "from_socket": "image", "to_node": "out", "to_socket": "image"}
             ]
+        }),
+    );
+}
+
 fn drawing_failures(table: &mut Table) {
     let ws = Workspace::room();
     ws.call(
@@ -5460,6 +5466,8 @@ fn video_editing_failures(table: &mut Table) {
         "edit.update_clip",
         &json!({"edit": "cut", "clip": "ghost", "gain_db": -3.0}),
     );
+}
+
 fn plugin_failures(table: &mut Table) {
     let ws = Workspace::room();
     let base_manifest = json!({

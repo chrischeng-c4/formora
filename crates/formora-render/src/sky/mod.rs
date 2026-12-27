@@ -500,6 +500,14 @@ fn sky_bake(cx: &mut ExternalContext, input: SkyBakeInput) -> Result<SkyBakeOutp
                 )
             }
         }
+        RenderEngine::Path => {
+            return Err(Error::new(
+                Code::RenderInvalidSetting,
+                "/engine",
+                "engine \"path\" is not supported for sky.bake",
+            )
+            .hint("use --engine cpu, gpu, or auto"));
+        }
     };
 
     exr::write_exr_rgb_f32(

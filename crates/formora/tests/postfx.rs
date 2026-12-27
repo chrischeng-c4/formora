@@ -716,6 +716,10 @@ fn review_render_image_motion_blur_uses_evaluated_velocity() {
         view: Some("front".into()),
         passes: vec![formora_render::cpu_raster::RenderPass::Color],
         engine: formora_render::cpu_raster::RenderEngine::Cpu,
+        cluster_lod: false,
+        pixel_error: 1.0,
+        occlusion_culling: true,
+        adapter: None,
     };
 
     let still = formora_render::operations::render_image_bytes(&reg, &scene, &req, 96, 8192)

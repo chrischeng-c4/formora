@@ -9,6 +9,8 @@
 
 | Operation | Effect | Summary |
 |---|---|---|
+| [`ai.set_perception`](#aiset_perception) | edit | Configure sight range, sight angle, hearing range, and memory ticks for an entity |
+| [`ai.set_tree`](#aiset_tree) | edit | Author or replace a JSON behavior tree document and optionally bind it to an entity |
 | [`alembic.export`](#alembicexport) | external | Evaluate a frame range and export Ogawa Alembic geometry cache |
 | [`alembic.import`](#alembicimport) | edit | Import Ogawa Alembic Xform and PolyMesh geometry caches |
 | [`anim.action_create`](#animaction_create) | edit | Create an animation action with fps, time range and loop flag |
@@ -28,6 +30,7 @@
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`anim.simulate`](#animsimulate) | query | Run a fixed-timestep animation graph simulation and return states, blend weights, root and bone transforms |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
+| [`annotation.list`](#annotationlist) | query | List scene annotations in order, optionally filtered by entity ID |
 | [`asset.add_library`](#assetadd_library) | edit | Register another .formora project folder as a named asset library |
 | [`asset.append`](#assetappend) | edit | Deep-copy an external library asset and its dependencies as local items |
 | [`asset.check`](#assetcheck) | query | Check libraries, links, hashes, cycles, unused assets and naming rules |
@@ -35,17 +38,35 @@
 | [`asset.link`](#assetlink) | edit | Create a read-only link to an external library asset with optional overrides |
 | [`asset.relink`](#assetrelink) | edit | Update a library path, retarget a link ID, or accept upstream source changes |
 | [`asset.search`](#assetsearch) | query | Search assets in the project or a registered library by name, kind and tag |
+| [`audio.import`](#audioimport) | edit | Validate and import a WAV sound file into content-addressed project assets |
+| [`audio.measure`](#audiomeasure) | query | Measure per-channel peak dBFS, RMS dBFS, and dominant Hz over a WAV window |
+| [`audio.mixdown`](#audiomixdown) | external | Mix all audio tracks of an edit timeline into a stereo WAV and report peak, RMS, and clipped samples |
+| [`audio.render`](#audiorender) | external | Run headless play and mix triggered audio events into a 48 kHz stereo WAV |
+| [`audio.set_bus`](#audioset_bus) | edit | Configure an audio mixing bus parent and gain in dB |
+| [`audio.set_event`](#audioset_event) | edit | Bind a game event name to a sound asset, bus, attenuation, and voice limit |
+| [`bake.lightmap`](#bakelightmap) | edit | Bake direct and indirect irradiance into linear HDR EXR lightmaps bound on static entities |
+| [`bake.run`](#bakerun) | edit | Bake normal, AO, curvature, or position maps onto a target UV layout into a texture asset |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
 | [`bench.compare`](#benchcompare) | query | Compare two benchmark reports from the same hardware (exit 2 on regression) |
 | [`bench.run`](#benchrun) | external | Run deterministic benchmarks across core domains and output a JSON report |
 | [`budget.check`](#budgetcheck) | query | Check a named budget against deterministic scene costs and optional timings |
 | [`budget.set`](#budgetset) | edit | Store or replace a named scene cost and timing budget in the project |
+| [`building.create`](#buildingcreate) | edit | Generate a watertight closed manifold building mesh from a 2D footprint |
+| [`camera.set`](#cameraset) | edit | Set physical lens and shutter parameters on a camera entity |
+| [`camera.set_rig`](#cameraset_rig) | edit | Set path follow, look-at target, and deterministic shake for a camera in a sequence |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
 | [`character.simulate`](#charactersimulate) | query | Simulate kinematic capsule movement over N frames without modifying the project |
+| [`cloth.inspect`](#clothinspect) | query | Inspect baked cloth stretch, pin drift, collisions, kinetic energy and volume |
+| [`cloth.set`](#clothset) | edit | Attach, update or remove a cloth simulation component on a mesh entity |
 | [`collection.create`](#collectioncreate) | edit | Make an empty collection |
 | [`collection.delete`](#collectiondelete) | edit | Delete a collection; its entities stay |
 | [`collection.link`](#collectionlink) | edit | Add entities to a collection or take them out |
 | [`collection.set_visible`](#collectionset_visible) | edit | Show or hide the entities of a collection |
+| [`color.set_view`](#colorset_view) | edit | Set color management view transform, exposure (EV), and white balance (Kelvin) |
+| [`composite.node_types`](#compositenode_types) | query | List supported compositor node types, sockets, and parameter schemas |
+| [`composite.render`](#compositerender) | external | Evaluate a compositor graph over an inclusive frame range and write PNG or EXR frames |
+| [`composite.set_graph`](#compositeset_graph) | edit | Validate and create or replace a JSON compositor node graph |
+| [`composite.validate`](#compositevalidate) | query | Check a compositor graph for missing inputs, type errors, cycles, and missing files |
 | [`constraint.add`](#constraintadd) | edit | Add an IK or transform constraint to a rig bone or scene entity |
 | [`constraint.query`](#constraintquery) | query | Query constraint stack, evaluated world transforms, IK residual errors, and warnings |
 | [`constraint.remove`](#constraintremove) | edit | Remove a constraint (fails with scene.in_use if animated or driven) |
@@ -59,21 +80,53 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
+| [`drawing.add_strokes`](#drawingadd_strokes) | edit | Append vector strokes to a drawing layer keyframe (creating the layer if absent) |
+| [`drawing.create`](#drawingcreate) | edit | Create a 2D drawing canvas with dimensions and optional ordered layers |
+| [`drawing.edit_strokes`](#drawingedit_strokes) | edit | Move, delete, simplify (RDP), or smooth existing strokes by ID |
+| [`drawing.interpolate`](#drawinginterpolate) | edit | Generate intermediate keyframes between two keyframes on a layer |
+| [`drawing.query`](#drawingquery) | query | Query stroke count, point count, total length, bounds, and active strokes at a frame |
+| [`drawing.render`](#drawingrender) | external | Render drawing frames to transparent RGBA8 PNGs with optional onion skinning |
+| [`edit.add_clip`](#editadd_clip) | edit | Place a video or audio clip onto an edit timeline track |
+| [`edit.add_transition`](#editadd_transition) | edit | Add a cross, wipe, or audio_crossfade transition between two clips on the same track |
+| [`edit.create`](#editcreate) | edit | Create a multi-track video/audio edit timeline with FPS, dimensions, and sample rate |
+| [`edit.render`](#editrender) | external | Composite video tracks, mix audio tracks, and render an edit timeline to an AVI file |
+| [`edit.split_clip`](#editsplit_clip) | edit | Split a timeline clip into two contiguous clips at a timeline frame |
+| [`edit.update_clip`](#editupdate_clip) | edit | Trim, move, or update speed, gain, pan, and fades on an edit clip |
+| [`environment.set`](#environmentset) | edit | Set the scene environment to an HDRI texture or solid linear color |
 | [`fbx.export`](#fbxexport) | external | Export entities, rigs, skin weights and animation to binary FBX 7.4 |
 | [`fbx.import`](#fbximport) | edit | Import binary FBX 7.4/7.5 meshes, materials, rigs, skin weights and TRS keyframes |
+| [`fluid.inspect`](#fluidinspect) | query | Inspect density, volume, speed, divergence, and bounds for a baked fluid frame |
+| [`fracture.apply`](#fractureapply) | edit | Schedule a radial-falloff impulse (N*s) on a fractured entity at a given frame |
+| [`fracture.create`](#fracturecreate) | edit | Split a closed manifold entity mesh into convex Voronoi pieces and breakable links |
+| [`fracture.damage_set`](#fracturedamage_set) | edit | Set break strength (N*s), anchor policy, and break event channel on a fractured entity |
+| [`fracture.inspect`](#fractureinspect) | query | Inspect piece count, volumes, hash, broken links, active clusters, and displacements |
 | [`game.set_camera`](#gameset_camera) | edit | Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode |
 | [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition) |
 | [`game.set_trigger`](#gameset_trigger) | edit | Attach a box or sphere trigger volume emitting enter/exit events once per crossing |
 | [`game.template`](#gametemplate) | edit | Create a new project from a built-in playable game template (robot_course) |
+| [`gas.domain_set`](#gasdomain_set) | edit | Create, update, or remove a gas (smoke and fire) simulation domain |
 | [`guide.list`](#guidelist) | query | List built-in agent guide topics compiled into this binary |
 | [`guide.show`](#guideshow) | query | Show one built-in agent guide topic by name |
 | [`history.list`](#historylist) | query | List the steps that can be undone or done again, the newest first |
 | [`history.redo`](#historyredo) | edit | Do edits again that were undone |
 | [`history.undo`](#historyundo) | edit | Undo the last edits. Each edit and each batch is one step |
+| [`image.compare`](#imagecompare) | external | Compare two PNG or linear EXR images using rmse, mean_rel, max_abs, or ssim |
+| [`image.convert`](#imageconvert) | external | Convert an EXR or PNG image layer to PNG or EXR with a view transform and exposure |
+| [`image.denoise`](#imagedenoise) | external | Denoise a linear EXR or PNG image with an edge-avoiding a-trous filter guided by albedo and normals |
+| [`image.info`](#imageinfo) | query | Report image format, dimensions, layers, channels, and per-channel statistics |
+| [`image.sample`](#imagesample) | query | Sample a pixel or region average from a PNG or EXR file as linear and sRGB RGBA |
 | [`input.set_map`](#inputset_map) | edit | Define logical action and axis mappings to keyboard, mouse, and gamepad codes |
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
 | [`io.inspect`](#ioinspect) | query | Inspect a glTF, GLB, OBJ, STL or PLY file and report lossy features |
+| [`light.add`](#lightadd) | edit | Add a physical light (directional, point, spot, or area) to the scene |
+| [`light.set`](#lightset) | edit | Update parameters of an existing physical light |
+| [`liquid.domain_set`](#liquiddomain_set) | edit | Create, update, or remove a liquid (APIC/FLIP) simulation domain |
+| [`lod.build`](#lodbuild) | edit | Build a crack-free cluster LOD DAG asset for a mesh without modifying the mesh |
+| [`lod.cut`](#lodcut) | query | Select a view-dependent cluster LOD cut and report topology and optional raster diff |
+| [`lod.info`](#lodinfo) | query | Report per-level cluster counts, triangle counts, error bounds, and monotonicity |
+| [`mask.render`](#maskrender) | external | Render a spline mask over an inclusive frame range as grayscale PNG frames |
+| [`mask.set`](#maskset) | edit | Create or update a keyframed closed cubic Bezier spline mask |
 | [`material.compile`](#materialcompile) | query | Compile a material graph or instance into deterministic WGSL and node stats |
 | [`material.create`](#materialcreate) | edit | Create a layered PBR material with a default constant node graph |
 | [`material.evaluate`](#materialevaluate) | query | Evaluate all layered PBR output channels of a material on the CPU at a UV point |
@@ -88,6 +141,7 @@
 | [`measure.bounds`](#measurebounds) | query | Compute the world-space axis-aligned bounding box of entities |
 | [`measure.distance`](#measuredistance) | query | Measure exact f64 distance between two entities or two 3D points |
 | [`measure.mesh`](#measuremesh) | query | Measure world-space surface area, volume, counts and Euler characteristic of meshes |
+| [`media.import`](#mediaimport) | edit | Import an AVI video or ordered PNG/EXR frame sequence into content-addressed assets |
 | [`merge.resolve`](#mergeresolve) | edit | Resolve one unresolved merge conflict using base, ours, theirs or a value |
 | [`merge.run`](#mergerun) | external | Three-way merge of project folders or single JSON files (--file) |
 | [`mesh.attribute_remove`](#meshattribute_remove) | edit | Remove a named attribute layer from a mesh |
@@ -136,6 +190,12 @@
 | [`modifier.move`](#modifiermove) | edit | Reorder a modifier within an entity's stack |
 | [`modifier.remove`](#modifierremove) | edit | Remove a modifier from an entity's stack |
 | [`modifier.set`](#modifierset) | edit | Update parameters or enabled state of a modifier on an entity |
+| [`nav.build`](#navbuild) | edit | Build a deterministic navigation mesh from static scene geometry and store it as an asset |
+| [`nav.path`](#navpath) | query | Query a string-pulled A* path and total length between two points on the navigation mesh |
+| [`net.configure`](#netconfigure) | edit | Configure multiplayer replication scope, snapshot rate, interpolation delay, and input speed clamp |
+| [`net.join`](#netjoin) | external | Connect to a net.serve UDP server, send inputs, predict/reconcile, and report replicated state hash |
+| [`net.serve`](#netserve) | external | Run an authoritative UDP server on loopback (no encryption; do not expose to the public internet) |
+| [`net.simulate`](#netsimulate) | query | Run a deterministic single-process simulation of an authoritative server, clients, and simulated network |
 | [`object.apply_transform`](#objectapply_transform) | edit | Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant |
 | [`object.set_origin`](#objectset_origin) | edit | Move an object's origin without changing world-space vertex positions |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
@@ -149,6 +209,9 @@
 | [`paint.vertex_color`](#paintvertex_color) | edit | Fill or brush linear RGBA colors onto a mesh corner Vec4 layer |
 | [`paint.weight`](#paintweight) | edit | Set or blend vertex group weights by fill, explicit map, 3D gradient, or strokes |
 | [`paint.weight_normalize`](#paintweight_normalize) | edit | Cap vertex group influences per vertex and normalize positive sums to 1.0 |
+| [`particle.query`](#particlequery) | query | Query particle count, bounds, mean velocity, and paged samples at a frame and seed |
+| [`particle.system_set`](#particlesystem_set) | edit | Create, replace, or remove a particle system JSON graph |
+| [`particle.validate`](#particlevalidate) | query | Validate a particle system graph and report issues and estimated max particles |
 | [`pcg.clear`](#pcgclear) | edit | Remove generated chunk assets and metadata for a PCG graph |
 | [`pcg.generate`](#pcggenerate) | edit | Evaluate a PCG graph over a terrain or mesh and store chunked instance assets |
 | [`pcg.graph_set`](#pcggraph_set) | edit | Create or replace a PCG DAG after cycle and port-type validation |
@@ -161,12 +224,17 @@
 | [`physics.raycast`](#physicsraycast) | query | Cast a ray against physics colliders in the evaluated scene |
 | [`physics.shapecast`](#physicsshapecast) | query | Sweep a non-trimesh shape against physics colliders in the evaluated scene |
 | [`physics.simulate`](#physicssimulate) | query | Simulate N fixed frames without modifying the project and return body states |
+| [`play.ai_state`](#playai_state) | query | Inspect an entity's active behavior tree node path, blackboard, and perceived targets at a tick |
 | [`play.events`](#playevents) | query | Run fixed ticks and list emitted events with optional name/entity filters and pagination |
 | [`play.query_sight`](#playquery_sight) | query | Query distance and line-of-sight visibility between two entities at a given tick using Occluders |
 | [`play.replay`](#playreplay) | query | Replay a recorded file and verify every 60-tick checkpoint hash |
 | [`play.run`](#playrun) | external | Run fixed ticks without modifying the project and optionally record a replay file |
 | [`play.state`](#playstate) | query | Query entities, game variables, and system snapshots at a given tick with filtering and pagination |
 | [`play.window`](#playwindow) | external | Open a read-only play window reading keyboard, mouse, and gamepad input |
+| [`plugin.inspect`](#plugininspect) | query | Validate a plugin manifest and WASM module without installing it |
+| [`plugin.install`](#plugininstall) | edit | Validate and install a sandboxed WASM plugin into the project |
+| [`plugin.list`](#pluginlist) | query | List installed plugins with their SHA-256 hashes, permissions, and operations |
+| [`plugin.remove`](#pluginremove) | edit | Remove an installed plugin from the project |
 | [`procedural.bind`](#proceduralbind) | edit | Bind an entity to a procedural node graph for evaluated geometry and instances |
 | [`procedural.evaluate`](#proceduralevaluate) | query | Evaluate a procedural node graph with parameter overrides and return stats |
 | [`procedural.nodes`](#proceduralnodes) | query | List procedural node types, sockets, defaults, and executable examples |
@@ -185,6 +253,11 @@
 | [`render.image`](#renderimage) | external | Render one view and pass of the scene to a PNG file |
 | [`render.info`](#renderinfo) | query | Report available GPU adapters, device limits, HDR format, and supported passes |
 | [`render.settings`](#rendersettings) | edit | Store real-time render settings in the project |
+| [`render.suite`](#rendersuite) | external | Run a render regression test suite manifest and report metric results |
+| [`render_queue.create`](#render_queuecreate) | external | Snapshot project revision and create an offline render queue job folder |
+| [`render_queue.run`](#render_queuerun) | external | Render pending or hash-mismatched frames of a render queue job |
+| [`render_queue.status`](#render_queuestatus) | query | Report done, pending, and failed frames of a render queue job |
+| [`render_queue.verify`](#render_queueverify) | query | Verify every rendered frame matches its recorded SHA-256 (exit 2 on mismatch) |
 | [`retarget.apply`](#retargetapply) | edit | Retarget an animation action onto a target rig using a saved retarget map |
 | [`retarget.map_set`](#retargetmap_set) | edit | Create or replace a bone and chain retarget map between two rigs (auto or explicit) |
 | [`rig.bind`](#rigbind) | edit | Bind a mesh asset to a rig with inverse-bind matrices and topology hash |
@@ -198,6 +271,10 @@
 | [`rig.validate`](#rigvalidate) | query | Check unbound vertices, weight sums, zero-length bones, cycles, and stale bindings |
 | [`rig.weights_auto`](#rigweights_auto) | edit | Compute Baran & Popovic (2007) heat-diffusion vertex weights on weight:<bone> layers |
 | [`rig.weights_edit`](#rigweights_edit) | edit | Smooth vertex weights or mirror .L/.R weights across an axis |
+| [`road.create`](#roadcreate) | edit | Create a Catmull-Rom road ribbon mesh, level a dedicated terrain layer, and add a PCG exclusion corridor |
+| [`road.remove`](#roadremove) | edit | Remove a road, its mesh entity, its exclusion corridor, and its terrain leveling layer |
+| [`save.inspect`](#saveinspect) | query | Verify a .fsave file's framing and checksum, then return version, tick, size, and variables summary |
+| [`save.write`](#savewrite) | external | Run to a specified tick and atomically write a versioned, checksummed .fsave snapshot |
 | [`scene.advance`](#sceneadvance) | edit | Advance the scene time and move the doors |
 | [`scene.create`](#scenecreate) | edit | Create an entity: empty, cube, plane, mesh, camera, light or collection instance |
 | [`scene.delete`](#scenedelete) | edit | Delete an entity, with recursive also its descendants |
@@ -217,6 +294,11 @@
 | [`sculpt.multires_subdivide`](#sculptmultires_subdivide) | edit | Add one Catmull-Clark multiresolution subdivision level (max 6) |
 | [`sculpt.remesh`](#sculptremesh) | edit | Rebuild a mesh as a watertight manifold quad mesh via voxel remeshing |
 | [`sculpt.stroke`](#sculptstroke) | edit | Apply one or more data-driven sculpt strokes to a mesh |
+| [`sequence.add_shot`](#sequenceadd_shot) | edit | Place a sub-sequence shot clip onto a parent sequence (1 level max) |
+| [`sequence.bind_action`](#sequencebind_action) | edit | Bind an animation action onto a sequence starting at a frame |
+| [`sequence.create`](#sequencecreate) | edit | Create a timeline sequence with rational frame rate and frame count |
+| [`sequence.evaluate`](#sequenceevaluate) | query | Evaluate active camera, transform matrix, lens FOV, and bound actions at a frame |
+| [`sequence.set_cuts`](#sequenceset_cuts) | edit | Replace all camera cuts on a sequence (sorted by frame) |
 | [`serve.run`](#serverun) | external | Serve JSON-line requests for a project over stdio or a Unix socket |
 | [`shapekey.create`](#shapekeycreate) | edit | Create a relative shape key from sparse vertex offsets or a same-topology target mesh |
 | [`shapekey.query`](#shapekeyquery) | query | List shape keys on a mesh or query blended vertex positions at an optional action/time |
@@ -228,7 +310,14 @@
 | [`sim.frame_get`](#simframe_get) | query | Read a cached simulation frame channel summary, hash, and paginated items |
 | [`sim.free`](#simfree) | edit | Remove a simulation cache reference from the project |
 | [`sim.status`](#simstatus) | query | List simulation caches with frame ranges, byte sizes, seed, and staleness |
+| [`sky.bake`](#skybake) | external | Bake the scene sky to an equirectangular HDR OpenEXR (.exr) environment map |
+| [`sky.sample`](#skysample) | query | Sample solar position, atmosphere/fog/cloud transmittance, radiance, and weather |
+| [`sky.set`](#skyset) | edit | Configure physical atmosphere, cloud layer, and fog parameters |
+| [`sky.time`](#skytime) | edit | Set observer latitude, longitude, and UTC timestamp for solar position |
+| [`sky.weather`](#skyweather) | edit | Apply a weather preset with optional linear transition duration in seconds |
+| [`softbody.set`](#softbodyset) | edit | Attach, update or remove a volumetric soft-body simulation component on a closed manifold mesh entity |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
+| [`system.info`](#systeminfo) | query | Report Formora version, target triple, compiled features, and available adapters |
 | [`terrain.create`](#terraincreate) | edit | Create a tiled heightfield terrain from fBm noise or a grayscale PNG |
 | [`terrain.erode`](#terrainerode) | edit | Run deterministic closed-boundary thermal or hydraulic erosion into a layer |
 | [`terrain.paint`](#terrainpaint) | edit | Paint normalized material weight layers by slope/height rule or circular brush |
@@ -239,7 +328,18 @@
 | [`texture.import`](#textureimport) | edit | Import a PNG, JPEG, Radiance HDR, or OpenEXR image (or {udim} tile set) as a content-addressed texture asset |
 | [`texture.info`](#textureinfo) | query | Inspect metadata, mip count, sampler settings, UDIM tiles, and content SHA-256 of a texture asset |
 | [`texture.sample`](#texturesample) | query | Sample a texture asset at UV coordinates (bottom-left origin) and mip level or trilinear LOD |
-| [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
+| [`tracking.apply`](#trackingapply) | edit | Align scale/origin and apply solved camera animation curves to a sequence |
+| [`tracking.clip_add`](#trackingclip_add) | edit | Import an AVI video or frame directory as a content-addressed tracking clip |
+| [`tracking.detect`](#trackingdetect) | edit | Detect Shi-Tomasi feature points with quadratic subpixel refinement on a clip frame |
+| [`tracking.set_tracks`](#trackingset_tracks) | edit | Directly write or replace 2D feature track observations (frame -> [x, y]) |
+| [`tracking.solve`](#trackingsolve) | edit | Solve camera poses and 3D points deterministically with RANSAC and Bundle Adjustment |
+| [`tracking.track`](#trackingtrack) | edit | Track feature points across frames with pyramidal Lucas-Kanade and ZNCC confidence |
+| [`ui.layout`](#uilayout) | query | Evaluate UI node rectangles, visibility, and bound text at a resolution and tick |
+| [`ui.render`](#uirender) | external | Render a UI document offscreen on the CPU to an 8-bit RGBA PNG file |
+| [`ui.set`](#uiset) | edit | Create or replace a declarative UI document in game.ui_documents |
+| [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII (.usda) or USDZ (.usdz) file |
+| [`usd.import`](#usdimport) | edit | Import a USD ASCII (.usda) or uncompressed USDZ (.usdz) stage into the project |
+| [`usd.inspect`](#usdinspect) | query | Inspect a USD ASCII (.usda) or uncompressed USDZ (.usdz) file without modifying a project |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
 | [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
 | [`uv.pack`](#uvpack) | edit | Pack UV islands into [0, 1]^2 with deterministic margin |
@@ -247,10 +347,19 @@
 | [`uv.transform`](#uvtransform) | edit | Offset, rotate, and scale a UV island or selected faces |
 | [`uv.unwrap`](#uvunwrap) | edit | Unwrap seam-cut islands into a UV layer using LSCM or SLIM |
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
+| [`video.encode`](#videoencode) | external | Encode a frame sequence directory and optional WAV audio into an AVI video |
+| [`video.extract_frames`](#videoextract_frames) | external | Extract PNG frames and optional audio.wav from an AVI video file |
+| [`video.probe`](#videoprobe) | query | Probe container, codec, dimensions, frame count, FPS, duration, and audio metadata |
+| [`view.open`](#viewopen) | external | Open a read-only inspection window over a project with 250 ms live reload |
+| [`view.snapshot`](#viewsnapshot) | external | Render the inspection viewer layout and HUD offscreen to a PNG file |
 | [`volume.to_mesh`](#volumeto_mesh) | edit | Extract a watertight mesh from an SDF, CSG, or metaball implicit volume |
+| [`water.create`](#watercreate) | edit | Create an ocean, lake, or river water body with optional Gerstner waves |
+| [`water.sample`](#watersample) | query | Sample water surface height and upward unit normal at world (x, y) points and time |
 | [`world.cells`](#worldcells) | query | Query partitioned cells, decoded byte footprints, and streaming states |
 | [`world.hlod_build`](#worldhlod_build) | edit | Build multi-level QEM-simplified HLOD proxy meshes for partitioned cells |
+| [`world.locate`](#worldlocate) | query | Locate a world position's cell coordinates, f64 cell origin, cell-relative f32 offset, and ULP precision |
 | [`world.partition`](#worldpartition) | edit | Partition terrains, PCG instances, and entities onto a 2D XY cell grid |
+| [`world.precision_check`](#worldprecision_check) | query | Check entities, meshes, terrains, and PCG chunks against world bounds, local extent, and f32 error thresholds |
 | [`world.traverse`](#worldtraverse) | external | Simulate deterministic memory-budgeted streaming along a camera path |
 
 ## Aliases
@@ -268,6 +377,55 @@ A shorter command for an operation.
 | `validate` | `validate.run` |
 
 ## Operations
+
+### ai.set_perception
+
+Configure sight range, sight angle, hearing range, and memory ticks for an entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Entity ID to configure perception on. |
+| `hearing_range` | number | required | Hearing range in metres (>= 0, <= 10,000) for `noise` events. |
+| `memory_ticks` | integer | `300` | Memory retention duration in ticks (default 300). |
+| `remove` | boolean | `false` | Remove the perception component when true. |
+| `sight_angle_degrees` | number | required | Full sight cone angle in degrees (0..=360). |
+| `sight_range` | number | required | Sight range in metres (>= 0, <= 10,000). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"guard","kind":"cube"}'
+formora ops run ai.set_perception --project room.formora --input '{"entity":"guard","hearing_range":6.0,"sight_angle_degrees":90.0,"sight_range":10.0}'
+```
+
+### ai.set_tree
+
+Author or replace a JSON behavior tree document and optionally bind it to an entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | - | Optional entity ID to bind this behavior tree to. |
+| `id` | string | required | Behavior tree ID. |
+| `root` | any JSON | required | Root JSON behavior tree node. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `id` | string |  |
+| `max_depth` | integer |  |
+| `node_count` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"guard","kind":"cube"}'
+formora ops run ai.set_tree --project room.formora --input '{"entity":"guard","id":"guard_bt","root":{"ticks":10,"type":"wait"}}'
+```
 
 ### alembic.export
 
@@ -767,7 +925,7 @@ Effect: edit. Needs `--project`.
 |---|---|---|---|
 | `entity` | string | - | The entity that the note is about. |
 | `position` | list of 3 numbers | `[0.0,0.0,0.0]` | A point in world space, in metres. |
-| `text` | string | required | The note. It needs more than spaces. |
+| `text` | string | required | The note. Needs non-whitespace characters and at most 2,000 characters. |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -775,6 +933,26 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run annotation.add --project room.formora --input '{"position":[1,0,1.2],"text":"The window goes here"}'
+```
+
+### annotation.list
+
+List scene annotations in order, optionally filtered by entity ID.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | - | Only return annotations attached to this entity ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `annotations` | list of objects | Ordered annotations. |
+| `total` | integer | Total number of returned annotations. |
+
+```sh
+formora ops run annotation.add --project room.formora --input '{"position":[1,0,1],"text":"Check clearance"}'
+formora ops run annotation.list --project room.formora --input '{}'
 ```
 
 ### asset.add_library
@@ -962,6 +1140,253 @@ formora ops run asset.add_library --project room.formora --input '{"name":"props
 formora ops run asset.search --project room.formora --input '{"kind":"entity","library":"props","limit":50}'
 ```
 
+### audio.import
+
+Validate and import a WAV sound file into content-addressed project assets.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a local WAV file (PCM16, PCM24, or IEEE float32; mono or stereo; <= 256 MiB). |
+| `id` | string | required | Sound asset ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `channels` | integer |  |
+| `duration_seconds` | number |  |
+| `frames` | integer |  |
+| `id` | string |  |
+| `sample_rate` | integer |  |
+| `size_bytes` | integer |  |
+
+```sh
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+```
+
+### audio.measure
+
+Measure per-channel peak dBFS, RMS dBFS, and dominant Hz over a WAV window.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `duration` | number | - | Window duration in seconds (defaults to remainder of file). |
+| `file` | string | required | Path to the WAV file to measure. |
+| `start` | number | `0.0` | Window start offset in seconds (default `0.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channel_metrics` | list of objects |  |
+| `channels` | integer |  |
+| `dominant_hz` | number |  |
+| `duration_seconds` | number |  |
+| `file` | string |  |
+| `frames` | integer |  |
+| `peak_dbfs` | number |  |
+| `rms_dbfs` | number |  |
+| `sample_rate` | integer |  |
+| `start_seconds` | number |  |
+
+```sh
+formora ops run audio.measure --input '{"duration":0.05,"file":"audio/beep.wav","start":0.0}'
+```
+
+### audio.mixdown
+
+Mix all audio tracks of an edit timeline into a stereo WAV and report peak, RMS, and clipped samples.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `edit` | string | required | Existing edit timeline ID. |
+| `output` | string | required | Output `.wav` file path. |
+| `overwrite` | boolean | `false` | Replace an existing output file (default `false`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channels` | integer |  |
+| `clipped` | integer |  |
+| `output` | string |  |
+| `peak` | number |  |
+| `rms` | number |  |
+| `sample_rate` | integer |  |
+| `samples` | integer |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":2,"id":"c1","media":"beep","source_start":0,"track":"a1"}'
+formora ops run audio.mixdown --project room.formora --input '{"edit":"cut","output":"mixdown_out.wav"}'
+```
+
+### audio.render
+
+Run headless play and mix triggered audio events into a 48 kHz stereo WAV.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `format` | "pcm16" or "float32" | `"pcm16"` | Output WAV sample format: `pcm16` (default) or `float32`. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `listener` | string | - | Optional listener entity ID (defaults to active_camera, or origin facing +X). |
+| `output` | string | required | Output WAV file path (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Allow overwriting an existing WAV file. Defaults to false. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | required | Number of fixed ticks to simulate and render (0..=1,000,000). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channels` | integer |  |
+| `clipped_samples` | integer |  |
+| `completed_ticks` | integer |  |
+| `duration_seconds` | number |  |
+| `events_triggered` | integer |  |
+| `format` | "pcm16" or "float32" |  |
+| `frames` | integer |  |
+| `output` | string |  |
+| `peak_dbfs` | number |  |
+| `rms_dbfs` | number |  |
+| `sample_rate` | integer |  |
+| `sha256` | string |  |
+| `voices_stolen` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run audio.render --project room.formora --input '{"output":"mix.wav","seed":7,"ticks":6}'
+```
+
+### audio.set_bus
+
+Configure an audio mixing bus parent and gain in dB.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `gain_db` | number | `0.0` | Gain adjustment in decibels (`-120.0..=24.0`). Defaults to `0.0`. |
+| `id` | string | required | Bus ID (e.g. `"sfx"` or `"master"`). |
+| `parent` | string | - | Optional parent bus ID (defaults to `"master"` for non-master buses). |
+| `remove` | boolean | `false` | Remove the bus definition when true. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `gain_db` | number |  |
+| `id` | string |  |
+| `parent` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run audio.set_bus --project room.formora --input '{"gain_db":-6.0,"id":"sfx","parent":"master"}'
+```
+
+### audio.set_event
+
+Bind a game event name to a sound asset, bus, attenuation, and voice limit.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `attenuation` | "inverse" or "linear" or "none" | `"inverse"` | Distance attenuation mode: `inverse` (default), `linear`, or `none`. |
+| `bus` | string | `"master"` | Target mixing bus ID. Defaults to `"master"`. |
+| `gain_db` | number | `0.0` | Per-event gain adjustment in dB (`-120.0..=24.0`). Defaults to `0.0`. |
+| `max_distance` | number | `100.0` | Maximum distance in metres for linear attenuation (`> 0`). Defaults to `100.0`. |
+| `max_voices` | integer | `8` | Maximum concurrent voices for this event (`1..=256`). Defaults to `8`. |
+| `on` | string | required | Game event name to bind (e.g. `"door.opened"`). |
+| `ref_distance` | number | `1.0` | Reference distance in metres (`> 0`). Defaults to `1.0`. |
+| `remove` | boolean | `false` | Remove the event binding when true. |
+| `sound` | string | - | Imported sound asset ID (required unless `remove: true`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `attenuation` | "inverse" or "linear" or "none" |  |
+| `bus` | string |  |
+| `gain_db` | number |  |
+| `max_distance` | number |  |
+| `max_voices` | integer |  |
+| `on` | string |  |
+| `ref_distance` | number |  |
+| `removed` | boolean |  |
+| `sound` | string |  |
+
+```sh
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+formora ops run audio.set_event --project room.formora --input '{"attenuation":"inverse","bus":"sfx","max_voices":8,"on":"door.opened","sound":"beep"}'
+```
+
+### bake.lightmap
+
+Bake direct and indirect irradiance into linear HDR EXR lightmaps bound on static entities.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `ids` | list of strings | required | Static mesh entity IDs to bake. |
+| `margin` | integer | `8` | Edge dilation margin in pixels (default 8). |
+| `max_bounces` | integer | `4` | Maximum indirect bounce depth (default 4). |
+| `seed` | integer | `0` | Deterministic RNG seed (default 0). |
+| `size` | integer | required | Output square lightmap resolution per entity in pixels (16..=8192). |
+| `spp` | integer | `256` | Cosine-weighted hemisphere indirect GI samples per texel (default 256). |
+| `uv_layer` | string | `"lightmap"` | Secondary corner Vec2 UV layer name (default "lightmap"). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `seed` | integer |  |
+| `spp` | integer |  |
+| `textures` | list of objects |  |
+| `uv_layer` | string |  |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2,3]],"mesh":"floor_m","positions":[[-1.0,-1.0,0.0],[1.0,-1.0,0.0],[1.0,1.0,0.0],[-1.0,1.0,0.0]]}'
+formora ops run uv.project --project room.formora --input '{"axis":"z","layer":"uv:lightmap","mesh":"floor_m","method":"planar"}'
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"mesh","mesh":"floor_m"}'
+formora ops run bake.lightmap --project room.formora --input '{"ids":["floor"],"seed":1,"size":16,"spp":16,"uv_layer":"uv:lightmap"}'
+```
+
+### bake.run
+
+Bake normal, AO, curvature, or position maps onto a target UV layout into a texture asset.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cage` | number | `0.0` | Outward ray-origin cage offset in metres (>= 0). |
+| `margin` | integer | `8` | Edge dilation margin in pixels outside UV islands (default 8). |
+| `max_distance` | number | `1.0` | Maximum ray-cast distance in metres (> 0). |
+| `output_texture` | string | required | Destination texture asset ID in Scene.textures. |
+| `samples` | integer | `128` | Hemisphere ray samples per texel for ao (default 128). |
+| `seed` | integer | `0` | Deterministic RNG seed for ao (default 0). |
+| `size` | integer | required | Output square texture resolution in pixels (16..=8192). |
+| `source` | string | - | Optional high-poly source mesh entity ID for ray-cast baking. |
+| `target` | string | required | Target (low-poly) mesh entity ID. |
+| `type` | "normal" or "ao" or "curvature" or "position" | required | Map type to bake: normal, ao, curvature, or position. |
+| `uv_layer` | string | `"uv"` | Corner Vec2 UV layer name on the target mesh (default "uv"). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `covered_texels` | integer |  |
+| `format` | "png" or "jpeg" or "hdr" or "exr" |  |
+| `missed_texels` | integer |  |
+| `output_texture` | string |  |
+| `sha256` | string |  |
+| `size` | integer |  |
+| `warnings` | list of strings |  |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2,3]],"mesh":"low_m","positions":[[-1.0,-1.0,0.0],[1.0,-1.0,0.0],[1.0,1.0,0.0],[-1.0,1.0,0.0]]}'
+formora ops run uv.project --project room.formora --input '{"axis":"z","layer":"uv","mesh":"low_m","method":"planar"}'
+formora ops run scene.create --project room.formora --input '{"id":"low","kind":"mesh","mesh":"low_m"}'
+formora ops run bake.run --project room.formora --input '{"output_texture":"low_n","size":16,"target":"low","type":"normal"}'
+```
+
 ### batch.run
 
 Run several operations as one change: all of them or none.
@@ -1093,6 +1518,100 @@ Effect: edit. Needs `--project`.
 formora ops run budget.set --project room.formora --input '{"draw_calls":1500,"name":"desktop","triangles":2000000}'
 ```
 
+### building.create
+
+Generate a watertight closed manifold building mesh from a 2D footprint.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `base_z` | number | - | Optional base elevation in meters (sampled from `terrain` when omitted and `terrain` is given, else 0.0). |
+| `floor_height_m` | number | required | Height per floor in meters (`> 0`). |
+| `floors` | integer | required | Number of floors (`1..=200`). |
+| `footprint` | list of list of 2 numbers | required | Closed 2D footprint polygon `[[x, y], ...]` in meters. |
+| `id` | string | required | Building entity and mesh asset ID. |
+| `openings` | object | - | Optional modular door/window opening bays. When omitted, builds a closed shell with no openings. |
+| `ridge_height_m` | number | - | Optional gable ridge rise above top floor in meters. |
+| `roof` | "flat" or "gable" | `"flat"` | Roof style (`flat` or `gable`). Defaults to `flat`. |
+| `seed` | integer | `0` | Explicit deterministic seed. Defaults to 0. |
+| `terrain` | string | - | Optional terrain ID for automatic base elevation sampling. |
+| `wall_thickness_m` | number | `0.25` | Recess wall thickness in meters for optional openings. Defaults to 0.25. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `base_z` | number |  |
+| `edge_count` | integer |  |
+| `euler_characteristic` | integer |  |
+| `face_count` | integer |  |
+| `floor_height_m` | number |  |
+| `floors` | integer |  |
+| `id` | string |  |
+| `non_manifold_edges` | integer |  |
+| `roof` | "flat" or "gable" |  |
+| `vertex_count` | integer |  |
+| `volume_m3` | number |  |
+
+```sh
+formora ops run building.create --project room.formora --input '{"floor_height_m":3.0,"floors":3,"footprint":[[0.0,0.0],[10.0,0.0],[10.0,8.0],[0.0,8.0]],"id":"b1","roof":"flat","seed":7}'
+```
+
+### camera.set
+
+Set physical lens and shutter parameters on a camera entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `f_stop` | number | - | Relative aperture f-number (finite, > 0.0). |
+| `focal_mm` | number | - | Lens focal length in millimetres (finite, > 0.0). |
+| `focus_m` | number | - | Focus distance in metres (finite, > focal_mm / 1000.0). |
+| `id` | string | required | Existing camera entity ID. |
+| `sensor_width_mm` | number | - | Horizontal sensor width in millimetres (finite, > 0.0). Defaults to 36.0 mm. |
+| `shutter_degrees` | number | - | Shutter angle in degrees (finite, 0.0..=360.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `f_stop` | number | Relative aperture f-number (finite, > 0.0). |
+| `focal_mm` | number | Lens focal length in millimetres (finite, > 0.0). |
+| `focus_m` | number | Focus distance in metres (finite, > focal_mm / 1000.0). |
+| `sensor_width_mm` | number | Horizontal sensor width in millimetres (finite, > 0.0). Defaults to 36.0 mm. |
+| `shutter_degrees` | number | Shutter angle in degrees (finite, 0.0..=360.0). |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"main","kind":"camera"}'
+formora ops run camera.set --project room.formora --input '{"f_stop":2.0,"focal_mm":50.0,"focus_m":2.0,"id":"main","shutter_degrees":180.0}'
+```
+
+### camera.set_rig
+
+Set path follow, look-at target, and deterministic shake for a camera in a sequence.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `camera` | string | required | Camera entity ID to rig. |
+| `follow_path` | string | - | Optional path identifier paired with `path_points`. |
+| `look_at` | string | - | Optional entity ID for the camera to look at (aligns local `-Z` toward target). |
+| `path_points` | list of list of 3 numbers | - | Optional inline polyline path control points `[x, y, z]` in metres (0 or >= 2 points). |
+| `sequence` | string | required | Existing sequence ID. |
+| `shake` | object | - | Optional deterministic procedural shake. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `camera` | string | Camera entity ID. |
+| `rig` | object | Stored rig configuration. |
+| `sequence` | string | Sequence ID. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cube","kind":"cube"}'
+formora ops run scene.create --project room.formora --input '{"id":"cam_b","kind":"camera"}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run camera.set_rig --project room.formora --input '{"camera":"cam_b","look_at":"cube","sequence":"main","shake":{"amplitude_m":0.02,"frequency_hz":2.0,"seed":7}}'
+```
+
 ### character.set
 
 Configure or remove a kinematic capsule character controller on an entity.
@@ -1143,6 +1662,81 @@ Effect: query. Needs `--project`.
 formora ops run scene.create --project room.formora --input '{"id":"hero","kind":"empty"}'
 formora ops run character.set --project room.formora --input '{"entity":"hero","height":1.8,"radius":0.35}'
 formora ops run character.simulate --project room.formora --input '{"entity":"hero","frames":10,"inputs":[{"frame":0,"move":[1.0,0.0],"speed":5.0}]}'
+```
+
+### cloth.inspect
+
+Inspect baked cloth stretch, pin drift, collisions, kinetic energy and volume.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `allow_stale` | boolean | `false` | Allow inspecting a stale cache. |
+| `cache` | string | `"main"` | Simulation cache identifier (default `"main"`). |
+| `entity` | string | required | Entity ID with a cloth component. |
+| `frame` | integer | required | Frame number to inspect (`0` for rest pose, `>= 1` for baked cache frame). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cache` | string |  |
+| `entity` | string |  |
+| `frame` | integer |  |
+| `kinetic_energy` | number | Total kinetic energy in joules (estimated from finite difference against previous frame). |
+| `max_pin_displacement` | number | Maximum Euclidean displacement of pinned vertices from their rest positions (m). |
+| `max_stretch_ratio` | number | Maximum relative edge elongation: `max((len - rest_len) / rest_len)`. |
+| `min_collider_distance` | number | Minimum distance from any vertex to the nearest external collider (sphere center distance for spheres). |
+| `min_self_distance` | number | Minimum non-adjacent vertex-to-triangle distance in metres. |
+| `penetrations` | integer | Count of vertices penetrating an external collider within `0.5 * thickness`. |
+| `self_intersections` | integer | Count of non-adjacent vertex-triangle pairs closer than `0.5 * thickness`. |
+| `vertex_count` | integer |  |
+| `vertex_positions_hash` | string | SHA-256 hash of the frame's `vertex_positions` cache channel asset (empty for frame 0). |
+| `volume` | number | Enclosed unsigned mesh volume in m³. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"flag","kind":"plane","size":[1.0,1.0]}'
+formora ops run cloth.set --project room.formora --input '{"entity":"flag","preset":"cotton"}'
+formora ops run sim.bake --project room.formora --input '{"end":2,"ids":["flag"],"seed":1,"start":1}'
+formora ops run cloth.inspect --project room.formora --input '{"entity":"flag","frame":2}'
+```
+
+### cloth.set
+
+Attach, update or remove a cloth simulation component on a mesh entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `area_density` | number | - | Override surface area density in kg/m² (`1e-6..=1e6`). |
+| `bending_compliance` | number | - | Override dihedral bending compliance in m/N (`0.0..=1e6`). |
+| `damping` | number | - | Override linear velocity damping (`0.0..=1.0`). |
+| `entity` | string | required | Mesh entity ID to attach, update, or remove cloth simulation on. |
+| `pins` | object | - | Pin vertex group specification (`{ "vertex_group": "<name>" }`). |
+| `preset` | "cotton" or "silk" or "leather" or "rubber" | - | Material preset: cotton, silk, leather, or rubber (default cotton). |
+| `pressure` | number | - | Optional closed-mesh target volume multiplier for internal pressure (`0.0..=10.0`). |
+| `pressure_compliance` | number | - | Optional XPBD compliance for pressure constraint in m/N (`0.0..=1e6`). |
+| `remove` | boolean | `false` | True removes the cloth component from the entity. |
+| `self_collision` | boolean | - | Enable spatial-hashed non-adjacent self-collision (default false). |
+| `shear_compliance` | number | - | Override opposite-diagonal shear compliance in m/N (`0.0..=1e6`). |
+| `stretch_compliance` | number | - | Override edge stretch compliance in m/N (`0.0..=1e6`). |
+| `substeps` | integer | - | Number of XPBD substeps per frame (`1..=64`, default 10). |
+| `thickness` | number | - | Shell thickness in metres (default 0.005). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `pinned_count` | integer |  |
+| `preset` | "cotton" or "silk" or "leather" or "rubber" |  |
+| `removed` | boolean |  |
+| `self_collision` | boolean |  |
+| `substeps` | integer |  |
+| `thickness` | number |  |
+| `vertex_count` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"flag","kind":"plane","size":[1.0,1.0]}'
+formora ops run cloth.set --project room.formora --input '{"entity":"flag","preset":"cotton","thickness":0.005}'
 ```
 
 ### collection.create
@@ -1223,6 +1817,124 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run collection.create --project room.formora --input '{"id":"boxes"}'
 formora ops run collection.set_visible --project room.formora --input '{"id":"boxes","visible":false}'
+```
+
+### color.set_view
+
+Set color management view transform, exposure (EV), and white balance (Kelvin).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `exposure` | number | - | Exposure offset in EV stops (-32.0..=32.0). |
+| `transform` | "standard" or "agx" or "raw" | - | View transform: standard (sRGB), agx, or raw. |
+| `white_balance_kelvin` | number | - | White balance correlated color temperature in Kelvin (1000.0..=40000.0, default 6500.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `exposure` | number | Exposure offset in EV stops (`-32.0..=32.0`, finite). |
+| `transform` | "standard" or "agx" or "raw" | View transform applied for display outputs (`.png`). |
+| `white_balance_kelvin` | number | White balance correlated color temperature in Kelvin (`1000.0..=40000.0`, default `6500.0`). |
+
+```sh
+formora ops run color.set_view --project room.formora --input '{"exposure":0.0,"transform":"standard","white_balance_kelvin":6500.0}'
+```
+
+### composite.node_types
+
+List supported compositor node types, sockets, and parameter schemas.
+
+Effect: query. Works without a project.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `node_types` | list of objects |  |
+
+```sh
+formora ops run composite.node_types --input '{}'
+```
+
+### composite.render
+
+Evaluate a compositor graph over an inclusive frame range and write PNG or EXR frames.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `end` | integer | required | Inclusive zero-based end frame (`>= start`). |
+| `format` | "png" or "exr" | `"png"` | Output image format (`png` or `exr`, default `png`). |
+| `graph` | string | required | Existing composite graph ID in the project. |
+| `output` | string | required | Output directory for rendered frames (`000000.png`.. or `000000.exr`..). |
+| `start` | integer | required | Inclusive zero-based start frame. |
+| `threads` | integer | `1` | Number of deterministic worker threads (`1..=64`, default `1`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `end` | integer |  |
+| `format` | string |  |
+| `frames` | integer |  |
+| `graph` | string |  |
+| `height` | integer |  |
+| `output` | string |  |
+| `start` | integer |  |
+| `threads` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run composite.set_graph --project room.formora --input '{"id":"grade","links":[{"from_node":"src","from_socket":"image","to_node":"exp","to_socket":"image"},{"from_node":"exp","from_socket":"image","to_node":"out","to_socket":"image"}],"nodes":{"exp":{"params":{"stops":1.0},"type":"exposure"},"out":{"type":"output"},"src":{"params":{"color":[0.25,0.25,0.25,1.0],"height":4,"width":4},"type":"solid_color"}}}'
+formora ops run composite.render --project room.formora --input '{"end":0,"format":"exr","graph":"grade","output":"comp_out","start":0}'
+```
+
+### composite.set_graph
+
+Validate and create or replace a JSON compositor node graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Composite graph ID (`1..=128` of `A-Z a-z 0-9 _ -`). |
+| `links` | list of objects | `[]` | Directed socket links between nodes. |
+| `nodes` | object | required | Complete map of node IDs to node definitions. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `link_count` | integer |  |
+| `node_count` | integer |  |
+
+```sh
+formora ops run composite.set_graph --project room.formora --input '{"id":"grade","links":[{"from_node":"src","from_socket":"image","to_node":"exp","to_socket":"image"},{"from_node":"exp","from_socket":"image","to_node":"out","to_socket":"image"}],"nodes":{"exp":{"params":{"stops":1.0},"type":"exposure"},"out":{"type":"output"},"src":{"params":{"color":[0.25,0.25,0.25,1.0],"height":4,"width":4},"type":"solid_color"}}}'
+```
+
+### composite.validate
+
+Check a compositor graph for missing inputs, type errors, cycles, and missing files.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `end` | integer | - | Optional inclusive end frame for verifying `sequence_input` files. |
+| `graph` | string | - | Existing composite graph ID in the project. |
+| `links` | list of objects | - | Optional inline links paired with `nodes`. |
+| `nodes` | object | - | Optional inline node map to validate instead of a stored graph. |
+| `start` | integer | - | Optional inclusive start frame for verifying `sequence_input` files. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `graph` | string |  |
+| `issues` | list of objects |  |
+| `node_count` | integer |  |
+| `passed` | boolean |  |
+
+```sh
+formora ops run composite.set_graph --project room.formora --input '{"id":"grade","links":[{"from_node":"src","from_socket":"image","to_node":"exp","to_socket":"image"},{"from_node":"exp","from_socket":"image","to_node":"out","to_socket":"image"}],"nodes":{"exp":{"params":{"stops":1.0},"type":"exposure"},"out":{"type":"output"},"src":{"params":{"color":[0.25,0.25,0.25,1.0],"height":4,"width":4},"type":"solid_color"}}}'
+formora ops run composite.validate --project room.formora --input '{"graph":"grade"}'
 ```
 
 ### constraint.add
@@ -1589,6 +2301,375 @@ formora ops run door.create --project room.formora --input '{"closed_rotation":[
 formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
 ```
 
+### drawing.add_strokes
+
+Append vector strokes to a drawing layer keyframe (creating the layer if absent).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `drawing` | string | required | Existing drawing ID. |
+| `frame` | integer | required | Zero-based keyframe number. |
+| `layer` | string | `"ink"` | Target layer name (created automatically if absent; defaults to `"ink"`). |
+| `strokes` | list of objects | required | Strokes to append to the layer keyframe. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `drawing` | string | Drawing ID. |
+| `frame` | integer | Keyframe number. |
+| `keyframe_stroke_count` | integer | Total stroke count on this layer keyframe after the edit. |
+| `layer` | string | Layer name. |
+| `stroke_ids` | list of strings | IDs of added strokes in order. |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":360,"id":"sketch","width":640}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":0,"layer":"ink","strokes":[{"closed":false,"color":[0,0,0,1],"points":[[100,100],[300,100]],"width":8}]}'
+```
+
+### drawing.create
+
+Create a 2D drawing canvas with dimensions and optional ordered layers.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `height` | integer | required | Canvas height in pixels (`1..=8192`). |
+| `id` | string | required | New drawing ID: 1 to 128 of A-Z a-z 0-9 _ -. |
+| `layers` | list of objects | - | Optional ordered layer definitions. Defaults to a single opaque visible `"ink"` layer. |
+| `width` | integer | required | Canvas width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `height` | integer | Canvas height in pixels. |
+| `id` | string | The drawing ID. |
+| `layers` | list of strings | Created layer names in bottom-to-top render order. |
+| `width` | integer | Canvas width in pixels. |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":360,"id":"sketch","width":640}'
+```
+
+### drawing.edit_strokes
+
+Move, delete, simplify (RDP), or smooth existing strokes by ID.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | "move" or "delete" or "simplify" or "smooth" | required | Edit action to perform: `move`, `delete`, `simplify`, or `smooth`. |
+| `drawing` | string | required | Existing drawing ID. |
+| `iterations` | integer | `1` | Laplacian smoothing iteration count (`1..=100`, default `1`). |
+| `offset` | list of 2 numbers | - | Translation `[dx, dy]` in pixels (required for `move`). |
+| `strokes` | list of strings | required | Stroke ID or list of stroke IDs to edit. |
+| `tolerance` | number | `0.5` | Perpendicular distance threshold in pixels for Ramer-Douglas-Peucker simplification (default `0.5`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `affected` | integer | Number of strokes modified or deleted. |
+| `drawing` | string | Drawing ID. |
+| `point_count` | integer | Total points remaining on affected strokes (`0` for `delete`). |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":360,"id":"sketch","width":640}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":0,"layer":"ink","strokes":[{"color":[0,0,0,1],"points":[[100,100],[200,100],[300,100]],"width":8}]}'
+formora ops run drawing.edit_strokes --project room.formora --input '{"action":"simplify","drawing":"sketch","strokes":["s1"],"tolerance":0.5}'
+```
+
+### drawing.interpolate
+
+Generate intermediate keyframes between two keyframes on a layer.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `drawing` | string | required | Existing drawing ID. |
+| `from` | integer | required | Starting keyframe number (`< to`). |
+| `layer` | string | required | Existing layer name. |
+| `to` | integer | required | Ending keyframe number (`> from`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `drawing` | string | Drawing ID. |
+| `frames_generated` | integer | Number of intermediate keyframes generated (`to - from - 1`). |
+| `from` | integer | Start frame. |
+| `layer` | string | Layer name. |
+| `to` | integer | End frame. |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":360,"id":"sketch","width":640}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":0,"layer":"ink","strokes":[{"color":[0,0,0,1],"points":[[100,100],[300,100]],"width":8}]}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":4,"layer":"ink","strokes":[{"color":[0,0,0,1],"points":[[100,140],[300,140]],"width":8}]}'
+formora ops run drawing.interpolate --project room.formora --input '{"drawing":"sketch","from":0,"layer":"ink","to":4}'
+```
+
+### drawing.query
+
+Query stroke count, point count, total length, bounds, and active strokes at a frame.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `drawing` | string | required | Existing drawing ID. |
+| `frame` | integer | required | Zero-based frame number to evaluate (respects keyframe hold rules). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bounds` | list of 4 numbers | Tight axis-aligned point bounding box `[min_x, min_y, max_x, max_y]`, or `null` if empty. |
+| `drawing` | string | Drawing ID. |
+| `frame` | integer | Queried frame number. |
+| `height` | integer | Canvas height in pixels. |
+| `point_count` | integer | Total point count across active strokes. |
+| `stroke_count` | integer | Active stroke count across visible layers. |
+| `strokes` | list of objects | Active strokes in bottom-to-top layer render order. |
+| `total_length` | number | Sum of arc lengths of active strokes in pixels. |
+| `width` | integer | Canvas width in pixels. |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":360,"id":"sketch","width":640}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":0,"layer":"ink","strokes":[{"color":[0,0,0,1],"points":[[100,100],[300,100]],"width":8}]}'
+formora ops run drawing.query --project room.formora --input '{"drawing":"sketch","frame":0}'
+```
+
+### drawing.render
+
+Render drawing frames to transparent RGBA8 PNGs with optional onion skinning.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `drawing` | string | required | Existing drawing ID. |
+| `end` | integer | required | Last frame to render (inclusive). |
+| `onion_after` | integer | `0` | Optional preview-only onion skin frames after each rendered frame (`0..=32`). |
+| `onion_before` | integer | `0` | Optional preview-only onion skin frames before each rendered frame (`0..=32`). |
+| `output` | string | required | Output directory outside the project folder where `000000.png`.. frames are written. |
+| `start` | integer | required | First frame to render (inclusive). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `drawing` | string | Drawing ID. |
+| `end` | integer | Last rendered frame (inclusive). |
+| `frames` | list of objects | Rendered frame metadata in ascending frame order. |
+| `output` | string | Output directory path. |
+| `start` | integer | First rendered frame (inclusive). |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":64,"id":"sketch","width":64}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":0,"layer":"ink","strokes":[{"color":[1,0,0,1],"points":[[8,32],[56,32]],"width":4}]}'
+formora ops run drawing.render --project room.formora --input '{"drawing":"sketch","end":0,"output":"draw","start":0}'
+```
+
+### edit.add_clip
+
+Place a video or audio clip onto an edit timeline track.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at` | integer | required | Zero-based timeline start frame. |
+| `edit` | string | required | Existing edit timeline ID. |
+| `fade_in_frames` | integer | `0` | Linear fade-in duration in timeline frames (default `0`). |
+| `fade_out_frames` | integer | `0` | Linear fade-out duration in timeline frames (default `0`). |
+| `frames` | integer | - | Clip duration on the timeline in frames (defaults to remaining source duration). |
+| `gain_db` | number | `0.0` | Audio gain in dB (`-96.0..=24.0`, default `0.0`). |
+| `id` | string | - | Optional explicit clip ID (auto-generated deterministically as `c1`, `c2`, ... if omitted). |
+| `media` | string | required | Media clip ID (from `media.import`) or audio sound ID (from `audio.import`). |
+| `pan` | number | `0.0` | Equal-power stereo pan (`-1.0..=1.0`, default `0.0`). |
+| `source_start` | integer | `0` | Zero-based source start offset in timeline frames (default `0`). |
+| `speed` | number | `1.0` | Constant playback speed multiplier (`0.1..=10.0`, default `1.0`). |
+| `track` | string | required | Track name (`v*` for video tracks, `a*` for audio tracks). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `clip` | object |  |
+| `edit` | string |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run media.import --project room.formora --input '{"file":"video/frames","id":"shot_a"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":1,"id":"c1","media":"shot_a","source_start":0,"track":"v1"}'
+```
+
+### edit.add_transition
+
+Add a cross, wipe, or audio_crossfade transition between two clips on the same track.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `edit` | string | required | Existing edit timeline ID. |
+| `frames` | integer | required | Transition length in frames (`>= 1`). |
+| `from` | string | required | Earlier clip ID on the track. |
+| `kind` | "cross" or "wipe" or "audio_crossfade" | required | Transition kind: `cross`, `wipe`, or `audio_crossfade`. |
+| `to` | string | required | Later clip ID on the same track. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `edit` | string |  |
+| `end_frame` | integer |  |
+| `frames` | integer |  |
+| `from` | string |  |
+| `id` | string |  |
+| `kind` | "cross" or "wipe" or "audio_crossfade" |  |
+| `start_frame` | integer |  |
+| `to` | string |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":1,"id":"a1","media":"beep","track":"a1"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":1,"edit":"cut","frames":1,"id":"a2","media":"beep","track":"a1"}'
+formora ops run edit.add_transition --project room.formora --input '{"edit":"cut","frames":1,"from":"a1","kind":"audio_crossfade","to":"a2"}'
+```
+
+### edit.create
+
+Create a multi-track video/audio edit timeline with FPS, dimensions, and sample rate.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `fps_den` | integer | `1` | Rational frame rate denominator (default `1`). |
+| `fps_num` | integer | `24` | Rational frame rate numerator (default `24`). |
+| `height` | integer | `360` | Output height in pixels (`1..=8192`, default `360`). |
+| `id` | string | required | New edit timeline ID. |
+| `sample_rate` | integer | `48000` | Audio mix sample rate in Hz (`1..=384000`, default `48000`). |
+| `width` | integer | `640` | Output width in pixels (`1..=8192`, default `640`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `sample_rate` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":24,"height":360,"id":"cut","sample_rate":48000,"width":640}'
+```
+
+### edit.render
+
+Composite video tracks, mix audio tracks, and render an edit timeline to an AVI file.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `codec` | string | `"png"` | Video codec (`png` or `mjpeg`, default `png`). |
+| `edit` | string | required | Existing edit timeline ID. |
+| `output` | string | required | Output `.avi` file path. |
+| `overwrite` | boolean | `false` | Replace an existing output file (default `false`). |
+| `quality` | integer | `90` | JPEG quality (`1..=100`, default `90`, used for `mjpeg`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes` | integer |  |
+| `clipped` | integer |  |
+| `codec` | string |  |
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `frames` | integer |  |
+| `has_audio` | boolean |  |
+| `height` | integer |  |
+| `output` | string |  |
+| `sample_rate` | integer |  |
+| `samples` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run media.import --project room.formora --input '{"file":"video/frames","id":"shot_a"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":1,"id":"v1","media":"shot_a","track":"v1"}'
+formora ops run edit.render --project room.formora --input '{"codec":"png","edit":"cut","output":"edit_out.avi"}'
+```
+
+### edit.split_clip
+
+Split a timeline clip into two contiguous clips at a timeline frame.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | Existing clip ID to split. |
+| `edit` | string | required | Existing edit timeline ID. |
+| `frame` | integer | required | Timeline frame strictly inside `(clip.at, clip.at + clip.frames)`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `edit` | string |  |
+| `left` | object |  |
+| `right` | object |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":2,"id":"c1","media":"beep","source_start":0,"track":"a1"}'
+formora ops run edit.split_clip --project room.formora --input '{"clip":"c1","edit":"cut","frame":1}'
+```
+
+### edit.update_clip
+
+Trim, move, or update speed, gain, pan, and fades on an edit clip.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at` | integer | - | New timeline start frame. |
+| `clip` | string | required | Existing clip ID. |
+| `edit` | string | required | Existing edit timeline ID. |
+| `fade_in_frames` | integer | - | New linear fade-in length in timeline frames. |
+| `fade_out_frames` | integer | - | New linear fade-out length in timeline frames. |
+| `frames` | integer | - | New timeline duration in frames. |
+| `gain_db` | number | - | New audio gain in dB (`-96.0..=24.0`). |
+| `pan` | number | - | New equal-power stereo pan (`-1.0..=1.0`). |
+| `source_start` | integer | - | New source start offset in timeline frames. |
+| `speed` | number | - | New constant playback speed multiplier (`0.1..=10.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `clip` | object |  |
+| `edit` | string |  |
+
+```sh
+formora ops run edit.create --project room.formora --input '{"fps_den":1,"fps_num":48,"height":18,"id":"cut","sample_rate":48000,"width":32}'
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+formora ops run edit.add_clip --project room.formora --input '{"at":0,"edit":"cut","frames":2,"id":"c1","media":"beep","source_start":0,"track":"a1"}'
+formora ops run edit.update_clip --project room.formora --input '{"clip":"c1","edit":"cut","fade_in_frames":1,"gain_db":-6.0}'
+```
+
+### environment.set
+
+Set the scene environment to an HDRI texture or solid linear color.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `color` | list of 3 numbers | - | Solid linear RGB radiance color. |
+| `rotation_degrees` | number | - | Azimuthal rotation around +Z in degrees. |
+| `strength` | number | - | Linear radiance multiplier (>= 0). |
+| `texture` | string | - | Image asset ID in the project for HDRI equirectangular lighting. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `environment` | object |  |
+
+```sh
+formora ops run environment.set --project room.formora --input '{"color":[1.0,1.0,1.0],"rotation_degrees":90.0,"strength":1.0}'
+```
+
 ### fbx.export
 
 Export entities, rigs, skin weights and animation to binary FBX 7.4.
@@ -1635,6 +2716,178 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run fbx.import --project room.formora --input '{"file":"fbx/blender_cube.fbx"}'
+```
+
+### fluid.inspect
+
+Inspect density, volume, speed, divergence, and bounds for a baked fluid frame.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `allow_stale` | boolean | `false` | Allow inspecting a stale cache. |
+| `cache` | string | `"main"` | Simulation cache identifier (default `"main"`). |
+| `domain` | string | required | Gas domain identifier to inspect. |
+| `frame` | integer | required | Baked frame number to inspect (1-indexed). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bounds` | list of 2 list of 3 numbers |  |
+| `cache` | string |  |
+| `centroid` | list of 3 numbers |  |
+| `closed` | boolean |  |
+| `dims` | list of 3 integers |  |
+| `domain` | string |  |
+| `frame` | integer |  |
+| `max_density` | number |  |
+| `max_divergence` | number |  |
+| `max_speed` | number |  |
+| `min_density` | number |  |
+| `particle_count` | integer |  |
+| `total_density` | number |  |
+| `triangle_count` | integer |  |
+| `vertex_count` | integer |  |
+| `volume` | number |  |
+| `voxel_size` | number |  |
+
+```sh
+formora ops run gas.domain_set --project room.formora --input '{"bounds":[[-1.0,-1.0,0.0],[1.0,1.0,2.0]],"id":"smoke","inflows":[{"density":1.0,"fuel":0.0,"position":[0.0,0.0,0.5],"shape":{"radius":0.3,"type":"sphere"},"temperature":600.0}],"voxel_size":0.25}'
+formora ops run sim.bake --project room.formora --input '{"cache":"main","end":2,"ids":["smoke"],"seed":3,"start":1}'
+formora ops run fluid.inspect --project room.formora --input '{"cache":"main","domain":"smoke","frame":2}'
+```
+
+### fracture.apply
+
+Schedule a radial-falloff impulse (N*s) on a fractured entity at a given frame.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `direction` | list of 3 numbers | - | Optional impulse direction vector (defaults to outward from `point`). |
+| `entity` | string | required | Fractured entity ID. |
+| `frame` | integer | required | 1-indexed frame at which to apply the impulse. |
+| `impulse` | number | required | Peak impulse magnitude in N·s (`>= 0`). |
+| `point` | list of 3 numbers | required | World-space application point `[x, y, z]` in metres. |
+| `radius` | number | required | Linear falloff radius in metres (`> 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `frame` | integer |  |
+| `scheduled_impulses` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+formora ops run fracture.apply --project room.formora --input '{"entity":"wall","frame":10,"impulse":2000.0,"point":[0.0,0.0,1.5],"radius":0.6}'
+```
+
+### fracture.create
+
+Split a closed manifold entity mesh into convex Voronoi pieces and breakable links.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `center` | list of 3 numbers | - | World/local center `[x, y, z]` required when `distribution` is `"radial"`. |
+| `distribution` | string | `"uniform"` | Seed distribution: `"uniform"` (default) or `"radial"`. |
+| `entity` | string | required | Target mesh entity ID. |
+| `inner_material` | string | - | Optional material ID for interior cut faces. |
+| `pieces` | integer | required | Number of Voronoi pieces (`2..=5000`). |
+| `seed` | integer | required | Required explicit deterministic seed. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `all_closed_manifold` | boolean |  |
+| `data_asset` | string |  |
+| `data_hash` | string |  |
+| `entity` | string |  |
+| `euler_all_two` | boolean |  |
+| `links` | integer |  |
+| `pieces` | integer |  |
+| `source_mesh` | string |  |
+| `source_volume` | number |  |
+| `total_volume` | number |  |
+| `volume_relative_error` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+```
+
+### fracture.damage_set
+
+Set break strength (N*s), anchor policy, and break event channel on a fractured entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `anchors` | "bottom" or "top" or "none" or list of integers or object | `"bottom"` | Anchors: `"bottom"`, `"top"`, `"none"`, `[piece_idx, ...]`, or `{"min":[...],"max":[...]}`. |
+| `emit_events` | string | - | Optional event channel emitted when links break. |
+| `entity` | string | required | Fractured entity ID. |
+| `strength` | number | required | Link bond strength in N·s (`>= 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `anchored_pieces` | integer |  |
+| `anchors` | "bottom" or "top" or "none" or list of integers or object |  |
+| `emit_events` | string |  |
+| `entity` | string |  |
+| `strength` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+formora ops run fracture.damage_set --project room.formora --input '{"anchors":"bottom","emit_events":"wall_break","entity":"wall","strength":500.0}'
+```
+
+### fracture.inspect
+
+Inspect piece count, volumes, hash, broken links, active clusters, and displacements.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cache` | string | - | Optional simulation cache ID (defaults to `"main"` when `frame` is specified). |
+| `entity` | string | required | Fractured entity ID. |
+| `frame` | integer | - | Optional 1-indexed frame to inspect inside the cache. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `active_clusters` | integer |  |
+| `anchored_max_displacement` | number |  |
+| `anchored_pieces` | integer |  |
+| `break_event_count` | integer |  |
+| `broken_links` | integer |  |
+| `cache` | string |  |
+| `data_hash` | string |  |
+| `distribution` | string |  |
+| `emit_events` | string |  |
+| `entity` | string |  |
+| `frame` | integer |  |
+| `intact_links` | integer |  |
+| `links` | integer |  |
+| `max_displacement` | number |  |
+| `piece_displacements` | list of objects |  |
+| `pieces` | integer |  |
+| `pieces_fallen_over_half_metre` | integer |  |
+| `scheduled_impulses` | integer |  |
+| `seed` | integer |  |
+| `source_mesh` | string |  |
+| `source_volume` | number |  |
+| `strength` | number |  |
+| `total_volume` | number |  |
+| `volume_relative_error` | number |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"wall","size":[4.0,0.2,3.0],"translation":[0.0,0.0,1.5]}'
+formora ops run fracture.create --project room.formora --input '{"entity":"wall","pieces":12,"seed":11}'
+formora ops run fracture.inspect --project room.formora --input '{"entity":"wall"}'
 ```
 
 ### game.set_camera
@@ -1755,6 +3008,48 @@ Effect: edit. Makes the folder that `--project` names.
 formora ops run game.template --project room.formora --input '{"name":"robot_course"}'
 ```
 
+### gas.domain_set
+
+Create, update, or remove a gas (smoke and fire) simulation domain.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `ambient_temperature` | number | `293.15` | Ambient temperature in kelvin (default `293.15`). |
+| `boundaries` | object | `{"max_x":"closed","max_y":"closed","max_z":"closed","min_x":"closed","min_y":"closed","min_z":"closed"}` | Per-face boundary flags (`open` or `closed`, default all `closed`). |
+| `bounds` | list of 2 list of 3 numbers | - | Axis-aligned bounding box `[[min_x, min_y, min_z], [max_x, max_y, max_z]]` in metres. |
+| `buoyancy_alpha` | number | `0.25` | Downward smoke weight coefficient in m/s² per unit density (default `0.25`). |
+| `buoyancy_beta` | number | `0.035` | Upward thermal lift coefficient in m/s² per kelvin above ambient (default `0.035`, ≈ `g / T_ambient`). |
+| `burn_flame_gain` | number | `2.0` | Flame intensity generated per unit fuel burned (default `2.0`). |
+| `burn_smoke_gain` | number | `1.0` | Smoke density generated per unit fuel burned (default `1.0`). |
+| `burn_temperature_gain` | number | `900.0` | Temperature increase in kelvin per unit fuel burned (default `900.0`). |
+| `combustion_rate` | number | `1.5` | Fuel burn rate per second above `ignition_temperature` (default `1.5`). |
+| `dissipation` | number | `0.0` | Exponential density decay rate per second (default `0.0`). |
+| `flame_decay` | number | `2.0` | Exponential flame decay rate per second (default `2.0`). |
+| `id` | string | required | Domain identifier. |
+| `ignition_temperature` | number | `450.0` | Ignition temperature threshold in kelvin (default `450.0`). |
+| `inflows` | list of objects | `[]` | Continuous inflow sources applied every frame. |
+| `initial` | list of objects | `[]` | One-time initial regions seeded before frame 1. |
+| `max_pressure_iterations` | integer | `500` | Maximum Jacobi-PCG iterations per projection step (default `500`). |
+| `pressure_tolerance` | number | `0.0005` | Target maximum residual divergence in `1/s` (default `0.0005`, must be `< 0.001`). |
+| `remove` | boolean | `false` | Remove this domain instead of creating or updating it. |
+| `temperature_cooling` | number | `0.0` | Exponential cooling rate toward `ambient_temperature` per second (default `0.0`). |
+| `vorticity` | number | `0.5` | Vorticity confinement strength (default `0.5`). |
+| `voxel_size` | number | - | Cubic cell edge length in metres (`> 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cell_count` | integer |  |
+| `dims` | list of 3 integers |  |
+| `id` | string |  |
+| `removed` | boolean |  |
+| `voxel_size` | number |  |
+
+```sh
+formora ops run gas.domain_set --project room.formora --input '{"bounds":[[-1.0,-1.0,0.0],[1.0,1.0,2.0]],"id":"smoke","inflows":[{"density":1.0,"fuel":0.0,"position":[0.0,0.0,0.5],"shape":{"radius":0.3,"type":"sphere"},"temperature":600.0}],"voxel_size":0.25}'
+```
+
 ### guide.list
 
 List built-in agent guide topics compiled into this binary.
@@ -1854,6 +3149,161 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run history.undo --project room.formora --input '{}'
+```
+
+### image.compare
+
+Compare two PNG or linear EXR images using rmse, mean_rel, max_abs, or ssim.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `a` | string | required | Path to the candidate image (.png or uncompressed scanline .exr). |
+| `b` | string | required | Path to the reference image (.png or uncompressed scanline .exr). |
+| `diff` | string | - | Optional path to write an RGBA8 PNG visualizing per-pixel absolute difference. |
+| `max` | number | - | Maximum allowed value for the selected metric (inclusive). |
+| `metric` | "rmse" or "mean_rel" or "max_abs" or "ssim" | `"rmse"` | Error metric used for pass/fail: rmse, mean_rel, max_abs, or ssim. |
+| `min` | number | - | Minimum allowed value for the selected metric (inclusive). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `diff` | string |  |
+| `format_a` | string |  |
+| `format_b` | string |  |
+| `height` | integer |  |
+| `max` | number |  |
+| `max_abs` | number |  |
+| `mean_rel` | number |  |
+| `metric` | "rmse" or "mean_rel" or "max_abs" or "ssim" |  |
+| `min` | number |  |
+| `passed` | boolean | True when the selected metric satisfies `max`/`min` thresholds. |
+| `rmse` | number |  |
+| `ssim` | number |  |
+| `total_pixels` | integer |  |
+| `value` | number | Measured value of `metric`. |
+| `width` | integer |  |
+
+```sh
+formora ops run image.compare --input '{"a":"texture/four-colors.png","b":"texture/four-colors.png","max":0.0,"metric":"rmse"}'
+```
+
+### image.convert
+
+Convert an EXR or PNG image layer to PNG or EXR with a view transform and exposure.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `exposure` | number | - | Exposure offset in EV stops (-32.0..=32.0, default 0.0). |
+| `file` | string | required | Source image path (.exr or .png). |
+| `layer` | string | - | Layer name to extract from a multi-layer EXR (default "color"). |
+| `output` | string | required | Destination image path (.png or .exr). |
+| `overwrite` | boolean | `false` | Replace an existing output file. |
+| `transform` | "standard" or "agx" or "raw" | - | View transform applied when writing .png (standard, agx, or raw). |
+| `white_balance_kelvin` | number | - | White balance color temperature in Kelvin (1000.0..=40000.0, default 6500.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `exposure` | number |  |
+| `height` | integer |  |
+| `layer` | string |  |
+| `output` | string |  |
+| `transform` | "standard" or "agx" or "raw" |  |
+| `width` | integer |  |
+
+```sh
+formora ops run image.convert --input '{"file":"texture/four-colors.png","layer":"color","output":"out.png","overwrite":true,"transform":"standard"}'
+```
+
+### image.denoise
+
+Denoise a linear EXR or PNG image with an edge-avoiding a-trous filter guided by albedo and normals.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `albedo` | string | - | Optional explicit albedo guide image (.exr or .png). |
+| `file` | string | required | Input noisy image (.exr or .png). |
+| `iterations` | integer | `3` | Number of a-trous wavelet passes (1..=8, default 3). |
+| `normal` | string | - | Optional explicit world-normal guide image (.exr or .png). |
+| `output` | string | required | Output denoised image (.exr or .png). |
+| `overwrite` | boolean | `false` | Replace an existing output file. |
+| `sigma_albedo` | number | `0.15` | Albedo edge-stopping scale (> 0, default 0.15). |
+| `sigma_color` | number | - | Optional color/luminance edge-stopping scale (> 0; auto-estimated when omitted). |
+| `sigma_normal` | number | `0.25` | Normal edge-stopping scale (> 0, default 0.25). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `height` | integer |  |
+| `iterations` | integer |  |
+| `luminance_change_rel` | number |  |
+| `mean_luminance_after` | number |  |
+| `mean_luminance_before` | number |  |
+| `output` | string |  |
+| `used_albedo_guide` | boolean |  |
+| `used_normal_guide` | boolean |  |
+| `width` | integer |  |
+
+```sh
+formora ops run image.denoise --input '{"file":"texture/four-colors.png","output":"clean.png","overwrite":true}'
+```
+
+### image.info
+
+Report image format, dimensions, layers, channels, and per-channel statistics.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Image path (.exr or .png). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channel_count` | integer |  |
+| `file` | string |  |
+| `format` | string |  |
+| `height` | integer |  |
+| `layers` | list of objects |  |
+| `width` | integer |  |
+
+```sh
+formora ops run image.info --input '{"file":"texture/four-colors.png"}'
+```
+
+### image.sample
+
+Sample a pixel or region average from a PNG or EXR file as linear and sRGB RGBA.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a PNG or OpenEXR image file. |
+| `height` | integer | `1` | Sample region height in pixels (default `1`). |
+| `pass` | string | - | Optional multi-layer EXR pass/layer name (default `"color"`). |
+| `width` | integer | `1` | Sample region width in pixels (default `1`). |
+| `x` | integer | required | Zero-based pixel X coordinate from left edge. |
+| `y` | integer | required | Zero-based pixel Y coordinate from top edge. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `file` | string |  |
+| `format` | string |  |
+| `height` | integer |  |
+| `linear` | list of 4 numbers |  |
+| `sample_height` | integer |  |
+| `sample_width` | integer |  |
+| `srgb` | list of 4 numbers |  |
+| `width` | integer |  |
+| `x` | integer |  |
+| `y` | integer |  |
+
+```sh
+formora ops run image.sample --input '{"file":"video/frames/000000.png","x":0,"y":0}'
 ```
 
 ### input.set_map
@@ -1967,6 +3417,269 @@ Effect: query. Works without a project.
 
 ```sh
 formora ops run io.inspect --input '{"file":"triangle.glb"}'
+```
+
+### light.add
+
+Add a physical light (directional, point, spot, or area) to the scene.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cast_shadows` | boolean | - | Whether this light casts shadows (default true, max 16 per scene). |
+| `color` | list of 3 numbers | - | Linear RGB color tint (each component >= 0). Defaults to [1, 1, 1]. |
+| `direction` | list of 3 numbers | - | Travel direction vector for directional, spot, or area lights. |
+| `height` | number | - | Height (rect) in metres (area only, > 0). |
+| `id` | string | required | Unique light ID (1 to 128 of A-Z a-z 0-9 _ -). |
+| `inner_angle_degrees` | number | - | Optional full inner cone angle in degrees (spot only, 0..=spot_angle_degrees). |
+| `irradiance` | number | - | Surface irradiance at normal incidence in W/m^2 (directional only). |
+| `normal_bias` | number | - | Normal offset bias in metres (default 0.015). |
+| `position` | list of 3 numbers | - | World-space position in metres (Z up; unused for directional). |
+| `power` | number | - | Total radiant power in watts (point, spot, area). |
+| `range` | number | - | Optional smooth cutoff distance in metres (> 0). |
+| `shadow_bias` | number | - | Slope-scaled depth bias (default 0.002). |
+| `shadow_softness` | number | - | PCF/PCSS filter radius in texels (default 1.5). |
+| `shape` | "rect" or "disk" | - | Area emitter shape (area only: rect or disk). |
+| `soft_shadows` | boolean | - | Enable variable-penumbra soft shadows (PCSS-like). |
+| `spot_angle_degrees` | number | - | Full outer cone angle in degrees (spot only, 1..=179). |
+| `type` | "directional" or "point" or "spot" or "area" | required | Light type: directional, point, spot, or area. |
+| `width` | number | - | Width (rect) or diameter (disk) in metres (area only, > 0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `light` | object |  |
+
+```sh
+formora ops run light.add --project room.formora --input '{"id":"key","power":100.0,"spot_angle_degrees":45.0,"type":"spot"}'
+```
+
+### light.set
+
+Update parameters of an existing physical light.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cast_shadows` | boolean | - | Whether this light casts shadows (max 16 shadow-casting lights per scene). |
+| `color` | list of 3 numbers | - | Linear RGB color tint (each component >= 0). |
+| `direction` | list of 3 numbers | - | Travel direction vector for directional, spot, or area lights. |
+| `height` | number | - | Height (rect) in metres (area only, > 0). |
+| `id` | string | required | Existing light ID to update. |
+| `inner_angle_degrees` | number | - | Optional full inner cone angle in degrees (spot only, 0..=spot_angle_degrees). |
+| `irradiance` | number | - | Surface irradiance at normal incidence in W/m^2 (directional only). |
+| `normal_bias` | number | - | Normal offset bias in metres (>= 0). |
+| `position` | list of 3 numbers | - | World-space position in metres (Z up; unused for directional). |
+| `power` | number | - | Total radiant power in watts (point, spot, area). |
+| `range` | number | - | Optional smooth cutoff distance in metres (> 0). |
+| `shadow_bias` | number | - | Slope-scaled depth bias (>= 0). |
+| `shadow_softness` | number | - | PCF/PCSS filter radius in texels (>= 0). |
+| `shape` | "rect" or "disk" | - | Area emitter shape (area only: rect or disk). |
+| `soft_shadows` | boolean | - | Enable variable-penumbra soft shadows (PCSS-like). |
+| `spot_angle_degrees` | number | - | Full outer cone angle in degrees (spot only, 1..=179). |
+| `type` | "directional" or "point" or "spot" or "area" | - | Optional new light type (`directional`, `point`, `spot`, or `area`). |
+| `width` | number | - | Width (rect) or diameter (disk) in metres (area only, > 0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `light` | object |  |
+
+```sh
+formora ops run light.add --project room.formora --input '{"id":"key","power":100.0,"type":"point"}'
+formora ops run light.set --project room.formora --input '{"id":"key","power":200.0}'
+```
+
+### liquid.domain_set
+
+Create, update, or remove a liquid (APIC/FLIP) simulation domain.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `boundaries` | object | `{"max_x":"closed","max_y":"closed","max_z":"closed","min_x":"closed","min_y":"closed","min_z":"closed"}` | Per-face boundary flags (`open` or `closed`, default all `closed`). |
+| `bounds` | list of 2 list of 3 numbers | - | Axis-aligned bounding box `[[min_x, min_y, min_z], [max_x, max_y, max_z]]` in metres. |
+| `flip_ratio` | number | `0.0` | Optional FLIP blend ratio in `[0.0, 1.0]` (default `0.0` = pure APIC). |
+| `id` | string | required | Domain identifier. |
+| `initial` | list of objects | `[]` | Initial liquid regions (`{"box": [[...],[...]]}` or `{"sphere": {"center": [...], "radius": r}}`). |
+| `max_pressure_iterations` | integer | `1000` | Maximum Jacobi-PCG iterations per projection step (default `1000`). |
+| `particles_per_axis` | integer | `2` | Particles seeded per cell axis (`1..=3`, default `2`). |
+| `pressure_tolerance` | number | `0.0005` | Target maximum residual divergence in `1/s` (default `0.0005`, must be `< 0.001`). |
+| `remove` | boolean | `false` | Remove this domain instead of creating or updating it. |
+| `voxel_size` | number | - | Cubic cell edge length in metres (`> 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cell_count` | integer |  |
+| `dims` | list of 3 integers |  |
+| `id` | string |  |
+| `removed` | boolean |  |
+| `voxel_size` | number |  |
+
+```sh
+formora ops run liquid.domain_set --project room.formora --input '{"bounds":[[0.0,0.0,0.0],[1.0,1.0,1.0]],"id":"tank","initial":[{"box":[[0.0,0.0,0.0],[0.5,1.0,0.75]]}],"voxel_size":0.25}'
+```
+
+### lod.build
+
+Build a crack-free cluster LOD DAG asset for a mesh without modifying the mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cluster_triangles` | integer | `128` | Maximum triangles per cluster (32..=256). Defaults to 128. |
+| `mesh` | string | required | Existing mesh asset ID (base mesh is never modified). |
+| `threads` | integer | `1` | Deterministic worker count hint (1..=64). Output SHA-256 is identical for any value. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `base_triangles` | integer |  |
+| `cluster_triangles` | integer |  |
+| `clusters` | integer |  |
+| `level_summaries` | list of objects |  |
+| `levels` | integer |  |
+| `max_cluster_triangles` | integer |  |
+| `mesh` | string |  |
+| `monotonic_violations` | integer |  |
+| `source_mesh_asset` | string |  |
+| `threads` | integer |  |
+
+```sh
+formora ops run mesh.primitive_ico_sphere --project room.formora --input '{"level":3,"mesh":"statue","radius":1.0}'
+formora ops run lod.build --project room.formora --input '{"cluster_triangles":64,"mesh":"statue"}'
+```
+
+### lod.cut
+
+Select a view-dependent cluster LOD cut and report topology and optional raster diff.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `compare_full_res` | boolean | `false` | Rasterize both the selected cut and level 0 in memory to compare silhouette and normals. |
+| `entity` | string | - | Optional entity ID whose world transform positions the mesh. |
+| `height` | integer | `1024` | Viewport height in pixels (16..=8192). Defaults to 1024. |
+| `mesh` | string | required | Mesh asset ID with an existing cluster LOD asset. |
+| `pixel_error` | number | `1.0` | Maximum allowed projected screen-space error in pixels (>= 0, finite). Defaults to 1.0. |
+| `view` | string | - | View specification: `front`, `back`, `left`, `right`, `top`, `bottom`, `iso`, or `camera:<id>`. |
+| `width` | integer | `1024` | Viewport width in pixels (16..=8192). Defaults to 1024. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `base_triangles` | integer |  |
+| `boundary_edges` | integer |  |
+| `cluster_ids` | list of integers |  |
+| `comparison` | object |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `height` | integer |  |
+| `levels_used` | object |  |
+| `mesh` | string |  |
+| `non_manifold_edges` | integer |  |
+| `pixel_error` | number |  |
+| `projected_span_px` | number |  |
+| `selected_clusters` | integer |  |
+| `total_triangles` | integer |  |
+| `triangle_ratio` | number |  |
+| `vertices` | integer |  |
+| `view` | string |  |
+| `width` | integer |  |
+
+```sh
+formora ops run mesh.primitive_ico_sphere --project room.formora --input '{"level":3,"mesh":"statue","radius":1.0}'
+formora ops run lod.build --project room.formora --input '{"cluster_triangles":64,"mesh":"statue"}'
+formora ops run lod.cut --project room.formora --input '{"mesh":"statue","pixel_error":1.0,"view":"front"}'
+```
+
+### lod.info
+
+Report per-level cluster counts, triangle counts, error bounds, and monotonicity.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID with an existing cluster LOD asset. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `base_triangles` | integer |  |
+| `bounds` | list of 2 list of 3 numbers |  |
+| `cluster_triangles` | integer |  |
+| `clusters` | integer |  |
+| `level_summaries` | list of objects |  |
+| `levels` | integer |  |
+| `max_cluster_triangles` | integer |  |
+| `mesh` | string |  |
+| `monotonic_violations` | integer |  |
+| `source_mesh_asset` | string |  |
+
+```sh
+formora ops run mesh.primitive_ico_sphere --project room.formora --input '{"level":3,"mesh":"statue","radius":1.0}'
+formora ops run lod.build --project room.formora --input '{"cluster_triangles":64,"mesh":"statue"}'
+formora ops run lod.info --project room.formora --input '{"mesh":"statue"}'
+```
+
+### mask.render
+
+Render a spline mask over an inclusive frame range as grayscale PNG frames.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `end` | integer | required | Inclusive zero-based end frame (`>= start`). |
+| `mask` | string | required | Existing spline mask ID in the project. |
+| `output` | string | required | Output directory for grayscale PNG frames (`000000.png`..). |
+| `start` | integer | required | Inclusive zero-based start frame. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `end` | integer |  |
+| `frames` | integer |  |
+| `height` | integer |  |
+| `mask` | string |  |
+| `output` | string |  |
+| `start` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run mask.set --project room.formora --input '{"feather":0.0,"height":64,"id":"m1","splines":[{"closed":true,"id":"rect","mode":"add","points":[{"pos":[16.0,16.0]},{"pos":[48.0,16.0]},{"pos":[48.0,48.0]},{"pos":[16.0,48.0]}]}],"width":64}'
+formora ops run mask.render --project room.formora --input '{"end":0,"mask":"m1","output":"mask_out","start":0}'
+```
+
+### mask.set
+
+Create or update a keyframed closed cubic Bezier spline mask.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `feather` | number | `0.0` | Gaussian feather radius in pixels (`0.0..=500.0`, default `0.0`). |
+| `height` | integer | required | Canvas height in pixels (`1..=8192`). |
+| `id` | string | required | Spline mask ID (`1..=128` of `A-Z a-z 0-9 _ -`). |
+| `splines` | list of objects | `[]` | Ordered closed cubic Bezier splines (`add` / `subtract`). |
+| `width` | integer | required | Canvas width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `feather` | number |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `spline_count` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run mask.set --project room.formora --input '{"feather":0.0,"height":64,"id":"m1","splines":[{"closed":true,"id":"rect","mode":"add","points":[{"pos":[16.0,16.0]},{"pos":[48.0,16.0]},{"pos":[48.0,48.0]},{"pos":[16.0,48.0]}]}],"width":64}'
 ```
 
 ### material.compile
@@ -2338,6 +4051,33 @@ Effect: query. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[4,3,0.1]}'
 formora ops run measure.mesh --project room.formora --input '{"ids":["floor"]}'
+```
+
+### media.import
+
+Import an AVI video or ordered PNG/EXR frame sequence into content-addressed assets.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to an AVI file (`MJPG`/`MPNG`) or a directory of ordered PNG/EXR frames. |
+| `id` | string | required | New media clip ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `assets` | list of strings |  |
+| `frame_format` | "png" or "exr" |  |
+| `frames` | integer |  |
+| `has_audio` | boolean |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `kind` | "avi" or "frame_sequence" |  |
+| `size_bytes` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run media.import --project room.formora --input '{"file":"video/frames","id":"shot_a"}'
 ```
 
 ### merge.resolve
@@ -3661,6 +5401,218 @@ formora ops run modifier.add --project room.formora --input '{"entity":"cube","i
 formora ops run modifier.set --project room.formora --input '{"entity":"cube","modifier":"m1","params":{"levels":2}}'
 ```
 
+### nav.build
+
+Build a deterministic navigation mesh from static scene geometry and store it as an asset.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `agent_height` | number | `1.8` | Agent overhead clearance height in metres (> 0, <= 100). Default 1.8. |
+| `agent_radius` | number | `0.3` | Agent radius in metres used for boundary erosion (> 0, <= 100). Default 0.3. |
+| `cell_size` | number | `0.1` | Horizontal heightfield grid cell size in metres (> 0, <= 100). Default 0.1. |
+| `max_slope_degrees` | number | `45.0` | Maximum walkable slope angle in degrees (0..=89.9). Default 45.0. |
+| `max_step` | number | `0.3` | Maximum walkable step height between adjacent cells in metres (>= 0, <= 100). Default 0.3. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `cell_count` | integer |  |
+| `geometry_sha256` | string |  |
+| `polygon_count` | integer |  |
+| `vertex_count` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[10.0,10.0,0.2],"translation":[4.0,0.0,-0.1]}'
+formora ops run nav.build --project room.formora --input '{}'
+```
+
+### nav.path
+
+Query a string-pulled A* path and total length between two points on the navigation mesh.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `from` | list of 3 numbers | required | Start point `[x, y, z]` in metres. |
+| `to` | list of 3 numbers | required | Goal point `[x, y, z]` in metres. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `length` | number |  |
+| `polygon_path` | list of integers |  |
+| `waypoints` | list of list of 3 numbers |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[10.0,10.0,0.2],"translation":[4.0,0.0,-0.1]}'
+formora ops run nav.build --project room.formora --input '{}'
+formora ops run nav.path --project room.formora --input '{"from":[0.0,0.0,0.0],"to":[8.0,0.0,0.0]}'
+```
+
+### net.configure
+
+Configure multiplayer replication scope, snapshot rate, interpolation delay, and input speed clamp.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `interpolation_ms` | integer | - | Remote entity interpolation delay in milliseconds (0..=5000). Defaults to existing value or 100. |
+| `max_clients` | integer | - | Maximum simultaneous clients (1..=16). Defaults to existing value or 16. |
+| `max_input_speed` | number | - | Optional server-side clamp on client input speed in metres/second. |
+| `replicated_components` | list of strings | - | Replicated entity components (position, rotation, linear_velocity, angular_velocity, variables). |
+| `replicated_entities` | list of strings | - | Optional allow-list of entity IDs to replicate. |
+| `replicated_variables` | list of strings | - | Optional allow-list of global game variable names to replicate. |
+| `snapshot_rate` | integer | - | Snapshot broadcast rate in Hz (1..=240). Defaults to existing value or 20. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `interpolation_ms` | integer |  |
+| `max_clients` | integer |  |
+| `max_input_speed` | number |  |
+| `replicated_components` | list of strings |  |
+| `replicated_entities` | list of strings |  |
+| `replicated_variables` | list of strings |  |
+| `snapshot_rate` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.configure --project room.formora --input '{"interpolation_ms":100,"snapshot_rate":20}'
+```
+
+### net.join
+
+Connect to a net.serve UDP server, send inputs, predict/reconcile, and report replicated state hash.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `input_log` | string | - | Optional path to a standard `InputLog` JSON file. |
+| `protocol_version` | integer | `1` | Protocol version sent in handshake. Defaults to 1. |
+| `server` | string | `"127.0.0.1:47600"` | Server UDP address to connect to. Defaults to `127.0.0.1:47600`. |
+| `timeout_ms` | integer | `5000` | Handshake and session timeout in ms (100..=60000). Defaults to 5000. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `client_id` | integer |  |
+| `corrections` | integer |  |
+| `owned_entity` | string |  |
+| `packets_dropped` | integer |  |
+| `packets_received` | integer |  |
+| `packets_sent` | integer |  |
+| `project_sha256` | string |  |
+| `server` | string |  |
+| `state_sha256` | string |  |
+| `tick_rate` | integer |  |
+| `ticks` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.join --project room.formora --input '{"server":"127.0.0.1:47600","timeout_ms":100}'
+```
+
+### net.serve
+
+Run an authoritative UDP server on loopback (no encryption; do not expose to the public internet).
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bind` | string | `"127.0.0.1:47600"` | UDP bind address. Defaults to `127.0.0.1:47600` (loopback only; no encryption). |
+| `expect_clients` | integer | `1` | Number of clients to wait for before starting simulation (1..=16). Defaults to 1. |
+| `interpolation_ms` | integer | - | Optional interpolation delay override in ms. |
+| `protocol_version` | integer | `1` | Protocol version for handshake checks. Defaults to 1. |
+| `ready_file` | string | - | Optional path to write JSON `{"addr":"...","project_sha256":"..."}` once bound. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `snapshot_rate` | integer | - | Optional snapshot rate override in Hz. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | `60` | Number of fixed ticks to run after expected clients connect. Defaults to 60. |
+| `timeout_ms` | integer | `5000` | Handshake and final acknowledgement timeout in ms (100..=60000). Defaults to 5000. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `addr` | string |  |
+| `bytes_sent` | integer |  |
+| `clamped_inputs` | integer |  |
+| `clients` | integer |  |
+| `completed_ticks` | integer |  |
+| `fragments_sent` | integer |  |
+| `packets_dropped` | integer |  |
+| `packets_received` | integer |  |
+| `packets_sent` | integer |  |
+| `project_sha256` | string |  |
+| `snapshot_rate` | integer |  |
+| `state_sha256` | string |  |
+| `tick_rate` | integer |  |
+| `ticks` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.serve --project room.formora --input '{"bind":"127.0.0.1:0","expect_clients":1,"ticks":1,"timeout_ms":100}'
+```
+
+### net.simulate
+
+Run a deterministic single-process simulation of an authoritative server, clients, and simulated network.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clients` | integer | `2` | Number of simulated clients (1..=16). Defaults to 2. |
+| `fuzz_packets` | integer | `0` | Optional count of seeded random malformed packets to feed through the server decoder (0..=100,000). |
+| `input_log` | string | - | Optional path to an input log JSON file (events may include optional `client` index 0..15). |
+| `interpolation_ms` | integer | - | Optional interpolation delay override in ms (0..=5000). Defaults to project `game.net.interpolation_ms` or 100. |
+| `jitter_ms` | integer | `0` | Simulated one-way latency jitter in milliseconds (+/- jitter, 0..=5,000). Defaults to 0. |
+| `latency_ms` | integer | `0` | Simulated one-way network latency in milliseconds (0..=10,000). Defaults to 0. |
+| `loss` | number | `0.0` | Simulated packet drop probability in 0.0..=1.0. Defaults to 0.0. |
+| `seed` | integer | `0` | Explicit PRNG seed for deterministic network timing and loss. Defaults to 0. |
+| `server_events` | list of objects | `[]` | Optional inline authoritative server-only events (e.g. `teleport`). |
+| `snapshot_rate` | integer | - | Optional snapshot rate override in Hz (1..=240). Defaults to project `game.net.snapshot_rate` or 20. |
+| `tick_rate` | integer | `60` | Fixed simulation tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | `60` | Number of fixed ticks to simulate (0..=1,000,000). Defaults to 60. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes_sent` | integer |  |
+| `clamped_inputs` | integer |  |
+| `client_diagnostics` | list of objects |  |
+| `client_state_sha256` | list of strings |  |
+| `clients` | integer |  |
+| `code` | string |  |
+| `corrections` | list of integers |  |
+| `fragments_sent` | integer |  |
+| `fuzz_dropped_packets` | integer |  |
+| `interpolation_ms` | integer |  |
+| `jitter_ms` | integer |  |
+| `latency_ms` | integer |  |
+| `loss` | number |  |
+| `max_client_position_error` | number |  |
+| `max_datagram_bytes` | integer |  |
+| `max_server_tick_displacement` | number |  |
+| `packets_dropped` | integer |  |
+| `packets_received` | integer |  |
+| `packets_sent` | integer |  |
+| `passed` | boolean |  |
+| `seed` | integer |  |
+| `server_entity_positions` | object |  |
+| `server_state_sha256` | string |  |
+| `snapshot_rate` | integer |  |
+| `teleport_convergence` | list of objects |  |
+| `tick_rate` | integer |  |
+| `ticks` | integer |  |
+| `total_corrections` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"player","kind":"cube"}'
+formora ops run net.simulate --project room.formora --input '{"clients":2,"jitter_ms":10,"latency_ms":50,"loss":0.05,"seed":7,"ticks":60}'
+```
+
 ### object.apply_transform
 
 Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant.
@@ -4023,6 +5975,94 @@ formora ops run paint.weight --project room.formora --input '{"group":"bend","me
 formora ops run paint.weight_normalize --project room.formora --input '{"max_influences":4,"mesh":"seat"}'
 ```
 
+### particle.query
+
+Query particle count, bounds, mean velocity, and paged samples at a frame and seed.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `external_events` | object | `{}` | Optional external event channels mapping channel name to world-space trigger positions. |
+| `fps` | number | `60.0` | Frame rate in Hz (default `60.0`). |
+| `frame` | integer | required | Frame number to evaluate (0-indexed; time = frame / fps). |
+| `limit` | integer | `100` | Maximum number of samples returned (default `100`). |
+| `offset` | integer | `0` | Pagination offset into the active particles list (default `0`). |
+| `seed` | integer | `0` | Explicit RNG seed (default `0`). |
+| `system` | string | required | Particle system ID to evaluate. |
+| `threads` | integer | `1` | Worker thread count (`1..=64`, default `1`). Output is thread-count-independent. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bounds` | list of 2 list of 3 numbers |  |
+| `count` | integer |  |
+| `frame` | integer |  |
+| `limit` | integer |  |
+| `mean_position` | list of 3 numbers |  |
+| `mean_velocity` | list of 3 numbers |  |
+| `offset` | integer |  |
+| `samples` | list of objects |  |
+| `seed` | integer |  |
+| `system` | string |  |
+| `time_seconds` | number |  |
+| `total` | integer |  |
+
+```sh
+formora ops run particle.system_set --project room.formora --input '{"emitters":[{"lifetime":[1.0,3.0],"modules":[{"type":"gravity"}],"shape":{"radius":0.5,"type":"sphere"},"spawn":{"burst":100}}],"id":"dust"}'
+formora ops run particle.query --project room.formora --input '{"frame":10,"seed":7,"system":"dust"}'
+```
+
+### particle.system_set
+
+Create, replace, or remove a particle system JSON graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `emitters` | any JSON | - | Emitters in this particle system (omit when `remove` is true). |
+| `id` | string | required | Particle system identifier. |
+| `max_particles` | integer | - | Optional cap on particles per system (at most 1,000,000). |
+| `remove` | boolean | `false` | Set true to delete the particle system. |
+| `render` | any JSON | - | Optional render settings (`mode`: point \| billboard \| mesh, optional `mesh_asset`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `emitter_count` | integer |  |
+| `estimated_max_particles` | integer |  |
+| `gpu_supported` | boolean |  |
+| `id` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run particle.system_set --project room.formora --input '{"emitters":[{"lifetime":[1.0,3.0],"modules":[{"type":"gravity"},{"coefficient":1.5,"type":"drag"}],"shape":{"radius":0.5,"type":"sphere"},"spawn":{"burst":500}}],"id":"dust"}'
+```
+
+### particle.validate
+
+Validate a particle system graph and report issues and estimated max particles.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `graph` | any JSON | - | Optional inline particle graph JSON to validate without storing it. |
+| `system` | string | - | Stored particle system ID to validate. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `emitter_count` | integer |  |
+| `estimated_max_particles` | integer |  |
+| `gpu_supported` | boolean |  |
+| `issues` | list of objects |  |
+| `max_particles` | integer |  |
+| `passed` | boolean |  |
+
+```sh
+formora ops run particle.system_set --project room.formora --input '{"emitters":[{"lifetime":[1.0,3.0],"modules":[{"type":"gravity"}],"shape":{"radius":0.5,"type":"sphere"},"spawn":{"burst":100}}],"id":"dust"}'
+formora ops run particle.validate --project room.formora --input '{"system":"dust"}'
+```
+
 ### pcg.clear
 
 Remove generated chunk assets and metadata for a PCG graph.
@@ -4371,6 +6411,36 @@ formora ops run physics.collider_set --project room.formora --input '{"entity":"
 formora ops run physics.simulate --project room.formora --input '{"frames":60,"ids":["ball"],"seed":1}'
 ```
 
+### play.ai_state
+
+Inspect an entity's active behavior tree node path, blackboard, and perceived targets at a tick.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | `0` | Completed tick index to inspect (0..=1,000,000). |
+| `entity` | string | required | Entity ID whose AI state to inspect. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `active_node_path` | string |  |
+| `at_tick` | integer |  |
+| `blackboard` | object |  |
+| `entity` | string |  |
+| `last_status` | "success" or "failure" or "running" |  |
+| `perceived` | list of objects |  |
+| `seed` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"guard","kind":"cube"}'
+formora ops run ai.set_perception --project room.formora --input '{"entity":"guard","hearing_range":6.0,"sight_angle_degrees":90.0,"sight_range":10.0}'
+formora ops run play.ai_state --project room.formora --input '{"at_tick":0,"entity":"guard","seed":7}'
+```
+
 ### play.events
 
 Run fixed ticks and list emitted events with optional name/entity filters and pagination.
@@ -4470,11 +6540,12 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `from_save` | string | - | Optional path to a `.fsave` file to resume simulation from. |
 | `input_log` | string | - | Optional path to a JSON input log file. |
 | `overwrite` | boolean | `false` | Allow overwriting an existing replay file. Defaults to false. |
 | `record` | string | - | Optional output path for the replay JSON file (must be outside the project folder). |
-| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
-| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0 (or the save's seed when --from-save is set). |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60 (or the save's tick rate when --from-save is set). |
 | `ticks` | integer | required | Number of fixed ticks to run (0..=1,000,000). |
 
 | Result | Type | Meaning |
@@ -4559,6 +6630,95 @@ Effect: external. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run play.window --project room.formora --input '{"window":true}'
+```
+
+### plugin.inspect
+
+Validate a plugin manifest and WASM module without installing it.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the compiled WebAssembly plugin module (`.wasm`, max 16 MiB). |
+| `manifest` | string | required | Path to the plugin manifest JSON document (max 256 KiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `abi` | integer |  |
+| `effects` | list of "query" or "edit" |  |
+| `exports` | list of strings |  |
+| `id` | string |  |
+| `imports` | list of strings |  |
+| `operations` | list of objects |  |
+| `permissions` | list of strings |  |
+| `sha256` | string |  |
+| `size_bytes` | integer |  |
+| `version` | string |  |
+
+```sh
+formora ops run plugin.inspect --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+```
+
+### plugin.install
+
+Validate and install a sandboxed WASM plugin into the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the compiled WebAssembly plugin module (`.wasm`, max 16 MiB). |
+| `manifest` | string | required | Path to the plugin manifest JSON document (max 256 KiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `abi` | integer |  |
+| `effects` | list of "query" or "edit" |  |
+| `id` | string |  |
+| `operations` | list of objects |  |
+| `permissions` | list of strings |  |
+| `sha256` | string |  |
+| `version` | string |  |
+
+```sh
+formora ops run plugin.install --project room.formora --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+```
+
+### plugin.list
+
+List installed plugins with their SHA-256 hashes, permissions, and operations.
+
+Effect: query. Needs `--project`.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `plugins` | list of objects |  |
+
+```sh
+formora ops run plugin.list --project room.formora --input '{}'
+```
+
+### plugin.remove
+
+Remove an installed plugin from the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | ID of the installed plugin to remove. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run plugin.install --project room.formora --input '{"file":"plugins/stairs.wasm","manifest":"plugins/stairs.json"}'
+formora ops run plugin.remove --project room.formora --input '{"id":"stairs"}'
 ```
 
 ### procedural.bind
@@ -4912,11 +7072,12 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `adapter` | string | - | GPU adapter selector: auto, software, hardware, or an enumerated adapter name substring. Defaults to FORMORA_ADAPTER or auto. |
 | `cell_size` | integer | `512` | Width and height of each cell in pixels, from 16 to 8192 (default 512). |
-| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
+| `engine` | "auto" or "cpu" or "gpu" or "path" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
 | `output` | string | required | The PNG file to write. |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
-| `passes` | list of "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render pass to output. Writes one pass per call. |
+| `passes` | list of "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" | `["color"]` | Render pass to output. Writes one pass per call. |
 | `views` | list of strings | `["front","right","top","iso"]` | 1 to 16 views: front, back, left, right, top, bottom, iso, or camera:<id>. |
 
 | Result | Type | Meaning |
@@ -4928,7 +7089,7 @@ Effect: external. Needs `--project`.
 | `height` | integer | Total sheet height in pixels. |
 | `object_ids` | object | Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass). |
 | `output` | string | The PNG file. |
-| `pass` | "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
+| `pass` | "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" | Rendered pass. |
 | `rows` | integer | Number of rows in the grid. |
 | `views` | list of strings | Resolved views in grid order (row-major). |
 | `width` | integer | Total sheet width in pixels. |
@@ -4990,27 +7151,46 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `adapter` | string | - | GPU adapter selector: auto, software, hardware, or an enumerated adapter name substring. Defaults to FORMORA_ADAPTER or auto. |
 | `allow_stale` | boolean | `false` | Allow rendering from a stale simulation cache. |
 | `cache` | string | - | Optional simulation cache ID to evaluate at `frame`. |
-| `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
+| `clamp_indirect` | number | - | Optional indirect luminance clamp for engine="path" (finite >= 0, disabled by default). |
+| `cluster_lod` | boolean | `false` | Enable cluster-LOD culling and rendering for visible meshes with a built FORLOD asset. |
+| `denoise` | boolean | `false` | Apply the non-neural feature-guided denoiser when engine="path". |
+| `engine` | "auto" or "cpu" or "gpu" or "path" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, gpu, or path (offline CPU path tracer). |
 | `frame` | integer | - | Simulation frame number to render from `cache` (requires `cache`). |
 | `height` | integer | `1024` | Pixels, from 16 to 8192. |
-| `output` | string | required | The PNG file to write. |
+| `max_bounces` | integer | - | Maximum indirect bounce vertices for engine="path" (0..=64, default 8). |
+| `occlusion_culling` | boolean | `true` | Enable two-phase Hi-Z occlusion culling when cluster_lod is true. |
+| `output` | string | required | The output file to write (.png, or linear HDR .exr when engine is "path"). |
 | `overwrite` | boolean | `false` | Replace an existing output. Nothing in the project folder is ever replaced. |
-| `passes` | list of "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | `["color"]` | Render passes to output. Writes one pass per call. |
+| `passes` | list of "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" | `["color"]` | Render passes to output. Writes one pass per call. |
+| `pixel_error` | number | `1.0` | Maximum allowed projected screen-space error in pixels (>= 0, finite) when cluster_lod is true. |
+| `seed` | integer | - | Deterministic RNG seed for engine="path" (default 0). |
+| `spp` | integer | - | Samples per pixel for engine="path" (1..=65536, default 128). |
+| `threads` | integer | - | Worker thread count for engine="path" (1..=256). Output is bit-identical across thread counts. |
+| `time_limit` | number | - | Optional wall-clock time limit in seconds for engine="path" (finite > 0, disabled by default). |
 | `view` | string | - | Viewpoint: front, back, left, right, top, bottom, iso, or camera:<id>. Defaults to active camera or front. |
 | `width` | integer | `1024` | Pixels, from 16 to 8192. |
 
 | Result | Type | Meaning |
 |---|---|---|
-| `engine` | string | Engine that rendered the image: "cpu" or "gpu". |
+| `clusters_drawn` | integer | Clusters surviving frustum culling, LOD cut selection, and Hi-Z occlusion (when cluster_lod is true). |
+| `clusters_total` | integer | Total DAG clusters across all visible cluster-LOD mesh instances (when cluster_lod is true). |
+| `denoised` | boolean | Whether denoising ran (present when engine is "path"). |
+| `discarded_samples` | integer | Count of discarded NaN or Inf path samples (present when engine is "path"). |
+| `engine` | string | Engine that rendered the image: "cpu", "gpu", or "path". |
 | `far` | number | Camera far distance in metres (present for depth pass). |
 | `gpu` | string | Graphics adapter name when rendered on GPU. |
 | `height` | integer | Pixels. |
+| `max_bounces` | integer | Maximum indirect bounce vertices (present when engine is "path"). |
 | `near` | number | Camera near distance in metres (present for depth pass). |
 | `object_ids` | object | Map from "#rrggbb" color to EvaluatedScene element ID (present for object_id pass). |
-| `output` | string | The PNG file. |
-| `pass` | "color" or "unlit" or "depth" or "normal" or "object_id" or "wireframe" | Rendered pass. |
+| `output` | string | The output file. |
+| `pass` | "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" | Rendered pass. |
+| `seed` | integer | Deterministic RNG seed (present when engine is "path"). |
+| `spp` | integer | Samples per pixel (present when engine is "path"). |
+| `triangles_drawn` | integer | Sum of triangles in the drawn clusters (when cluster_lod is true). |
 | `view` | string | Resolved view name. |
 | `width` | integer | Pixels. |
 
@@ -5025,15 +7205,20 @@ Report available GPU adapters, device limits, HDR format, and supported passes.
 
 Effect: query. Works without a project.
 
-Input: no fields.
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `adapter` | string | - | GPU adapter selector: auto, software, hardware, or an enumerated adapter name substring. Defaults to FORMORA_ADAPTER or auto. |
 
 | Result | Type | Meaning |
 |---|---|---|
 | `adapters` | list of any JSON |  |
+| `available_adapters` | list of strings |  |
 | `default_engine` | string |  |
 | `hdr_format` | string |  |
 | `max_image_side` | integer |  |
 | `passes` | list of strings |  |
+| `requested_adapter` | string |  |
+| `selected_adapter` | object |  |
 
 ```sh
 formora ops run render.info --input '{}'
@@ -5047,20 +7232,180 @@ Effect: edit. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `bloom` | object | - | Bright-pass bloom settings. |
+| `dof` | object | - | Thin-lens depth-of-field settings. |
 | `exposure` | number | - | Exposure offset in EV stops (-20.0 to 20.0). |
+| `fog` | object | - | Real-time exponential height and froxel volumetric fog settings (partial update). |
+| `gi` | object | - | Real-time irradiance probe grid GI settings (partial update). |
+| `motion_blur` | object | - | Velocity-based motion blur settings. |
 | `quality` | "low" or "medium" or "high" or "ultra" | - | Quality preset: low, medium, high, or ultra. |
+| `reflections` | object | - | Real-time screen-space reflection settings (partial update). |
 | `shadows` | boolean | - | Enable directional shadows when supported. |
 | `ssao` | boolean | - | Enable screen-space ambient occlusion when supported. |
+| `taa` | object | - | Temporal Anti-Aliasing settings. |
 
 | Result | Type | Meaning |
 |---|---|---|
+| `bloom` | object | Bright-pass bloom settings. Omitted when unset (defaults to disabled). |
+| `dof` | object | Thin-lens depth-of-field settings. Omitted when unset (defaults to disabled). |
 | `exposure` | number | Exposure offset in EV stops (`-20.0..=20.0`). |
+| `fog` | object | Real-time exponential height and froxel volumetric fog settings (omitted when unset). |
+| `gi` | object | Real-time irradiance probe grid global illumination settings (omitted when unset). |
+| `motion_blur` | object | Motion blur settings. Omitted when unset (defaults to disabled). |
 | `quality` | "low" or "medium" or "high" or "ultra" |  |
+| `reflections` | object | Real-time screen-space reflection settings (omitted when unset). |
 | `shadows` | boolean |  |
 | `ssao` | boolean |  |
+| `taa` | object | Temporal Anti-Aliasing settings. Omitted when unset (defaults to disabled). |
 
 ```sh
 formora ops run render.settings --project room.formora --input '{"exposure":-0.5,"quality":"high","shadows":true,"ssao":true}'
+```
+
+### render.suite
+
+Run a render regression test suite manifest and report metric results.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `manifest` | string | required | Path to the suite JSON manifest. |
+| `report` | string | - | Optional path to write the JSON suite report. |
+| `update_reference` | boolean | `false` | Overwrite reference images with rendered outputs instead of comparing. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cases` | list of objects |  |
+| `counts` | object |  |
+| `failed` | integer |  |
+| `passed` | boolean | True when no case failed (`failed == 0`). |
+| `reference_bytes` | integer |  |
+| `skipped` | integer |  |
+| `total` | integer |  |
+
+```sh
+formora ops run render.suite --input '{"manifest":"render_suite.json"}'
+```
+
+### render_queue.create
+
+Snapshot project revision and create an offline render queue job folder.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `end` | integer | - | Exclusive end frame (default `sequence.frames`). |
+| `engine` | "auto" or "cpu" or "gpu" or "path" | `"auto"` | Rendering backend (`cpu`, `gpu`, `auto`, or `path`). |
+| `format` | "exr" or "png" | `"exr"` | Frame container format (`exr` or `png`, default `exr`). |
+| `height` | integer | required | Frame height in pixels (`1..=8192`). |
+| `output` | string | required | New job folder path. |
+| `overwrite` | boolean | `false` | Replace an existing job folder. |
+| `passes` | list of "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" | `["color"]` | Render passes to output (default `["color"]`). |
+| `samples_per_frame` | integer | `1` | Sub-frame samples per frame for linear-light motion blur (`1..=64`, default `1`). |
+| `sequence` | string | required | Existing sequence ID to render. |
+| `shutter_degrees` | number | `180.0` | Shutter angle in degrees (`0.0..=360.0`, default `180.0`). |
+| `start` | integer | - | Inclusive zero-based start frame (default `0`). |
+| `width` | integer | required | Frame width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `color_view` | object |  |
+| `engine` | "auto" or "cpu" or "gpu" or "path" |  |
+| `format` | "exr" or "png" |  |
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `frame_end` | integer |  |
+| `frame_start` | integer |  |
+| `height` | integer |  |
+| `passes` | list of "color" or "unlit" or "depth" or "normal" or "albedo" or "object_id" or "position" or "direct" or "indirect" or "emission" or "wireframe" |  |
+| `samples_per_frame` | integer |  |
+| `sequence` | string |  |
+| `shutter_degrees` | number |  |
+| `source_revision` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cube","kind":"cube"}'
+formora ops run scene.create --project room.formora --input '{"id":"cam_a","kind":"camera"}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run sequence.set_cuts --project room.formora --input '{"cuts":[{"camera":"cam_a","frame":0}],"sequence":"main"}'
+formora ops run render_queue.create --project room.formora --input '{"end":2,"format":"exr","height":18,"output":"rq_job","sequence":"main","start":0,"width":32}'
+```
+
+### render_queue.run
+
+Render pending or hash-mismatched frames of a render queue job.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `job` | string | required | Existing render queue job folder. |
+| `max_frames` | integer | - | Optional upper bound on frames rendered during this call. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `done_count` | integer |  |
+| `failed_count` | integer |  |
+| `job` | string |  |
+| `pending_count` | integer |  |
+| `rendered_count` | integer |  |
+| `rendered_frames` | list of integers |  |
+| `skipped_count` | integer |  |
+
+```sh
+formora ops run render_queue.run --input '{"job":"video/job"}'
+```
+
+### render_queue.status
+
+Report done, pending, and failed frames of a render queue job.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `job` | string | required | Existing render queue job folder. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `done_count` | integer |  |
+| `done_frames` | list of integers |  |
+| `failed_count` | integer |  |
+| `failed_frames` | list of integers |  |
+| `job` | string |  |
+| `pending_count` | integer |  |
+| `pending_frames` | list of integers |  |
+| `sequence` | string |  |
+| `total_frames` | integer |  |
+
+```sh
+formora ops run render_queue.status --input '{"job":"video/job"}'
+```
+
+### render_queue.verify
+
+Verify every rendered frame matches its recorded SHA-256 (exit 2 on mismatch).
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `job` | string | required | Existing render queue job folder. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bad_frames` | list of integers |  |
+| `job` | string |  |
+| `missing_frames` | list of integers |  |
+| `ok_count` | integer |  |
+| `passed` | boolean |  |
+| `total_frames` | integer |  |
+
+```sh
+formora ops run render_queue.verify --input '{"job":"video/job"}'
 ```
 
 ### retarget.apply
@@ -5405,6 +7750,122 @@ formora ops run rig.template --project room.formora --input '{"height":1.8,"kind
 formora ops run rig.bind --project room.formora --input '{"mesh":"body","method":"linear","rig":"hero"}'
 formora ops run rig.weights_auto --project room.formora --input '{"max_influences":4,"mesh":"body","rig":"hero"}'
 formora ops run rig.weights_edit --project room.formora --input '{"from":".L","mesh":"body","mode":"mirror"}'
+```
+
+### road.create
+
+Create a Catmull-Rom road ribbon mesh, level a dedicated terrain layer, and add a PCG exclusion corridor.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `falloff_m` | number | `4.0` | Side-slope blend width in meters outside the road deck. Defaults to 4.0. |
+| `id` | string | required | Road ID (1 to 123 characters from A-Z, a-z, 0-9, _ or -). |
+| `points` | list of list of numbers | required | Control points: `[[x, y], ...]` (samples terrain height) or `[[x, y, z], ...]`. |
+| `terrain` | string | required | Target terrain ID to level along the road corridor. |
+| `width_m` | number | `8.0` | Full road deck width in meters. Defaults to 8.0. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `centerline_length_m` | number |  |
+| `deck_check_points` | list of list of 3 numbers |  |
+| `exclusion_shape` | string |  |
+| `falloff_m` | number |  |
+| `height_layer` | string |  |
+| `id` | string |  |
+| `projected_area_m2` | number |  |
+| `terrain` | string |  |
+| `tiles_changed` | integer |  |
+| `width_m` | number |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run road.create --project room.formora --input '{"id":"main","points":[[0.0,0.0],[100.0,0.0]],"terrain":"land","width_m":8.0}'
+```
+
+### road.remove
+
+Remove a road, its mesh entity, its exclusion corridor, and its terrain leveling layer.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Road ID to remove. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `terrain` | string |  |
+| `tiles_restored` | integer |  |
+
+```sh
+formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":2.0,"tile_samples":65}'
+formora ops run road.create --project room.formora --input '{"id":"main","points":[[0.0,0.0],[100.0,0.0]],"terrain":"land","width_m":8.0}'
+formora ops run road.remove --project room.formora --input '{"id":"main"}'
+```
+
+### save.inspect
+
+Verify a .fsave file's framing and checksum, then return version, tick, size, and variables summary.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the `.fsave` file to inspect. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity_count` | integer |  |
+| `has_ai` | boolean |  |
+| `project_id` | string |  |
+| `revision` | integer |  |
+| `save_schema_version` | integer |  |
+| `seed` | integer |  |
+| `sha256` | string |  |
+| `size_bytes` | integer |  |
+| `tick` | integer |  |
+| `tick_rate` | integer |  |
+| `variables` | object |  |
+
+```sh
+formora ops run save.inspect --input '{"file":"saves/v1_minimal.fsave"}'
+```
+
+### save.write
+
+Run to a specified tick and atomically write a versioned, checksummed .fsave snapshot.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | required | Completed tick index to run to before saving (0..=1,000,000). |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `output` | string | required | Output `.fsave` path (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Allow overwriting an existing save file. Defaults to false. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `output` | string |  |
+| `project_id` | string |  |
+| `revision` | integer |  |
+| `save_schema_version` | integer |  |
+| `seed` | integer |  |
+| `sha256` | string |  |
+| `size_bytes` | integer |  |
+| `state_sha256` | string |  |
+| `tick` | integer |  |
+| `tick_rate` | integer |  |
+| `variables` | object |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run save.write --project room.formora --input '{"at_tick":10,"output":"slot1.fsave","seed":7}'
 ```
 
 ### scene.advance
@@ -5869,6 +8330,140 @@ formora ops run mesh.primitive_plane --project room.formora --input '{"cuts":[4,
 formora ops run sculpt.stroke --project room.formora --input '{"mesh":"organic","strokes":[{"brush":"draw","points":[{"position":[0.0,0.0,0.0],"pressure":1.0}],"radius":0.6,"strength":0.1}]}'
 ```
 
+### sequence.add_shot
+
+Place a sub-sequence shot clip onto a parent sequence (1 level max).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at` | integer | required | Zero-based start frame on the parent sequence. |
+| `frames` | integer | required | Number of frames in the shot clip (>= 1). |
+| `sequence` | string | required | Parent sequence ID. |
+| `source` | string | required | Child source sequence ID (must contain no shots of its own). |
+| `source_start` | integer | required | Zero-based start frame inside the source sequence. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `sequence` | string | Parent sequence ID. |
+| `shot` | object | Added shot clip. |
+
+```sh
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"intro"}'
+formora ops run sequence.add_shot --project room.formora --input '{"at":0,"frames":48,"sequence":"main","source":"intro","source_start":0}'
+```
+
+### sequence.bind_action
+
+Bind an animation action onto a sequence starting at a frame.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | string | required | Existing animation action ID. |
+| `at` | integer | required | Zero-based start frame on the sequence timeline. |
+| `sequence` | string | required | Existing sequence ID. |
+| `target` | string | - | Optional entity ID to remap entity-targeted channels onto. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string | Bound action ID. |
+| `at` | integer | Start frame. |
+| `sequence` | string | The sequence ID. |
+| `target` | string | Optional remapped target entity ID. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cam_a","kind":"camera"}'
+formora ops run anim.action_create --project room.formora --input '{"action":"cam_move","end":1,"fps":24,"loop":false,"start":0}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run sequence.bind_action --project room.formora --input '{"action":"cam_move","at":0,"sequence":"main"}'
+```
+
+### sequence.create
+
+Create a timeline sequence with rational frame rate and frame count.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `fps_den` | integer | required | Rational frame rate denominator (>= 1, e.g. 1 or 1001). |
+| `fps_num` | integer | required | Rational frame rate numerator (>= 1, e.g. 24 or 30000). |
+| `frames` | integer | required | Total number of frames in the sequence (1..=1000000). |
+| `id` | string | required | New sequence ID: 1 to 128 of A-Z a-z 0-9 _ -. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | The sequence ID. |
+
+```sh
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+```
+
+### sequence.evaluate
+
+Evaluate active camera, transform matrix, lens FOV, and bound actions at a frame.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `aspect` | number | - | Optional explicit aspect ratio (`width / height`, finite, `> 0.0`). Defaults to `16 / 9`. |
+| `frame` | integer | required | Zero-based integer frame index. |
+| `height` | integer | - | Optional frame height in pixels (must be passed together with `width`). |
+| `sequence` | string | required | Existing sequence ID. |
+| `width` | integer | - | Optional frame width in pixels (must be passed together with `height`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action_values` | object | Evaluated property values from bound actions, keyed by canonical JSON Pointer. |
+| `camera` | string | Active camera entity ID at this frame. |
+| `focal_mm` | number | Physical focal length in millimetres when set via `camera.set` or a bound action. |
+| `focus_distance_m` | number | Physical focus distance in metres when set via `camera.set` or a bound action. |
+| `forward` | list of 3 numbers | Normalized camera forward direction vector (camera local `-Z`) in world space. |
+| `frame` | integer | Zero-based integer frame index. |
+| `position` | list of 3 numbers | Camera world position `[x, y, z]` in metres. |
+| `seconds` | number | Exact rational time in seconds (`frame * fps_den / fps_num`, GCD-reduced). |
+| `sequence` | string | Evaluated sequence ID. |
+| `shot` | string | Active child shot source sequence ID, when the frame falls inside a shot clip. |
+| `vertical_fov_degrees` | number | Vertical field of view in degrees. |
+| `vertical_fov_radians` | number | Vertical field of view in radians. |
+| `world_matrix` | list of 4 list of 4 numbers | Camera world transform as a 4x4 row-major affine matrix. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cam_a","kind":"camera"}'
+formora ops run scene.create --project room.formora --input '{"id":"cam_b","kind":"camera"}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run sequence.set_cuts --project room.formora --input '{"cuts":[{"camera":"cam_a","frame":0},{"camera":"cam_b","frame":48}],"sequence":"main"}'
+formora ops run sequence.evaluate --project room.formora --input '{"frame":0,"sequence":"main"}'
+```
+
+### sequence.set_cuts
+
+Replace all camera cuts on a sequence (sorted by frame).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cuts` | list of objects | required | Complete list of camera cuts; sorted ascending by frame. |
+| `sequence` | string | required | Existing sequence ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cuts` | list of objects | Cuts stored on the sequence in ascending frame order. |
+| `sequence` | string | The sequence ID. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"cam_a","kind":"camera"}'
+formora ops run scene.create --project room.formora --input '{"id":"cam_b","kind":"camera"}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":96,"id":"main"}'
+formora ops run sequence.set_cuts --project room.formora --input '{"cuts":[{"camera":"cam_a","frame":0},{"camera":"cam_b","frame":48}],"sequence":"main"}'
+```
+
 ### serve.run
 
 Serve JSON-line requests for a project over stdio or a Unix socket.
@@ -6010,15 +8605,18 @@ Effect: edit. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `backend` | "cpu" or "gpu" | `"cpu"` | Execution backend for particle baking (`cpu` or `gpu`). |
 | `cache` | string | `"main"` | Cache identifier (default `"main"`). |
 | `end` | integer | required | Last frame to bake (inclusive, up to 100,000). |
 | `fps` | number | `60.0` | Simulation frame rate in Hz (default `60.0`). |
 | `gravity` | list of 3 numbers | `[0.0,0.0,-9.81]` | Gravity vector in m/s² (default `[0, 0, -9.81]`). |
+| `ids` | list of strings | - | Optional subset of entity IDs (particles, fracture, cloth, soft bodies, gas/liquid domains, and/or rigid bodies) to bake. |
 | `max_bytes` | integer | `4294967296` | Maximum cache size in bytes (default 4 GiB). |
 | `overwrite` | boolean | `false` | Replace any existing cache and start from frame 1. |
 | `seed` | integer | `0` | Explicit simulation seed. |
 | `start` | integer | `1` | First frame to bake (1-indexed, default `1`). |
-| `substeps` | integer | `1` | Solver substeps per frame (1 to 32, default `1`). |
+| `substeps` | integer | `1` | Rigid-body solver substeps per frame (1 to 32, default `1`). Cloth uses each entity's own `substeps`. |
+| `threads` | integer | `1` | Deterministic solver thread count (1 to 64, default `1`). Never changes cache hashes. |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -6180,6 +8778,177 @@ Effect: query. Needs `--project`.
 formora ops run sim.status --project room.formora --input '{}'
 ```
 
+### sky.bake
+
+Bake the scene sky to an equirectangular HDR OpenEXR (.exr) environment map.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_s` | number | `0.0` | Elapsed seconds into weather transition and cloud wind motion (default `0`). |
+| `engine` | "auto" or "cpu" or "gpu" or "path" | `"auto"` | Baking backend: `auto`, `gpu`, or `cpu` (default `auto`). |
+| `height` | integer | - | Optional equirectangular height in pixels (defaults to `width / 2`, `8..=4096`). |
+| `output` | string | required | Output OpenEXR path (must end in `.exr` and lie outside the project folder). |
+| `overwrite` | boolean | `false` | Overwrite an existing file at `output` (default `false`). |
+| `width` | integer | `1024` | Equirectangular width in pixels (even integer `16..=8192`, default `1024`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `engine` | string |  |
+| `gpu_adapter` | string |  |
+| `height` | integer |  |
+| `output` | string |  |
+| `solar_azimuth_degrees` | number |  |
+| `solar_elevation_degrees` | number |  |
+| `width` | integer |  |
+
+```sh
+formora ops run sky.bake --project room.formora --input '{"engine":"cpu","output":"sky.exr","width":64}'
+```
+
+### sky.sample
+
+Sample solar position, atmosphere/fog/cloud transmittance, radiance, and weather.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_s` | number | `0.0` | Elapsed seconds into weather transition and cloud wind motion (default `0`). |
+| `direction` | list of 3 numbers | `[0.0,0.0,1.0]` | Query direction `[x, y, z]` in right-handed Z-up frame (default `[0, 0, 1]`). |
+| `distance_m` | number | `0.0` | Segment distance in meters for fog transmittance (default `0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `atmosphere_transmittance` | list of 3 numbers | Linear RGB atmosphere transmittance toward `direction`. |
+| `cloud_transmittance` | number | Scalar cloud transmittance toward `direction` at `at_s`. |
+| `fog_transmittance` | number | Scalar fog transmittance along `distance_m` toward `direction`. |
+| `preset` | "clear" or "overcast" or "rain" or "fog" | Active weather preset name. |
+| `radiance` | list of 3 numbers | Combined sky linear RGB radiance toward `direction`. |
+| `solar` | object |  |
+| `weather` | object | Interpolated weather values at `at_s`. |
+
+```sh
+formora ops run sky.sample --project room.formora --input '{"at_s":30.0,"direction":[0.0,0.0,1.0]}'
+```
+
+### sky.set
+
+Configure physical atmosphere, cloud layer, and fog parameters.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cloud_altitude_m` | number | - | Cloud base altitude above sea level in meters (`> 0`). |
+| `cloud_coverage` | number | - | Cloud coverage fraction in `[0, 1]`. |
+| `cloud_density` | number | - | Cloud extinction density multiplier (`>= 0`). |
+| `cloud_seed` | integer | - | Deterministic cloud noise seed. |
+| `cloud_thickness_m` | number | - | Cloud layer thickness in meters (`> 0`). |
+| `cloud_wind_degrees` | number | - | Wind direction azimuth in degrees clockwise from North (`+Y`). |
+| `cloud_wind_speed_mps` | number | - | Wind speed in meters per second (`>= 0`). |
+| `fog_base_altitude_m` | number | - | Reference base altitude for height fog in meters. |
+| `fog_color` | list of 3 numbers | - | Linear RGB fog scattering color (each `>= 0`). |
+| `fog_density` | number | - | Fog extinction density in `/m` (`>= 0`). |
+| `fog_height_falloff` | number | - | Exponential fog height falloff in `/m` (`>= 0`; `0` is uniform fog). |
+| `mie` | number | - | Mie scattering coefficient at sea level in `/m` (`>= 0`). |
+| `mie_absorption` | number | - | Mie absorption coefficient at sea level in `/m` (`>= 0`). |
+| `mie_g` | number | - | Henyey-Greenstein Mie phase anisotropy in `(-1, 1)`. |
+| `mie_scale_height_m` | number | - | Mie exponential scale height in meters (`> 0`). |
+| `ozone` | list of 3 numbers | - | Ozone absorption coefficients in `/m` (linear RGB, each `>= 0`). |
+| `rayleigh` | list of 3 numbers | - | Rayleigh scattering coefficients at sea level in `/m` (linear RGB, each `>= 0`). |
+| `rayleigh_scale_height_m` | number | - | Rayleigh exponential scale height in meters (`> 0`). |
+| `sun_intensity` | number | - | Linear sun irradiance multiplier (`>= 0`). |
+| `turbidity` | number | - | Mie density turbidity multiplier (`>= 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `sky` | object |  |
+| `solar` | object |  |
+
+```sh
+formora ops run sky.set --project room.formora --input '{"cloud_coverage":0.4,"fog_density":0.002}'
+```
+
+### sky.time
+
+Set observer latitude, longitude, and UTC timestamp for solar position.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `latitude_degrees` | number | required | Observer latitude in degrees (`-90..=90`, North positive). |
+| `longitude_degrees` | number | required | Observer longitude in degrees (`-180..=180`, East positive). |
+| `utc` | string | required | ISO-8601 UTC timestamp `YYYY-MM-DDTHH:MM:SSZ` (year `1900..=2100`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `sky` | object |  |
+| `solar` | object |  |
+
+```sh
+formora ops run sky.time --project room.formora --input '{"latitude_degrees":25.03,"longitude_degrees":121.56,"utc":"2026-06-21T04:00:00Z"}'
+```
+
+### sky.weather
+
+Apply a weather preset with optional linear transition duration in seconds.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `preset` | "clear" or "overcast" or "rain" or "fog" | required | Weather preset: `clear`, `overcast`, `rain`, or `fog`. |
+| `transition_s` | number | `0.0` | Linear transition duration in seconds (`>= 0`, default `0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `from` | object |  |
+| `preset` | "clear" or "overcast" or "rain" or "fog" |  |
+| `to` | object |  |
+| `transition_s` | number |  |
+
+```sh
+formora ops run sky.weather --project room.formora --input '{"preset":"rain","transition_s":60.0}'
+```
+
+### softbody.set
+
+Attach, update or remove a volumetric soft-body simulation component on a closed manifold mesh entity.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `damping` | number | - | Linear velocity damping per frame (`0.0..=1.0`, default `0.02`). |
+| `entity` | string | required | Closed manifold mesh entity ID to attach, update, or remove soft-body simulation on. |
+| `mass` | number | - | Total mass in kilograms (`1e-6..=1e6`, default `1.0`). |
+| `remove` | boolean | `false` | True removes the soft-body component from the entity. |
+| `resolution` | integer | - | Voxel grid cells along longest bounding-box axis (`2..=64`, default `8`). |
+| `stiffness` | number | - | Normalized edge stiffness (`0.0..=1.0`, default `0.5`). |
+| `substeps` | integer | - | Number of XPBD substeps per frame (`1..=64`, default `10`). |
+| `thickness` | number | - | Optional collision offset margin in metres (`0.0..=1.0`, default `0.0`). |
+| `volume_preservation` | number | - | Volume preservation strength (`0.0..=1.0`, default `1.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `internal_vertex_count` | integer |  |
+| `removed` | boolean |  |
+| `resolution` | integer |  |
+| `stiffness` | number |  |
+| `substeps` | integer |  |
+| `surface_vertex_count` | integer |  |
+| `tet_count` | integer |  |
+| `volume_preservation` | number |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"jelly","kind":"cube"}'
+formora ops run softbody.set --project room.formora --input '{"entity":"jelly","resolution":8,"stiffness":0.5,"volume_preservation":1.0}'
+```
+
 ### state_machine.set
 
 Create or replace a JSON state machine document and optionally bind it to an entity.
@@ -6204,6 +8973,28 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
 formora ops run state_machine.set --project room.formora --input '{"entity":"crate","id":"door_sm","initial":"closed","states":[{"name":"closed"},{"name":"open"}],"transitions":[{"event":"door.open","from":"closed","to":"open"}]}'
+```
+
+### system.info
+
+Report Formora version, target triple, compiled features, and available adapters.
+
+Effect: query. Works without a project.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `adapters` | list of objects | Available rendering adapters (always includes the built-in `"cpu"` rasterizer). |
+| `arch` | string | CPU architecture (`std::env::consts::ARCH`). |
+| `cook_target` | string | Matching `cook.build` target name, or `null` on unsupported hosts. |
+| `features` | list of strings | Sorted list of compiled Cargo features. |
+| `os` | string | Operating system (`std::env::consts::OS`). |
+| `target` | string | Compile-time Rust target triple matching the CI matrix. |
+| `version` | string | Formora package version (`env!("CARGO_PKG_VERSION")`). |
+
+```sh
+formora ops run system.info --input '{}'
 ```
 
 ### terrain.create
@@ -6532,16 +9323,275 @@ formora ops run texture.generate --project room.formora --input '{"id":"n1","sca
 formora ops run texture.sample --project room.formora --input '{"id":"n1","mip":0,"uv":[0.25,0.75]}'
 ```
 
+### tracking.apply
+
+Align scale/origin and apply solved camera animation curves to a sequence.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `camera` | string | required | Camera entity ID to create or update. |
+| `clip` | string | required | Existing solved tracking clip ID. |
+| `distance_m` | number | `1.0` | Physical distance in metres (default `1.0`). |
+| `origin_track` | string | - | Optional track ID whose solved 3D point becomes world origin `[0, 0, 0]`. |
+| `scale_tracks` | string | - | Optional pair of track IDs (`"t1,t2"`) scaled so their 3D distance equals `distance_m`. |
+| `sequence` | string | required | Target sequence ID to write the camera animation binding and cut onto. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string |  |
+| `camera` | string |  |
+| `clip` | string |  |
+| `frames` | integer |  |
+| `origin` | list of 3 numbers |  |
+| `scale` | number |  |
+| `sequence` | string |  |
+| `vertical_fov_degrees` | number |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+formora ops run tracking.set_tracks --project room.formora --input '{"clip":"plate","tracks":{"t1":{"observations":{"0":[2.0555555555555554,5.555555555555555],"1":[-0.8611111111111107,5.555555555555555],"2":[-4.8888888888888875,6.222222222222221]}},"t2":{"observations":{"0":[5.851851851851851,5.111111111111111],"1":[3.0740740740740744,5.111111111111111],"2":[-0.2042042042042036,5.681681681681682]}},"t3":{"observations":{"0":[2.303030303030303,2.7272727272727275],"1":[0.18181818181818166,2.7272727272727275],"2":[-2.533333333333334,2.9111111111111114]}},"t4":{"observations":{"0":[6.022222222222222,2.4444444444444446],"1":[3.688888888888889,2.4444444444444446],"2":[1.0617283950617287,2.617283950617284]}},"t5":{"observations":{"0":[3.181286549707602,1.7485380116959064],"1":[0.11111111111111116,1.7485380116959064],"2":[-4.013468013468014,1.8787878787878785]}},"t6":{"observations":{"0":[4.627240143369176,5.379928315412187],"1":[2.7455197132616487,5.379928315412187],"2":[0.58869395711501,5.773879142300195]}},"t7":{"observations":{"0":[3.0427350427350426,3.7606837606837606],"1":[1.2478632478632483,3.7606837606837606],"2":[-0.9259259259259256,4.0]}},"t8":{"observations":{"0":[5.48936170212766,4.33096926713948],"1":[3.00709219858156,4.33096926713948],"2":[0.11111111111111116,4.7407407407407405]}}}}'
+formora ops run tracking.solve --project room.formora --input '{"clip":"plate","focal_length_mm":35.0,"seed":1,"sensor_width_mm":36.0}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":24,"id":"main"}'
+formora ops run tracking.apply --project room.formora --input '{"camera":"solved","clip":"plate","distance_m":1.0,"scale_tracks":"t1,t2","sequence":"main"}'
+```
+
+### tracking.clip_add
+
+Import an AVI video or frame directory as a content-addressed tracking clip.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to an AVI file (`MJPG`/`MPNG`) or a directory of PNG/EXR frames. |
+| `id` | string | required | New tracking clip ID (`1..=128` of `A-Z a-z 0-9 _ -`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `frames` | integer |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `kind` | string |  |
+| `width` | integer |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+```
+
+### tracking.detect
+
+Detect Shi-Tomasi feature points with quadratic subpixel refinement on a clip frame.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | Existing tracking clip ID. |
+| `frame` | integer | required | Zero-based frame index to detect corners on. |
+| `max` | integer | `200` | Maximum number of corners to detect (`1..=10000`, default `200`). |
+| `min_distance_px` | number | `8.0` | Minimum pixel distance between detected corners (default `8.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `clip` | string |  |
+| `detected` | integer |  |
+| `frame` | integer |  |
+| `tracks` | object |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+formora ops run tracking.detect --project room.formora --input '{"clip":"plate","frame":0,"max":20}'
+```
+
+### tracking.set_tracks
+
+Directly write or replace 2D feature track observations (frame -> [x, y]).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | Existing tracking clip ID. |
+| `tracks` | object | required | Map of track IDs to their 2D observations. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `clip` | string |  |
+| `track_count` | integer |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+formora ops run tracking.set_tracks --project room.formora --input '{"clip":"plate","tracks":{"t1":{"observations":{"0":[2.0555555555555554,5.555555555555555],"1":[-0.8611111111111107,5.555555555555555],"2":[-4.8888888888888875,6.222222222222221]}},"t2":{"observations":{"0":[5.851851851851851,5.111111111111111],"1":[3.0740740740740744,5.111111111111111],"2":[-0.2042042042042036,5.681681681681682]}},"t3":{"observations":{"0":[2.303030303030303,2.7272727272727275],"1":[0.18181818181818166,2.7272727272727275],"2":[-2.533333333333334,2.9111111111111114]}},"t4":{"observations":{"0":[6.022222222222222,2.4444444444444446],"1":[3.688888888888889,2.4444444444444446],"2":[1.0617283950617287,2.617283950617284]}},"t5":{"observations":{"0":[3.181286549707602,1.7485380116959064],"1":[0.11111111111111116,1.7485380116959064],"2":[-4.013468013468014,1.8787878787878785]}},"t6":{"observations":{"0":[4.627240143369176,5.379928315412187],"1":[2.7455197132616487,5.379928315412187],"2":[0.58869395711501,5.773879142300195]}},"t7":{"observations":{"0":[3.0427350427350426,3.7606837606837606],"1":[1.2478632478632483,3.7606837606837606],"2":[-0.9259259259259256,4.0]}},"t8":{"observations":{"0":[5.48936170212766,4.33096926713948],"1":[3.00709219858156,4.33096926713948],"2":[0.11111111111111116,4.7407407407407405]}}}}'
+```
+
+### tracking.solve
+
+Solve camera poses and 3D points deterministically with RANSAC and Bundle Adjustment.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | Existing tracking clip ID. |
+| `focal_length_mm` | number | required | Camera focal length in millimetres (finite, `> 0.0`). |
+| `k1` | number | `0.0` | Optional single radial distortion coefficient `k1` (default `0.0`). |
+| `seed` | integer | `1` | Explicit deterministic seed (default `1`). |
+| `sensor_width_mm` | number | required | Horizontal sensor width in millimetres (finite, `> 0.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cx` | number |  |
+| `cy` | number |  |
+| `focal_length_mm` | number |  |
+| `frames` | list of objects |  |
+| `fx` | number |  |
+| `fy` | number |  |
+| `inlier_tracks` | integer |  |
+| `k1` | number |  |
+| `max_reprojection_error_px` | number |  |
+| `mean_reprojection_error_px` | number |  |
+| `outlier_tracks` | integer |  |
+| `points` | object |  |
+| `seed` | integer |  |
+| `sensor_width_mm` | number |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+formora ops run tracking.set_tracks --project room.formora --input '{"clip":"plate","tracks":{"t1":{"observations":{"0":[2.0555555555555554,5.555555555555555],"1":[-0.8611111111111107,5.555555555555555],"2":[-4.8888888888888875,6.222222222222221]}},"t2":{"observations":{"0":[5.851851851851851,5.111111111111111],"1":[3.0740740740740744,5.111111111111111],"2":[-0.2042042042042036,5.681681681681682]}},"t3":{"observations":{"0":[2.303030303030303,2.7272727272727275],"1":[0.18181818181818166,2.7272727272727275],"2":[-2.533333333333334,2.9111111111111114]}},"t4":{"observations":{"0":[6.022222222222222,2.4444444444444446],"1":[3.688888888888889,2.4444444444444446],"2":[1.0617283950617287,2.617283950617284]}},"t5":{"observations":{"0":[3.181286549707602,1.7485380116959064],"1":[0.11111111111111116,1.7485380116959064],"2":[-4.013468013468014,1.8787878787878785]}},"t6":{"observations":{"0":[4.627240143369176,5.379928315412187],"1":[2.7455197132616487,5.379928315412187],"2":[0.58869395711501,5.773879142300195]}},"t7":{"observations":{"0":[3.0427350427350426,3.7606837606837606],"1":[1.2478632478632483,3.7606837606837606],"2":[-0.9259259259259256,4.0]}},"t8":{"observations":{"0":[5.48936170212766,4.33096926713948],"1":[3.00709219858156,4.33096926713948],"2":[0.11111111111111116,4.7407407407407405]}}}}'
+formora ops run tracking.solve --project room.formora --input '{"clip":"plate","focal_length_mm":35.0,"seed":1,"sensor_width_mm":36.0}'
+```
+
+### tracking.track
+
+Track feature points across frames with pyramidal Lucas-Kanade and ZNCC confidence.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | Existing tracking clip ID. |
+| `end` | integer | required | Inclusive ending frame index (`>= start`). |
+| `min_confidence` | number | `0.8` | Minimum ZNCC confidence score (`0.0..=1.0`, default `0.8`). Tracks stop when confidence drops below. |
+| `start` | integer | required | Inclusive starting frame index. |
+| `tracks` | string | required | `"all"` or comma-separated track IDs (e.g. `"t1,t2"`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `clip` | string |  |
+| `end` | integer |  |
+| `lost` | integer |  |
+| `start` | integer |  |
+| `tracked` | integer |  |
+| `tracks` | object |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+formora ops run tracking.set_tracks --project room.formora --input '{"clip":"plate","tracks":{"t1":{"observations":{"0":[2.0555555555555554,5.555555555555555],"1":[-0.8611111111111107,5.555555555555555],"2":[-4.8888888888888875,6.222222222222221]}},"t2":{"observations":{"0":[5.851851851851851,5.111111111111111],"1":[3.0740740740740744,5.111111111111111],"2":[-0.2042042042042036,5.681681681681682]}},"t3":{"observations":{"0":[2.303030303030303,2.7272727272727275],"1":[0.18181818181818166,2.7272727272727275],"2":[-2.533333333333334,2.9111111111111114]}},"t4":{"observations":{"0":[6.022222222222222,2.4444444444444446],"1":[3.688888888888889,2.4444444444444446],"2":[1.0617283950617287,2.617283950617284]}},"t5":{"observations":{"0":[3.181286549707602,1.7485380116959064],"1":[0.11111111111111116,1.7485380116959064],"2":[-4.013468013468014,1.8787878787878785]}},"t6":{"observations":{"0":[4.627240143369176,5.379928315412187],"1":[2.7455197132616487,5.379928315412187],"2":[0.58869395711501,5.773879142300195]}},"t7":{"observations":{"0":[3.0427350427350426,3.7606837606837606],"1":[1.2478632478632483,3.7606837606837606],"2":[-0.9259259259259256,4.0]}},"t8":{"observations":{"0":[5.48936170212766,4.33096926713948],"1":[3.00709219858156,4.33096926713948],"2":[0.11111111111111116,4.7407407407407405]}}}}'
+formora ops run tracking.track --project room.formora --input '{"clip":"plate","end":0,"start":0,"tracks":"all"}'
+```
+
+### ui.layout
+
+Evaluate UI node rectangles, visibility, and bound text at a resolution and tick.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | `0` | Simulation tick at which variables are evaluated (`0..=1,000,000`). Defaults to 0. |
+| `font` | string | - | Optional path to a local `.ttf` font file for glyph metrics and coverage. |
+| `height` | integer | required | Viewport height in pixels (`1..=8192`). |
+| `id` | string | required | UI document ID to evaluate. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (`1..=240`). Defaults to 60. |
+| `width` | integer | required | Viewport width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `at_tick` | integer | Simulation tick at which variables were evaluated. |
+| `height` | integer | Viewport height in pixels. |
+| `id` | string | UI document ID. |
+| `missing_glyphs` | list of strings | Unique characters absent from the active font (triggers `ui.missing_glyph` warning). |
+| `nodes` | list of objects | All nodes in deterministic pre-order. |
+| `scale` | number | Height-proportional scale factor (`height / 1080.0`). |
+| `width` | integer | Viewport width in pixels. |
+
+```sh
+formora ops run ui.set --project room.formora --input '{"id":"hud","root":{"height":60,"id":"root_panel","kind":"panel","width":200}}'
+formora ops run ui.layout --project room.formora --input '{"height":720,"id":"hud","width":1280}'
+```
+
+### ui.render
+
+Render a UI document offscreen on the CPU to an 8-bit RGBA PNG file.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `at_tick` | integer | `0` | Simulation tick at which variables are evaluated (`0..=1,000,000`). Defaults to 0. |
+| `font` | string | - | Optional path to a local `.ttf` font file for text rendering. |
+| `height` | integer | required | Output image height in pixels (`1..=8192`). |
+| `id` | string | required | UI document ID to render. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `output` | string | required | Output PNG file path (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Allow overwriting an existing output PNG. Defaults to false. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (`1..=240`). Defaults to 60. |
+| `width` | integer | required | Output image width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `at_tick` | integer | Simulation tick represented by the render. |
+| `bytes` | integer | Byte length of the encoded PNG file. |
+| `height` | integer | Rendered image height in pixels. |
+| `id` | string | UI document ID. |
+| `node_count` | integer | Number of nodes in the rendered document. |
+| `output` | string | Output PNG path written. |
+| `width` | integer | Rendered image width in pixels. |
+
+```sh
+formora ops run ui.set --project room.formora --input '{"id":"hud","root":{"height":60,"id":"root_panel","kind":"panel","width":200}}'
+formora ops run ui.render --project room.formora --input '{"height":180,"id":"hud","output":"hud.png","width":320}'
+```
+
+### ui.set
+
+Create or replace a declarative UI document in game.ui_documents.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | UI document ID (`1..=128` of `[A-Za-z0-9_-]`). |
+| `remove` | boolean | `false` | When true, removes the UI document. |
+| `root` | object | - | Root node of the UI tree (depth 1). Pass `null` or `remove: true` to remove the document. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string | UI document ID. |
+| `node_count` | integer | Total node count in the stored document (0 when removed). |
+| `removed` | boolean | True if the document was removed. |
+
+```sh
+formora ops run ui.set --project room.formora --input '{"id":"hud","root":{"height":60,"id":"root_panel","kind":"panel","width":200}}'
+```
+
 ### usd.export
 
-Write the scene or some entities as a USD ASCII file (.usda).
+Write the scene or some entities as a USD ASCII (.usda) or USDZ (.usdz) file.
 
 Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `ids` | list of strings | - | Entity IDs, each written with its descendants. Without it, the whole scene. |
-| `output` | string | required | The file to write. It ends in `.usda`. |
+| `output` | string | required | The file to write. It ends in `.usda` or `.usdz`. |
 | `overwrite` | boolean | `false` | Replace an existing output. The scene file is never replaced. |
 
 | Result | Type | Meaning |
@@ -6560,6 +9610,64 @@ Effect: external. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run usd.export --project room.formora --input '{"ids":["box"],"output":"box.usda"}'
+```
+
+### usd.import
+
+Import a USD ASCII (.usda) or uncompressed USDZ (.usdz) stage into the project.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a `.usda` or `.usdz` file (max 256 MiB). |
+| `strict` | boolean | `false` | When true, fail with `usd.unsupported_feature` instead of emitting `usd.ignored` warnings. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cameras` | integer | Number of cameras imported. |
+| `entities` | list of strings | IDs of imported entities. |
+| `format` | string | Detected file format (`usda` or `usdz`). |
+| `lights` | integer | Number of lights imported. |
+| `materials` | list of strings | IDs of imported materials. |
+| `meshes` | list of strings | IDs of imported mesh assets. |
+| `meters_per_unit` | number | Stage `metersPerUnit` used for scaling (defaults to `0.01` when omitted). |
+| `up_axis` | string | Stage `upAxis` converted from (defaults to `"Y"` when omitted). |
+
+```sh
+formora ops run usd.import --project room.formora --input '{"file":"usd/cube.usda"}'
+```
+
+### usd.inspect
+
+Inspect a USD ASCII (.usda) or uncompressed USDZ (.usdz) file without modifying a project.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a `.usda` or `.usdz` file to inspect (max 256 MiB). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cameras` | integer | Number of `Camera` prims. |
+| `default_prim` | string | Optional stage `defaultPrim`. |
+| `faces` | integer | Total face count across all meshes. |
+| `format` | string | Detected file format (`usda` or `usdz`). |
+| `geom_subsets` | integer | Number of `GeomSubset` prims. |
+| `lights` | integer | Total number of supported light prims. |
+| `lights_by_type` | object | Breakdown of light prims by USD type name. |
+| `materials` | integer | Number of `Material` prims. |
+| `meshes` | integer | Number of `Mesh` prims. |
+| `meters_per_unit` | number | Stage `metersPerUnit` (defaults to `0.01` when omitted). |
+| `prims` | integer | Total prims visited (including root/material/shader prims). |
+| `unsupported` | list of objects | Unsupported prims, attributes, or metadata items. |
+| `up_axis` | string | Stage `upAxis` (defaults to `"Y"` when omitted). |
+| `vertices` | integer | Total vertex count across all meshes. |
+| `xforms` | integer | Number of `Xform` prims. |
+
+```sh
+formora ops run usd.inspect --input '{"file":"usd/cube.usda"}'
 ```
 
 ### uv.check
@@ -6773,6 +9881,150 @@ formora ops run scene.create --project room.formora --input '{"id":"floor","kind
 formora ops run validate.run --project room.formora --input '{"max_triangles":100000}'
 ```
 
+### video.encode
+
+Encode a frame sequence directory and optional WAV audio into an AVI video.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `audio` | string | - | Optional WAV audio file to mux as PCM `s16le`. |
+| `codec` | string | `"mjpeg"` | Video codec (`mjpeg` or `png`, default `mjpeg`). |
+| `dir` | string | required | Directory containing sorted PNG frames (`000000.png`, ...). |
+| `fps_den` | integer | required | Rational frame rate denominator (`>= 1`). |
+| `fps_num` | integer | required | Rational frame rate numerator (`>= 1`). |
+| `output` | string | required | Output `.avi` file path. |
+| `overwrite` | boolean | `false` | Replace an existing output file. |
+| `quality` | integer | `90` | JPEG quality (`1..=100`, default `90`, used for `mjpeg`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes` | integer |  |
+| `codec` | string |  |
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `frames` | integer |  |
+| `has_audio` | boolean |  |
+| `height` | integer |  |
+| `output` | string |  |
+| `width` | integer |  |
+
+```sh
+formora ops run video.encode --input '{"codec":"png","dir":"video/frames","fps_den":1,"fps_num":24,"output":"sample_out.avi"}'
+```
+
+### video.extract_frames
+
+Extract PNG frames and optional audio.wav from an AVI video file.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the `.avi` video file. |
+| `output` | string | required | Output directory for `000000.png`.. frames and optional `audio.wav`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `audio_file` | string |  |
+| `frames` | integer |  |
+| `has_audio` | boolean |  |
+| `output` | string |  |
+
+```sh
+formora ops run video.extract_frames --input '{"file":"video/sample.avi","output":"video_frames_out"}'
+```
+
+### video.probe
+
+Probe container, codec, dimensions, frame count, FPS, duration, and audio metadata.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to the `.avi` video file. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channels` | integer |  |
+| `codec` | string |  |
+| `container` | string |  |
+| `duration` | number |  |
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `frames` | integer |  |
+| `has_audio` | boolean |  |
+| `height` | integer |  |
+| `sample_rate` | integer |  |
+| `samples` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run video.probe --input '{"file":"video/sample.avi"}'
+```
+
+### view.open
+
+Open a read-only inspection window over a project with 250 ms live reload.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `height` | integer | `800` | Window height in pixels (16..=8192). Defaults to 800. |
+| `state` | string or object | - | Optional view state JSON file path or inline object (camera, mode, selected, overlays). |
+| `width` | integer | `1280` | Window width in pixels (16..=8192). Defaults to 1280. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `mode` | "shaded" or "wireframe" or "normal" or "object_id" | Display mode active when closed. |
+| `reloads` | integer | Number of revisions reloaded while the viewer was open. |
+| `revision` | integer | Last loaded project revision before the window closed. |
+| `selected` | string | Selected entity ID when closed, if any. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run view.open --project room.formora --input '{"height":800,"width":1280}'
+```
+
+### view.snapshot
+
+Render the inspection viewer layout and HUD offscreen to a PNG file.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `engine` | "auto" or "cpu" or "gpu" or "path" | `"auto"` | Rendering backend: auto (default), cpu, or gpu. |
+| `height` | integer | `800` | Output image height in pixels (16..=8192). Defaults to 800. |
+| `output` | string | required | Destination PNG file path (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Replace an existing output file. Defaults to false. |
+| `state` | string or object | - | Optional view state JSON file path or inline object (camera, mode, selected, overlays). |
+| `width` | integer | `1280` | Output image width in pixels (16..=8192). Defaults to 1280. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `annotation_count` | integer | Number of annotations in the scene. |
+| `camera` | object | Resolved camera state. |
+| `engine` | string | Engine used (`cpu` or `gpu`). |
+| `entity_count` | integer | Number of entities in the scene. |
+| `gpu` | string | Graphics adapter name when rendered with `gpu`. |
+| `height` | integer | Image height in pixels. |
+| `mode` | "shaded" or "wireframe" or "normal" or "object_id" | Active display mode. |
+| `object_id_map` | object | Map from `"#rrggbb"` pixel color to entity ID (present in `object_id` mode). |
+| `output` | string | Written PNG file path. |
+| `revision` | integer | Project revision that was rendered. |
+| `selected` | string | Selected entity ID, if any. |
+| `selected_dimensions` | list of 3 numbers | World-space bounding dimensions `[dx, dy, dz]` in metres for the selected entity. |
+| `width` | integer | Image width in pixels. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
+formora ops run view.snapshot --project room.formora --input '{"height":800,"output":"view.png","width":1280}'
+```
+
 ### volume.to_mesh
 
 Extract a watertight mesh from an SDF, CSG, or metaball implicit volume.
@@ -6801,6 +10053,60 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic","shape":{"center":[0.0,0.0,0.0],"radius":0.5,"type":"sphere"},"voxel_size":0.1}'
+```
+
+### water.create
+
+Create an ocean, lake, or river water body with optional Gerstner waves.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `bounds` | list of 4 numbers | - | Optional surface bounds `[min_x, min_y, max_x, max_y]` in meters for `ocean` and `lake`. |
+| `id` | string | required | Water body ID (1 to 128 characters from A-Z, a-z, 0-9, _ or -). |
+| `kind` | "ocean" or "lake" or "river" | required | Water body kind (`ocean`, `lake`, or `river`). |
+| `level_m` | number | `0.0` | Base elevation in meters for `ocean` and `lake`. Defaults to 0.0. |
+| `points` | list of list of 3 numbers | - | Downstream control points `[[x, y, z], ...]` for `river` water bodies. |
+| `waves` | list of objects | `[]` | Optional Gerstner wave spectrum (at most 32 waves). |
+| `width_m` | number | - | River ribbon width in meters (default 10.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `centerline_length_m` | number |  |
+| `dominant_period_s` | number |  |
+| `face_count` | integer |  |
+| `id` | string |  |
+| `kind` | "ocean" or "lake" or "river" |  |
+| `level_m` | number |  |
+| `vertex_count` | integer |  |
+| `wave_count` | integer |  |
+
+```sh
+formora ops run water.create --project room.formora --input '{"id":"sea","kind":"ocean","level_m":0.0,"waves":[{"amplitude_m":1.0,"direction_degrees":0.0,"length_m":100.0}]}'
+```
+
+### water.sample
+
+Sample water surface height and upward unit normal at world (x, y) points and time.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `points` | list of list of 2 numbers | required | World `(x, y)` query points in meters. |
+| `time_s` | number | `0.0` | Evaluation time in seconds. Defaults to 0.0. |
+| `water` | string | required | Water body ID to sample. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `samples` | list of objects |  |
+| `time_s` | number |  |
+| `water` | string |  |
+
+```sh
+formora ops run water.create --project room.formora --input '{"id":"sea","kind":"ocean","level_m":0.0,"waves":[{"amplitude_m":1.0,"direction_degrees":0.0,"length_m":100.0}]}'
+formora ops run water.sample --project room.formora --input '{"points":[[0.0,0.0]],"time_s":2.0,"water":"sea"}'
 ```
 
 ### world.cells
@@ -6863,6 +10169,34 @@ formora ops run world.partition --project room.formora --input '{"cell_m":256.0}
 formora ops run world.hlod_build --project room.formora --input '{"levels":2,"triangle_ratio":0.1}'
 ```
 
+### world.locate
+
+Locate a world position's cell coordinates, f64 cell origin, cell-relative f32 offset, and ULP precision.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `position` | list of 3 numbers | required | World position `[x, y, z]` in `f64` meters (within `±1e8 m` per axis). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cell` | list of 3 integers | 3D half-open cell indices `[cx, cy, cz]`. |
+| `cell_2d` | list of 2 integers | 2D XY cell indices `[cx, cy]`. |
+| `cell_m` | number | Grid cell edge length in meters (`scene.world_partition.cell_m` or default `256.0`). |
+| `cell_origin_m` | list of 3 numbers | Exact `f64` world origin `[cx * cell_m, cy * cell_m, cz * cell_m]` of `cell`. |
+| `f32_ulp_at_world_m` | list of 3 numbers | Single-precision (`f32`) ULP spacing in meters at the world coordinate magnitude. |
+| `f32_ulp_in_cell_m` | list of 3 numbers | Single-precision (`f32`) ULP spacing in meters at the cell-local offset magnitude. |
+| `local_offset_f32` | list of 3 numbers | Cell-relative offset quantized to `f32`. |
+| `local_offset_m` | list of 3 numbers | Exact `f64` offset from `cell_origin_m` (strictly in `[0, cell_m)`). |
+| `max_f32_error_m` | number | Worst-case cell-relative `f32` quantization error (`0.5 * max_axis(f32_ulp_in_cell_m)`). |
+| `position` | list of 3 numbers | Original query position in `f64` meters. |
+| `reconstructed_world_m` | list of 3 numbers | World position reconstructed as `cell_origin_m + local_offset_m`. |
+
+```sh
+formora ops run world.locate --project room.formora --input '{"position":[10000000.0,0.0,0.0]}'
+```
+
 ### world.partition
 
 Partition terrains, PCG instances, and entities onto a 2D XY cell grid.
@@ -6872,6 +10206,7 @@ Effect: edit. Needs `--project`.
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `cell_m` | number | `256.0` | Grid cell edge length in meters (`32.0..=4096.0`). Defaults to 256.0. |
+| `rebase_origin` | list of 3 numbers | - | Optional world position `[x, y, z]` whose cell becomes the streaming `origin_cell`. |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -6881,6 +10216,7 @@ Effect: edit. Needs `--project`.
 | `cell_m` | number |  |
 | `cells_index_asset` | string |  |
 | `content_sha256` | string |  |
+| `origin_cell` | list of 2 integers |  |
 | `total_entities` | integer |  |
 | `total_instances` | integer |  |
 | `total_non_boundary_terrain_samples` | integer |  |
@@ -6890,6 +10226,35 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":4.0,"tile_samples":65}'
 formora ops run world.partition --project room.formora --input '{"cell_m":256.0}'
+```
+
+### world.precision_check
+
+Check entities, meshes, terrains, and PCG chunks against world bounds, local extent, and f32 error thresholds.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `max_error_m` | number | `0.001` | Maximum allowed cell-relative `f32` quantization error in meters (`> 0`). Defaults to 0.001. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cell_m` | number |  |
+| `checked_entities` | integer |  |
+| `checked_meshes` | integer |  |
+| `checked_pcg_chunks` | integer |  |
+| `checked_terrains` | integer |  |
+| `issue_count` | integer |  |
+| `issues` | list of objects |  |
+| `max_error_m` | number |  |
+| `max_local_extent_m` | number |  |
+| `max_world_coord_m` | number |  |
+| `passed` | boolean |  |
+| `worst_cell_error_m` | number |  |
+
+```sh
+formora ops run world.precision_check --project room.formora --input '{"max_error_m":0.001}'
 ```
 
 ### world.traverse
@@ -6914,9 +10279,12 @@ Effect: external. Needs `--project`.
 | `always_resident_bytes` | integer |  |
 | `budget_bytes` | integer |  |
 | `cell_m` | number |  |
+| `final_origin_cell` | list of 2 integers |  |
 | `load_radius_m` | number |  |
 | `loads_after_initial` | integer |  |
+| `max_near_camera_error_m` | number |  |
 | `minimum_required_bytes` | integer |  |
+| `origin_rebase_count` | integer |  |
 | `os_rss_bytes` | integer |  |
 | `peak_heap_bytes` | integer |  |
 | `peak_heap_limit_bytes` | integer |  |
@@ -6942,6 +10310,8 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 
 | Code | Meaning |
 |---|---|
+| `ai.tree_too_deep` | A behavior tree exceeds the maximum depth of 32. |
+| `ai.unknown_node` | A behavior tree contains an unknown node type. |
 | `alembic.ignored` | An unsupported Alembic schema or node was skipped. |
 | `alembic.parse_error` | The Alembic file is truncated, corrupt, cyclic or invalid. |
 | `alembic.unsupported_format` | The Alembic file uses an unsupported container format such as HDF5. |
@@ -6958,6 +10328,7 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
+| `annotation.too_long` | The annotation text exceeds 2,000 characters. |
 | `asset.cycle` | Asset library or linked asset references form a circular dependency. |
 | `asset.invalid_pattern` | A naming regex pattern is malformed or exceeds the complexity bound. |
 | `asset.library_exists` | An asset library with this name is already registered. |
@@ -6965,18 +10336,42 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `asset.not_found` | No asset with this ID exists in the library or project. |
 | `asset.override_unsupported` | Only transform, material and visible can be overridden on a linked asset. |
 | `asset.source_changed` | A linked asset changed in its source library since it was linked. |
+| `audio.bus_cycle` | Audio bus parent relationships form a cycle or reparent master. |
+| `audio.clipped` | Audio samples exceeded 0 dBFS and were clamped when written as pcm16. |
+| `audio.too_large` | The audio file exceeds the 256 MiB limit. |
+| `audio.truncated` | The WAV file or chunk is truncated or incomplete. |
+| `audio.unknown_sound` | No audio sound asset has this ID. |
+| `audio.unsupported_format` | The WAV format, bit depth, channel count, or sample rate is not supported. |
+| `bake.invalid_value` | A baking parameter is invalid or out of range. |
+| `bake.missed_texels` | One or more bake rays missed the source geometry. |
+| `bake.missing_uv` | The target mesh is missing the required UV layer for baking. |
+| `bake.overlapping_uv` | The target UV layer contains overlapping triangles. |
+| `bake.target_not_found` | The target or source bake entity or mesh asset does not exist. |
 | `bench.hardware_mismatch` | Benchmark reports were collected on different hardware and cannot be compared. |
 | `bench.unknown_suite` | No benchmark suite has this name. |
 | `budget.exceeded` | One or more scene cost or timing budgets were exceeded. |
 | `budget.not_found` | No budget with this name exists in the project. |
+| `building.invalid_footprint` | A building footprint polygon is degenerate, self-intersecting, or has fewer than 3 vertices. |
+| `building.invalid_parameter` | A building parameter or ID is invalid or out of range. |
 | `camera.not_found` | No camera entity has this ID. |
 | `camera.target_not_found` | The camera target entity does not exist. |
 | `character.invalid_capsule` | The character capsule dimensions or movement parameters are invalid. |
 | `character.invalid_input` | Character simulation inputs are invalid or not strictly increasing by frame. |
 | `character.start_blocked` | The character starts overlapping a solid obstacle. |
 | `cli.usage` | The command line is wrong. |
+| `cloth.group_not_found` | The named pin vertex group does not exist on the cloth mesh. |
+| `cloth.invalid_value` | A cloth parameter or entity configuration is invalid or out of range. |
+| `cloth.limit_exceeded` | The cloth mesh exceeds the 100,000 vertex limit. |
+| `cloth.not_found` | No cloth component exists on this entity. |
 | `collection.exists` | A collection already has this ID. |
 | `collection.not_found` | No collection has this ID. |
+| `composite.cycle` | A composite node graph contains a cycle. |
+| `composite.invalid_parameter` | A composite node parameter is invalid or out of range. |
+| `composite.missing_input` | A composite node or output is missing a required input or references an unknown node. |
+| `composite.not_found` | No composite node graph has this ID. |
+| `composite.size_mismatch` | Connected composite images have different dimensions without a transform resize node. |
+| `composite.type_mismatch` | A composite node connection connects incompatible socket types. |
+| `composite.unknown_node` | A composite node specifies an unknown node type. |
 | `constraint.chain_invalid` | The IK chain length is out of range or exceeds available ancestors. |
 | `constraint.cycle` | Constraints form a circular dependency. |
 | `constraint.exists` | A constraint already has this ID. |
@@ -6991,14 +10386,34 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `curve.not_found` | No curve has this ID. |
 | `door.exists` | A door already has this ID. |
 | `door.not_found` | No door has this ID. |
+| `drawing.already_exists` | A drawing already has this ID. |
+| `drawing.invalid_point` | A stroke point, pressure, width, color, or offset is non-finite, empty, or out of range. |
+| `drawing.layer_not_found` | No layer with this name exists in the drawing. |
+| `drawing.limit_exceeded` | A drawing exceeded its point count limit. |
+| `drawing.not_found` | No drawing has this ID. |
+| `drawing.stroke_mismatch` | Keyframes being interpolated have different stroke counts. |
+| `drawing.stroke_not_found` | No stroke with this ID exists in the drawing. |
+| `edit.clip_not_found` | No clip with this ID exists in the edit timeline. |
+| `edit.exists` | An edit timeline already has this ID. |
+| `edit.invalid_parameter` | An edit timeline, clip, track, or transition parameter is invalid or out of range. |
+| `edit.not_found` | No edit timeline has this ID. |
+| `edit.overlap` | Two clips overlap on the same track without a transition. |
+| `edit.source_out_of_range` | The clip source range exceeds the length of its media or audio asset. |
 | `entity.exists` | An entity already has this ID. |
 | `entity.not_found` | No entity has this ID. |
 | `event.cascade_limit` | Event processing exceeded the per-tick cascade limit of 64. |
 | `fbx.ignored` | An unsupported FBX node or feature was skipped. |
 | `fbx.parse_error` | The FBX file is truncated, corrupt or violates binary FBX rules. |
 | `fbx.unsupported_format` | The FBX file uses an unsupported format such as ASCII or 6.x. |
+| `fluid.domain_too_large` | A fluid domain exceeds the axis or total cell limit. |
+| `fluid.invalid_bounds` | A fluid domain has invalid bounds where min >= max or coordinates are not finite. |
+| `fluid.unstable` | The fluid solver diverged or produced non-finite values. |
+| `fracture.non_manifold` | The mesh to fracture is not closed or has non-manifold topology. |
+| `fracture.not_found` | No fracture setup exists on this entity. |
+| `fracture.too_many_pieces` | The requested piece count exceeds the limit of 5000. |
 | `game.component_unknown` | No game component or rule has this name. |
 | `game.template_unknown` | No game template has this name. |
+| `gpu.unavailable` | No GPU compute adapter is available, or this build was compiled without GPU support. |
 | `guide.not_found` | No guide topic has this name. |
 | `history.empty` | There are not that many steps to undo or redo. |
 | `history.unavailable` | The requested revision is not in the project history. |
@@ -7016,7 +10431,17 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `io.output_exists` | The output file already exists and overwrite was not set. |
 | `io.path_escape` | An external URI or companion file path leaves the source folder. |
 | `io.unsupported_feature` | The file requires an extension or feature that is not supported. |
+| `light.invalid_value` | A light or environment parameter is invalid or out of range. |
+| `light.limit_exceeded` | The scene exceeded the light limit (256 lights or 16 shadow-casting lights). |
+| `light.not_found` | No light has this ID. |
 | `limit.exceeded` | The input is larger than a stated limit. |
+| `lod.cluster_limit` | More than 1,000,000 clusters are visible at once. |
+| `lod.not_found` | No cluster LOD asset exists for this mesh. |
+| `lod.stale` | The mesh asset changed after its cluster LOD was built. |
+| `lod.triangle_limit` | The mesh exceeds the cluster LOD limit of 20,000,000 triangles. |
+| `lod.unsupported_mesh` | The mesh is empty, degenerate, or non-manifold and cannot build a cluster LOD. |
+| `mask.invalid_parameter` | A spline mask parameter, vertex, feather radius, or frame range is invalid. |
+| `mask.not_found` | No spline mask has this ID. |
 | `material.closure_mismatch` | The material project does not name exactly the files that it uses. |
 | `material.exists` | A material already has this ID. |
 | `material.graph_cycle` | A material node graph, function call graph, or instance chain contains a cycle. |
@@ -7045,6 +10470,9 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `material.unsupported_producer` | The producer of the material project is not supported. |
 | `material.unsupported_profile` | The profile of the material project is not supported. |
 | `material.unsupported_scene_state` | The scene has content that the profile excludes. |
+| `media.exists` | A media clip already has this ID. |
+| `media.not_found` | No media clip has this ID. |
+| `media.unsupported_format` | The imported media format is not supported (use an AVI file or a PNG/EXR frame directory). |
 | `merge.conflict_not_found` | No unresolved merge conflict has this path. |
 | `merge.unresolved` | The project has unresolved merge conflicts. |
 | `mesh.already_exists` | A mesh asset already has this ID. |
@@ -7103,6 +10531,17 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `modifier.limit_exceeded` | A modifier stack or its evaluated mesh exceeded a limit. |
 | `modifier.not_found` | No modifier with this ID exists on the entity. |
 | `modifier.target_not_found` | A modifier target entity does not exist or has no mesh. |
+| `nav.grid_too_large` | The navigation heightfield grid exceeds the limit of 4,000,000 cells. |
+| `nav.no_path` | No walkable navigation path exists between the requested points. |
+| `nav.not_built` | No navigation mesh has been built for this project. |
+| `nav.point_off_mesh` | A requested start or goal point is not on the navigation mesh. |
+| `nav.stale` | The scene geometry changed after the navigation mesh was built. |
+| `net.bind_failed` | Failed to bind the UDP socket on the requested address. |
+| `net.desync` | Final replicated state hashes disagreed between server and clients. |
+| `net.project_mismatch` | Client project content hash differs from the server's project content hash. |
+| `net.server_full` | The server has reached its maximum client capacity. |
+| `net.timeout` | Handshake or server communication timed out. |
+| `net.version_mismatch` | Client protocol version differs from the server's protocol version. |
 | `op.not_found` | No operation has this name. |
 | `package.corrupt` | The package manifest or a listed file is missing, resized, or has a mismatched SHA-256. |
 | `package.runner_required` | Cross-target packaging requires an explicit --runner executable path. |
@@ -7111,15 +10550,20 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `paint.image_not_found` | No image with this ID exists in the project. |
 | `paint.invalid_value` | A paint color, weight, radius, strength, dimension, or stroke value is invalid or out of range. |
 | `paint.limit_exceeded` | An image dimension or paint limit was exceeded. |
-| `physics.body_exists` | A rigid body already has this ID. |
-| `physics.body_not_found` | No rigid body has this ID. |
-| `physics.dynamic_trimesh` | A dynamic body cannot have a trimesh collider. |
+| `particle.gpu_unsupported` | The particle system uses a module, shape, collider, or event not supported on the GPU backend. |
+| `particle.graph_cycle` | Particle emitter event links form a cycle. |
+| `particle.limit_exceeded` | A particle system exceeded the 1,000,000 particle limit or emitter/module count limit. |
+| `particle.not_found` | No particle system has this ID. |
+| `particle.unknown_module` | A particle emitter references an unknown simulation module. |
 | `pcg.cycle` | A PCG graph contains a circular dependency. |
 | `pcg.instance_limit` | PCG generation exceeded the configured instance limit. |
 | `pcg.invalid_parameter` | A PCG graph node parameter or operation option is invalid. |
 | `pcg.not_found` | No PCG graph, terrain, mesh, or exclusion shape has this ID. |
 | `pcg.type_mismatch` | A PCG graph edge connects incompatible port types or omits a required input. |
 | `pcg.unknown_node` | A PCG graph references an unknown node type. |
+| `physics.body_exists` | A rigid body already has this ID. |
+| `physics.body_not_found` | No rigid body has this ID. |
+| `physics.dynamic_trimesh` | A dynamic body cannot have a trimesh collider. |
 | `physics.entity_not_found` | No entity has this ID for a physics operation. |
 | `physics.field_not_found` | No force field has this ID. |
 | `physics.invalid_value` | A physics value is not finite, too large or out of range, or an ID is invalid. |
@@ -7135,6 +10579,17 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `play.replay_mismatch` | A replay checkpoint hash did not match the recorded hash. |
 | `play.revision_mismatch` | The replay was recorded for a different project revision. |
 | `play.tick_limit` | The requested tick count exceeds the runtime limit of 1,000,000. |
+| `plugin.already_exists` | A plugin with this ID is already installed in the project. |
+| `plugin.corrupt` | The installed plugin WASM file is missing or does not match its locked SHA-256 hash. |
+| `plugin.forbidden_import` | The plugin WASM module imports a host function, which is forbidden by the sandbox. |
+| `plugin.fuel_exhausted` | Plugin execution exceeded the fuel limit of 1,000,000,000. |
+| `plugin.invalid_manifest` | The plugin manifest is malformed, has an invalid ID or ABI, or collides with a built-in domain. |
+| `plugin.invalid_module` | The plugin WASM module is malformed or missing required ABI exports. |
+| `plugin.memory_limit` | The plugin WASM module attempted to use or grow memory beyond 256 MiB. |
+| `plugin.not_found` | No plugin with this ID is installed in the project. |
+| `plugin.output_limit` | The plugin output exceeded 16 MiB or emitted more than 1,000 operations. |
+| `plugin.too_large` | The plugin WASM or manifest file exceeds the size limit. |
+| `plugin.trap` | Plugin execution trapped or returned an invalid ABI response. |
 | `procedural.cycle` | The procedural node graph contains a dependency cycle. |
 | `procedural.invalid_graph` | The procedural node graph JSON or binding is malformed or references a missing node, socket, or graph. |
 | `procedural.limit_exceeded` | A procedural repeat count, face count, or instance count exceeded its limit. |
@@ -7153,12 +10608,21 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `ragdoll.skeleton_not_found` | No rig with this ID exists for ragdoll creation. |
 | `render.empty_scene` | The scene has no visible geometry to render. |
 | `render.failed` | The renderer could not draw or save the image. |
+| `render.gpu_culling_unsupported` | The GPU adapter lacks compute or indirect draw support for cluster culling; fell back to CPU selection. |
 | `render.input_invalid` | The file to draw is absent, damaged or not supported. |
+| `render.invalid_setting` | A path tracer, render, or camera lens setting is invalid or out of range. |
 | `render.no_adapter` | There is no graphics adapter. |
+| `render.non_finite_sample` | Path tracer discarded one or more NaN or Inf path samples. |
 | `render.output_exists` | The output exists and overwrite is not true. |
 | `render.pass_unsupported` | This version writes only one render pass per call. |
+| `render.probe_limit` | The GI probe grid exceeded the limit of 32,768 probes. |
 | `render.size_limit` | The image size is outside the permitted range. |
+| `render.time_limit` | The render exceeded the configured time limit and wrote no output. |
 | `render.unavailable` | This build has no renderer. |
+| `render.unsupported_format` | The output image format is not supported (use .exr or .png). |
+| `render_queue.invalid_setting` | A render queue setting is invalid or out of range. |
+| `render_queue.not_found` | No render queue job exists at this path. |
+| `render_queue.unsupported_pass_format` | The chosen frame format does not support the requested render passes. |
 | `retarget.chain_missing` | A retarget map is missing a required chain (hips, left_leg, or right_leg). |
 | `retarget.map_not_found` | No retarget map has this ID. |
 | `retarget.rest_pose_invalid` | A source or target rig has a degenerate or invalid rest pose for retargeting. |
@@ -7173,6 +10637,14 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `rig.parent_cycle` | The bone parent relationship forms a cycle. |
 | `rig.scale_unsupported` | Dual quaternion skinning does not support non-uniform bone scale. |
 | `rig.weights_fallback` | A mesh component had no visible bones and fell back to smooth distance weights. |
+| `road.invalid_parameter` | A road parameter, ID, or control point list is invalid. |
+| `road.not_found` | No road has this ID. |
+| `save.checksum_mismatch` | The save file checksum does not match its contents. |
+| `save.exists` | The save output file already exists and overwrite was not set. |
+| `save.project_mismatch` | The save file belongs to a different project or revision. |
+| `save.too_large` | The save file exceeds the 64 MiB size limit. |
+| `save.truncated` | The save file is truncated or has an invalid framing length. |
+| `save.version_unsupported` | The save file schema version is newer than this program supports. |
 | `scene.has_children` | The entity has children, and the call does not delete them. |
 | `scene.in_use` | Something refers to the entity or collection, or a door sets its rotation. |
 | `scene.instance_cycle` | The collection would contain an instance of itself. |
@@ -7191,6 +10663,11 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `sculpt.limit_exceeded` | A sculpt stroke point count, dab count, multires level, voxel grid, or mesh element limit was exceeded. |
 | `sculpt.multires_conflict` | Dynamic topology, voxel remesh, or mismatched topology conflicts with a mesh's multiresolution hierarchy. |
 | `sculpt.no_effect` | The sculpt stroke did not move any vertices or change any edges. |
+| `sequence.already_exists` | A sequence already has this ID. |
+| `sequence.duplicate_cut` | Two camera cuts fall on the same frame. |
+| `sequence.invalid_range` | A sequence frame rate, frame count, or frame index is out of range. |
+| `sequence.nesting_too_deep` | Sub-sequence shots may only be nested one level deep without cycles. |
+| `sequence.not_found` | No sequence has this ID. |
 | `serve.address_in_use` | The socket path is already in use. |
 | `serve.busy` | The server has reached its connection or in-flight request limit. |
 | `shapekey.limit_exceeded` | A mesh exceeded the shape key limit. |
@@ -7206,6 +10683,11 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `sim.cache_not_found` | No simulation cache has this ID. |
 | `sim.cache_stale` | The scene or simulation parameters changed after the cache was baked. |
 | `sim.frame_missing` | The requested frame is not present in the simulation cache. |
+| `sky.invalid_parameter` | A sky, time, atmosphere, cloud, fog, weather, or bake parameter is invalid. |
+| `softbody.invalid_value` | A soft-body parameter or entity configuration is invalid or out of range. |
+| `softbody.limit_exceeded` | The soft-body internal lattice exceeds the 100,000 vertex limit. |
+| `softbody.non_manifold` | The mesh is open, non-manifold, degenerate, or has zero enclosed volume. |
+| `softbody.not_found` | No soft-body component exists on this entity. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
 | `terrain.exists` | A terrain with this ID already exists. |
@@ -7222,23 +10704,50 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `texture.not_found` | No texture asset has this ID. |
 | `texture.size_limit` | Texture dimensions or decoded byte size exceed the permitted limit. |
 | `texture.udim_missing` | A UDIM pattern is missing tile 1001 or has a gap in its tile sequence. |
+| `tracking.clip_exists` | A tracking clip already has this ID. |
+| `tracking.clip_not_found` | No tracking clip has this ID. |
+| `tracking.degenerate_motion` | The camera motion has insufficient translation parallax (stationary or pure rotation). |
+| `tracking.high_reprojection_error` | Mean inlier reprojection error exceeded 2.0 pixels. |
+| `tracking.invalid_parameter` | A tracking parameter, track coordinate, or frame index is invalid. |
+| `tracking.not_enough_tracks` | At least 8 valid tracks spanning 2 or more frames are required to solve camera motion. |
+| `tracking.not_solved` | The tracking clip has no camera solution yet; run tracking.solve first. |
 | `transform.singular` | The transform matrix is singular and cannot be inverted. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |
+| `ui.duplicate_id` | Two nodes in a UI document share the same ID. |
+| `ui.invalid_size` | The UI viewport width or height is outside 1 to 8192 pixels. |
+| `ui.missing_glyph` | One or more characters are absent from the active UI font. |
+| `ui.not_interactable` | The button node is hidden, disabled, or not a button and cannot be pressed. |
+| `ui.too_deep` | The UI node tree exceeds the maximum nesting depth of 32. |
+| `ui.unknown_node` | A UI node has an unknown kind or references a missing UI document or node. |
+| `ui.unknown_variable` | A UI binding references a game variable that does not exist. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |
 | `usd.invalid_request` | The list of entities is empty. |
 | `usd.output_exists` | The output exists and overwrite is not true. |
 | `usd.output_is_source` | The output is the project itself. |
-| `usd.unsupported_format` | The output does not end in .usda. |
+| `usd.parse_error` | The USD file has a syntax or structure error. |
+| `usd.unsafe_path` | A member path inside the USDZ archive leaves the root. |
+| `usd.unsupported_feature` | The USD file uses a prim or attribute that is not supported. |
+| `usd.unsupported_format` | The file format is not supported (only .usda and .usdz are supported). |
 | `usd.value_out_of_range` | A number is too large for a USD float. |
 | `usd.write_failed` | The file system refused the write. |
 | `uv.island_not_found` | No UV island has this index on the mesh. |
 | `uv.layer_not_found` | The mesh has no corner Vec2 UV layer with this name. |
 | `uv.needs_seam` | A closed surface component has no seam or boundary loop to cut it open. |
 | `uv.non_manifold` | An edge has more than two incident face sides or inconsistent winding. |
+| `video.corrupt` | The video file is missing, truncated, or malformed. |
+| `video.too_large` | The video output would exceed the 2 GiB AVI size limit. |
+| `video.unsupported_codec` | The video codec is not supported (use mjpeg or png). |
+| `view.no_display` | No display server is available to open the view window. |
 | `volume.invalid` | An implicit volume definition or parameter is invalid or out of range. |
 | `volume.limit_exceeded` | The implicit volume grid exceeds the 512^3 voxel limit. |
+| `water.invalid_parameter` | A water body parameter, ID, bounds, or spline is invalid. |
+| `water.not_found` | No water body has this ID. |
+| `water.uphill` | A river spline rises in elevation along the downstream flow direction. |
+| `water.wave_too_steep` | Water wave steepness or amplitude would cause wave self-intersection. |
 | `world.budget_too_small` | The streaming memory budget is smaller than the minimum required resident bytes. |
 | `world.invalid_parameter` | A world streaming or HLOD parameter is invalid or out of range. |
+| `world.local_extent` | A mesh has local coordinates exceeding 8192 m or cell-relative f32 error exceeds the threshold. |
 | `world.not_partitioned` | The project has not been partitioned yet. |
+| `world.out_of_bounds` | A world coordinate is non-finite or exceeds ±1e8 m per axis. |
 | `world.partition_stale` | Scene, terrain, or PCG content changed after world partitioning. |

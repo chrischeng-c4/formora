@@ -28,15 +28,15 @@ A test keeps this table equal to the data.
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
-| 0.2 Modeling | 26 | 1 | 3 | 30 | 1 |
-| 0.3 Materials and rendering | 6 | 4 | 18 | 28 | 5 |
-| 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
-| 0.5 Physics and effects | 11 | 1 | 15 | 27 | 5 |
-| 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
-| 0.7 Worlds and scene generation | 8 | 4 | 10 | 22 | 4 |
-| 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
-| 0.9 Production pipeline and delivery | 10 | 3 | 10 | 23 | 5 |
-| All | 101 | 22 | 112 | 235 | 42 |
+| 0.2 Modeling | 28 | 1 | 1 | 30 | 1 |
+| 0.3 Materials and rendering | 23 | 0 | 5 | 28 | 5 |
+| 0.4 Animation and characters | 20 | 0 | 6 | 26 | 6 |
+| 0.5 Physics and effects | 22 | 0 | 5 | 27 | 5 |
+| 0.6 Games and multiplayer | 23 | 0 | 5 | 28 | 5 |
+| 0.7 Worlds and scene generation | 17 | 2 | 3 | 22 | 4 |
+| 0.8 Image and video production | 20 | 0 | 8 | 28 | 8 |
+| 0.9 Production pipeline and delivery | 18 | 0 | 5 | 23 | 5 |
+| All | 190 | 5 | 40 | 235 | 42 |
 
 ## What works today
 
@@ -57,34 +57,14 @@ Everything here is partial, except the rows that are done. Much of the runtime c
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
   (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), cleanup, symmetry, and angle-weighted normal recalculation (`mesh.cleanup`, `mesh.symmetrize`, `mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
   checks (`uv.unwrap`, `uv.pack-check`), generative curves, text extrusion and implicit volumes (`curve.mesh`, `text.mesh`, `volume.mesh`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
-  (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), hard-surface modeling (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`), element and object transforms with spaces, pivots, proportional editing and snapping (`mesh.transform`, `mesh.proportional`, `mesh.snap`), conditional selection with combinators and named selections (`mesh.selection`), exact CSG booleans and self-union on closed orientable meshes (`mesh.boolean`), a non-destructive modifier stack with Catmull-Clark subdivision, QEM decimation, voxel Surface Nets remesh, mirror, array, solidify, shrinkwrap, displace, boolean, triangulate, and weld (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`), JSON procedural node graphs with 37 deterministic nodes, fields, instancing and realization (`procedural.graph`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
-- **Materials and rendering.** Material node graphs compile deterministically to WGSL and evaluate on CPU with reusable functions and parameter instances (`material.node-graph`, `material.reuse`), and a clean-room layered PBR BRDF supports energy-conserving GGX multi-scattering, clearcoat, sheen, and transmission (`material.layered-pbr`). Content-addressed texture assets support PNG (8/16-bit), baseline DCT JPEG, Radiance HDR, and uncompressed OpenEXR with mip chains and deterministic procedural textures (`texture.assets`, `texture.procedural`). `render-glb` draws a GLB file to PNG with metallic-roughness PBR, embedded PNG textures, one sun (`light.types`) with a shadow map
-  (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
-  rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
-  HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
-  A four-pixel reference check covers the material renderer (`quality.image-regression`).
-- **Animation.** Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys with sparse binary delta storage (`Stage::ShapeKey`), and skeletal rigging with LBS/DQS skinning (`Stage::Skinning`), Baran & Popović (2007) heat-diffusion auto-weights, weight smooth/mirror editing, and FK posing (`rig.skeleton`, `rig.skinning`, `rig.auto_weights`, `rig.weight_edit`, `rig.pose_fk`), plus analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`Stage::Constraint`), and IK/FK pose matching (`rig.ik`, `rig.constraints`) are available through the animation, rig, and constraint operations (`anim.keyframes`, `anim.curves`, `anim.drivers`, `anim.shape_keys`). From Rust only: pose blending (`anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
-- **Physics and effects.** The crate `formora-physics` and the eight physics operations author and simulate rigid bodies with gravity and force fields
-  in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
-  materials (`physics.colliders`), joints without motors (`physics.joints`), ray, sweep and overlap queries
-  (`physics.queries`) and contacts and states to read (`physics.debug_record`), plus content-addressed simulation caching, baking, resume, invalidation, and export (`sim.cache`, `sim.export`). From Rust only, the runtime also has a door hinge
-  and disc sliding on a plane (`character.controller`). Skin matrices exist but there is no ragdoll physics (`character.ragdoll`). Emitter profiles exist but there is
-  no particle simulation (`particle.emitter`).
-- **Games.** The crate `formora-game` and the game/play/input operations run a deterministic fixed-tick loop
-  (`game.fixed-tick`), game variables and end conditions (`game.rules`), ordered input replay with 60-tick
-  SHA-256 checkpoints (`game.replay`), FIFO events and tick timers (`game.events`), declarative state machines
-  (`game.state-machine`), sandboxed WASM/WAT scripts (`script.sandbox`), action/axis input mapping (`input.mapping`),
-  follow and first-person cameras with obstacle clipping (`camera.follow`), character collision, hinged doors,
-  triggers, and sight queries (`game.collision-trigger`), and melee arc detection (`game.melee`). From Rust only:
-  path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
-- **Worlds.** The crate `formora-world` and the five terrain operations create tiled heightfields from deterministic world-coordinate fBm noise or grayscale PNGs, sample height/normal/slope/weights (`terrain.heightfield`), sculpt additive height layers and paint normalized material weights (`terrain.layers`), and run closed-boundary thermal and hydraulic erosion (`terrain.erosion`). Four PCG operations author DAG graphs with cycle and port-type validation (`pcg.graph`), scatter instances deterministically with coordinate-hashed `jitter_grid` and R-round local priority MIS `poisson` sampling, filters, transforms, normal alignment, weighted prototypes, and shared exclusion shapes (`pcg.scatter`), and store/query instances in content-addressed binary chunk assets with `instance_limit` enforcement (`pcg.instancing`). Four world streaming operations partition terrains, PCG instances, and entities onto a 2D XY cell grid with content-hash staleness checks, run deterministic memory-budgeted fixed-tick streaming with hysteresis and safe-Rust RAII heap accounting, query cell residency (`stream.partition`), and build multi-level clean-room QEM HLOD proxy meshes (`stream.hlod`), wired to `EvaluatedScene` via a `Stage::Streaming` evaluator. From Rust only: triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness and weathering functions (`sky.weather`).
-- **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
-  of a scene (`io.usd`), asset libraries with read-only links, deep-copy append, dependency tracking and checks
-  (`asset.library`, `asset.link-append`, `asset.dependencies`, `asset.validation`), semantic scene diff and three-way merge
-  (`collab.diff-merge`), deterministic content cooking and standalone packaging (`build.cook`, `build.package`),
-  profiling, budgets, Chrome traces, and report comparison (`profile.stats`, `profile.budget`, `profile.trace`),
-  checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
-  and GLB files (`view.viewport`).
+  (`paint.vertex-weight`, `paint.texture`), sculpting, dynamic topology, voxel remeshing, masking, and multiresolution (`sculpt.stroke`, `sculpt.multires`), cubes and planes (`mesh.primitives`), hard-surface modeling (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`), element and object transforms with spaces, pivots, proportional editing and snapping (`mesh.transform`, `mesh.proportional`, `mesh.snap`), conditional selection with combinators and named selections (`mesh.selection`), exact CSG booleans and self-union on closed orientable meshes (`mesh.boolean`), a non-destructive modifier stack with Catmull-Clark subdivision, QEM decimation, voxel Surface Nets remesh, mirror, array, solidify, shrinkwrap, displace, boolean, triangulate, and weld (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`), JSON procedural node graphs with 37 deterministic nodes, fields, instancing and realization (`procedural.graph`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
+- **Materials and rendering.** Material node graphs compile deterministically to WGSL and evaluate on CPU with reusable functions and parameter instances (`material.node-graph`, `material.reuse`), and a clean-room layered PBR BRDF supports energy-conserving GGX multi-scattering, clearcoat, sheen, and transmission (`material.layered-pbr`). Content-addressed texture assets support PNG (8/16-bit), baseline DCT JPEG, Radiance HDR, and uncompressed OpenEXR with mip chains and deterministic procedural textures (`texture.assets`, `texture.procedural`). Physical lights, shadows, and HDRI environments (`light.types`, `light.shadows`, `light.environment`), real-time GI, reflections, volumetric fog, anti-aliasing, and lens effects (`realtime.gi-reflections`, `realtime.volumetric-fog`, `realtime.anti-aliasing`, `realtime.lens-effects`), offline CPU path tracing and denoising (`offline.path-tracer`, `offline.denoise`), texture/lightmap baking (`bake.maps`, `bake.lightmap`), multi-layer OpenEXR and auxiliary passes (`output.passes`, `output.exr`), AgX color management (`color.management`), hierarchical cluster LOD and GPU cluster culling (`geometry.cluster-lod`, `geometry.gpu-cluster-culling`), unified three-layer rendering (`render.unified-core`), and four-pixel reference regression checks (`quality.image-regression`).
+- **Animation.** Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys with sparse binary delta storage (`Stage::ShapeKey`), skeletal rigging with LBS/DQS skinning (`Stage::Skinning`), Baran & Popović (2007) heat-diffusion auto-weights, weight smooth/mirror editing, and FK posing (`rig.skeleton`, `rig.skinning`, `rig.auto_weights`, `rig.weight_edit`, `rig.pose_fk`), analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`Stage::Constraint`), and IK/FK pose matching (`rig.ik`, `rig.constraints`) (`anim.keyframes`, `anim.curves`, `anim.drivers`, `anim.shape_keys`). Also NLA tracks, pose blending, state machines, blend spaces, retargeting, root motion, procedural gait, contact events, and glTF animation import/export (`anim.nla`, `anim.blend`, `anim.state_machine`, `anim.blend_space`, `anim.retarget`, `anim.root_motion`, `anim.gait`, `anim.events`, `io.gltf_animation`).
+- **Physics and effects.** The crate `formora-physics` and its operations author and simulate rigid bodies with gravity and force fields in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and materials (`physics.colliders`), joints (`physics.joints`), ray, sweep and overlap queries (`physics.queries`), contacts and states (`physics.debug_record`), character controllers and ragdolls (`character.controller`, `character.ragdoll`), cloth with pressure/wind and soft bodies (`cloth.simulation`, `cloth.pressure_wind`, `softbody.simulation`), particle graphs, emitters, collisions, and GPU particles (`particle.emitter`, `particle.graph`, `particle.collision_events`, `particle.gpu`), gas/smoke/fire and FLIP liquids (`gas.smoke_fire`, `liquid.flip`), Voronoi fracture and damage (`fracture.voronoi`, `fracture.damage`), plus content-addressed simulation caching, baking, resume, invalidation, and export (`sim.cache`, `sim.export`).
+- **Games.** The crate `formora-game` and `formora-audio` run a deterministic fixed-tick loop (`game.fixed-tick`), game variables and end conditions (`game.rules`), ordered input replay with 60-tick SHA-256 checkpoints (`game.replay`), FIFO events and tick timers (`game.events`), declarative state machines (`game.state-machine`), sandboxed WASM/WAT scripts (`script.sandbox`), action/axis input mapping (`input.mapping`), follow and first-person cameras with obstacle clipping (`camera.follow`), character collision, hinged doors, triggers, and sight queries (`game.collision-trigger`), melee arc detection (`game.melee`), navigation meshes, avoidance, behavior trees, and perception (`nav.navmesh`, `nav.avoidance`, `stream.navmesh`, `ai.behavior-tree`, `ai.perception`), spatial audio, mixing, events, and mixdown (`audio.spatial`, `audio.mixing`, `audio.events`, `audio.mixdown`), declarative game UI (`ui.declarative`), deterministic game saves (`save.game`), and multiplayer authority/replication, prediction, and diagnostics (`net.authority-replication`, `net.prediction`, `net.diagnostics`).
+- **Worlds.** The crate `formora-world` creates tiled heightfields (`terrain.heightfield`), sculptable additive layers (`terrain.layers`), and closed-boundary thermal and hydraulic erosion (`terrain.erosion`); PCG DAG graphs (`pcg.graph`), deterministic scattering (`pcg.scatter`), and chunk instancing (`pcg.instancing`); world partition and QEM HLOD (`stream.partition`, `stream.hlod`); frustum culling (`stream.culling`); large world coordinates (`world.large-coordinates`); physical sky, atmosphere, clouds, fog, time of day, and weather (`sky.atmosphere`, `sky.clouds`, `sky.fog`, `sky.time-of-day`, `sky.weather`); and water bodies, spline roads, and procedural buildings (`water.body`, `world.road`, `world.building`).
+- **Image and video production.** The crate `formora-media` provides timeline sequences, camera cuts, sub-sequence shots, and camera motion rigs (`sequence.timeline`, `sequence.camera-cut`, `sequence.shots`, `camera.motion`), offline render queue, motion blur, and image/video encoding (`render.queue`, `render.motion-blur`, `render.image-output`, `video.encode`), compositor node graphs, color grading, and keying (`composite.graph`, `composite.color`, `composite.keying`), video editing strips, transitions, and audio mixing (`edit.strips`, `edit.transitions`, `audio.mix`), 2D vector stroke drawing and animation (`stroke.drawing`, `stroke.animation`), camera tracking and solving (`tracking.points`, `tracking.solve`), and spline masks (`mask.spline`).
+- **Production.** Static and animated USD/USDA/USDZ (`io.usd`), binary FBX (`io.fbx`), and Ogawa Alembic (`io.alembic`) interchange, sandboxed WASM plugins (`plugin.extend`), asset libraries with read-only links, deep-copy append, dependency tracking and checks (`asset.library`, `asset.link-append`, `asset.dependencies`, `asset.validation`), semantic scene diff and three-way merge (`collab.diff-merge`), deterministic content cooking and standalone packaging (`build.cook`, `build.package`), profiling, budgets, Chrome traces, and report comparison (`profile.stats`, `profile.budget`, `profile.trace`), checks on three platforms without a GPU (`ci.headless`), agent guide and skill (`agent.guide`), and viewport/preview windows with overlays (`view.viewport`, `view.overlays`), plus `camera.lens`.
 
 ## Biggest gaps
 
@@ -92,55 +72,39 @@ In the order of the roadmap. Each version builds on the ones before it.
 
 ### 0.1 Operation core
 
-The base for every later version. All core operations, feedback tools, headless rendering, persistent serving, and the six fixed MCP tools are in place.
+The base for every later version. All core operations, feedback tools, headless rendering, persistent serving, and the six fixed MCP tools are in place. The crate-boundary capability remains partial because no registered operation reports the crate graph.
 
 ### 0.2 Modeling
 
-This is the largest distance from Blender. Missing: sculpting (`sculpt.stroke`, `sculpt.multires`).
+All planned 0.2 capabilities are implemented; the reduce modifier remains partial because LOD chain management is deferred outside QEM decimate and voxel remesh.
 
 ### 0.3 Materials and rendering
 
-No HDRI environment
-light (`light.environment`), none of these real-time effects (`realtime.gi-reflections`,
-`realtime.volumetric-fog`, `realtime.anti-aliasing`, `realtime.lens-effects`), no path tracer or baking
-(`offline.path-tracer`, `offline.denoise`, `bake.maps`, `bake.lightmap`), no passes or EXR (`output.passes`,
-`output.exr`) and no virtualized geometry (`geometry.cluster-lod`, `geometry.gpu-cluster-culling`).
+All required 0.3 capabilities are implemented; remaining items are marked out of scope below.
 
 ### 0.4 Animation and characters
 
-Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys, skeletal rigs, LBS/DQS skinning, heat-diffusion auto-weights, weight smoothing/mirroring, FK posing, analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`ik`, `copy_location`, `copy_rotation`, `copy_transforms`, `limit_location`, `limit_rotation`, `aim`, `child_of`), and IK/FK pose matching are implemented in `formora-anim`. Missing: action tracks,
-state machines or blend spaces (`anim.nla`, `anim.state_machine`, `anim.blend_space`), no
-retargeting, root motion or glTF animation (`anim.retarget`, `anim.root_motion`, `io.gltf_animation`).
+All required 0.4 capabilities are implemented; remaining items are marked out of scope below.
 
 ### 0.5 Physics and effects
 
-Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic capsule character controller, articulated capsule ragdolls, and content-addressed simulation caching/export are implemented in `formora-physics` and `formora-game`. Missing are cloth and soft bodies
-(`cloth.simulation`, `cloth.pressure_wind`, `softbody.simulation`), particles (`particle.graph`,
-`particle.collision_events`, `particle.gpu`), and smoke, liquid or fracture (`gas.smoke_fire`, `liquid.flip`,
-`fracture.voronoi`, `fracture.damage`).
+All required 0.5 capabilities are implemented; remaining items are marked out of scope below.
 
 ### 0.6 Games and multiplayer
 
-There are still no saves (`save.game`), AI
-(`ai.behavior-tree`, `nav.avoidance`), audio (`audio.spatial`, `audio.mixing`, `audio.events`, `audio.mixdown`),
-game UI (`ui.declarative`) or networking (`net.authority-replication`, `net.prediction`, `net.diagnostics`).
+All required 0.6 capabilities are implemented; remaining items are marked out of scope below.
 
 ### 0.7 Worlds and scene generation
 
-There is still no sky (`sky.atmosphere`, `sky.time-of-day`,
-`sky.clouds`, `sky.fog`) or water, roads and buildings (`water.body`, `world.road`, `world.building`).
+All required 0.7 capabilities except culling (partial: no distance culling or per-cell statistics) are implemented.
 
 ### 0.8 Image and video production
 
-No timeline or shots (`sequence.timeline`, `sequence.shots`, `camera.motion`), render queue or video output
-(`render.queue`, `render.motion-blur`, `render.image-output`, `video.encode`), compositing (`composite.graph`,
-`composite.color`, `composite.keying`), editing or mixing (`edit.strips`, `edit.transitions`, `audio.mix`),
-2D animation (`stroke.drawing`, `stroke.animation`), tracking or masks (`tracking.points`, `tracking.solve`,
-`mask.spline`).
+All required 0.8 capabilities are implemented; remaining items are marked out of scope below.
 
 ### 0.9 Production pipeline and delivery
 
-No FBX or Alembic (`io.fbx`, `io.alembic`), plugins (`plugin.extend`), display overlays (`view.overlays`) or agent guide (`agent.guide`).
+All required 0.9 capabilities are implemented; remaining items are marked out of scope below.
 
 ## Out of scope
 

@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "formora-audio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "formora-core",
  "libm",
@@ -756,7 +756,7 @@ dependencies = [
 
 [[package]]
 name = "formora-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "formora-anim",
  "formora-audio",
@@ -802,7 +802,7 @@ dependencies = [
 
 [[package]]
 name = "formora-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "formora-core",
  "schemars",
@@ -835,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "formora-world"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "formora-core",
  "formora-mesh",

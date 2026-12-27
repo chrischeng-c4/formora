@@ -1,27 +1,26 @@
 //! Operations registered by `formora-media`.
 //! See `docs/sequence.md`.
+use crate::avi::{
+    MAX_AVI_BYTES, VideoCodec, VideoProbe, decode_png_rgb8, decode_video_frame, demux_avi,
+    encode_pcm_s16le_wav, encode_png_rgb8, encode_video_frame, mux_avi, probe_avi,
+};
 use crate::drawing::{
     extend_bounds, interpolate_stroke, simplify_points, smooth_points, stroke_length,
 };
+use crate::eval::{SequenceEvaluation, evaluate_sequence};
 use crate::raster::{encode_rgba_png, render_frame_rgba, sha256_hex};
+use crate::render_queue::{
+    FrameFormat, JobRunResult, JobStatus, JobVerify, RenderJob, create_job, job_status, run_job,
+    verify_job,
+};
+use formora_audio::wav::read_wav_file;
 use formora_core::drawing::{
     DrawingDoc, DrawingLayer, MAX_INTERPOLATE_FRAMES, MAX_ONION_FRAMES, MAX_POINTS_PER_DRAWING,
     MAX_RENDER_FRAMES, MAX_SMOOTH_ITERATIONS, Stroke, StrokePoint, validate_dimensions,
     validate_opacity, validate_stroke,
 };
 use formora_core::error::quoted;
-use std::collections::BTreeSet;
-use crate::avi::{
-    MAX_AVI_BYTES, VideoCodec, VideoProbe, decode_png_rgb8, decode_video_frame, demux_avi,
-    encode_pcm_s16le_wav, encode_png_rgb8, encode_video_frame, mux_avi, probe_avi,
-};
-use crate::eval::{SequenceEvaluation, evaluate_sequence};
-use crate::render_queue::{
-    FrameFormat, JobRunResult, JobStatus, JobVerify, RenderJob, create_job, job_status, run_job,
-    verify_job,
-};
-use formora_audio::wav::read_wav_file;
-use formora_core::error::{Code, Error, quoted};
+use formora_core::error::{Code, Error};
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
@@ -35,6 +34,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -117,190 +117,6 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
                 "look_at": "cube",
                 "shake": {"amplitude_m": 0.02, "frequency_hz": 2.0, "seed": 7}
             }),
-        ),
-        Operation::query(
-            "sequence.evaluate",
-            "Evaluate active camera, transform matrix, lens FOV, and bound actions at a frame",
-            sequence_evaluate,
-        )
-        .example_after(
-            [cam_a(), cam_b(), seq_main(), cuts()],
-            json!({"sequence": "main", "frame": 0}),
-        ),
-        Operation::external(
-            "render_queue.create",
-            "Snapshot project revision and create an offline render queue job folder",
-            render_queue_create,
-        )
-        .example_after(
-            [cube(), cam_a(), seq_main(), ("sequence.set_cuts", json!({"sequence": "main", "cuts": [{"frame": 0, "camera": "cam_a"}]}))],
-            json!({"sequence": "main", "output": "rq_job", "width": 32, "height": 18, "start": 0, "end": 2, "format": "exr"}),
-        ),
-        Operation::external(
-            "render_queue.run",
-            "Render pending or hash-mismatched frames of a render queue job",
-            render_queue_run,
-        )
-        .without_project()
-        .example(json!({"job": "video/job"})),
-        Operation::query(
-            "render_queue.status",
-            "Report done, pending, and failed frames of a render queue job",
-            render_queue_status,
-        )
-        .without_project()
-        .example(json!({"job": "video/job"})),
-        Operation::query(
-            "render_queue.verify",
-            "Verify every rendered frame matches its recorded SHA-256 (exit 2 on mismatch)",
-            render_queue_verify,
-        )
-        .without_project()
-        .example(json!({"job": "video/job"})),
-        Operation::external(
-            "video.encode",
-            "Encode a frame sequence directory and optional WAV audio into an AVI video",
-            video_encode,
-        )
-        .without_project()
-        .example(json!({"dir": "video/frames", "fps_num": 24, "fps_den": 1, "codec": "png", "output": "sample_out.avi"})),
-        Operation::query(
-            "video.probe",
-            "Probe container, codec, dimensions, frame count, FPS, duration, and audio metadata",
-            video_probe,
-        )
-        .without_project()
-        .example(json!({"file": "video/sample.avi"})),
-        Operation::external(
-            "video.extract_frames",
-            "Extract PNG frames and optional audio.wav from an AVI video file",
-            video_extract_frames,
-        )
-        .without_project()
-        .example(json!({"file": "video/sample.avi", "output": "video_frames_out"})),
-    ] {
-        registry.add(operation)?;
-    }
-    crate::composite::operations::register(registry)?;
-    crate::tracking::operations::register(registry)?;
-    crate::mask::operations::register(registry)?;
-    crate::edit::operations::register(registry)?;
-//! Operations registered by `formora-media`.
-//! See `docs/sequence.md`.
-use crate::drawing::{
-    extend_bounds, interpolate_stroke, simplify_points, smooth_points, stroke_length,
-};
-use crate::eval::{SequenceEvaluation, evaluate_sequence};
-use crate::raster::{encode_rgba_png, render_frame_rgba, sha256_hex};
-use formora_core::drawing::{
-    DrawingDoc, DrawingLayer, MAX_INTERPOLATE_FRAMES, MAX_ONION_FRAMES, MAX_POINTS_PER_DRAWING,
-    MAX_RENDER_FRAMES, MAX_SMOOTH_ITERATIONS, Stroke, StrokePoint, validate_dimensions,
-    validate_opacity, validate_stroke,
-};
-use formora_core::error::{Code, Error, quoted};
-use formora_core::operation::{
-    EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
-};
-use formora_core::scene::{EntityKind, Scene, check_new_id};
-use formora_core::sequence::{
-    ActionBinding, CameraCut, CameraRigDoc, CameraShake, MAX_SEQUENCE_FRAMES, SequenceDoc,
-    SequenceShot, validate_frames, validate_path_points, validate_rate, validate_shake,
-};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
-
-const DEFAULT_ASPECT: f64 = 16.0 / 9.0;
-
-/// Calls [`Registry::add`] for each media/sequence operation.
-pub fn register(registry: &mut Registry) -> std::result::Result<(), RegistrationError> {
-    let cam_a = || ("scene.create", json!({"id": "cam_a", "kind": "camera"}));
-    let cam_b = || ("scene.create", json!({"id": "cam_b", "kind": "camera"}));
-    let cube = || ("scene.create", json!({"id": "cube", "kind": "cube"}));
-    let seq_main = || {
-        (
-            "sequence.create",
-            json!({"id": "main", "fps_num": 24, "fps_den": 1, "frames": 96}),
-        )
-    };
-    let seq_intro = || {
-        (
-            "sequence.create",
-            json!({"id": "intro", "fps_num": 24, "fps_den": 1, "frames": 96}),
-        )
-    };
-    let cuts = || {
-        (
-            "sequence.set_cuts",
-            json!({"sequence": "main", "cuts": [{"frame": 0, "camera": "cam_a"}, {"frame": 48, "camera": "cam_b"}]}),
-        )
-    };
-    let action = || {
-        (
-            "anim.action_create",
-            json!({"action": "cam_move", "fps": 24, "start": 0, "end": 1, "loop": false}),
-        )
-    };
-
-    for operation in [
-        Operation::edit(
-            "sequence.create",
-            "Create a timeline sequence with rational frame rate and frame count",
-            sequence_create,
-        )
-        .example(json!({"id": "main", "fps_num": 24, "fps_den": 1, "frames": 96})),
-        Operation::edit(
-            "sequence.set_cuts",
-            "Replace all camera cuts on a sequence (sorted by frame)",
-            sequence_set_cuts,
-        )
-        .example_after(
-            [cam_a(), cam_b(), seq_main()],
-            json!({"sequence": "main", "cuts": [{"frame": 0, "camera": "cam_a"}, {"frame": 48, "camera": "cam_b"}]}),
-        ),
-        Operation::edit(
-            "sequence.bind_action",
-            "Bind an animation action onto a sequence starting at a frame",
-            sequence_bind_action,
-        )
-        .example_after(
-            [cam_a(), action(), seq_main()],
-            json!({"sequence": "main", "action": "cam_move", "at": 0}),
-        ),
-        Operation::edit(
-            "sequence.add_shot",
-            "Place a sub-sequence shot clip onto a parent sequence (1 level max)",
-            sequence_add_shot,
-        )
-        .example_after(
-            [seq_main(), seq_intro()],
-            json!({"sequence": "main", "source": "intro", "at": 0, "source_start": 0, "frames": 48}),
-        ),
-        Operation::edit(
-            "camera.set_rig",
-            "Set path follow, look-at target, and deterministic shake for a camera in a sequence",
-            camera_set_rig,
-        )
-        .example_after(
-            [cube(), cam_b(), seq_main()],
-            json!({
-                "sequence": "main",
-                "camera": "cam_b",
-                "look_at": "cube",
-                "shake": {"amplitude_m": 0.02, "frequency_hz": 2.0, "seed": 7}
-            }),
-        ),
-        Operation::query(
-            "sequence.evaluate",
-            "Evaluate active camera, transform matrix, lens FOV, and bound actions at a frame",
-            sequence_evaluate,
-        )
-        .example_after(
-            [cam_a(), cam_b(), seq_main(), cuts()],
-            json!({"sequence": "main", "frame": 0}),
         ),
         Operation::edit(
             "drawing.create",
@@ -411,10 +227,73 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             ],
             json!({"drawing": "sketch", "frame": 0}),
         ),
+        Operation::query(
+            "sequence.evaluate",
+            "Evaluate active camera, transform matrix, lens FOV, and bound actions at a frame",
+            sequence_evaluate,
+        )
+        .example_after(
+            [cam_a(), cam_b(), seq_main(), cuts()],
+            json!({"sequence": "main", "frame": 0}),
+        ),
+        Operation::external(
+            "render_queue.create",
+            "Snapshot project revision and create an offline render queue job folder",
+            render_queue_create,
+        )
+        .example_after(
+            [cube(), cam_a(), seq_main(), ("sequence.set_cuts", json!({"sequence": "main", "cuts": [{"frame": 0, "camera": "cam_a"}]}))],
+            json!({"sequence": "main", "output": "rq_job", "width": 32, "height": 18, "start": 0, "end": 2, "format": "exr"}),
+        ),
+        Operation::external(
+            "render_queue.run",
+            "Render pending or hash-mismatched frames of a render queue job",
+            render_queue_run,
+        )
+        .without_project()
+        .example(json!({"job": "video/job"})),
+        Operation::query(
+            "render_queue.status",
+            "Report done, pending, and failed frames of a render queue job",
+            render_queue_status,
+        )
+        .without_project()
+        .example(json!({"job": "video/job"})),
+        Operation::query(
+            "render_queue.verify",
+            "Verify every rendered frame matches its recorded SHA-256 (exit 2 on mismatch)",
+            render_queue_verify,
+        )
+        .without_project()
+        .example(json!({"job": "video/job"})),
+        Operation::external(
+            "video.encode",
+            "Encode a frame sequence directory and optional WAV audio into an AVI video",
+            video_encode,
+        )
+        .without_project()
+        .example(json!({"dir": "video/frames", "fps_num": 24, "fps_den": 1, "codec": "png", "output": "sample_out.avi"})),
+        Operation::query(
+            "video.probe",
+            "Probe container, codec, dimensions, frame count, FPS, duration, and audio metadata",
+            video_probe,
+        )
+        .without_project()
+        .example(json!({"file": "video/sample.avi"})),
+        Operation::external(
+            "video.extract_frames",
+            "Extract PNG frames and optional audio.wav from an AVI video file",
+            video_extract_frames,
+        )
+        .without_project()
+        .example(json!({"file": "video/sample.avi", "output": "video_frames_out"})),
     ] {
         registry.add(operation)?;
     }
-
+    crate::composite::operations::register(registry)?;
+    crate::tracking::operations::register(registry)?;
+    crate::mask::operations::register(registry)?;
+    crate::edit::operations::register(registry)?;
     Ok(())
 }
 

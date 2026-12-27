@@ -320,6 +320,8 @@ pub fn build_render_scene(
         triangle_surfaces: Vec::new(),
         render_settings: None,
         lightmaps: Vec::new(),
+        particles: Vec::new(),
+        volumes: Vec::new(),
         bounds,
         object_ids: BTreeMap::new(),
     }

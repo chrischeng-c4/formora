@@ -1,6 +1,6 @@
 //! Fixed-tick deterministic runtime, headless play, input logs, and replay verification.
-pub mod cook;
 pub mod ai;
+pub mod cook;
 pub mod events;
 pub mod nav_ai_ops;
 pub mod navmesh;

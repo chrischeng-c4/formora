@@ -89,6 +89,7 @@ fn register(registry: &mut Registry) -> std::result::Result<(), RegistrationErro
         )
         .without_project()
         .example(json!({"dir": "pkg", "ticks": 10, "seed": 0})),
+        Operation::external(
             "view.open",
             "Open a read-only inspection window over a project with 250 ms live reload",
             view_open_op,
@@ -365,6 +366,8 @@ fn default_shot_width() -> u32 {
 
 fn default_shot_height() -> u32 {
     240
+}
+
 // ---- view.open ----
 
 fn default_view_width() -> u32 {
@@ -454,6 +457,9 @@ fn package_run_op(
             passes: vec![formora_render::cpu_raster::RenderPass::Color],
             engine: formora_render::cpu_raster::RenderEngine::Auto,
             adapter: None,
+            cluster_lod: false,
+            pixel_error: 1.0,
+            occlusion_culling: true,
         };
         let rendered = formora_render::operations::render_image_bytes(
             registry,
@@ -473,6 +479,8 @@ fn package_run_op(
     })
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ViewOpenInput {
     /// Optional view state JSON file path or inline object (camera, mode, selected, overlays).
     #[serde(default)]

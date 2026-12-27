@@ -339,6 +339,7 @@ impl ViewCamera {
             }
             return Ok(RenderCamera {
                 view,
+                view_rel: view,
                 projection,
                 view_projection,
                 position,
@@ -367,6 +368,7 @@ impl ViewCamera {
         }
         Ok(RenderCamera {
             view,
+            view_rel: view,
             projection,
             view_projection,
             position,

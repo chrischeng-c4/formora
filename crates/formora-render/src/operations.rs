@@ -1028,7 +1028,7 @@ fn render_image_buffer(
             },
         ));
     }
-    render_evaluated_buffer(&evaluated, width, height, view, pass, engine)
+    render_evaluated_buffer(&evaluated, width, height, view, pass, engine, adapter)
 }
 
 fn render_evaluated_buffer(
@@ -1038,6 +1038,7 @@ fn render_evaluated_buffer(
     view: Option<&str>,
     pass: RenderPass,
     engine: RenderEngine,
+    adapter: Option<&str>,
 ) -> Result<(RasterBuffer, ImageMeta)> {
     let view_spec = match view {
         Some(text) => ViewSpec::parse(text, "/view")?,
@@ -1522,6 +1523,7 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
             input.view.as_deref(),
             primary_pass,
             input.engine,
+            input.adapter.as_deref(),
         )?;
         buffer.write_png(&input.output)?;
         for warning in meta.warnings {
@@ -4561,6 +4563,9 @@ fn image_info(_cx: &mut QueryContext, input: ImageInfoInput) -> Result<ImageInfo
                 channel_stats("A".into(), &a),
             ],
         }],
+    })
+}
+
 // ---- view.snapshot ----
 
 fn default_view_width() -> u32 {
@@ -4638,7 +4643,7 @@ fn view_snapshot(cx: &mut ExternalContext, input: ViewSnapshotInput) -> Result<V
     let (patch, _) = resolve_view_state_input(input.state.as_ref(), "/state")?;
     let scene = cx.scene()?;
     let state = materialize_view_state(cx.registry(), scene, patch, "/state")?;
-    let backend = ResolvedBackend::acquire(input.engine)?;
+    let backend = ResolvedBackend::acquire(input.engine, None)?;
     let title = "project.formora";
     let frame = render_view_frame_with(
         cx.registry(),

@@ -241,14 +241,14 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
             ) -> std::result::Result<Self::Value, A::Error> {
                 let mut scene = Scene::default();
                 let mut version: Option<RawVersion> = None;
-                let mut seen: u64 = 0;
+                let mut seen: u128 = 0;
 
                 macro_rules! mark {
                     ($bit:expr, $key:expr) => {
-                        if seen & (1_u64 << $bit) != 0 {
+                        if seen & (1_u128 << $bit) != 0 {
                             return Err(de::Error::custom(format!("duplicate JSON key: {}", $key)));
                         }
-                        seen |= 1_u64 << $bit;
+                        seen |= 1_u128 << $bit;
                     };
                 }
 
@@ -360,60 +360,60 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "textures" => {
-                            mark!(34, "textures");
+                            mark!(23, "textures");
                             scene.textures =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "previous_time_seconds" => {
-                            mark!(23, "previous_time_seconds");
+                            mark!(24, "previous_time_seconds");
                             scene.previous_time_seconds = map.next_value()?;
                         }
                         "rigs" => {
-                            mark!(24, "rigs");
+                            mark!(25, "rigs");
                             scene.rigs = map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "skin_bindings" => {
-                            mark!(25, "skin_bindings");
+                            mark!(26, "skin_bindings");
                             scene.skin_bindings =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "characters" => {
-                            mark!(26, "characters");
+                            mark!(27, "characters");
                             scene.characters =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "ragdolls" => {
-                            mark!(27, "ragdolls");
+                            mark!(28, "ragdolls");
                             scene.ragdolls =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "constraints" => {
-                            mark!(28, "constraints");
+                            mark!(29, "constraints");
                             scene.constraints =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "curves" => {
-                            mark!(29, "curves");
+                            mark!(30, "curves");
                             scene.curves =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "modifiers" => {
-                            mark!(30, "modifiers");
+                            mark!(31, "modifiers");
                             scene.modifiers =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "procedural_graphs" => {
-                            mark!(31, "procedural_graphs");
+                            mark!(32, "procedural_graphs");
                             scene.procedural_graphs =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "procedural_bindings" => {
-                            mark!(32, "procedural_bindings");
+                            mark!(33, "procedural_bindings");
                             scene.procedural_bindings =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "material_graphs" => {
-                            mark!(33, "material_graphs");
+                            mark!(34, "material_graphs");
                             scene.material_graphs =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
@@ -510,101 +510,99 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "retarget_maps" => {
-                            mark!(31, "retarget_maps");
+                            mark!(54, "retarget_maps");
                             scene.retarget_maps =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "particle_systems" => {
-                            mark!(30, "particle_systems");
+                            mark!(55, "particle_systems");
                             scene.particle_systems =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "fractures" => {
-                            mark!(31, "fractures");
+                            mark!(56, "fractures");
                             scene.fractures =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "cloth" => {
-                            mark!(32, "cloth");
+                            mark!(57, "cloth");
                             scene.cloth = map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "softbodies" => {
-                            mark!(33, "softbodies");
+                            mark!(58, "softbodies");
                             scene.softbodies =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "gas_domains" => {
-                            mark!(34, "gas_domains");
+                            mark!(59, "gas_domains");
                             scene.gas_domains =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "liquid_domains" => {
-                            mark!(35, "liquid_domains");
+                            mark!(60, "liquid_domains");
                             scene.liquid_domains =
-                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "audio" => {
-                            mark!(30, "audio");
+                            mark!(61, "audio");
                             scene.audio = map.next_value()?;
                         }
                         "sky" => {
-                            mark!(60, "sky");
+                            mark!(62, "sky");
                             scene.sky = map.next_value()?;
                         }
                         "waters" => {
-                            mark!(61, "waters");
+                            mark!(63, "waters");
                             scene.waters =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "roads" => {
-                            mark!(62, "roads");
+                            mark!(64, "roads");
                             scene.roads = map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "sequences" => {
-                            mark!(63, "sequences");
+                            mark!(65, "sequences");
                             scene.sequences =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "composite_graphs" => {
-                            mark!(64, "composite_graphs");
+                            mark!(66, "composite_graphs");
                             scene.composite_graphs =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "tracking_clips" => {
-                            mark!(65, "tracking_clips");
+                            mark!(67, "tracking_clips");
                             scene.tracking_clips =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "masks" => {
-                            mark!(66, "masks");
-                            scene.masks =
-                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                            mark!(68, "masks");
+                            scene.masks = map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "media_clips" => {
-                            mark!(67, "media_clips");
+                            mark!(69, "media_clips");
                             scene.media_clips =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "edits" => {
-                            mark!(68, "edits");
+                            mark!(70, "edits");
                             scene.edits = map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
-                        }
                         "drawings" => {
-                            mark!(69, "drawings");
+                            mark!(71, "drawings");
                             scene.drawings =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "geometry_caches" => {
-                            mark!(70, "geometry_caches");
+                            mark!(72, "geometry_caches");
                             scene.geometry_caches =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "plugins" => {
-                            mark!(71, "plugins");
+                            mark!(73, "plugins");
                             scene.plugins =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -612,7 +610,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                 }
 
                 // Required fields that `Scene` does not default when deserialized normally.
-                const REQUIRED: [(u64, &str); 7] = [
+                const REQUIRED: [(u128, &str); 7] = [
                     (1, "revision"),
                     (2, "time_seconds"),
                     (3, "entities"),
@@ -622,7 +620,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                     (15, "annotations"),
                 ];
                 for (bit, name) in REQUIRED {
-                    if seen & (1_u64 << bit) == 0 {
+                    if seen & (1_u128 << bit) == 0 {
                         return Err(de::Error::custom(format!("missing field `{name}`")));
                     }
                 }
@@ -807,10 +805,8 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "asset_libraries"
             | "asset_links"
             | "asset_tags"
+            | "audio"
             | "budgets"
-            | "camera_lens"
-            | "audio"
-            | "audio"
             | "camera_lens"
             | "characters"
             | "cloth"
@@ -829,6 +825,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "geometry_caches"
             | "images"
             | "lights"
+            | "liquid_domains"
             | "lod_assets"
             | "masks"
             | "material_graphs"
@@ -838,11 +835,8 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "modifiers"
             | "multires"
             | "nla_tracks"
-            | "pcg_graphs"
-            | "liquid_domains"
-            | "mesh_assets"
-            | "mesh_selections"
             | "particle_systems"
+            | "pcg_graphs"
             | "physics_bodies"
             | "physics_colliders"
             | "physics_fields"

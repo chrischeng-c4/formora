@@ -19,11 +19,11 @@ use crate::pcg::{ExclusionShapeDoc, PcgGraphDoc};
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
+use crate::plugin::PluginRecord;
 use crate::procedural::{ProceduralBinding, ProceduralGraph};
 pub use crate::references::{ReferencedAssets, referenced_assets};
 use crate::retarget::RetargetMap;
 use crate::sculpt::MultiresHierarchy;
-use crate::plugin::PluginRecord;
 use crate::shapekey::MeshShapeKeys;
 use crate::terrain::TerrainData;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
@@ -462,17 +462,35 @@ pub struct Scene {
     )]
     pub constraints: BTreeMap<String, Constraint>,
     /// Poly and Bezier curves keyed by curve ID. Omitted when empty.
-    /// NLA tracks keyed by rig ID. Omitted when empty.
+    /// Cubic Bezier and NURBS curve assets keyed by curve ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub curves: BTreeMap<String, Curve>,
-    /// Non-destructive modifier stacks keyed by entity ID. Omitted when empty.
+    /// NLA tracks keyed by rig ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub nla_tracks: BTreeMap<String, Vec<NlaTrack>>,
     /// Animation graphs (state machines and blend spaces) keyed by graph ID. Omitted when empty.
-    /// Installed sandboxed WASM plugins keyed by plugin ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub anim_graphs: BTreeMap<String, AnimGraph>,
+    /// Skeletal retarget maps keyed by map ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub retarget_maps: BTreeMap<String, RetargetMap>,
+    /// Non-destructive modifier stacks keyed by entity ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -501,7 +519,6 @@ pub struct Scene {
     )]
     pub procedural_bindings: BTreeMap<String, ProceduralBinding>,
     /// Authored material node graphs and parameter instances keyed by material ID. Omitted when empty.
-    /// Tiled heightfield terrains keyed by terrain ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -509,7 +526,6 @@ pub struct Scene {
     )]
     pub material_graphs: BTreeMap<String, MaterialDef>,
     /// Registered external asset library project folders keyed by library name. Omitted when empty.
-    /// Physical light definitions keyed by light ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -593,6 +609,19 @@ pub struct Scene {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_view: Option<crate::color_mgmt::ColorViewSettings>,
     /// Physical camera lens and shutter parameters keyed by camera entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub camera_lens: BTreeMap<String, crate::postfx::CameraLens>,
+    /// Content-addressed cluster LOD DAG entries keyed by mesh asset ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub lod_assets: BTreeMap<String, LodEntry>,
     /// Optional physical sky, atmosphere, cloud, fog, time, and weather settings. Omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sky: Option<crate::sky::SkyData>,
@@ -602,15 +631,14 @@ pub struct Scene {
         deserialize_with = "unique_map",
         skip_serializing_if = "BTreeMap::is_empty"
     )]
+    pub waters: BTreeMap<String, WaterBodyDoc>,
+    /// Spline roads keyed by road ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
         skip_serializing_if = "BTreeMap::is_empty"
     )]
-    pub camera_lens: BTreeMap<String, crate::postfx::CameraLens>,
-    /// Content-addressed cluster LOD DAG entries keyed by mesh asset ID. Omitted when empty.
-    pub waters: BTreeMap<String, WaterBodyDoc>,
-    /// Spline roads keyed by road ID. Omitted when empty.
+    pub roads: BTreeMap<String, RoadDoc>,
     /// Timeline sequences keyed by sequence ID. Omitted when empty.
     #[serde(
         default,
@@ -618,38 +646,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub sequences: BTreeMap<String, crate::sequence::SequenceDoc>,
-    /// Optional color management view transform settings. Omitted when unset.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color_view: Option<crate::color_mgmt::ColorViewSettings>,
     /// Compositor node graphs keyed by graph ID. Omitted when empty.
-    /// Imported video/frame-sequence media clips keyed by media ID. Omitted when empty.
-    /// 2D layered vector stroke drawings keyed by drawing ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
         skip_serializing_if = "BTreeMap::is_empty"
     )]
-    pub lod_assets: BTreeMap<String, LodEntry>,
-    pub anim_graphs: BTreeMap<String, AnimGraph>,
-    /// Skeletal retarget maps keyed by map ID. Omitted when empty.
     pub composite_graphs: BTreeMap<String, crate::composite::CompositeGraphDoc>,
-    /// Camera tracking clips keyed by clip ID. Omitted when empty.
-    /// Imported video/frame-sequence media clips keyed by media ID. Omitted when empty.
-    /// Per-entity animated geometry caches keyed by entity ID. Omitted when empty.
-    #[serde(
-        default,
-        deserialize_with = "unique_map",
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
-    pub media_clips: BTreeMap<String, crate::edit_timeline::MediaAssetDoc>,
-    /// Video/audio edit timelines keyed by edit ID. Omitted when empty.
-    #[serde(
-        default,
-        deserialize_with = "unique_map",
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
-    pub retarget_maps: BTreeMap<String, RetargetMap>,
-    pub roads: BTreeMap<String, RoadDoc>,
     /// Camera tracking clips keyed by clip ID. Omitted when empty.
     #[serde(
         default,
@@ -664,6 +667,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub masks: BTreeMap<String, crate::tracking_mask::SplineMaskDoc>,
+    /// Imported video/frame-sequence media clips keyed by media ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub media_clips: BTreeMap<String, crate::edit_timeline::MediaAssetDoc>,
     /// Video/audio edit timelines keyed by edit ID. Omitted when empty.
     #[serde(
         default,
@@ -861,7 +871,6 @@ impl Default for Scene {
             composite_graphs: BTreeMap::new(),
             tracking_clips: BTreeMap::new(),
             masks: BTreeMap::new(),
-            color_view: None,
             media_clips: BTreeMap::new(),
             edits: BTreeMap::new(),
             drawings: BTreeMap::new(),
@@ -1460,8 +1469,10 @@ impl Command {
                     }
                     if scene.multires.contains_key(id) {
                         u.record_multires(scene, id);
+                    }
                     if scene.lod_assets.contains_key(id) {
                         u.record_lod_asset(scene, id);
+                    }
                     for (eid, cache) in &scene.geometry_caches {
                         if cache.mesh == *id {
                             u.record_geometry_cache(scene, eid);
@@ -1517,16 +1528,19 @@ impl Command {
                     }
                     if scene.modifiers.contains_key(id) {
                         u.record_modifiers(scene, id);
+                    }
                     if scene.lightmaps.contains_key(id) {
                         u.record_lightmap(scene, id);
                     }
                     if scene.camera_lens.contains_key(id) {
                         u.record_camera_lens(scene, id);
+                    }
                     if scene.cloth.contains_key(id) {
                         u.record_cloth(scene, id);
                     }
                     if scene.softbodies.contains_key(id) {
                         u.record_softbody(scene, id);
+                    }
                     if scene.geometry_caches.contains_key(id) {
                         u.record_geometry_cache(scene, id);
                     }

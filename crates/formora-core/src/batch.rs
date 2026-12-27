@@ -174,6 +174,7 @@ pub(crate) fn run_builtin_queries(
                     None,
                     &mut dummy_assets,
                     warnings,
+                    false,
                 )
             })
             .map_err(|error| in_step(&at, error))?;

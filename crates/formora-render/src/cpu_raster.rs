@@ -190,6 +190,8 @@ impl Default for TriangleSurface {
             pure_lambert: false,
         }
     }
+}
+
 /// A particle drawn as a camera-facing point quad or billboard disc.
 #[derive(Clone, Copy, Debug)]
 pub struct RenderParticle {
@@ -222,7 +224,6 @@ pub struct RenderScene {
     pub environment_image: Option<formora_core::image::ImageAsset>,
     pub render_settings: Option<formora_core::scene::RenderSettings>,
     pub particles: Vec<RenderParticle>,
-    pub lights: Vec<RenderLight>,
     pub volumes: Vec<RenderVolume>,
     pub bounds: [DVec3; 2],
     pub object_ids: BTreeMap<String, String>,
@@ -634,8 +635,11 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
                     };
                     triangles.push(RenderTriangle {
                         positions: pts,
+                        prev_positions: pts,
                         normals: [flat; 3],
                         colors: [color; 3],
+                        lightmap_uvs: None,
+                        lightmap_index: None,
                         object_rgb: rgb,
                     });
                 }
@@ -688,7 +692,6 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
         environment_image,
         render_settings: evaluated.render_settings.clone(),
         particles,
-        lights,
         volumes,
         bounds: [min_b, max_b],
         object_ids,
@@ -1406,6 +1409,8 @@ pub fn rasterize_hdr_cpu(
         depth,
         velocity,
     }
+}
+
 fn expand_particles_for_camera(
     particles: &[RenderParticle],
     camera: &RenderCamera,
@@ -1436,8 +1441,11 @@ fn expand_particles_for_camera(
                 let p2 = p.position + (right * libm::cos(a1) + up * libm::sin(a1)) * r;
                 out.push(RenderTriangle {
                     positions: [p.position, p1, p2],
+                    prev_positions: [p.position, p1, p2],
                     normals: [normal; 3],
                     colors: [p.color; 3],
+                    lightmap_uvs: None,
+                    lightmap_index: None,
                     object_rgb: p.object_rgb,
                 });
             }
@@ -1448,14 +1456,20 @@ fn expand_particles_for_camera(
             let tl = p.position - right * r + up * r;
             out.push(RenderTriangle {
                 positions: [bl, br, tr],
+                prev_positions: [bl, br, tr],
                 normals: [normal; 3],
                 colors: [p.color; 3],
+                lightmap_uvs: None,
+                lightmap_index: None,
                 object_rgb: p.object_rgb,
             });
             out.push(RenderTriangle {
                 positions: [bl, tr, tl],
+                prev_positions: [bl, tr, tl],
                 normals: [normal; 3],
                 colors: [p.color; 3],
+                lightmap_uvs: None,
+                lightmap_index: None,
                 object_rgb: p.object_rgb,
             });
         }
@@ -2579,7 +2593,6 @@ mod tests {
             environment_image: None,
             render_settings: None,
             particles: vec![],
-            lights: vec![],
             volumes: vec![],
             bounds: [DVec3::new(0.0, 0.0, 0.0), DVec3::new(1.0, 0.0, 1.0)],
             object_ids: BTreeMap::new(),

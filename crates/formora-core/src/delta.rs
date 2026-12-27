@@ -18,8 +18,8 @@ use crate::pcg::{ExclusionShapeDoc, PcgGraphDoc};
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
-use crate::procedural::{ProceduralBinding, ProceduralGraph};
 use crate::plugin::PluginRecord;
+use crate::procedural::{ProceduralBinding, ProceduralGraph};
 use crate::project::history::{self, Change, Key};
 use crate::retarget::RetargetMap;
 use crate::scene::{
@@ -434,6 +434,8 @@ impl SceneUndo {
         record_map_key!(self, scene, modifiers, was_empty_modifiers, entity_id);
         self.delta.modifiers.insert(entity_id.to_owned());
         self.step_delta.modifiers.insert(entity_id.to_owned());
+    }
+
     pub fn record_cloth(&mut self, scene: &Scene, entity_id: &str) {
         record_map_key!(self, scene, cloth, was_empty_cloth, entity_id);
         self.delta.cloth.insert(entity_id.to_owned());
@@ -444,6 +446,8 @@ impl SceneUndo {
         record_map_key!(self, scene, softbodies, was_empty_softbodies, entity_id);
         self.delta.softbodies.insert(entity_id.to_owned());
         self.step_delta.softbodies.insert(entity_id.to_owned());
+    }
+
     pub fn record_geometry_cache(&mut self, scene: &Scene, entity_id: &str) {
         record_map_key!(
             self,
@@ -760,7 +764,7 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
             crate::sculpt::validate_entry(scene, mesh_id, hierarchy)?;
         }
     }
-    for mesh_id in &delta.removed_meshes {
+    for mesh_id in &delta.mesh_assets_removed {
         if scene.lod_assets.contains_key(mesh_id) {
             return fail(format!(
                 "lod_assets refers to missing mesh asset: {mesh_id}"
@@ -857,6 +861,7 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if !delta.media_clips.is_empty() || !delta.edits.is_empty() {
         crate::edit_timeline::validate(scene)?;
+    }
     if !delta.drawings.is_empty() {
         crate::drawing::validate(scene)?;
     }
@@ -869,6 +874,7 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         if let Some(cv) = &scene.color_view {
             crate::color_mgmt::validate_color_view(cv).map_err(|e| SceneError(e.message))?;
         }
+    }
     if !delta.nla_tracks.is_empty()
         || !delta.anim_graphs.is_empty()
         || !delta.rigs.is_empty()
@@ -1410,6 +1416,9 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         budgets,
         true,
         undo.was_empty_budgets,
+        to_sorted_value
+    );
+    diff_map!(
         "anim_graphs",
         anim_graphs,
         true,
@@ -1495,6 +1504,7 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         to_sorted_value
     );
     diff_map!("masks", masks, true, undo.was_empty_masks, to_sorted_value);
+    diff_map!(
         "media_clips",
         media_clips,
         true,
@@ -1502,6 +1512,7 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         to_sorted_value
     );
     diff_map!("edits", edits, true, undo.was_empty_edits, to_sorted_value);
+    diff_map!(
         "drawings",
         drawings,
         true,
@@ -1540,6 +1551,8 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changes.insert("color_view".into(), d.clone());
         } else if diff.get("fields").is_some() {
             changed_fields.push("color_view");
+        }
+    }
     if let Some(ref old_sky) = undo.sky {
         let old_val = old_sky.as_ref().map(to_sorted_value);
         let new_val = after.sky.as_ref().map(to_sorted_value);
@@ -1756,6 +1769,9 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         liquid_domains,
         true,
         undo.was_empty_liquid_domains,
+        to_sorted_value
+    );
+    diff_map!(
         "plugins",
         plugins,
         true,
@@ -1818,6 +1834,9 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         lod_assets,
         true,
         undo.was_empty_lod_assets,
+        to_sorted_value
+    );
+    diff_map!(
         "geometry_caches",
         geometry_caches,
         true,

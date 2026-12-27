@@ -1230,6 +1230,7 @@ fn tracking_apply(cx: &mut EditContext, input: ApplyInput) -> Result<ApplyResult
             end: end_time,
             loop_playback: false,
             channels,
+            events: Vec::new(),
         },
     );
     if let Some(seq_mut) = scene_mut.sequences.get_mut(&input.sequence) {

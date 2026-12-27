@@ -21,15 +21,15 @@ pub mod material_project;
 #[cfg(feature = "render")]
 pub mod material_renderer;
 pub mod operations;
+pub mod particles_gpu;
 pub mod passes;
 pub mod pathtracer;
-pub mod particles_gpu;
 #[cfg(feature = "preview")]
 pub mod pbr_renderer;
 pub mod postfx;
 #[cfg(feature = "preview")]
 pub mod preview;
+pub mod sky;
 pub mod suite;
 pub mod texture;
-pub mod sky;
 pub mod view;

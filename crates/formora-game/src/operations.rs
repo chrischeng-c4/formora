@@ -210,6 +210,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         )
         .without_project()
         .example(json!({"dir": "pkg"})),
+        Operation::external(
             "audio.render",
             "Run headless play and mix triggered audio events into a 48 kHz stereo WAV",
             audio_render,
