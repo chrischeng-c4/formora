@@ -47,6 +47,7 @@ pub struct AdapterReport {
     pub device: u32,
     pub device_type: String,
     pub backend: String,
+    pub is_software: bool,
     pub driver: String,
     pub driver_info: String,
     pub limits: AdapterLimitsReport,
@@ -65,10 +66,7 @@ pub struct RenderInfoReport {
 
 /// Enumerate available GPU adapters using default primary backends.
 pub fn inspect_adapters() -> RenderInfoReport {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::PRIMARY,
-        ..Default::default()
-    });
+    let instance = crate::adapter::primary_instance();
     inspect_adapters_with_instance(&instance)
 }
 
@@ -85,12 +83,14 @@ pub fn inspect_adapters_with_instance(instance: &wgpu::Instance) -> RenderInfoRe
             .map(|(name, _)| name.to_owned())
             .collect();
         features.sort();
+        let is_software = crate::adapter::is_software_adapter(&info);
         adapters.push(AdapterReport {
             name: info.name,
             vendor: info.vendor,
             device: info.device,
             device_type: format!("{:?}", info.device_type),
             backend: format!("{:?}", info.backend),
+            is_software,
             driver: info.driver,
             driver_info: info.driver_info,
             limits: AdapterLimitsReport {
@@ -148,30 +148,38 @@ pub struct UnifiedRenderer {
 
 #[cfg(feature = "preview")]
 impl UnifiedRenderer {
-    /// Acquire a GPU adapter from primary backends and build the unified pass pipelines.
-    /// Returns `Code::RenderNoAdapter` if no adapter is available.
+    /// Acquire a GPU adapter honoring `FORMORA_ADAPTER` (default `auto`).
+    /// Returns `Code::RenderNoAdapter` if no matching adapter is available.
     pub fn new() -> Result<Self> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::PRIMARY,
-            ..Default::default()
-        });
-        Self::with_instance(instance)
+        let request = crate::adapter::resolve_adapter_request(None);
+        Self::new_with_adapter(&request)
     }
 
-    /// Initialize using a caller-supplied [`wgpu::Instance`].
+    /// Acquire a GPU adapter matching `request` from primary backends.
+    /// Returns `Code::RenderNoAdapter` if no matching adapter is available.
+    pub fn new_with_adapter(request: &crate::adapter::AdapterRequest) -> Result<Self> {
+        let instance = crate::adapter::primary_instance();
+        Self::with_instance_and_adapter(instance, request)
+    }
+
+    /// Initialize using a caller-supplied [`wgpu::Instance`] and default `auto` selection.
     pub fn with_instance(instance: wgpu::Instance) -> Result<Self> {
-        pollster::block_on(Self::with_instance_async(instance))
+        Self::with_instance_and_adapter(instance, &crate::adapter::AdapterRequest::Auto)
     }
 
-    async fn with_instance_async(instance: wgpu::Instance) -> Result<Self> {
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: None,
-            })
-            .await
-            .map_err(|e| Error::new(Code::RenderNoAdapter, "", format!("no GPU adapter: {e}")))?;
+    /// Initialize using a caller-supplied [`wgpu::Instance`] and explicit adapter request.
+    pub fn with_instance_and_adapter(
+        instance: wgpu::Instance,
+        request: &crate::adapter::AdapterRequest,
+    ) -> Result<Self> {
+        pollster::block_on(Self::with_instance_async(instance, request))
+    }
+
+    async fn with_instance_async(
+        instance: wgpu::Instance,
+        request: &crate::adapter::AdapterRequest,
+    ) -> Result<Self> {
+        let adapter = crate::adapter::select_adapter(&instance, request, None)?;
         let info = adapter.get_info();
         let adapter_name = format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type);
         let (device, queue) = adapter
@@ -845,6 +853,11 @@ mod tests {
         let renderer = match UnifiedRenderer::new() {
             Ok(r) => r,
             Err(e) if e.code == Code::RenderNoAdapter => {
+                if crate::adapter::require_gpu_enabled() {
+                    panic!(
+                        "render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping GPU test: {e}"
+                    );
+                }
                 eprintln!("skipped GPU test: {e}");
                 return;
             }

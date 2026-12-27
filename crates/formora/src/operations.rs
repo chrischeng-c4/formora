@@ -28,6 +28,7 @@ pub fn registry() -> std::result::Result<Registry, RegistrationError> {
     formora_anim::operations::register(&mut registry)?;
     crate::profile::register(&mut registry)?;
     crate::guide::register(&mut registry)?;
+    crate::system_info::register(&mut registry)?;
     register(&mut registry)?;
     Ok(registry)
 }
@@ -433,6 +434,7 @@ fn package_run_op(
             view: None,
             passes: vec![formora_render::cpu_raster::RenderPass::Color],
             engine: formora_render::cpu_raster::RenderEngine::Auto,
+            adapter: None,
         };
         let rendered = formora_render::operations::render_image_bytes(
             registry,

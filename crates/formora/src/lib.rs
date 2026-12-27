@@ -15,6 +15,7 @@ pub mod preview;
 pub mod profile;
 pub mod runtime;
 pub mod session;
+pub mod system_info;
 pub mod usd;
 
 use formora_core::json;
@@ -24,7 +25,7 @@ pub use formora_core::{
 };
 #[cfg(feature = "render")]
 pub use formora_render::material_renderer;
-pub use formora_render::{geometry, headless, material_project};
+pub use formora_render::{adapter, geometry, headless, material_project};
 
 /// Mesh data, and the triangulation that `formora-mesh` adds to it.
 pub mod mesh {

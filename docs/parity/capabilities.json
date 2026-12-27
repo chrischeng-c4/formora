@@ -5277,7 +5277,7 @@
    "version": "0.9",
    "title": "Headless build and render from the command line",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Rendering From The Command Line",
     "url": "https://docs.blender.org/manual/en/5.2/advanced/command_line/render.html"
@@ -5286,11 +5286,20 @@
     "feature": "Automation System User Guide",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-system-user-guide-in-unreal-engine?application_version=5.8"
    },
-   "today": ".github/workflows/contracts.yml runs scripts/verify.sh on three platforms. It runs no GPU or end-to-end cases.",
-   "gap": "Render, package and run on three platforms with a software GPU or the runner GPU.",
+   "today": "system.info, render.info adapter selection (--adapter/FORMORA_ADAPTER), FORMORA_REQUIRE_GPU=1 enforcement, .github/workflows/headless-delivery.yml, and tools/compare_platforms.py cover three-platform headless build, GPU render, cook/package, and cross-platform comparison while preserving contracts.yml (macos-15-intel).",
+   "gap": "",
    "issue": 202,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "system.info",
+    "render.info",
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/headless_ci.rs::system_info_reports_version_target_features_and_nonempty_adapters",
+    "crates/formora/tests/headless_ci.rs::render_info_reports_adapter_selection_and_rejects_nonexistent_adapter",
+    "crates/formora/tests/headless_ci.rs::render_image_and_contact_sheet_reject_nonexistent_adapter_with_exit_1",
+    "crates/formora/tests/headless_ci.rs::adapter_selection_hardware_and_software_behavior_matches_host"
+   ]
   },
   {
    "id": "view.viewport",

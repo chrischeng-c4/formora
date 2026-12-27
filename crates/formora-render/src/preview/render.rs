@@ -140,22 +140,17 @@ fn lights_only(scene: &Scene) -> Scene {
 impl Renderer {
     pub async fn new(window: Option<Arc<Window>>, width: u32, height: u32) -> Result<Self> {
         check_size(width, height)?;
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::PRIMARY,
-            ..Default::default()
-        });
+        let instance = crate::adapter::primary_instance();
         let surface = window
             .map(|window| instance.create_surface(window))
             .transpose()
             .map_err(error)?;
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: surface.as_ref(),
-            })
-            .await
-            .map_err(|e| error(format!("{NO_ADAPTER}: {e}")))?;
+        let adapter = crate::adapter::select_adapter(
+            &instance,
+            &crate::adapter::resolve_adapter_request(None),
+            surface.as_ref(),
+        )
+        .map_err(|e| error(format!("{NO_ADAPTER}: {}", e.message)))?;
         let info = adapter.get_info();
         let adapter_name = format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type);
         let (device, queue) = adapter
@@ -723,6 +718,11 @@ mod tests {
         match pollster::block_on(Renderer::new(None, 16, 16)) {
             Ok(renderer) => Some(renderer),
             Err(error) if error.0.starts_with("no GPU adapter") => {
+                if crate::adapter::require_gpu_enabled() {
+                    panic!(
+                        "render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping GPU test: {error}"
+                    );
+                }
                 eprintln!("skipped GPU test: {error}");
                 None
             }
