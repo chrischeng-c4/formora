@@ -30,3 +30,4 @@ pub mod postfx;
 pub mod preview;
 pub mod suite;
 pub mod texture;
+pub mod sky;

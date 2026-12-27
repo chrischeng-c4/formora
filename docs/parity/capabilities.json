@@ -4464,7 +4464,7 @@
    "version": "0.7",
    "title": "Physical atmosphere sky",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Sky Texture Node",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/textures/sky.html"
@@ -4473,18 +4473,25 @@
     "feature": "Sky Atmosphere Component",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-atmosphere-component-in-unreal-engine?application_version=5.8"
    },
-   "today": "render-glb draws an analytic gradient sky with a sun disc. It does not simulate scattering.",
-   "gap": "Single-scattering atmosphere, transmittance queries and environment map output.",
+   "today": "Spherical-shell single-scattering atmosphere (Rayleigh, Mie, ozone) with transmittance queries and WGSL/CPU equirectangular HDR OpenEXR sky.bake.",
+   "gap": "",
    "issue": 186,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sky.set",
+    "sky.sample",
+    "sky.bake"
+   ],
+   "tests": [
+    "crates/formora/tests/sky.rs::ac2_rayleigh_only_sea_level_zenith_transmittance",
+    "crates/formora/tests/sky.rs::ac7_gpu_sky_bake_noon_blue_and_low_sun_reddening"
+   ]
   },
   {
    "id": "sky.time-of-day",
    "version": "0.7",
    "title": "Date, time and sun position",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "World Environment",
     "url": "https://docs.blender.org/manual/en/5.2/render/lights/world.html"
@@ -4493,18 +4500,24 @@
     "feature": "Geographically Accurate Sun Positioning Tool",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/geographically-accurate-sun-positioning-tool-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Compute the sun direction from latitude, longitude and UTC time.",
+   "today": "Deterministic NOAA/Meeus solar position from latitude, longitude, and UTC timestamp (1900..=2100) using libm.",
+   "gap": "",
    "issue": 186,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sky.time",
+    "sky.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/sky.rs::ac1_solar_elevation_greenwich_summer_solstice_transit",
+    "crates/formora/tests/sky.rs::ac6_invalid_latitude_and_parameters_return_sky_invalid_parameter"
+   ]
   },
   {
    "id": "sky.clouds",
    "version": "0.7",
    "title": "Volumetric clouds",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Volume Scatter",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/shader/volume_scatter.html"
@@ -4513,35 +4526,46 @@
     "feature": "Volumetric Cloud Component",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/volumetric-cloud-component-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Cloud coverage, density and movement with the wind.",
+   "today": "Single-altitude deterministic 3D fBm noise cloud layer controlled by seed, coverage, wind azimuth, and wind speed.",
+   "gap": "",
    "issue": 186,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sky.set",
+    "sky.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/sky.rs::ac4_cloud_transmittance_zero_coverage_and_monotonic_decrease"
+   ]
   },
   {
    "id": "sky.weather",
    "version": "0.7",
    "title": "Weather states and transitions",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Environmental Light with Fog, Clouds, Sky and Atmosphere",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/environmental-light-with-fog-clouds-sky-and-atmosphere-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime/surface.rs has wetness material parameters. crates/formora/src/runtime/weather.rs has weathering texture and light functions, not a weather system.",
-   "gap": "Presets for clear, cloudy, rain and fog, and interpolation over time.",
+   "today": "Weather presets (clear, overcast, rain, fog) with linear interpolation over transition_s and wetness exported via EvaluatedScene for runtime::surface::Surface::weathered.",
+   "gap": "",
    "issue": 186,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sky.weather",
+    "sky.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/sky.rs::ac5_weather_clear_to_rain_midpoint_interpolation",
+    "crates/formora/tests/sky.rs::weather_wetness_flows_into_evaluated_scene_and_surface"
+   ]
   },
   {
    "id": "sky.fog",
    "version": "0.7",
    "title": "Height fog",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "World Environment",
     "url": "https://docs.blender.org/manual/en/5.2/render/lights/world.html"
@@ -4550,18 +4574,23 @@
     "feature": "Exponential Height Fog",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/exponential-height-fog-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Exponential height fog and analytic transmittance.",
+   "today": "Uniform and exponential height fog with analytic transmittance via sky.set and sky.sample.",
+   "gap": "",
    "issue": 186,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sky.set",
+    "sky.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/sky.rs::ac3_uniform_fog_transmittance_matches_exp_minus_one"
+   ]
   },
   {
    "id": "water.body",
    "version": "0.7",
    "title": "Ocean, lake and river water bodies",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Ocean Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/physics/ocean.html"
@@ -4570,18 +4599,25 @@
     "feature": "Building Virtual Worlds",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/building-virtual-worlds-in-unreal-engine?application_version=5.8"
    },
-   "today": "render-glb can draw a flat water plane, and it shades materials by name as water. A project has no water bodies.",
-   "gap": "Wave height queries, water surface meshes and rivers along splines.",
+   "today": "crates/formora-world implements water.create and water.sample for ocean, lake, and river water bodies with deep-water Gerstner waves (up to 32 waves, omega^2 = g*k, steepness self-intersection rejection), 2D Newton surface sampling, and monotonically descending Catmull-Rom rivers.",
+   "gap": "",
    "issue": 187,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "water.create",
+    "water.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/water_road_building.rs::ac1_single_wave_period_and_height_repeat",
+    "crates/formora/tests/water_road_building.rs::ac2_zero_amplitude_water_is_flat_with_upward_normal",
+    "crates/formora/tests/water_road_building.rs::ac3_uphill_river_rejected_and_wave_limits_enforced"
+   ]
   },
   {
    "id": "world.road",
    "version": "0.7",
    "title": "Roads along splines",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Spline Types",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/curves_new/structure.html#curves-spline-types"
@@ -4590,18 +4626,25 @@
     "feature": "City Sample city and freeway generation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/city-sample-quick-start-for-generating-a-city-and-freeway-in-unreal-engine-5?application_version=5.8"
    },
-   "today": "",
-   "gap": "Road meshes, terrain flattening and vegetation exclusion.",
+   "today": "crates/formora-world implements road.create and road.remove using centripetal Catmull-Rom splines, quad ribbon meshes, non-destructive additive terrain leveling layers (road-<id>) with exact hash restoration on removal/undo, and PCG exclusion corridors.",
+   "gap": "",
    "issue": 187,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "road.create",
+    "road.remove"
+   ],
+   "tests": [
+    "crates/formora/tests/water_road_building.rs::ac4_straight_road_length_and_projected_area",
+    "crates/formora/tests/water_road_building.rs::ac5_road_levels_terrain_and_remove_undo_restore_exact_hashes",
+    "crates/formora/tests/water_road_building.rs::ac6_pcg_places_zero_instances_inside_road_exclusion_zone"
+   ]
   },
   {
    "id": "world.building",
    "version": "0.7",
    "title": "Procedural buildings",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Geometry Nodes",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/index.html"
@@ -4610,18 +4653,23 @@
     "feature": "City Sample",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/city-sample-project-unreal-engine-demonstration?application_version=5.8"
    },
-   "today": "",
-   "gap": "Generate closed buildings from a footprint and floor parameters.",
+   "today": "crates/formora-world implements building.create with simple footprint validation, CCW normalization, flat and gable watertight closed manifold polygon meshes, optional recessed modular door/window bays, volume calculation, and topology checks.",
+   "gap": "",
    "issue": 187,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "building.create"
+   ],
+   "tests": [
+    "crates/formora/tests/water_road_building.rs::ac7_building_flat_gable_concave_and_openings_manifold_volume",
+    "crates/formora/tests/water_road_building.rs::ac8_invalid_building_footprints_and_parameters_rejected"
+   ]
   },
   {
    "id": "world.large-coordinates",
    "version": "0.7",
    "title": "Large world coordinates",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Object Origin",
     "url": "https://docs.blender.org/manual/en/5.2/scene_layout/object/origin.html"
@@ -4630,11 +4678,25 @@
     "feature": "Large World Coordinates",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/large-world-coordinates-in-unreal-engine-5?application_version=5.8"
    },
-   "today": "Transform in crates/formora-core/src/scene.rs uses f64. render-glb stores vertices relative to the scene centre.",
-   "gap": "No grid cell coordinates, origin-relative rendering of projects or precision checks.",
+   "today": "Full f64 meters authored storage, ±1e8 m bounds enforcement in world.* operations (`world.out_of_bounds`), cell-relative f32 storage (incl. `FMHLOD02` proxies), streaming origin rebasing (`origin_cell`), camera-relative f64->f32 CPU and GPU rendering, `world.locate`, and `world.precision_check` (`world.local_extent`).",
+   "gap": "",
    "issue": 188,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "world.locate",
+    "world.precision_check"
+   ],
+   "tests": [
+    "crates/formora/tests/large_world_coords.rs::ac1_far_position_roundtrips_with_sub_nanometer_precision",
+    "crates/formora/tests/large_world_coords.rs::ac2_cube_at_origin_and_1e7_render_identical_depth_and_object_id",
+    "crates/formora/tests/large_world_coords.rs::ac3_measure_distance_at_1e7_preserves_f64_precision",
+    "crates/formora/tests/large_world_coords.rs::ac4_camera_flight_0_to_100km_maintains_1mm_near_camera_precision",
+    "crates/formora/tests/large_world_coords.rs::ac5_origin_rebasing_preserves_world_locate_and_cells",
+    "crates/formora/tests/large_world_coords.rs::ac6_out_of_bounds_position_rejected_without_revision_change",
+    "crates/formora/tests/large_world_coords.rs::precision_check_reports_local_extent_and_out_of_bounds_exit_2",
+    "crates/formora-world/src/streaming/hlod.rs::hlod_v2_preserves_sub_millimeter_precision_at_1e7_and_reads_legacy_v1",
+    "crates/formora-render/src/core/extract.rs::relative_extraction_preserves_sub_millimeter_precision_at_1e7",
+    "crates/formora-render/src/core/gpu.rs::gpu_ac2_large_world_cube_at_origin_and_1e7_or_skip"
+   ]
   },
   {
    "id": "stream.data-layers",

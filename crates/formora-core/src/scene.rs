@@ -25,6 +25,7 @@ use crate::sculpt::MultiresHierarchy;
 use crate::shapekey::MeshShapeKeys;
 use crate::terrain::TerrainData;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
+use crate::water_road::{RoadDoc, WaterBodyDoc};
 use crate::world_partition::{StreamingState, WorldPartitionDoc};
 use crate::{instances, references};
 use schemars::JsonSchema;
@@ -497,6 +498,7 @@ pub struct Scene {
     )]
     pub procedural_bindings: BTreeMap<String, ProceduralBinding>,
     /// Authored material node graphs and parameter instances keyed by material ID. Omitted when empty.
+    /// Tiled heightfield terrains keyed by terrain ID. Omitted when empty.
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -588,6 +590,15 @@ pub struct Scene {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_view: Option<crate::color_mgmt::ColorViewSettings>,
     /// Physical camera lens and shutter parameters keyed by camera entity ID. Omitted when empty.
+    /// Optional physical sky, atmosphere, cloud, fog, time, and weather settings. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<crate::sky::SkyData>,
+    /// Water bodies (ocean, lake, river) keyed by water ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -595,6 +606,13 @@ pub struct Scene {
     )]
     pub camera_lens: BTreeMap<String, crate::postfx::CameraLens>,
     /// Content-addressed cluster LOD DAG entries keyed by mesh asset ID. Omitted when empty.
+    pub waters: BTreeMap<String, WaterBodyDoc>,
+    /// Spline roads keyed by road ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     #[serde(
         default,
         deserialize_with = "unique_map",
@@ -609,6 +627,7 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub retarget_maps: BTreeMap<String, RetargetMap>,
+    pub roads: BTreeMap<String, RoadDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -771,6 +790,9 @@ impl Default for Scene {
             nla_tracks: BTreeMap::new(),
             anim_graphs: BTreeMap::new(),
             retarget_maps: BTreeMap::new(),
+            sky: None,
+            waters: BTreeMap::new(),
+            roads: BTreeMap::new(),
         }
     }
 }
@@ -1151,6 +1173,8 @@ impl Scene {
         crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
         crate::anim_graph::validate(self)?;
         crate::retarget::validate(self)?;
+        crate::sky::validate(self)?;
+        crate::water_road::validate(self)?;
         crate::anim::validate(self)
     }
 

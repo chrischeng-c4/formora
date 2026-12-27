@@ -20,7 +20,7 @@ pub mod usd;
 use formora_core::json;
 pub use formora_core::{
     call, changes, error, evaluated, lighting, operation, postfx, project, scene, scene_store,
-    schema, serve, transforms,
+    schema, serve, sky, transforms,
 };
 #[cfg(feature = "render")]
 pub use formora_render::material_renderer;

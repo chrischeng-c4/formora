@@ -548,6 +548,19 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             mark!(30, "audio");
                             scene.audio = map.next_value()?;
                         }
+                        "sky" => {
+                            mark!(60, "sky");
+                            scene.sky = map.next_value()?;
+                        }
+                        "waters" => {
+                            mark!(61, "waters");
+                            scene.waters =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "roads" => {
+                            mark!(62, "roads");
+                            scene.roads = map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -785,6 +798,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "ragdolls"
             | "retarget_maps"
             | "rigs"
+            | "roads"
             | "shape_keys"
             | "sim_caches"
             | "skin_bindings"
@@ -792,6 +806,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "textures"
             | "lightmaps"
             | "softbodies"
+            | "waters"
     )
 }
 
@@ -805,6 +820,7 @@ pub(crate) fn is_omittable_opt(field: &str) -> bool {
             | "object_context"
             | "previous_time_seconds"
             | "render_settings"
+            | "sky"
             | "world_partition"
     )
 }

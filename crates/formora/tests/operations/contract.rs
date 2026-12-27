@@ -1014,7 +1014,7 @@ const WARNINGS: [&str; 20] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 15] = [
+const NOT_RUN: [&str; 18] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // Requires a file larger than MAX_FILE_BYTES (512 MiB); unit-tested in formora-io::read_file_bounded_with_limit.
@@ -1048,6 +1048,8 @@ const NOT_RUN: [&str; 15] = [
     // formora_game::net::transport::tests and tests/multiplayer.rs AC7 on CI).
     "net.project_mismatch",
     "net.version_mismatch",
+    // Finding code emitted inside world.precision_check result.issues (exit 2; tested in tests/large_world_coords.rs).
+    "world.local_extent",
 ];
 
 #[derive(Default)]
@@ -4475,6 +4477,12 @@ fn world_failures(table: &mut Table) {
         &json!({"at": [0.0, 0.0, 0.0], "radius_m": 256.0}),
     );
     table.run(
+        "world.out_of_bounds",
+        &ws,
+        "world.locate",
+        &json!({"position": [200_000_000.0, 0.0, 0.0]}),
+    );
+    table.run(
         "world.invalid_parameter",
         &ws,
         "world.partition",
@@ -4745,6 +4753,114 @@ fn audio_failures(table: &mut Table) {
             step("audio.set_bus", json!({"id": "a", "parent": "b", "gain_db": 0.0})),
             step("audio.set_bus", json!({"id": "b", "parent": "a", "gain_db": 0.0}))
         ]}),
+fn sky_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "sky.invalid_parameter",
+        &ws,
+        "sky.time",
+        &json!({
+            "latitude_degrees": 91.0,
+            "longitude_degrees": 0.0,
+            "utc": "2026-06-21T12:00:00Z"
+        }),
+    );
+}
+
+fn water_road_building_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "terrain.create",
+        &json!({
+            "id": "land",
+            "size_m": 128.0,
+            "spacing_m": 2.0,
+            "tile_samples": 65,
+            "noise": "fbm",
+            "amplitude_m": 10.0,
+            "seed": 7
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "water.invalid_parameter",
+        &ws,
+        "water.create",
+        &json!({
+            "id": "bad_id!",
+            "kind": "ocean",
+            "level_m": 0.0
+        }),
+    );
+    table.run(
+        "water.not_found",
+        &ws,
+        "water.sample",
+        &json!({
+            "water": "missing",
+            "points": [[0.0, 0.0]]
+        }),
+    );
+    table.run(
+        "water.uphill",
+        &ws,
+        "water.create",
+        &json!({
+            "id": "up",
+            "kind": "river",
+            "points": [[0.0, 0.0, 5.0], [50.0, 0.0, 10.0]],
+            "width_m": 4.0
+        }),
+    );
+    table.run(
+        "water.wave_too_steep",
+        &ws,
+        "water.create",
+        &json!({
+            "id": "steep",
+            "kind": "ocean",
+            "waves": [{"length_m": 10.0, "amplitude_m": 2.0}]
+        }),
+    );
+    table.run(
+        "road.invalid_parameter",
+        &ws,
+        "road.create",
+        &json!({
+            "id": "r1",
+            "terrain": "land",
+            "points": [[0.0, 0.0]],
+            "width_m": 8.0
+        }),
+    );
+    table.run(
+        "road.not_found",
+        &ws,
+        "road.remove",
+        &json!({"id": "missing"}),
+    );
+    table.run(
+        "building.invalid_footprint",
+        &ws,
+        "building.create",
+        &json!({
+            "id": "b1",
+            "footprint": [[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0]],
+            "floors": 2,
+            "floor_height_m": 3.0
+        }),
+    );
+    table.run(
+        "building.invalid_parameter",
+        &ws,
+        "building.create",
+        &json!({
+            "id": "b2",
+            "footprint": [[0.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]],
+            "floors": 0,
+            "floor_height_m": 3.0
+        }),
     );
 }
 
@@ -4770,6 +4886,8 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     asset_failures(&mut table);
     sculpt_failures(&mut table);
     lod_failures(&mut table);
+    sky_failures(&mut table);
+    water_road_building_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

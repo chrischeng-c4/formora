@@ -64,10 +64,12 @@ During `world.traverse`, every resident cell payload (and `always_resident` base
 - Level `1` simplifies each populated cell's merged source geometry with target `floor(source_triangles * triangle_ratio)` (guaranteeing `<= floor(source_triangles * 0.10) + 100` per cell at default `0.1`).
 - Levels `2..=4` merge `2^(level - 1) × 2^(level - 1)` child proxy cells and simplify again by `triangle_ratio`.
 - Boundary edges receive high perpendicular quadric penalties, and extreme AABB vertices are anchored so every face of the HLOD AABB (`min_x`, `max_x`, `min_y`, `max_y`, `min_z`, `max_z`) stays within `<= 0.02 * cell_m` of the source cell AABB.
-- Each proxy mesh is stored as a content-addressed little-endian `FMHLOD01` asset in `assets/<sha256>`:
-  - Header (`64` bytes): magic `b"FMHLOD01"` (8 B), `vertex_count: u32`, `triangle_count: u32`, `aabb: [f64; 6]` (48 B).
-  - Vertices: `vertex_count * [f32; 3]` (position).
+- Each proxy mesh is stored as a content-addressed little-endian `FMHLOD02` asset in `assets/<sha256>` (with backward-compatible reading of `FMHLOD01`):
+  - Header (`64` bytes): magic `b"FMHLOD02"` (8 B), `vertex_count: u32`, `triangle_count: u32`, `aabb: [f64; 6]` (48 B).
+  - Vertices: `vertex_count * [f32; 3]` stored relative to the `f64` AABB minimum corner `[aabb[0], aabb[2], aabb[4]]` (`FMHLOD01` stored absolute `f32`).
   - Indices: `triangle_count * [u32; 3]`.
+
+See also [docs/large-world-coordinates.md](large-world-coordinates.md) for `±1e8 m` world bounds, cell-relative `f32` precision, origin rebasing (`origin_cell`), camera-relative rendering, `world.locate`, and `world.precision_check`.
 
 ## Streaming traversal (`world.traverse`)
 
@@ -84,16 +86,20 @@ During `world.traverse`, every resident cell payload (and `always_resident` base
 
 ## Operations
 
-- `world.partition` (edit): partition terrains, PCG instances, and entities onto the 2D XY cell grid and record `content_sha256`.
+- `world.partition` (edit): partition terrains, PCG instances, and entities onto the 2D XY cell grid, optionally set `origin_cell` via `--rebase-origin`, and record `content_sha256`.
 - `world.hlod_build` (edit): build multi-level QEM HLOD proxy meshes and manifest asset.
-- `world.traverse` (external): simulate deterministic fixed-tick streaming along a camera path and optionally write `report.json`.
+- `world.traverse` (external): simulate deterministic fixed-tick streaming along a camera path with automatic origin rebasing and near-camera precision metrics, and optionally write `report.json`.
 - `world.cells` (query): query partitioned cells around a world position with decoded byte sizes and streaming states.
+- `world.locate` (query): return cell coordinates, `f64` cell origin, cell-relative `f32` offset, and `f32` ULP precision metrics.
+- `world.precision_check` (query): audit entities, meshes, terrains, and PCG chunks against world bounds, local extent (`8192 m`), and `max_error_m`.
 
 ## Error codes
 
 | Code | When |
 |---|---|
 | `world.budget_too_small` | Streaming budget cannot fit `always_resident` baseline and required `hlod` proxies (`details.minimum_required_bytes`). |
-| `world.invalid_parameter` | Out-of-range or non-finite `cell_m`, `levels`, `triangle_ratio`, radii, `tick_rate`, `max_load_bytes_per_tick`, `budget_mib`, or malformed flight path JSON. |
+| `world.invalid_parameter` | Out-of-range or non-finite `cell_m`, `levels`, `triangle_ratio`, radii, `tick_rate`, `max_load_bytes_per_tick`, `budget_mib`, `max_error_m`, or malformed flight path JSON. |
+| `world.local_extent` | `world.precision_check` finding code (exit `2`) when a mesh exceeds `8192 m` local extent or cell-relative `f32` error exceeds `max_error_m`. |
 | `world.not_partitioned` | `world.hlod_build`, `world.traverse`, or `world.cells` called before `world.partition`. |
+| `world.out_of_bounds` | World coordinate is non-finite or exceeds `±1e8 m` per axis. |
 | `world.partition_stale` | Terrain, PCG, entity, mesh, material, or image content changed after `world.partition`. |

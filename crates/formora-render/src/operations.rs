@@ -359,6 +359,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         registry.add(operation)?;
     }
     crate::lod::operations::register(registry)?;
+    crate::sky::register(registry)?;
     Ok(())
 }
 

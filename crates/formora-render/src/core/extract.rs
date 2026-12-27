@@ -65,6 +65,12 @@ impl ExtractedScene {
 
     /// Convert a prepared [`RenderScene`] into a GPU-ready [`ExtractedScene`].
     pub fn from_render_scene(scene: &RenderScene) -> Self {
+        Self::from_render_scene_relative(scene, DVec3::ZERO)
+    }
+
+    /// Convert a prepared [`RenderScene`] into a camera-relative [`ExtractedScene`] by subtracting
+    /// `origin` (typically `camera.position`) in `f64` before casting vertices and lights to `f32`.
+    pub fn from_render_scene_relative(scene: &RenderScene, origin: DVec3) -> Self {
         let barys = [[1.0_f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let mut vertices = Vec::with_capacity(scene.triangles.len() * 3);
         for tri in &scene.triangles {
@@ -75,7 +81,7 @@ impl ExtractedScene {
             ];
             for (i, &bary) in barys.iter().enumerate() {
                 vertices.push(ExtractedVertex {
-                    position: tri.positions[i].as_vec3().to_array(),
+                    position: (tri.positions[i] - origin).as_vec3().to_array(),
                     normal: tri.normals[i].as_vec3().to_array(),
                     color: tri.colors[i],
                     object_rgb: obj,
@@ -89,7 +95,7 @@ impl ExtractedScene {
             .lights
             .iter()
             .map(|l| {
-                let p = l.position.as_vec3();
+                let p = (l.position - origin).as_vec3();
                 ExtractedLight {
                     position: [p.x, p.y, p.z, 1.0],
                     color: [l.color[0], l.color[1], l.color[2], l.intensity],
@@ -161,9 +167,11 @@ pub fn build_ortho_camera(
     far: f64,
 ) -> RenderCamera {
     let view = glam::dcamera::rh::view::look_at_mat4(eye, target, up);
+    let view_rel = glam::dcamera::rh::view::look_at_mat4(DVec3::ZERO, target - eye, up);
     let projection = ortho_rh_dx(view_width * 0.5, view_height * 0.5, near, far);
     RenderCamera {
         view,
+        view_rel,
         projection,
         view_projection: projection * view,
         position: eye,
@@ -206,6 +214,42 @@ mod tests {
         assert_eq!(extracted.vertices.len(), 36);
         assert_eq!(extracted.object_ids.len(), 1);
         assert_eq!(std::mem::size_of::<ExtractedVertex>(), 80);
+    }
+
+    #[test]
+    fn relative_extraction_preserves_sub_millimeter_precision_at_1e7() {
+        let mut s = Scene::default();
+        let offset = 10_000_000.0_f64;
+        s.entities.insert(
+            "far_cube".into(),
+            Entity {
+                name: "far_cube".into(),
+                parent: None,
+                transform: Transform {
+                    translation: [offset + 0.001, 0.0, 0.0],
+                    ..Transform::default()
+                },
+                content: EntityKind::Mesh {
+                    geometry: Geometry::Cube {
+                        size: [1.0, 1.0, 1.0],
+                    },
+                    material: None,
+                },
+            },
+        );
+        let evaluated = Registry::new().evaluate(&s).unwrap();
+        let render_scene = crate::cpu_raster::prepare_scene(&evaluated).unwrap();
+        let cam_pos = DVec3::new(offset, -5.0, 0.0);
+        let rel = ExtractedScene::from_render_scene_relative(&render_scene, cam_pos);
+        for v in &rel.vertices {
+            let x = f64::from(v.position[0]);
+            let d_lo = (x - (-0.499)).abs();
+            let d_hi = (x - 0.501).abs();
+            assert!(
+                d_lo.min(d_hi) <= 1e-4,
+                "expected cube x near -0.499 or 0.501, got {x}"
+            );
+        }
     }
 
     #[test]

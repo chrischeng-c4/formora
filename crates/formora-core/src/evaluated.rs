@@ -62,6 +62,9 @@ pub struct EvaluatedScene {
     pub textures: BTreeMap<String, crate::texture::TextureAsset>,
     pub render_settings: Option<crate::scene::RenderSettings>,
     pub camera_lens: BTreeMap<String, crate::postfx::CameraLens>,
+    pub sky: Option<crate::sky::SkyData>,
+    /// Effective surface wetness in `[0, 1]` derived from `sky` weather state.
+    pub wetness: f64,
     pub active_camera: Option<String>,
     pub annotations: Vec<Annotation>,
     pub volumes: BTreeMap<String, Volume>,
@@ -335,6 +338,12 @@ fn expand(scene: &Scene) -> Result<EvaluatedScene> {
             .cloned(),
         render_settings: scene.render_settings.clone(),
         camera_lens: scene.camera_lens.clone(),
+        sky: scene.sky.clone(),
+        wetness: scene
+            .sky
+            .as_ref()
+            .map(|s| s.effective_wetness(s.weather.transition_s))
+            .unwrap_or(0.0),
         active_camera: scene.active_camera.clone(),
         annotations: scene.annotations.clone(),
         lightmaps: scene.lightmaps.clone(),
