@@ -149,6 +149,14 @@ impl<'a> EditContext<'a> {
         self.registry
     }
 
+    /// The saved project folder, for operations that resolve paths relative to it.
+    pub(crate) fn folder(&self) -> Result<&'a Folder> {
+        self.folder.ok_or_else(|| {
+            let message = "the operation needs a project that is saved in a folder";
+            Error::new(Code::ProjectRequired, "", message)
+        })
+    }
+
     /// The content of an asset of the project, or of one that this call added. It is checked
     /// against its name.
     pub fn asset(&self, id: &AssetId) -> Result<Arc<[u8]>> {

@@ -59,6 +59,9 @@ pub(crate) struct SceneDelta {
     pub procedural_graphs: BTreeSet<String>,
     pub procedural_bindings: BTreeSet<String>,
     pub material_graphs: BTreeSet<String>,
+    pub asset_libraries: BTreeSet<String>,
+    pub asset_links: BTreeSet<String>,
+    pub asset_tags: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -150,6 +153,9 @@ pub(crate) struct SceneUndo {
     pub procedural_graphs: BTreeMap<String, Option<ProceduralGraph>>,
     pub procedural_bindings: BTreeMap<String, Option<ProceduralBinding>>,
     pub material_graphs: BTreeMap<String, Option<MaterialDef>>,
+    pub asset_libraries: BTreeMap<String, Option<crate::asset_lib::AssetLibrary>>,
+    pub asset_links: BTreeMap<String, Option<crate::asset_lib::AssetLink>>,
+    pub asset_tags: BTreeMap<String, Option<BTreeSet<String>>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -181,6 +187,9 @@ pub(crate) struct SceneUndo {
     pub was_empty_procedural_graphs: Option<bool>,
     pub was_empty_procedural_bindings: Option<bool>,
     pub was_empty_material_graphs: Option<bool>,
+    pub was_empty_asset_libraries: Option<bool>,
+    pub was_empty_asset_links: Option<bool>,
+    pub was_empty_asset_tags: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -425,6 +434,9 @@ impl SceneUndo {
         restore_map(&mut scene.procedural_graphs, &self.procedural_graphs);
         restore_map(&mut scene.procedural_bindings, &self.procedural_bindings);
         restore_map(&mut scene.material_graphs, &self.material_graphs);
+        restore_map(&mut scene.asset_libraries, &self.asset_libraries);
+        restore_map(&mut scene.asset_links, &self.asset_links);
+        restore_map(&mut scene.asset_tags, &self.asset_tags);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -564,6 +576,12 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if !delta.material_graphs.is_empty() || !delta.materials_removed.is_empty() {
         crate::material_graph::validate_scene(scene)?;
+    }
+    if !delta.asset_libraries.is_empty()
+        || !delta.asset_links.is_empty()
+        || !delta.asset_tags.is_empty()
+    {
+        crate::asset_lib::validate(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1158,6 +1176,27 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         modifiers,
         true,
         undo.was_empty_modifiers,
+        to_sorted_value
+    );
+    diff_map!(
+        "asset_libraries",
+        asset_libraries,
+        true,
+        undo.was_empty_asset_libraries,
+        to_sorted_value
+    );
+    diff_map!(
+        "asset_links",
+        asset_links,
+        true,
+        undo.was_empty_asset_links,
+        to_sorted_value
+    );
+    diff_map!(
+        "asset_tags",
+        asset_tags,
+        true,
+        undo.was_empty_asset_tags,
         to_sorted_value
     );
     diff_map!(

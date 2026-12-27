@@ -222,7 +222,23 @@ fn expand(scene: &Scene) -> Result<EvaluatedScene> {
     // The instances whose copies are not made yet.
     let mut open = Vec::new();
     for (id, entity) in &scene.entities {
-        let visible = !hidden.contains(id);
+        let mut visible = !hidden.contains(id);
+        let mut content = entity.content.clone();
+        if let Some(overrides) = scene
+            .asset_links
+            .get(id)
+            .filter(|link| link.kind == crate::asset_lib::AssetKind::Entity)
+            .and_then(|link| link.overrides.as_ref())
+        {
+            if let Some(v) = overrides.visible {
+                visible = visible && v;
+            }
+            if let Some(mat) = &overrides.material {
+                if let EntityKind::Mesh { material, .. } = &mut content {
+                    *material = Some(mat.clone());
+                }
+            }
+        }
         if let EntityKind::Instance { collection } = &entity.content {
             open.push((id.clone(), collection, world[id], visible));
         }
@@ -234,7 +250,7 @@ fn expand(scene: &Scene) -> Result<EvaluatedScene> {
             world: rows(world[id]),
             previous_world: None,
             visible,
-            content: entity.content.clone(),
+            content,
         };
         elements.insert(id.clone(), element);
     }

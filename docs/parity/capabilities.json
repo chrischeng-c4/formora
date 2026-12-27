@@ -4751,7 +4751,7 @@
    "version": "0.9",
    "title": "Asset library, categories and search",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Asset Libraries",
     "url": "https://docs.blender.org/manual/en/5.2/files/asset_libraries/index.html"
@@ -4760,18 +4760,24 @@
     "feature": "Asset Management",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-management-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Register folders as asset libraries. Search by name, type and tag.",
+   "today": "asset.add_library registers external .formora folders using slash-normalized relative paths with cycle checks; asset.search filters by name/query, kind and tag with deterministic ID ordering and pagination up to 1000 items per page.",
+   "gap": "",
    "issue": 195,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "asset.add_library",
+    "asset.search"
+   ],
+   "tests": [
+    "crates/formora/tests/asset_library.rs::ac4_mutual_library_link_returns_asset_cycle_without_changing_revision",
+    "crates/formora/tests/asset_library.rs::ac7_search_paginates_1000_assets_into_10_unique_pages"
+   ]
   },
   {
    "id": "asset.link-append",
    "version": "0.9",
    "title": "Link, copy and override",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Link & Append",
     "url": "https://docs.blender.org/manual/en/5.2/files/linked_libraries/link_append.html"
@@ -4780,18 +4786,26 @@
     "feature": "Asset Redirectors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/asset-redirectors-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Link and append across projects, override of limited fields and relink after a rename.",
+   "today": "asset.link creates read-only cross-project links with canonical SHA-256 locking, cached snapshots, and transform/material/visible overrides; asset.append deep-copies assets and transitive dependencies with content-addressed assets/ deduplication; asset.relink retargets library paths, IDs, or accepts upstream changes.",
+   "gap": "",
    "issue": 195,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "asset.link",
+    "asset.append",
+    "asset.relink"
+   ],
+   "tests": [
+    "crates/formora/tests/asset_library.rs::ac2_append_survives_deleted_library_with_identical_volume",
+    "crates/formora/tests/asset_library.rs::ac5_transform_override_shifts_bounds_center_and_leaves_source_untouched",
+    "crates/formora/tests/asset_library.rs::ac6_append_same_asset_twice_deduplicates_assets_store"
+   ]
   },
   {
    "id": "asset.dependencies",
    "version": "0.9",
    "title": "Dependency queries",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Library Overrides",
     "url": "https://docs.blender.org/manual/en/5.2/files/linked_libraries/library_overrides.html"
@@ -4800,28 +4814,38 @@
     "feature": "Reference Viewer",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/reference-viewer-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Forward and reverse dependencies, size statistics and unused assets.",
+   "today": "asset.deps traverses forward and reverse dependency layers across local references and linked projects up to depth 32 with read-only sibling scanning and cycle detection.",
+   "gap": "",
    "issue": 195,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "asset.deps"
+   ],
+   "tests": [
+    "crates/formora/tests/asset_library.rs::ac1_three_project_chain_deps_forward_and_reverse"
+   ]
   },
   {
    "id": "asset.validation",
    "version": "0.9",
    "title": "Asset checks",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Data Validation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/data-validation-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Missing files, hash mismatches, circular references, and naming and size rules.",
+   "today": "asset.check reports missing_file, hash_mismatch (with asset.source_changed warning), missing_id, cycle, unused, and bounded safe-Rust NFA naming regex violations, exiting with code 2 when issues are found.",
+   "gap": "",
    "issue": 195,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "asset.check"
+   ],
+   "tests": [
+    "crates/formora/tests/asset_library.rs::ac3_tampered_source_asset_reports_single_hash_mismatch_and_exits_2",
+    "crates/formora/tests/asset_library.rs::asset_check_detects_missing_id_and_cycle_in_tampered_project",
+    "crates/formora/tests/asset_library.rs::epic10_step3_and_error_paths_and_relink_and_naming_and_tags"
+   ]
   },
   {
    "id": "io.usd",

@@ -291,6 +291,13 @@ fn every_edit_is_one_step_that_undo_takes_back() {
                         }
                     }
                 }
+                if let Some(rel) = out.get("path").and_then(Value::as_str) {
+                    let stripped = rel.strip_prefix("../").unwrap_or(rel);
+                    let candidate = fixtures.join(stripped);
+                    if candidate.exists() {
+                        out["path"] = json!(candidate.to_string_lossy());
+                    }
+                }
                 out
             };
             for before in &example.after {

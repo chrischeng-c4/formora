@@ -25,6 +25,7 @@ pub(crate) enum Referrer<'a> {
     SkinBinding(&'a str),
     ProceduralBinding(&'a str),
     MaterialGraph(&'a str),
+    AssetLink(&'a str),
     ActiveCamera,
 }
 
@@ -48,6 +49,7 @@ impl fmt::Display for Referrer<'_> {
             Self::SkinBinding(id) => write!(f, "skin_binding/{id}"),
             Self::ProceduralBinding(id) => write!(f, "procedural_binding/{id}"),
             Self::MaterialGraph(id) => write!(f, "material_graph/{id}"),
+            Self::AssetLink(id) => write!(f, "asset_link/{id}"),
             Self::ActiveCamera => f.write_str("active_camera"),
         }
     }
@@ -132,6 +134,13 @@ macro_rules! references {
         }
         if let Some(camera) = & $($mutable)? $scene.active_camera {
             $visit(Referrer::ActiveCamera, Named::Entity, camera);
+        }
+        for (id, link) in $scene.asset_links.$iter() {
+            if let Some(overrides) = & $($mutable)? link.overrides {
+                if let Some(material) = & $($mutable)? overrides.material {
+                    $visit(Referrer::AssetLink(id), Named::Material, material);
+                }
+            }
         }
     };
 }
