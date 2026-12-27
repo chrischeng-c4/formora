@@ -404,7 +404,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "formora"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "formora-anim",
  "formora-core",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "formora-anim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "formora-core",
  "glam",
@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "formora-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fs2",
  "glam",
@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "formora-game"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "formora-core",
  "formora-mesh",
@@ -466,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "formora-io"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "formora-core",
  "formora-mesh",
@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "formora-mesh"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "formora-core",
  "glam",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "formora-physics"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "formora-core",
  "formora-mesh",
@@ -517,7 +517,7 @@ dependencies = [
 
 [[package]]
 name = "formora-render"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bytemuck",
  "formora-core",
