@@ -921,4 +921,3 @@ fn regression_373_intermediate_assets_dir_symlink_rejected() {
     let run = ws.json(&["package", "run", "--dir", "pkg", "--ticks", "1"], 1);
     assert_eq!(run["error"]["code"], "package.corrupt");
 }
-
