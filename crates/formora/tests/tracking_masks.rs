@@ -1238,3 +1238,174 @@ fn track_stops_on_low_confidence_and_avi_import() {
         fixture_avi.to_str().unwrap(),
     ]);
 }
+
+// ---- Review #418 regression tests ----
+
+#[test]
+fn regression_418_detect_handles_u64_max_track_id_without_overflow() {
+    let ws = Workspace::new();
+    let project = ws.init_project("u64max.formora");
+    let frames_dir = ws.path("u64max_frames");
+    fs::create_dir_all(&frames_dir).unwrap();
+    let w = 64u32;
+    let h = 64u32;
+    let mut pixels = vec![0u8; (w * h) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let v = sample_procedural_texture(f64::from(x) + 60.0, f64::from(y) + 90.0);
+            pixels[(y * w + x) as usize] = (v * 255.0).round() as u8;
+        }
+    }
+    write_gray_png(&frames_dir.join("000000.png"), w, h, &pixels);
+
+    ws.ok(&[
+        "tracking",
+        "clip-add",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "plate",
+        "--file",
+        frames_dir.to_str().unwrap(),
+    ]);
+    let max_id = format!("t{}", u64::MAX);
+    let mut tracks = BTreeMap::new();
+    tracks.insert(
+        max_id.clone(),
+        json!({"observations": {"0": [20.0, 20.0]}}),
+    );
+    ws.ops_run_ok(
+        &project,
+        "tracking.set_tracks",
+        &json!({"clip": "plate", "tracks": tracks}),
+    );
+
+    let det = ws.ok(&[
+        "tracking",
+        "detect",
+        "--project",
+        project.to_str().unwrap(),
+        "--clip",
+        "plate",
+        "--frame",
+        "0",
+        "--max",
+        "4",
+    ]);
+    assert!(det["result"]["detected"].as_u64().unwrap() >= 1);
+    assert!(!det["result"]["tracks"]
+        .as_object()
+        .unwrap()
+        .contains_key(&max_id));
+}
+
+#[test]
+fn regression_418_set_tracks_enforces_track_count_limit() {
+    let ws = Workspace::new();
+    let project = ws.init_project("lim.formora");
+    let frames_dir = ws.path("lim_frames");
+    write_dummy_frames(&frames_dir, 2, 16, 16);
+    ws.ok(&[
+        "tracking",
+        "clip-add",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "plate",
+        "--file",
+        frames_dir.to_str().unwrap(),
+    ]);
+
+    let mut too_many = BTreeMap::new();
+    for i in 0..4097 {
+        too_many.insert(format!("p{i}"), json!({"observations": {"0": [1.0, 1.0]}}));
+    }
+    let err = ws.ops_run_err(
+        &project,
+        "tracking.set_tracks",
+        &json!({"clip": "plate", "tracks": too_many}),
+    );
+    assert_eq!(err["error"]["code"], "limit.exceeded");
+}
+
+#[test]
+fn regression_418_apply_handles_long_ids_and_extreme_distance_overflow() {
+    let ws = Workspace::new();
+    let project = ws.init_project("longid.formora");
+    let ds = generate_synthetic_dataset(0.0, 0.0, 99);
+    let frames_dir = ws.path("longid_frames");
+    write_dummy_frames(&frames_dir, ds.frames, ds.width, ds.height);
+    let long_clip = "c".repeat(100);
+    let long_cam = "k".repeat(100);
+
+    ws.ok(&[
+        "tracking",
+        "clip-add",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        &long_clip,
+        "--file",
+        frames_dir.to_str().unwrap(),
+    ]);
+    ws.ops_run_ok(
+        &project,
+        "tracking.set_tracks",
+        &json!({"clip": long_clip, "tracks": ds.tracks_json}),
+    );
+    ws.ops_run_ok(
+        &project,
+        "tracking.solve",
+        &json!({
+            "clip": long_clip,
+            "focal_length_mm": ds.focal_mm,
+            "sensor_width_mm": ds.sensor_width_mm,
+            "seed": 1
+        }),
+    );
+    ws.ok(&[
+        "sequence",
+        "create",
+        "--project",
+        project.to_str().unwrap(),
+        "--id",
+        "main",
+        "--fps-num",
+        "24",
+        "--fps-den",
+        "1",
+        "--frames",
+        "60",
+    ]);
+
+    // Extreme distance_m overflowing scaled position must return tracking.invalid_parameter (not scene.invalid).
+    let err = ws.ops_run_err(
+        &project,
+        "tracking.apply",
+        &json!({
+            "clip": long_clip,
+            "sequence": "main",
+            "camera": long_cam,
+            "distance_m": 1e308
+        }),
+    );
+    assert_eq!(err["error"]["code"], "tracking.invalid_parameter");
+
+    // Long clip + camera IDs must succeed with a bounded valid action ID (<= 128 chars).
+    let (applied, _) = ws.ops_run_ok(
+        &project,
+        "tracking.apply",
+        &json!({
+            "clip": long_clip,
+            "sequence": "main",
+            "camera": long_cam,
+            "distance_m": 1.0
+        }),
+    );
+    let action_id = applied["result"]["action"].as_str().unwrap();
+    assert!(
+        action_id.len() <= 128,
+        "action ID length {} exceeds 128: {action_id}",
+        action_id.len()
+    );
+}
