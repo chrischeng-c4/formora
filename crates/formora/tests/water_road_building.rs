@@ -1023,3 +1023,196 @@ fn epic8_steps_4_to_6_deterministic_across_projects() {
         "two runs with identical inputs must produce identical project.json"
     );
 }
+
+// ---- Regression tests for review #328 ----
+
+#[test]
+fn regression_328_building_bounds_and_height_overflow() {
+    let ws = Workspace::new();
+    let p = ws.init_project("w.formora");
+    let ps = p.to_str().unwrap();
+
+    // Unbounded windows_per_wall rejected cleanly before allocation.
+    ws.err(
+        &[
+            "building",
+            "create",
+            "--project",
+            ps,
+            "--id",
+            "b_many_win",
+            "--footprint",
+            "[[0,0],[10,0],[10,8],[0,8]]",
+            "--floors",
+            "1",
+            "--floor-height-m",
+            "3",
+            "--openings",
+            r#"{"windows_per_wall":1000}"#,
+        ],
+        "building.invalid_parameter",
+    );
+
+    // Footprint exceeding MAX_FOOTPRINT_VERTICES (1024) rejected cleanly.
+    let n = 1025_usize;
+    let pts: Vec<[f64; 2]> = (0..n)
+        .map(|i| {
+            let a = (i as f64) * 2.0 * std::f64::consts::PI / (n as f64);
+            [50.0 + 10.0 * a.cos(), 50.0 + 10.0 * a.sin()]
+        })
+        .collect();
+    ws.err(
+        &[
+            "building",
+            "create",
+            "--project",
+            ps,
+            "--id",
+            "b_many_verts",
+            "--footprint",
+            &serde_json::to_string(&pts).unwrap(),
+            "--floors",
+            "1",
+            "--floor-height-m",
+            "3",
+        ],
+        "building.invalid_footprint",
+    );
+
+    // Height overflow to INFINITY rejected cleanly.
+    ws.err(
+        &[
+            "building",
+            "create",
+            "--project",
+            ps,
+            "--id",
+            "b_inf_h",
+            "--footprint",
+            "[[0,0],[10,0],[10,8],[0,8]]",
+            "--floors",
+            "2",
+            "--floor-height-m",
+            "1e308",
+        ],
+        "building.invalid_parameter",
+    );
+    ws.err(
+        &[
+            "building",
+            "create",
+            "--project",
+            ps,
+            "--id",
+            "b_inf_ridge",
+            "--footprint",
+            "[[0,0],[10,0],[10,8],[0,8]]",
+            "--floors",
+            "1",
+            "--floor-height-m",
+            "1e308",
+            "--roof",
+            "gable",
+            "--ridge-height-m",
+            "1e308",
+        ],
+        "building.invalid_parameter",
+    );
+}
+
+#[test]
+fn regression_328_water_tiny_wavelength_non_finite_rejected() {
+    let ws = Workspace::new();
+    let p = ws.init_project("w.formora");
+    let ps = p.to_str().unwrap();
+
+    ws.err(
+        &[
+            "water",
+            "create",
+            "--project",
+            ps,
+            "--id",
+            "tiny_wl",
+            "--kind",
+            "ocean",
+            "--waves",
+            r#"[{"length_m":1e-308,"amplitude_m":0.0,"direction_degrees":0}]"#,
+        ],
+        "water.invalid_parameter",
+    );
+}
+
+#[test]
+fn regression_328_road_zero_falloff_interior_seam_consistent() {
+    let ws = Workspace::new();
+    let p = ws.init_project("w.formora");
+    let ps = p.to_str().unwrap();
+
+    // 2x2 tiles: center [0,0], size_m = 256, spacing_m = 2, tile_samples = 65 -> x = 0.0 is interior seam.
+    ws.ok(&[
+        "terrain",
+        "create",
+        "--project",
+        ps,
+        "--id",
+        "land",
+        "--size-m",
+        "256",
+        "--spacing-m",
+        "2",
+        "--tile-samples",
+        "65",
+        "--noise",
+        "fbm",
+        "--amplitude-m",
+        "20",
+        "--seed",
+        "7",
+    ]);
+
+    // Road centerline at x = 4.0 with width_m = 8.0 and falloff_m = 0.0 -> left edge sx0 = 0.0 lands
+    // squarely on the interior seam between tiles (0, y) and (1, y).
+    ws.ok(&[
+        "road",
+        "create",
+        "--project",
+        ps,
+        "--terrain",
+        "land",
+        "--id",
+        "seam_road",
+        "--points",
+        "[[4,-60,15],[4,60,15]]",
+        "--width-m",
+        "8",
+        "--falloff-m",
+        "0",
+    ]);
+
+    let doc = ws.doc(&p);
+    let comp = doc["terrains"]["land"]["composite_tiles"]
+        .as_object()
+        .unwrap();
+    let read_tile = |hash: &str| -> Vec<f32> {
+        let bytes = fs::read(p.join("assets").join(hash)).unwrap();
+        bytes
+            .chunks_exact(4)
+            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect()
+    };
+
+    for ty in 0..2 {
+        let left = read_tile(comp[&format!("0,{ty}")].as_str().unwrap());
+        let right = read_tile(comp[&format!("1,{ty}")].as_str().unwrap());
+        for ly in 0..65 {
+            let lv = left[ly * 65 + 64];
+            let rv = right[ly * 65];
+            assert_eq!(
+                lv.to_bits(),
+                rv.to_bits(),
+                "seam mismatch at ty={ty}, ly={ly}: left={lv}, right={rv}"
+            );
+        }
+    }
+}
