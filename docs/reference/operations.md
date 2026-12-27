@@ -46,6 +46,12 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
+| [`drawing.add_strokes`](#drawingadd_strokes) | edit | Append vector strokes to a drawing layer keyframe (creating the layer if absent) |
+| [`drawing.create`](#drawingcreate) | edit | Create a 2D drawing canvas with dimensions and optional ordered layers |
+| [`drawing.edit_strokes`](#drawingedit_strokes) | edit | Move, delete, simplify (RDP), or smooth existing strokes by ID |
+| [`drawing.interpolate`](#drawinginterpolate) | edit | Generate intermediate keyframes between two keyframes on a layer |
+| [`drawing.query`](#drawingquery) | query | Query stroke count, point count, total length, bounds, and active strokes at a frame |
+| [`drawing.render`](#drawingrender) | external | Render drawing frames to transparent RGBA8 PNGs with optional onion skinning |
 | [`edit.add_clip`](#editadd_clip) | edit | Place a video or audio clip onto an edit timeline track |
 | [`edit.add_transition`](#editadd_transition) | edit | Add a cross, wipe, or audio_crossfade transition between two clips on the same track |
 | [`edit.create`](#editcreate) | edit | Create a multi-track video/audio edit timeline with FPS, dimensions, and sample rate |
@@ -1178,6 +1184,169 @@ Effect: edit. Needs `--project`.
 formora ops run scene.create --project room.formora --input '{"id":"box","kind":"cube"}'
 formora ops run door.create --project room.formora --input '{"closed_rotation":[0,0,0,1],"duration_seconds":2,"entity":"box","id":"hatch","open_rotation":[0,0,1,0]}'
 formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
+```
+
+### drawing.add_strokes
+
+Append vector strokes to a drawing layer keyframe (creating the layer if absent).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `drawing` | string | required | Existing drawing ID. |
+| `frame` | integer | required | Zero-based keyframe number. |
+| `layer` | string | `"ink"` | Target layer name (created automatically if absent; defaults to `"ink"`). |
+| `strokes` | list of objects | required | Strokes to append to the layer keyframe. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `drawing` | string | Drawing ID. |
+| `frame` | integer | Keyframe number. |
+| `keyframe_stroke_count` | integer | Total stroke count on this layer keyframe after the edit. |
+| `layer` | string | Layer name. |
+| `stroke_ids` | list of strings | IDs of added strokes in order. |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":360,"id":"sketch","width":640}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":0,"layer":"ink","strokes":[{"closed":false,"color":[0,0,0,1],"points":[[100,100],[300,100]],"width":8}]}'
+```
+
+### drawing.create
+
+Create a 2D drawing canvas with dimensions and optional ordered layers.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `height` | integer | required | Canvas height in pixels (`1..=8192`). |
+| `id` | string | required | New drawing ID: 1 to 128 of A-Z a-z 0-9 _ -. |
+| `layers` | list of objects | - | Optional ordered layer definitions. Defaults to a single opaque visible `"ink"` layer. |
+| `width` | integer | required | Canvas width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `height` | integer | Canvas height in pixels. |
+| `id` | string | The drawing ID. |
+| `layers` | list of strings | Created layer names in bottom-to-top render order. |
+| `width` | integer | Canvas width in pixels. |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":360,"id":"sketch","width":640}'
+```
+
+### drawing.edit_strokes
+
+Move, delete, simplify (RDP), or smooth existing strokes by ID.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | "move" or "delete" or "simplify" or "smooth" | required | Edit action to perform: `move`, `delete`, `simplify`, or `smooth`. |
+| `drawing` | string | required | Existing drawing ID. |
+| `iterations` | integer | `1` | Laplacian smoothing iteration count (`1..=100`, default `1`). |
+| `offset` | list of 2 numbers | - | Translation `[dx, dy]` in pixels (required for `move`). |
+| `strokes` | list of strings | required | Stroke ID or list of stroke IDs to edit. |
+| `tolerance` | number | `0.5` | Perpendicular distance threshold in pixels for Ramer-Douglas-Peucker simplification (default `0.5`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `affected` | integer | Number of strokes modified or deleted. |
+| `drawing` | string | Drawing ID. |
+| `point_count` | integer | Total points remaining on affected strokes (`0` for `delete`). |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":360,"id":"sketch","width":640}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":0,"layer":"ink","strokes":[{"color":[0,0,0,1],"points":[[100,100],[200,100],[300,100]],"width":8}]}'
+formora ops run drawing.edit_strokes --project room.formora --input '{"action":"simplify","drawing":"sketch","strokes":["s1"],"tolerance":0.5}'
+```
+
+### drawing.interpolate
+
+Generate intermediate keyframes between two keyframes on a layer.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `drawing` | string | required | Existing drawing ID. |
+| `from` | integer | required | Starting keyframe number (`< to`). |
+| `layer` | string | required | Existing layer name. |
+| `to` | integer | required | Ending keyframe number (`> from`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `drawing` | string | Drawing ID. |
+| `frames_generated` | integer | Number of intermediate keyframes generated (`to - from - 1`). |
+| `from` | integer | Start frame. |
+| `layer` | string | Layer name. |
+| `to` | integer | End frame. |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":360,"id":"sketch","width":640}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":0,"layer":"ink","strokes":[{"color":[0,0,0,1],"points":[[100,100],[300,100]],"width":8}]}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":4,"layer":"ink","strokes":[{"color":[0,0,0,1],"points":[[100,140],[300,140]],"width":8}]}'
+formora ops run drawing.interpolate --project room.formora --input '{"drawing":"sketch","from":0,"layer":"ink","to":4}'
+```
+
+### drawing.query
+
+Query stroke count, point count, total length, bounds, and active strokes at a frame.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `drawing` | string | required | Existing drawing ID. |
+| `frame` | integer | required | Zero-based frame number to evaluate (respects keyframe hold rules). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bounds` | list of 4 numbers | Tight axis-aligned point bounding box `[min_x, min_y, max_x, max_y]`, or `null` if empty. |
+| `drawing` | string | Drawing ID. |
+| `frame` | integer | Queried frame number. |
+| `height` | integer | Canvas height in pixels. |
+| `point_count` | integer | Total point count across active strokes. |
+| `stroke_count` | integer | Active stroke count across visible layers. |
+| `strokes` | list of objects | Active strokes in bottom-to-top layer render order. |
+| `total_length` | number | Sum of arc lengths of active strokes in pixels. |
+| `width` | integer | Canvas width in pixels. |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":360,"id":"sketch","width":640}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":0,"layer":"ink","strokes":[{"color":[0,0,0,1],"points":[[100,100],[300,100]],"width":8}]}'
+formora ops run drawing.query --project room.formora --input '{"drawing":"sketch","frame":0}'
+```
+
+### drawing.render
+
+Render drawing frames to transparent RGBA8 PNGs with optional onion skinning.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `drawing` | string | required | Existing drawing ID. |
+| `end` | integer | required | Last frame to render (inclusive). |
+| `onion_after` | integer | `0` | Optional preview-only onion skin frames after each rendered frame (`0..=32`). |
+| `onion_before` | integer | `0` | Optional preview-only onion skin frames before each rendered frame (`0..=32`). |
+| `output` | string | required | Output directory outside the project folder where `000000.png`.. frames are written. |
+| `start` | integer | required | First frame to render (inclusive). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `drawing` | string | Drawing ID. |
+| `end` | integer | Last rendered frame (inclusive). |
+| `frames` | list of objects | Rendered frame metadata in ascending frame order. |
+| `output` | string | Output directory path. |
+| `start` | integer | First rendered frame (inclusive). |
+
+```sh
+formora ops run drawing.create --project room.formora --input '{"height":64,"id":"sketch","width":64}'
+formora ops run drawing.add_strokes --project room.formora --input '{"drawing":"sketch","frame":0,"layer":"ink","strokes":[{"color":[1,0,0,1],"points":[[8,32],[56,32]],"width":4}]}'
+formora ops run drawing.render --project room.formora --input '{"drawing":"sketch","end":0,"output":"draw","start":0}'
 ```
 
 ### edit.add_clip
@@ -6075,6 +6244,13 @@ formora ops run video.probe --input '{"file":"video/sample.avi"}'
 | `constraint.target_not_found` | A constraint target or pole reference does not exist. |
 | `door.exists` | A door already has this ID. |
 | `door.not_found` | No door has this ID. |
+| `drawing.already_exists` | A drawing already has this ID. |
+| `drawing.invalid_point` | A stroke point, pressure, width, color, or offset is non-finite, empty, or out of range. |
+| `drawing.layer_not_found` | No layer with this name exists in the drawing. |
+| `drawing.limit_exceeded` | A drawing exceeded its point count limit. |
+| `drawing.not_found` | No drawing has this ID. |
+| `drawing.stroke_mismatch` | Keyframes being interpolated have different stroke counts. |
+| `drawing.stroke_not_found` | No stroke with this ID exists in the drawing. |
 | `edit.clip_not_found` | No clip with this ID exists in the edit timeline. |
 | `edit.exists` | An edit timeline already has this ID. |
 | `edit.invalid_parameter` | An edit timeline, clip, track, or transition parameter is invalid or out of range. |

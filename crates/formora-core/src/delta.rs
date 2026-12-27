@@ -59,6 +59,7 @@ pub(crate) struct SceneDelta {
     pub masks: BTreeSet<String>,
     pub media_clips: BTreeSet<String>,
     pub edits: BTreeSet<String>,
+    pub drawings: BTreeSet<String>,
     pub environment: bool,
     pub color_view: bool,
     pub annotations_from: Option<usize>,
@@ -155,6 +156,7 @@ pub(crate) struct SceneUndo {
     pub masks: BTreeMap<String, Option<crate::tracking_mask::SplineMaskDoc>>,
     pub media_clips: BTreeMap<String, Option<crate::edit_timeline::MediaAssetDoc>>,
     pub edits: BTreeMap<String, Option<crate::edit_timeline::EditTimelineDoc>>,
+    pub drawings: BTreeMap<String, Option<crate::drawing::DrawingDoc>>,
     pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
     pub color_view: Option<Option<crate::color_mgmt::ColorViewSettings>>,
     pub annotations_orig_len: Option<usize>,
@@ -191,6 +193,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_masks: Option<bool>,
     pub was_empty_media_clips: Option<bool>,
     pub was_empty_edits: Option<bool>,
+    pub was_empty_drawings: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -438,6 +441,7 @@ impl SceneUndo {
         restore_map(&mut scene.masks, &self.masks);
         restore_map(&mut scene.media_clips, &self.media_clips);
         restore_map(&mut scene.edits, &self.edits);
+        restore_map(&mut scene.drawings, &self.drawings);
         if let Some(env) = &self.environment {
             scene.environment = env.clone();
         }
@@ -609,6 +613,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if !delta.media_clips.is_empty() || !delta.edits.is_empty() {
         crate::edit_timeline::validate(scene)?;
+    }
+    if !delta.drawings.is_empty() {
+        crate::drawing::validate(scene)?;
     }
     if delta.environment {
         if let Some(env) = &scene.environment {
@@ -1160,6 +1167,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         to_sorted_value
     );
     diff_map!("edits", edits, true, undo.was_empty_edits, to_sorted_value);
+    diff_map!(
+        "drawings",
+        drawings,
+        true,
+        undo.was_empty_drawings,
+        to_sorted_value
+    );
     if let Some(ref old_env) = undo.environment {
         let old_val = old_env.as_ref().map(to_sorted_value);
         let new_val = after.environment.as_ref().map(to_sorted_value);

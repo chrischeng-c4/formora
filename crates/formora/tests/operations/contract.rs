@@ -88,6 +88,7 @@ fn reference_to(pointer: &str) -> Value {
 
 // ---- the envelope ----
 
+
 #[test]
 fn a_success_has_exactly_these_fields() {
     let workspace = Workspace::room();
@@ -3447,6 +3448,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     composite_failures(&mut table);
     tracking_mask_failures(&mut table);
     video_editing_failures(&mut table);
+    drawing_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);
     let mut covered = table.0;

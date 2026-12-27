@@ -34,9 +34,9 @@ A test keeps this table equal to the data.
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 14 | 2 | 12 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
-| 0.8 Image and video production | 18 | 0 | 10 | 28 | 8 |
+| 0.8 Image and video production | 20 | 0 | 8 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 106 | 16 | 113 | 235 | 42 |
+| All | 108 | 16 | 111 | 235 | 42 |
 
 ## What works today
 
@@ -85,7 +85,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
-- **Production.** Timeline sequences with rational frame rates, camera cuts, single-level shots, camera lens FOV calculation, and camera rigs (`sequence.timeline`, `sequence.shots`, `sequence.camera-cut`, `camera.lens`, `camera.motion`), offline frame render queue with project snapshots, crash-safe atomic resume, SHA-256 verification, linear-light multi-subframe motion blur, multi-layer EXR/color-managed PNG frame output, and RIFF AVI MJPEG/PNG + PCM s16le video muxing/probing/extraction (`render.queue`, `render.motion-blur`, `render.image-output`, `video.encode`), CPU linear-light premultiplied RGBA JSON compositor node graphs with validation, blend/grade/filter/transform/mask nodes, chroma keying and despill, deterministic multi-threaded rendering, and pixel sampling (`composite.graph`, `composite.color`, `composite.keying`), 2D feature tracking, deterministic SfM camera solving with sequence curve application, and keyframed feathered cubic Bezier spline masks (`tracking.points`, `tracking.solve`, `mask.spline`), and multi-track video editing with transitions, constant speed resampling, deterministic stereo audio mixdown, and AVI rendering (`edit.strips`, `edit.transitions`, `audio.mix`), static USDA export
+- **Production.** Timeline sequences with rational frame rates, camera cuts, single-level shots, camera lens FOV calculation, and camera rigs (`sequence.timeline`, `sequence.shots`, `sequence.camera-cut`, `camera.lens`, `camera.motion`), offline frame render queue with project snapshots, crash-safe atomic resume, SHA-256 verification, linear-light multi-subframe motion blur, multi-layer EXR/color-managed PNG frame output, and RIFF AVI MJPEG/PNG + PCM s16le video muxing/probing/extraction (`render.queue`, `render.motion-blur`, `render.image-output`, `video.encode`), CPU linear-light premultiplied RGBA JSON compositor node graphs with validation, blend/grade/filter/transform/mask nodes, chroma keying and despill, deterministic multi-threaded rendering, and pixel sampling (`composite.graph`, `composite.color`, `composite.keying`), 2D feature tracking, deterministic SfM camera solving with sequence curve application, and keyframed feathered cubic Bezier spline masks (`tracking.points`, `tracking.solve`, `mask.spline`), multi-track video editing with transitions, constant speed resampling, deterministic stereo audio mixdown, and AVI rendering (`edit.strips`, `edit.transitions`, `audio.mix`), layered 2D vector stroke drawing with keyframes, interpolation, onion skinning, and 8x8 supersampled CPU rasterization (`stroke.drawing`, `stroke.animation`), static USDA export
   of a scene (`io.usd`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
   and GLB files (`view.viewport`).
 
@@ -136,7 +136,7 @@ No terrain (`terrain.heightfield`, `terrain.layers`, `terrain.erosion`), scatter
 
 ### 0.8 Image and video production
 
-2D animation (`stroke.drawing`, `stroke.animation`).
+None of the planned 0.8 capabilities are missing; the remaining 8 rows are explicitly out of scope for 0.8 (`video.delivery-codecs`, `composite.color-management`, `audio.effects`, `edit.titles`, `edit.edl`, `stroke.modifiers`, `media.live-production`, `sequence.take-record`).
 
 ### 0.9 Production pipeline and delivery
 
