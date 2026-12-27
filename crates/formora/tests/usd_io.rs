@@ -1072,3 +1072,128 @@ fn usd_limits_depth_returns_limit_exceeded() {
     );
     assert_eq!(err["error"]["code"], "limit.exceeded", "{err}");
 }
+
+#[test]
+fn regression_degenerate_singular_and_nonfinite_transforms_fail_cleanly() {
+    let ws = Workspace::new();
+    let proj = ws.init_project("bad_xform.formora");
+    let before = fs::read(proj.join("project.json")).unwrap();
+
+    let cases = [
+        (
+            "zero_orient.usda",
+            r#"#usda 1.0
+def Xform "A" {
+    quatf xformOp:orient = (0, 0, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:orient"]
+}
+"#,
+        ),
+        (
+            "singular_invert_scale.usda",
+            r#"#usda 1.0
+def Xform "A" {
+    float3 xformOp:scale = (0, 0, 0)
+    uniform token[] xformOpOrder = ["!invert!xformOp:scale"]
+}
+"#,
+        ),
+        (
+            "inf_translate.usda",
+            r#"#usda 1.0
+def Xform "A" {
+    double3 xformOp:translate = (inf, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+}
+"#,
+        ),
+        (
+            "nan_matrix.usda",
+            r#"#usda 1.0
+def Xform "A" {
+    matrix4d xformOp:transform = ((nan, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1))
+    uniform token[] xformOpOrder = ["xformOp:transform"]
+}
+"#,
+        ),
+    ];
+
+    for (name, body) in cases {
+        let p = ws.write(name, body);
+        let err = ws.json(
+            &[
+                "usd",
+                "import",
+                "--project",
+                proj.to_str().unwrap(),
+                "--file",
+                p.to_str().unwrap(),
+            ],
+            1,
+        );
+        assert_eq!(err["error"]["code"], "usd.parse_error", "{name}: {err}");
+    }
+    assert_eq!(fs::read(proj.join("project.json")).unwrap(), before);
+}
+
+#[test]
+fn regression_merged_content_child_checks_unsupported_under_strict_and_loose() {
+    let ws = Workspace::new();
+    let usda = ws.write(
+        "merged_unsupported.usda",
+        r#"#usda 1.0
+def Xform "Box" {
+    def Mesh "Geometry" (
+        references = @other.usda@
+    ) {
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    }
+}
+"#,
+    );
+
+    let loose = ws.init_project("merged_loose.formora");
+    let ans = ws.json(
+        &[
+            "usd",
+            "import",
+            "--project",
+            loose.to_str().unwrap(),
+            "--file",
+            usda.to_str().unwrap(),
+        ],
+        0,
+    );
+    let warnings = ans["warnings"].as_array().unwrap();
+    assert!(
+        warnings.iter().any(|w| w["code"] == "usd.ignored"
+            && w["message"].as_str().unwrap().contains("/Box/Geometry")),
+        "{warnings:?}"
+    );
+
+    let strict = ws.init_project("merged_strict.formora");
+    let before = fs::read(strict.join("project.json")).unwrap();
+    let err = ws.json(
+        &[
+            "usd",
+            "import",
+            "--project",
+            strict.to_str().unwrap(),
+            "--file",
+            usda.to_str().unwrap(),
+            "--strict",
+            "true",
+        ],
+        1,
+    );
+    assert_eq!(err["error"]["code"], "usd.unsupported_feature", "{err}");
+    assert!(
+        err["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("/Box/Geometry")
+    );
+    assert_eq!(fs::read(strict.join("project.json")).unwrap(), before);
+}
