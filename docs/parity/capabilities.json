@@ -1648,7 +1648,7 @@
    "version": "0.3",
    "title": "Texture import, sampling and color spaces",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Image Texture Node",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/textures/image.html"
@@ -1657,18 +1657,30 @@
     "feature": "Textures",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/textures-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora-render/src/material_project/image.rs reads PNG with nearest sampling and one mip level. render-glb reads PNG images embedded in a GLB file and builds mipmaps.",
-   "gap": "Content-addressed texture assets, HDR formats and UDIM. Mipmaps, wrap and filter settings for project textures.",
+   "today": "Scene::textures stores content-addressed texture assets (PNG 8/16-bit, baseline DCT JPEG, Radiance HDR, uncompressed OpenEXR) in assets/<sha256> with header prechecks (16384 max side, 1 GiB max decoded), srgb/linear/normal color spaces, linear-space box-filter mip chains with normal renormalization, nearest/linear/trilinear filtering, repeat/clamp/mirror wrapping, bottom-left UV origin, and UDIM tile sets (1001..).",
+   "gap": "",
    "issue": 149,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "texture.import",
+    "texture.info",
+    "texture.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/textures.rs::checker_2x2_srgb_mip1_is_linear_half",
+    "crates/formora/tests/textures.rs::import_same_file_twice_deduplicates_assets_dir",
+    "crates/formora/tests/textures.rs::png_header_100000x100000_rejected_with_size_limit",
+    "crates/formora/tests/textures.rs::udim_1001_1002_sample_and_missing_tile",
+    "crates/formora-render/src/texture/tests.rs::normal_map_mip1_is_renormalized",
+    "crates/formora-render/src/texture/tests.rs::hdr_uncompressed_and_rle_decode_linear_values_above_one",
+    "crates/formora-render/src/texture/tests.rs::exr_uncompressed_float_and_half_decode"
+   ]
   },
   {
    "id": "texture.procedural",
    "version": "0.3",
    "title": "Procedural textures",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Noise Texture Node",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/textures/noise.html"
@@ -1677,11 +1689,19 @@
     "feature": "Texture Graph",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/getting-started-with-texture-graph-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Seeded noise, voronoi, checker and gradient.",
+   "today": "texture.generate creates deterministic seeded procedural textures (noise, fbm, voronoi, checker, gradient; default seed 0) stored as content-addressed PNG assets. The same procedural node types evaluate directly in material graphs on both CPU and generated WGSL validated by naga.",
+   "gap": "",
    "issue": 149,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "texture.generate",
+    "material.compile",
+    "material.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/textures.rs::generate_same_seed_same_hash_different_seed_different_hash",
+    "crates/formora/tests/textures.rs::checker_scale4_512x512_exact_white_pixel_count",
+    "crates/formora-render/src/texture/tests.rs::procedural_material_nodes_compile_valid_wgsl_and_match_cpu_256_uvs"
+   ]
   },
   {
    "id": "texture.virtual",

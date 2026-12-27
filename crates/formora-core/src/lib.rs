@@ -33,4 +33,5 @@ pub mod schema;
 pub mod sculpt;
 pub mod serve;
 pub mod shapekey;
+pub mod texture;
 pub mod transforms;

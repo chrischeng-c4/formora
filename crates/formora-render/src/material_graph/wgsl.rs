@@ -85,6 +85,68 @@ pub fn compile_resolved(id: &str, resolved: &ResolvedMaterial) -> Result<Compile
     out.push_str("    let r = (eta - 1.0) / (eta + 1.0);\n");
     out.push_str("    let f0 = r * r;\n");
     out.push_str("    return f0 + (1.0 - f0) * pow(clamp(1.0 - ndotv, 0.0, 1.0), 5.0);\n");
+    out.push_str("}\n");
+    out.push_str("fn mg_hash2u(ix: i32, iy: i32, seed: u32) -> f32 {\n");
+    out.push_str("    var h: u32 = bitcast<u32>(ix) * 374761393u + bitcast<u32>(iy) * 668265263u + seed * 2246822519u;\n");
+    out.push_str("    h = (h ^ (h >> 13u)) * 1274126177u;\n");
+    out.push_str("    h = h ^ (h >> 16u);\n");
+    out.push_str("    return f32(h & 0x00ffffffu) / 16777215.0;\n");
+    out.push_str("}\n");
+    out.push_str("fn mg_noise2(uv: vec2<f32>, scale: f32, seed: u32) -> f32 {\n");
+    out.push_str("    let p = uv * scale;\n");
+    out.push_str("    let ix = i32(floor(p.x));\n");
+    out.push_str("    let iy = i32(floor(p.y));\n");
+    out.push_str("    let fx0 = p.x - floor(p.x);\n");
+    out.push_str("    let fy0 = p.y - floor(p.y);\n");
+    out.push_str("    let fx = fx0 * fx0 * (3.0 - 2.0 * fx0);\n");
+    out.push_str("    let fy = fy0 * fy0 * (3.0 - 2.0 * fy0);\n");
+    out.push_str("    let a = mg_hash2u(ix, iy, seed);\n");
+    out.push_str("    let b = mg_hash2u(ix + 1, iy, seed);\n");
+    out.push_str("    let c = mg_hash2u(ix, iy + 1, seed);\n");
+    out.push_str("    let d = mg_hash2u(ix + 1, iy + 1, seed);\n");
+    out.push_str("    let ab = a + (b - a) * fx;\n");
+    out.push_str("    let cd = c + (d - c) * fx;\n");
+    out.push_str("    return ab + (cd - ab) * fy;\n");
+    out.push_str("}\n");
+    out.push_str("fn mg_fbm2(uv: vec2<f32>, scale: f32, octaves: u32, lacunarity: f32, gain: f32, seed: u32) -> f32 {\n");
+    out.push_str("    var sum: f32 = 0.0;\n");
+    out.push_str("    var amp: f32 = 0.5;\n");
+    out.push_str("    var norm: f32 = 0.0;\n");
+    out.push_str("    var freq: f32 = 1.0;\n");
+    out.push_str("    for (var i: u32 = 0u; i < octaves; i = i + 1u) {\n");
+    out.push_str("        sum = sum + amp * mg_noise2(uv * freq, scale, seed + i * 1013u);\n");
+    out.push_str("        norm = norm + amp;\n");
+    out.push_str("        freq = freq * lacunarity;\n");
+    out.push_str("        amp = amp * gain;\n");
+    out.push_str("    }\n");
+    out.push_str("    return select(0.0, clamp(sum / norm, 0.0, 1.0), norm > 1e-12);\n");
+    out.push_str("}\n");
+    out.push_str("fn mg_voronoi2(uv: vec2<f32>, scale: f32, seed: u32) -> f32 {\n");
+    out.push_str("    let p = uv * scale;\n");
+    out.push_str("    let ix = i32(floor(p.x));\n");
+    out.push_str("    let iy = i32(floor(p.y));\n");
+    out.push_str("    let fx = p.x - floor(p.x);\n");
+    out.push_str("    let fy = p.y - floor(p.y);\n");
+    out.push_str("    var min_d: f32 = 10.0;\n");
+    out.push_str("    for (var oy: i32 = -1; oy <= 1; oy = oy + 1) {\n");
+    out.push_str("        for (var ox: i32 = -1; ox <= 1; ox = ox + 1) {\n");
+    out.push_str("            let rx = mg_hash2u(ix + ox, iy + oy, seed);\n");
+    out.push_str("            let ry = mg_hash2u(ix + ox, iy + oy, seed + 13371u);\n");
+    out.push_str("            let dx = f32(ox) + rx - fx;\n");
+    out.push_str("            let dy = f32(oy) + ry - fy;\n");
+    out.push_str("            min_d = min(min_d, sqrt(dx * dx + dy * dy));\n");
+    out.push_str("        }\n");
+    out.push_str("    }\n");
+    out.push_str("    return clamp(min_d, 0.0, 1.0);\n");
+    out.push_str("}\n");
+    out.push_str("fn mg_checker2(uv: vec2<f32>, scale: f32) -> f32 {\n");
+    out.push_str("    let cx = i32(floor(uv.x * scale));\n");
+    out.push_str("    let cy = i32(floor(uv.y * scale));\n");
+    out.push_str("    return select(0.0, 1.0, ((cx + cy) & 1) != 0);\n");
+    out.push_str("}\n");
+    out.push_str("fn mg_gradient2(uv: vec2<f32>, scale: f32) -> f32 {\n");
+    out.push_str("    let t = uv.x * scale;\n");
+    out.push_str("    return clamp(t - floor(t), 0.0, 1.0);\n");
     out.push_str("}\n\n");
 
     // Emit clean-room layered PBR shading helper (Lambert + height-correlated Smith GGX + Kulla-Conty approx + clearcoat).
@@ -524,6 +586,94 @@ fn emit_node_expr(
             let (ve, _) = ref_info("view")?;
             let (ie, _) = ref_info("ior")?;
             format!("mg_fresnel({ne}, {ve}, {ie})")
+        }
+        "texture" => {
+            let _uv_expr = if node.inputs.contains_key("uv") {
+                ref_info("uv")?.0
+            } else {
+                "in.uv".to_owned()
+            };
+            "vec4<f32>(0.5, 0.5, 0.5, 1.0)".to_owned()
+        }
+        "noise" | "fbm" | "voronoi" | "checker" | "gradient" => {
+            let uv_expr = if node.inputs.contains_key("uv") {
+                ref_info("uv")?.0
+            } else {
+                "in.uv".to_owned()
+            };
+            let default_scale = if node.node_type == "gradient" {
+                1.0
+            } else {
+                4.0
+            };
+            let scale = node
+                .params
+                .get("scale")
+                .and_then(Value::as_f64)
+                .unwrap_or(default_scale);
+            let seed = node.params.get("seed").and_then(Value::as_u64).unwrap_or(0) as u32;
+            let octaves = node
+                .params
+                .get("octaves")
+                .and_then(Value::as_u64)
+                .unwrap_or(4)
+                .clamp(1, 16) as u32;
+            let lacunarity = node
+                .params
+                .get("lacunarity")
+                .and_then(Value::as_f64)
+                .unwrap_or(2.0);
+            let gain = node
+                .params
+                .get("gain")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.5);
+            let color_expr = |key: &str, default: [f64; 4]| -> String {
+                let c = node
+                    .params
+                    .get(key)
+                    .and_then(|v| ParamValue::from_json(v, key).ok())
+                    .map(|p| match p {
+                        ParamValue::Float(x) => [x, x, x, 1.0],
+                        ParamValue::Vec2([x, y]) => [x, y, 0.0, 1.0],
+                        ParamValue::Vec3([x, y, z]) => [x, y, z, 1.0],
+                        ParamValue::Vec4(v) => v,
+                    })
+                    .unwrap_or(default);
+                format!(
+                    "vec4<f32>({}, {}, {}, {})",
+                    format_f32(c[0]),
+                    format_f32(c[1]),
+                    format_f32(c[2]),
+                    format_f32(c[3])
+                )
+            };
+            match node.node_type.as_str() {
+                "noise" => format!("mg_noise2({uv_expr}, {}, {seed}u)", format_f32(scale)),
+                "fbm" => format!(
+                    "mg_fbm2({uv_expr}, {}, {octaves}u, {}, {}, {seed}u)",
+                    format_f32(scale),
+                    format_f32(lacunarity),
+                    format_f32(gain)
+                ),
+                "voronoi" => format!("mg_voronoi2({uv_expr}, {}, {seed}u)", format_f32(scale)),
+                "checker" => {
+                    let ca = color_expr("color_a", [0.0, 0.0, 0.0, 1.0]);
+                    let cb = color_expr("color_b", [1.0, 1.0, 1.0, 1.0]);
+                    format!(
+                        "mix({ca}, {cb}, mg_checker2({uv_expr}, {}))",
+                        format_f32(scale)
+                    )
+                }
+                _ => {
+                    let ca = color_expr("color_a", [0.0, 0.0, 0.0, 1.0]);
+                    let cb = color_expr("color_b", [1.0, 1.0, 1.0, 1.0]);
+                    format!(
+                        "mix({ca}, {cb}, mg_gradient2({uv_expr}, {}))",
+                        format_f32(scale)
+                    )
+                }
+            }
         }
         "call" => {
             let target = node

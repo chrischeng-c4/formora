@@ -22,3 +22,4 @@ pub mod pbr_renderer;
 #[cfg(feature = "preview")]
 pub mod preview;
 pub mod suite;
+pub mod texture;
