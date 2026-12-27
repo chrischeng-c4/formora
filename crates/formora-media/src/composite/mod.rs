@@ -3,7 +3,8 @@
 pub mod operations;
 
 use formora_core::composite::{
-    CompositeGraphDoc, CompositeIssue, CompositeNode, MAX_COMPOSITE_DIM, validate_graph,
+    CompositeGraphDoc, CompositeIssue, CompositeNode, MAX_COMPOSITE_DIM, MAX_COMPOSITE_FRAMES,
+    MAX_PATTERN_WIDTH, validate_graph,
 };
 use formora_core::error::{Code, Error, quoted};
 use formora_core::image::{linear_to_srgb, srgb_to_linear};
@@ -400,7 +401,8 @@ fn format_frame_pattern(pattern: &str, frame: u64) -> String {
                     .strip_prefix(':')
                     .and_then(|s| s.strip_prefix('0').or(Some(s)))
                     .and_then(|s| s.parse::<usize>().ok())
-                    .unwrap_or(0);
+                    .unwrap_or(0)
+                    .min(MAX_PATTERN_WIDTH);
                 let formatted = if width > 0 {
                     format!("{frame:0width$}")
                 } else {
@@ -415,18 +417,16 @@ fn format_frame_pattern(pattern: &str, frame: u64) -> String {
         }
     }
     if let Some(start) = pattern.find('#') {
-        let mut count = 0usize;
-        for b in pattern[start..].bytes() {
-            if b == b'#' {
-                count += 1;
-            } else {
-                break;
-            }
-        }
+        let count = pattern[start..]
+            .bytes()
+            .take_while(|&b| b == b'#')
+            .count()
+            .min(MAX_PATTERN_WIDTH);
+        let raw_len = pattern[start..].bytes().take_while(|&b| b == b'#').count();
         let mut out = String::with_capacity(pattern.len() + 8);
         out.push_str(&pattern[..start]);
         out.push_str(&format!("{frame:0count$}"));
-        out.push_str(&pattern[start + count..]);
+        out.push_str(&pattern[start + raw_len..]);
         return out;
     }
     pattern.to_owned()
@@ -503,6 +503,18 @@ pub fn validate_graph_files(
                     continue;
                 }
                 if let Some((start, end)) = frame_range {
+                    let count = end.checked_sub(start).and_then(|d| d.checked_add(1));
+                    if count.is_none_or(|c| c > MAX_COMPOSITE_FRAMES) {
+                        issues.push(CompositeIssue {
+                            code: Code::LimitExceeded.as_str().to_owned(),
+                            path: "/end".to_owned(),
+                            message: format!(
+                                "frame range {start}..={end} exceeds maximum {MAX_COMPOSITE_FRAMES} frames"
+                            ),
+                            node: Some(id.clone()),
+                        });
+                        continue;
+                    }
                     for f in start..=end {
                         match resolve_sequence_path(&node.params, f, id) {
                             Ok(path) if !path.is_file() => {
@@ -820,6 +832,16 @@ fn eval_transform(src: &LinearRgba, node: &CompositeNode) -> LinearRgba {
             let ry = -px * sin_r + py * cos_r;
             let src_x = rx / sx + cx_in - 0.5;
             let src_y = ry / sy + cy_in - 0.5;
+
+            if !src_x.is_finite()
+                || !src_y.is_finite()
+                || src_x < -1.0
+                || src_x >= f64::from(sw)
+                || src_y < -1.0
+                || src_y >= f64::from(sh)
+            {
+                continue;
+            }
 
             let x0 = libm::floor(src_x) as i32;
             let y0 = libm::floor(src_y) as i32;
@@ -1584,6 +1606,15 @@ pub fn render_graph_frames(
         .checked_sub(start)
         .and_then(|d| d.checked_add(1))
         .ok_or_else(|| Error::new(Code::LimitExceeded, "/end", "frame range overflows u64"))?;
+    if frame_count > MAX_COMPOSITE_FRAMES {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            "/end",
+            format!(
+                "frame range {start}..={end} ({frame_count} frames) exceeds maximum {MAX_COMPOSITE_FRAMES}"
+            ),
+        ));
+    }
 
     let order = validate_graph(graph)?;
     fs::create_dir_all(output_dir).map_err(|e| {
@@ -1597,8 +1628,8 @@ pub fn render_graph_frames(
         )
     })?;
 
-    let frames: Vec<u64> = (start..=end).collect();
-    let worker_count = threads.min(frames.len());
+    let total_frames = frame_count as usize;
+    let worker_count = threads.min(total_frames);
     let next_idx = AtomicUsize::new(0);
     let first_err: Mutex<Option<Error>> = Mutex::new(None);
     let dims: Mutex<Option<(u32, u32)>> = Mutex::new(None);
@@ -1608,9 +1639,10 @@ pub fn render_graph_frames(
             return;
         }
         let idx = next_idx.fetch_add(1, Ordering::Relaxed);
-        let Some(&frame) = frames.get(idx) else {
+        if idx >= total_frames {
             return;
-        };
+        }
+        let frame = start + idx as u64;
         let res = (|| -> Result<(u32, u32), Error> {
             let img = evaluate_frame(graph, &order, frame)?;
             let bytes = match format {

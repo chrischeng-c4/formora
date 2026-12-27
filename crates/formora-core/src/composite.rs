@@ -15,6 +15,10 @@ pub const MAX_COMPOSITE_DIM: u32 = 8192;
 pub const MAX_BLUR_RADIUS: f64 = 500.0;
 /// Maximum absolute `exposure.stops` value.
 pub const MAX_EXPOSURE_STOPS: f64 = 32.0;
+/// Maximum frames permitted in a single `composite.render` or `composite.validate` range.
+pub const MAX_COMPOSITE_FRAMES: u64 = 1_000_000;
+/// Maximum zero-padding width permitted in `sequence_input` frame patterns.
+pub const MAX_PATTERN_WIDTH: usize = 32;
 
 /// Socket value type exchanged between composite nodes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -537,6 +541,51 @@ fn validate_colorspace(params: &BTreeMap<String, Value>, path: &str) -> Result<(
     Ok(())
 }
 
+fn validate_frame_pattern_width(pattern: &str, path: &str) -> Result<(), Error> {
+    for (open, close) in [("{frame", '}'), ("<frame", '>')] {
+        if let Some(start) = pattern.find(open) {
+            let after = &pattern[start + open.len()..];
+            if let Some(end_rel) = after.find(close) {
+                let spec = &after[..end_rel];
+                if let Some(raw_width) = spec
+                    .strip_prefix(':')
+                    .and_then(|s| s.strip_prefix('0').or(Some(s)))
+                {
+                    if !raw_width.is_empty() {
+                        let parsed = raw_width.parse::<usize>().map_err(|_| {
+                            Error::new(
+                                Code::CompositeInvalidParameter,
+                                path,
+                                format!("invalid frame format width {raw_width}"),
+                            )
+                        })?;
+                        if parsed > MAX_PATTERN_WIDTH {
+                            return Err(Error::new(
+                                Code::CompositeInvalidParameter,
+                                path,
+                                format!(
+                                    "frame pattern width {parsed} exceeds maximum {MAX_PATTERN_WIDTH}"
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(start) = pattern.find('#') {
+        let count = pattern[start..].bytes().take_while(|&b| b == b'#').count();
+        if count > MAX_PATTERN_WIDTH {
+            return Err(Error::new(
+                Code::CompositeInvalidParameter,
+                path,
+                format!("frame pattern '#' count {count} exceeds maximum {MAX_PATTERN_WIDTH}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Validates one node's parameters and returns optional static output dimensions `(width, height)`.
 pub fn validate_node_params(
     node_id: &str,
@@ -584,6 +633,9 @@ pub fn validate_node_params(
                     path,
                     "sequence_input requires either non-empty \"dir\" or \"pattern\"",
                 ));
+            }
+            if let Some(pat) = p.get("pattern").and_then(Value::as_str) {
+                validate_frame_pattern_width(pat, &format!("{path}/pattern"))?;
             }
             if let Some(v) = p.get("missing") {
                 if !v.as_str().is_some_and(|s| matches!(s, "error" | "black")) {

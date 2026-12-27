@@ -5,8 +5,8 @@ use super::{
     validate_graph_files,
 };
 use formora_core::composite::{
-    CompositeGraphDoc, CompositeIssue, CompositeLink, CompositeNode, NodeTypeSpec,
-    collect_graph_issues, node_type_specs, validate_graph,
+    CompositeGraphDoc, CompositeIssue, CompositeLink, CompositeNode, MAX_COMPOSITE_FRAMES,
+    NodeTypeSpec, collect_graph_issues, node_type_specs, validate_graph,
 };
 use formora_core::error::{Code, Error, quoted};
 use formora_core::operation::{
@@ -187,7 +187,17 @@ fn composite_validate(
 
     let mut issues = collect_graph_issues(graph_ref);
     let range = match (input.start, input.end) {
-        (Some(s), Some(e)) if e >= s => Some((s, e)),
+        (Some(s), Some(e)) if e >= s => {
+            let count = e.checked_sub(s).and_then(|d| d.checked_add(1));
+            if count.is_none_or(|c| c > MAX_COMPOSITE_FRAMES) {
+                return Err(Error::new(
+                    Code::LimitExceeded,
+                    "/end",
+                    format!("frame range {s}..={e} exceeds maximum {MAX_COMPOSITE_FRAMES} frames"),
+                ));
+            }
+            Some((s, e))
+        }
         _ => None,
     };
     issues.extend(validate_graph_files(graph_ref, range));
@@ -243,6 +253,13 @@ struct RenderInput {
 }
 
 fn composite_render(cx: &mut ExternalContext, input: RenderInput) -> Result<RenderFramesResult> {
+    if cx.is_in_project(&input.output) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/output",
+            "composite render output directory must be outside the project folder",
+        ));
+    }
     let scene = cx.scene()?;
     let graph = scene.composite_graphs.get(&input.graph).ok_or_else(|| {
         Error::new(
