@@ -184,6 +184,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         registry.add(operation)?;
     }
     crate::ragdoll::register(registry)?;
+    crate::net::operations::register(registry)?;
     Ok(())
 }
 

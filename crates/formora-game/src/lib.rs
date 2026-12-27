@@ -1,5 +1,6 @@
 //! Fixed-tick deterministic runtime, headless play, input logs, and replay verification.
 pub mod events;
+pub mod net;
 pub mod occluders;
 pub mod operations;
 pub mod planar;

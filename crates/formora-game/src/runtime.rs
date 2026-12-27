@@ -381,6 +381,83 @@ impl Runtime {
         &self.entities
     }
 
+    pub fn entities_mut(&mut self) -> &mut BTreeMap<String, EntityRuntimeState> {
+        &mut self.entities
+    }
+
+    pub fn variables(&self) -> &BTreeMap<String, GameValue> {
+        &self.variables
+    }
+
+    pub fn variables_mut(&mut self) -> &mut BTreeMap<String, GameValue> {
+        &mut self.variables
+    }
+
+    pub fn tick_rate(&self) -> u32 {
+        self.tick_rate
+    }
+
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+
+    /// Sets an entity's authoritative position and rebases its linear displacement anchor.
+    pub fn set_entity_position(&mut self, id: &str, pos: [f64; 3]) -> bool {
+        if let Some(st) = self.entities.get_mut(id) {
+            let norm = pos.map(normalize_f64);
+            st.position = norm;
+            st.base_position = norm;
+            st.base_tick = self.completed_ticks;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Sets an entity's rotation quaternion `[x, y, z, w]`.
+    pub fn set_entity_rotation(&mut self, id: &str, rot: [f64; 4]) -> bool {
+        if let Some(st) = self.entities.get_mut(id) {
+            st.rotation = rot.map(normalize_f64);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Sets an entity's linear velocity and rebases its linear displacement anchor.
+    pub fn set_entity_linear_velocity(&mut self, id: &str, lin: [f64; 3]) -> bool {
+        if let Some(st) = self.entities.get_mut(id) {
+            st.set_linear_velocity(lin, self.completed_ticks);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Sets an entity's angular velocity in rad/s.
+    pub fn set_entity_angular_velocity(&mut self, id: &str, ang: [f64; 3]) -> bool {
+        if let Some(st) = self.entities.get_mut(id) {
+            st.angular_velocity = ang.map(normalize_f64);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Sets the completed tick count (used during client prediction rollback & replay).
+    pub fn set_completed_ticks(&mut self, tick: u64) {
+        self.completed_ticks = tick;
+        for st in self.entities.values_mut() {
+            st.base_position = st.position;
+            st.base_tick = tick;
+        }
+    }
+
+    /// Clears `ended` when rolling back a client predictor to an earlier authoritative snapshot.
+    pub fn clear_ended(&mut self) {
+        self.ended = None;
+    }
+
     /// Registers a custom [`RuntimeSystem`] extension executed after built-in systems.
     pub fn register_system(&mut self, system: Box<dyn RuntimeSystem>) {
         self.extensions.push(system);

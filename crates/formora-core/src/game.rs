@@ -52,6 +52,49 @@ pub const DEFAULT_EYE_HEIGHT: f64 = 1.6;
 pub const DEFAULT_PITCH_MIN: f64 = -89.0;
 pub const DEFAULT_PITCH_MAX: f64 = 89.0;
 pub const DEFAULT_LOOK_SPEED: f64 = 90.0;
+pub const NET_PROTOCOL_VERSION: u32 = 1;
+pub const MAX_NET_CLIENTS: usize = 16;
+pub const MAX_UDP_PAYLOAD_BYTES: usize = 1200;
+pub const DEFAULT_SNAPSHOT_RATE: u32 = 20;
+pub const DEFAULT_INTERPOLATION_MS: u32 = 100;
+pub const MAX_INTERPOLATION_MS: u32 = 5_000;
+pub const DEFAULT_NET_TIMEOUT_MS: u64 = 5_000;
+pub const MIN_NET_TIMEOUT_MS: u64 = 100;
+pub const MAX_NET_TIMEOUT_MS: u64 = 60_000;
+pub const DEFAULT_NET_BIND: &str = "127.0.0.1:47600";
+pub const DEFAULT_MAX_INPUT_SPEED: f64 = 10.0;
+pub const NET_REPLICATED_COMPONENTS: [&str; 5] = [
+    "position",
+    "rotation",
+    "linear_velocity",
+    "angular_velocity",
+    "variables",
+];
+pub const DEFAULT_NET_REPLICATED_COMPONENTS: [&str; 4] = [
+    "position",
+    "rotation",
+    "linear_velocity",
+    "angular_velocity",
+];
+
+fn default_snapshot_rate() -> u32 {
+    DEFAULT_SNAPSHOT_RATE
+}
+
+fn default_interpolation_ms() -> u32 {
+    DEFAULT_INTERPOLATION_MS
+}
+
+fn default_max_clients() -> u32 {
+    MAX_NET_CLIENTS as u32
+}
+
+pub fn default_replicated_components() -> Vec<String> {
+    DEFAULT_NET_REPLICATED_COMPONENTS
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect()
+}
 
 /// Valid comparison operators for state machine variable conditions.
 pub const FSM_COMPARE_OPS: [&str; 6] = ["==", "!=", "<", "<=", ">", ">="];
@@ -677,6 +720,47 @@ impl GameRules {
     }
 }
 
+/// Multiplayer replication and transport configuration stored in `game.net`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NetConfig {
+    /// Authoritative snapshot broadcast rate in Hz (1..=240, default 20).
+    #[serde(default = "default_snapshot_rate")]
+    pub snapshot_rate: u32,
+    /// Remote entity interpolation delay in milliseconds (0..=5000, default 100).
+    #[serde(default = "default_interpolation_ms")]
+    pub interpolation_ms: u32,
+    /// Maximum number of simultaneously connected clients (1..=16, default 16).
+    #[serde(default = "default_max_clients")]
+    pub max_clients: u32,
+    /// Optional server-side clamp on client input speed in metres/second.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_input_speed: Option<f64>,
+    /// Replicated entity components included in snapshots and replicated state hash.
+    #[serde(default = "default_replicated_components")]
+    pub replicated_components: Vec<String>,
+    /// Optional allow-list of global game variable names to replicate (`None` = all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replicated_variables: Option<Vec<String>>,
+    /// Optional allow-list of entity IDs to replicate (`None` = all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replicated_entities: Option<Vec<String>>,
+}
+
+impl Default for NetConfig {
+    fn default() -> Self {
+        Self {
+            snapshot_rate: DEFAULT_SNAPSHOT_RATE,
+            interpolation_ms: DEFAULT_INTERPOLATION_MS,
+            max_clients: MAX_NET_CLIENTS as u32,
+            max_input_speed: None,
+            replicated_components: default_replicated_components(),
+            replicated_variables: None,
+            replicated_entities: None,
+        }
+    }
+}
+
 /// The `game` section of `project.json`. Omitted when empty.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -703,6 +787,8 @@ pub struct GameData {
     pub scripts: BTreeMap<String, ScriptAsset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_map: Option<InputMap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<NetConfig>,
 }
 
 impl GameData {
@@ -712,6 +798,7 @@ impl GameData {
             && self.state_machines.is_empty()
             && self.scripts.is_empty()
             && self.input_map.is_none()
+            && self.net.is_none()
     }
 }
 
@@ -1086,6 +1173,61 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
                     || list.iter().any(|c| c.trim().is_empty())
                 {
                     return fail(format!("invalid input codes for binding: {name}"));
+                }
+            }
+        }
+    }
+    if let Some(net) = &game.net {
+        if !(MIN_TICK_RATE..=MAX_TICK_RATE).contains(&net.snapshot_rate) {
+            return fail(format!(
+                "invalid net.snapshot_rate: {}, expected {MIN_TICK_RATE}..={MAX_TICK_RATE}",
+                net.snapshot_rate
+            ));
+        }
+        if net.interpolation_ms > MAX_INTERPOLATION_MS {
+            return fail(format!(
+                "invalid net.interpolation_ms: {}, expected 0..={MAX_INTERPOLATION_MS}",
+                net.interpolation_ms
+            ));
+        }
+        if net.max_clients == 0 || net.max_clients as usize > MAX_NET_CLIENTS {
+            return fail(format!(
+                "invalid net.max_clients: {}, expected 1..={MAX_NET_CLIENTS}",
+                net.max_clients
+            ));
+        }
+        if let Some(speed) = net.max_input_speed {
+            if !speed.is_finite() || speed <= 0.0 || speed > MAX_VALUE {
+                return fail(format!("invalid net.max_input_speed: {speed}"));
+            }
+        }
+        if net.replicated_components.is_empty() {
+            return fail("net.replicated_components must not be empty");
+        }
+        for comp in &net.replicated_components {
+            if !NET_REPLICATED_COMPONENTS.contains(&comp.as_str()) {
+                return fail(format!("unknown net replicated component: {comp}"));
+            }
+        }
+        if let Some(vars) = &net.replicated_variables {
+            if vars.len() > MAX_GAME_VARIABLES {
+                return fail("net.replicated_variables exceeds limit");
+            }
+            for v in vars {
+                if !valid_id(v) {
+                    return fail(format!("invalid net.replicated_variables entry: {v}"));
+                }
+            }
+        }
+        if let Some(ents) = &net.replicated_entities {
+            if ents.len() > MAX_ENTITIES {
+                return fail("net.replicated_entities exceeds limit");
+            }
+            for e in ents {
+                if !scene.entities.contains_key(e) {
+                    return fail(format!(
+                        "net.replicated_entities references missing entity: {e}"
+                    ));
                 }
             }
         }
