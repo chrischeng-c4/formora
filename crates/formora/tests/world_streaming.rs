@@ -696,3 +696,140 @@ fn stale_partition_and_invalid_parameters_fail_clearly() {
         "world.partition_stale",
     );
 }
+
+#[test]
+fn regression_337_cells_rejects_negative_load_radius() {
+    let ws = Workspace::new();
+    let proj = build_small_world(&ws, "reg337_cells");
+    let p = proj.to_str().unwrap();
+    ws.ok(&["world", "partition", "--project", p, "--cell-m", "256"]);
+
+    let err = ws.err(
+        &[
+            "world",
+            "cells",
+            "--project",
+            p,
+            "--at",
+            "0,0,0",
+            "--radius-m",
+            "512",
+            "--load-radius-m",
+            "-10",
+        ],
+        "world.invalid_parameter",
+    );
+    assert_eq!(err["error"]["path"], "/load_radius_m");
+
+    let err_budget = ws.err(
+        &[
+            "world",
+            "cells",
+            "--project",
+            p,
+            "--at",
+            "0,0,0",
+            "--radius-m",
+            "512",
+            "--budget-mib",
+            "999999",
+        ],
+        "world.invalid_parameter",
+    );
+    assert_eq!(err_budget["error"]["path"], "/budget_mib");
+}
+
+#[test]
+fn regression_337_flight_path_invalid_max_load_and_waypoint_limit() {
+    let ws = Workspace::new();
+    let proj = build_small_world(&ws, "reg337_flight");
+    let p = proj.to_str().unwrap();
+    ws.ok(&["world", "partition", "--project", p, "--cell-m", "256"]);
+
+    for bad_val in [json!(-1), json!("bad"), json!(0), json!(1.5)] {
+        let bad_flight = ws.write_json(
+            "bad_max_load.json",
+            &json!({
+                "waypoints": [[0.0, 0.0, 10.0]],
+                "max_load_bytes_per_tick": bad_val
+            }),
+        );
+        let err = ws.err(
+            &[
+                "world",
+                "traverse",
+                "--project",
+                p,
+                "--path",
+                bad_flight.to_str().unwrap(),
+                "--budget-mib",
+                "64",
+                "--load-radius-m",
+                "256",
+            ],
+            "world.invalid_parameter",
+        );
+        assert_eq!(err["error"]["path"], "/path/max_load_bytes_per_tick");
+    }
+
+    let huge_wps: Vec<Value> = (0..100_001).map(|_| json!([0.0, 0.0, 10.0])).collect();
+    let huge_flight = ws.write_json("huge_flight.json", &json!(huge_wps));
+    ws.err(
+        &[
+            "world",
+            "traverse",
+            "--project",
+            p,
+            "--path",
+            huge_flight.to_str().unwrap(),
+            "--budget-mib",
+            "64",
+            "--load-radius-m",
+            "256",
+        ],
+        "world.invalid_parameter",
+    );
+}
+
+#[test]
+fn regression_337_traverse_rejects_excessive_budget_mib() {
+    let ws = Workspace::new();
+    let proj = build_small_world(&ws, "reg337_budget");
+    let p = proj.to_str().unwrap();
+    ws.ok(&["world", "partition", "--project", p, "--cell-m", "256"]);
+    let flight = ws.write_json("ok_flight.json", &json!([[0.0, 0.0, 10.0]]));
+
+    let err = ws.err(
+        &[
+            "world",
+            "traverse",
+            "--project",
+            p,
+            "--path",
+            flight.to_str().unwrap(),
+            "--budget-mib",
+            "1e20",
+            "--load-radius-m",
+            "256",
+        ],
+        "world.invalid_parameter",
+    );
+    assert_eq!(err["error"]["path"], "/budget_mib");
+
+    let err2 = ws.err(
+        &[
+            "world",
+            "traverse",
+            "--project",
+            p,
+            "--path",
+            flight.to_str().unwrap(),
+            "--budget-mib",
+            "16385",
+            "--load-radius-m",
+            "256",
+        ],
+        "world.invalid_parameter",
+    );
+    assert_eq!(err2["error"]["path"], "/budget_mib");
+}
