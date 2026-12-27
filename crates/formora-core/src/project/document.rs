@@ -424,6 +424,15 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             mark!(36, "sky");
                             scene.sky = map.next_value()?;
                         }
+                        "waters" => {
+                            mark!(37, "waters");
+                            scene.waters =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "roads" => {
+                            mark!(38, "roads");
+                            scene.roads = map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -632,9 +641,11 @@ fn is_omittable_map(field: &str) -> bool {
             | "physics_joints"
             | "ragdolls"
             | "rigs"
+            | "roads"
             | "shape_keys"
             | "skin_bindings"
             | "terrains"
+            | "waters"
     )
 }
 

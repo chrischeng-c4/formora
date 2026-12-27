@@ -116,7 +116,778 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     crate::pcg::operations::register(registry)?;
     crate::sky::register(registry)?;
     crate::streaming::operations::register(registry)?;
+    register_water_road_building(registry)?;
     Ok(())
+}
+
+// ---- water, road, and building operations (#187) ----
+
+fn register_water_road_building(
+    registry: &mut Registry,
+) -> std::result::Result<(), RegistrationError> {
+    let base_land = || {
+        (
+            "terrain.create",
+            json!({
+                "id": "land",
+                "size_m": 256.0,
+                "spacing_m": 2.0,
+                "tile_samples": 65,
+                "noise": "fbm",
+                "amplitude_m": 20.0,
+                "seed": 7
+            }),
+        )
+    };
+    let base_sea = || {
+        (
+            "water.create",
+            json!({
+                "id": "sea",
+                "kind": "ocean",
+                "level_m": 0.0,
+                "waves": [{"length_m": 100.0, "amplitude_m": 1.0, "direction_degrees": 0.0}]
+            }),
+        )
+    };
+    let base_road = || {
+        (
+            "road.create",
+            json!({
+                "id": "main",
+                "terrain": "land",
+                "points": [[0.0, 0.0], [100.0, 0.0]],
+                "width_m": 8.0
+            }),
+        )
+    };
+    for op in [
+        Operation::edit(
+            "water.create",
+            "Create an ocean, lake, or river water body with optional Gerstner waves",
+            water_create_op,
+        )
+        .example(json!({
+            "id": "sea",
+            "kind": "ocean",
+            "level_m": 0.0,
+            "waves": [{"length_m": 100.0, "amplitude_m": 1.0, "direction_degrees": 0.0}]
+        })),
+        Operation::query(
+            "water.sample",
+            "Sample water surface height and upward unit normal at world (x, y) points and time",
+            water_sample_op,
+        )
+        .example_after(
+            [base_sea()],
+            json!({
+                "water": "sea",
+                "points": [[0.0, 0.0]],
+                "time_s": 2.0
+            }),
+        ),
+        Operation::edit(
+            "road.create",
+            "Create a Catmull-Rom road ribbon mesh, level a dedicated terrain layer, and add a PCG exclusion corridor",
+            road_create_op,
+        )
+        .example_after(
+            [base_land()],
+            json!({
+                "id": "main",
+                "terrain": "land",
+                "points": [[0.0, 0.0], [100.0, 0.0]],
+                "width_m": 8.0
+            }),
+        ),
+        Operation::edit(
+            "road.remove",
+            "Remove a road, its mesh entity, its exclusion corridor, and its terrain leveling layer",
+            road_remove_op,
+        )
+        .example_after([base_land(), base_road()], json!({"id": "main"})),
+        Operation::edit(
+            "building.create",
+            "Generate a watertight closed manifold building mesh from a 2D footprint",
+            building_create_op,
+        )
+        .example(json!({
+            "id": "b1",
+            "footprint": [[0.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]],
+            "floors": 3,
+            "floor_height_m": 3.0,
+            "roof": "flat",
+            "seed": 7
+        })),
+    ] {
+        registry.add(op)?;
+    }
+    Ok(())
+}
+
+fn default_road_width() -> f64 {
+    formora_core::water_road::DEFAULT_ROAD_WIDTH_M
+}
+
+fn default_road_falloff() -> f64 {
+    formora_core::water_road::DEFAULT_ROAD_FALLOFF_M
+}
+
+fn default_wall_thickness() -> f64 {
+    0.25
+}
+
+fn insert_mesh_entity(
+    scene: &mut formora_core::scene::Scene,
+    id: &str,
+    mesh: formora_core::mesh::topology::Mesh,
+) {
+    let handle = formora_core::mesh::MeshHandle::from_topology(mesh, None);
+    scene.mesh_assets.insert(id.to_owned(), handle);
+    scene.entities.insert(
+        id.to_owned(),
+        formora_core::scene::Entity {
+            name: id.to_owned(),
+            parent: None,
+            transform: formora_core::scene::Transform::default(),
+            content: formora_core::scene::EntityKind::Mesh {
+                geometry: formora_core::scene::Geometry::Asset { id: id.to_owned() },
+                material: None,
+            },
+        },
+    );
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WaterCreateInput {
+    /// Water body ID (1 to 128 characters from A-Z, a-z, 0-9, _ or -).
+    id: String,
+    /// Water body kind (`ocean`, `lake`, or `river`).
+    kind: formora_core::water_road::WaterKind,
+    /// Base elevation in meters for `ocean` and `lake`. Defaults to 0.0.
+    #[serde(default)]
+    level_m: f64,
+    /// Optional surface bounds `[min_x, min_y, max_x, max_y]` in meters for `ocean` and `lake`.
+    bounds: Option<[f64; 4]>,
+    /// Downstream control points `[[x, y, z], ...]` for `river` water bodies.
+    points: Option<Vec<[f64; 3]>>,
+    /// River ribbon width in meters (default 10.0).
+    width_m: Option<f64>,
+    /// Optional Gerstner wave spectrum (at most 32 waves).
+    #[serde(default)]
+    waves: Vec<formora_core::water_road::WaveDoc>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct WaterCreateOutput {
+    id: String,
+    kind: formora_core::water_road::WaterKind,
+    level_m: f64,
+    wave_count: usize,
+    dominant_period_s: Option<f64>,
+    centerline_length_m: Option<f64>,
+    vertex_count: usize,
+    face_count: usize,
+}
+
+fn water_create_op(cx: &mut EditContext, input: WaterCreateInput) -> Result<WaterCreateOutput> {
+    use formora_core::mesh::topology::Domain;
+    use formora_core::water_road::{WaterBodyDoc, WaterKind, check_water_id};
+
+    check_water_id("/id", &input.id)?;
+    if !input.level_m.is_finite() {
+        return Err(Error::new(
+            Code::WaterInvalidParameter,
+            "/level_m",
+            "level_m must be finite",
+        ));
+    }
+    if cx.scene().waters.contains_key(&input.id)
+        || cx.scene().entities.contains_key(&input.id)
+        || cx.scene().mesh_assets.contains_key(&input.id)
+    {
+        return Err(Error::new(
+            Code::WaterInvalidParameter,
+            "/id",
+            format!("water body or entity {:?} already exists", input.id),
+        ));
+    }
+
+    let compiled_waves = crate::water::compile_waves(&input.waves)?;
+    let dom_period = crate::water::dominant_period_s(&compiled_waves);
+
+    let (mesh, doc, centerline_length_m) = match input.kind {
+        WaterKind::Ocean | WaterKind::Lake => {
+            let bounds = if let Some(b) = input.bounds {
+                if !b.iter().all(|v| v.is_finite()) || b[0] >= b[2] || b[1] >= b[3] {
+                    return Err(Error::new(
+                        Code::WaterInvalidParameter,
+                        "/bounds",
+                        "bounds must be finite [min_x, min_y, max_x, max_y] with min < max",
+                    ));
+                }
+                b
+            } else if !cx.scene().terrains.is_empty() {
+                let mut min_x = f64::INFINITY;
+                let mut min_y = f64::INFINITY;
+                let mut max_x = f64::NEG_INFINITY;
+                let mut max_y = f64::NEG_INFINITY;
+                for t in cx.scene().terrains.values() {
+                    let [bx0, bx1, by0, by1] = t.bounds();
+                    min_x = min_x.min(bx0);
+                    max_x = max_x.max(bx1);
+                    min_y = min_y.min(by0);
+                    max_y = max_y.max(by1);
+                }
+                [min_x, min_y, max_x, max_y]
+            } else if input.kind == WaterKind::Ocean {
+                [-2048.0, -2048.0, 2048.0, 2048.0]
+            } else {
+                [-50.0, -50.0, 50.0, 50.0]
+            };
+            let mesh = crate::water::build_sheet_mesh(bounds, input.level_m, &compiled_waves)?;
+            let doc = WaterBodyDoc {
+                kind: input.kind,
+                level_m: input.level_m,
+                bounds: Some(bounds),
+                points: Vec::new(),
+                width_m: None,
+                waves: input.waves,
+            };
+            (mesh, doc, None)
+        }
+        WaterKind::River => {
+            let pts = input.points.ok_or_else(|| {
+                Error::new(
+                    Code::WaterInvalidParameter,
+                    "/points",
+                    "river water bodies require at least 2 control points",
+                )
+            })?;
+            let centerline = crate::water::sample_river_centerline(&pts)?;
+            let (mesh, len) = crate::water::build_river_mesh(&centerline, input.width_m)?;
+            let width = input
+                .width_m
+                .unwrap_or(formora_core::water_road::DEFAULT_RIVER_WIDTH_M);
+            let doc = WaterBodyDoc {
+                kind: input.kind,
+                level_m: pts[0][2],
+                bounds: None,
+                points: pts,
+                width_m: Some(width),
+                waves: input.waves,
+            };
+            (mesh, doc, Some(len))
+        }
+    };
+
+    let vertex_count = mesh.count(Domain::Vertex);
+    let face_count = mesh.count(Domain::Face);
+    let wave_count = doc.waves.len();
+    let level_m = doc.level_m;
+
+    let scene = cx.scene_mut();
+    scene.waters.insert(input.id.clone(), doc);
+    insert_mesh_entity(scene, &input.id, mesh);
+
+    Ok(WaterCreateOutput {
+        id: input.id,
+        kind: input.kind,
+        level_m,
+        wave_count,
+        dominant_period_s: dom_period,
+        centerline_length_m,
+        vertex_count,
+        face_count,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WaterSampleInput {
+    /// Water body ID to sample.
+    water: String,
+    /// World `(x, y)` query points in meters.
+    points: Vec<[f64; 2]>,
+    /// Evaluation time in seconds. Defaults to 0.0.
+    #[serde(default)]
+    time_s: f64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct WaterSampleItem {
+    point: [f64; 2],
+    height_m: f64,
+    normal: [f64; 3],
+}
+
+#[derive(Serialize, JsonSchema)]
+struct WaterSampleOutput {
+    water: String,
+    time_s: f64,
+    samples: Vec<WaterSampleItem>,
+}
+
+fn water_sample_op(cx: &mut QueryContext, input: WaterSampleInput) -> Result<WaterSampleOutput> {
+    use formora_core::water_road::WaterKind;
+
+    if !input.time_s.is_finite() {
+        return Err(Error::new(
+            Code::WaterInvalidParameter,
+            "/time_s",
+            "time_s must be finite",
+        ));
+    }
+    let body = cx
+        .scene()?
+        .waters
+        .get(&input.water)
+        .cloned()
+        .ok_or_else(|| {
+            Error::new(
+                Code::WaterNotFound,
+                "/water",
+                format!("water body {:?} does not exist", input.water),
+            )
+            .hint("create a water body first with water.create")
+        })?;
+
+    let compiled = crate::water::compile_waves(&body.waves)?;
+    let mut samples = Vec::with_capacity(input.points.len());
+    for (i, pt) in input.points.into_iter().enumerate() {
+        if !pt[0].is_finite() || !pt[1].is_finite() {
+            return Err(Error::new(
+                Code::WaterInvalidParameter,
+                format!("/points/{i}"),
+                "sample point coordinates must be finite",
+            ));
+        }
+        let (height_m, normal) = match body.kind {
+            WaterKind::Ocean | WaterKind::Lake => {
+                crate::water::sample_gerstner(body.level_m, &compiled, pt[0], pt[1], input.time_s)
+            }
+            WaterKind::River => crate::water::sample_river_point(&body.points, pt[0], pt[1])?,
+        };
+        samples.push(WaterSampleItem {
+            point: pt,
+            height_m,
+            normal,
+        });
+    }
+
+    Ok(WaterSampleOutput {
+        water: input.water,
+        time_s: input.time_s,
+        samples,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RoadCreateInput {
+    /// Road ID (1 to 123 characters from A-Z, a-z, 0-9, _ or -).
+    id: String,
+    /// Target terrain ID to level along the road corridor.
+    terrain: String,
+    /// Control points: `[[x, y], ...]` (samples terrain height) or `[[x, y, z], ...]`.
+    points: Vec<Vec<f64>>,
+    /// Full road deck width in meters. Defaults to 8.0.
+    #[serde(default = "default_road_width")]
+    width_m: f64,
+    /// Side-slope blend width in meters outside the road deck. Defaults to 4.0.
+    #[serde(default = "default_road_falloff")]
+    falloff_m: f64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct RoadCreateOutput {
+    id: String,
+    terrain: String,
+    height_layer: String,
+    exclusion_shape: String,
+    width_m: f64,
+    falloff_m: f64,
+    centerline_length_m: f64,
+    projected_area_m2: f64,
+    tiles_changed: usize,
+    deck_check_points: Vec<[f64; 3]>,
+}
+
+fn road_create_op(cx: &mut EditContext, input: RoadCreateInput) -> Result<RoadCreateOutput> {
+    use formora_core::pcg::ExclusionShapeDoc;
+    use formora_core::water_road::{RoadDoc, check_road_id, road_exclusion_id, road_layer_name};
+
+    check_road_id("/id", &input.id)?;
+    if !input.width_m.is_finite() || input.width_m <= 0.0 {
+        return Err(Error::new(
+            Code::RoadInvalidParameter,
+            "/width_m",
+            "width_m must be finite and positive",
+        ));
+    }
+    if !input.falloff_m.is_finite() || input.falloff_m < 0.0 {
+        return Err(Error::new(
+            Code::RoadInvalidParameter,
+            "/falloff_m",
+            "falloff_m must be finite and non-negative",
+        ));
+    }
+    if input.points.len() < 2 {
+        return Err(Error::new(
+            Code::RoadInvalidParameter,
+            "/points",
+            "road requires at least 2 control points",
+        ));
+    }
+    if cx.scene().roads.contains_key(&input.id)
+        || cx.scene().entities.contains_key(&input.id)
+        || cx.scene().mesh_assets.contains_key(&input.id)
+    {
+        return Err(Error::new(
+            Code::RoadInvalidParameter,
+            "/id",
+            format!("road or entity {:?} already exists", input.id),
+        ));
+    }
+
+    let mut terrain = cx
+        .scene()
+        .terrains
+        .get(&input.terrain)
+        .cloned()
+        .ok_or_else(|| terrain_not_found(&input.terrain))?;
+
+    let layer_name = road_layer_name(&input.id);
+    let excl_id = road_exclusion_id(&input.id);
+    let n_tile = terrain.samples_per_tile();
+
+    // Resolve 2D points against current composite terrain height (ignoring any layer with our name).
+    let mut ctrl_pts = Vec::with_capacity(input.points.len());
+    for (i, raw) in input.points.iter().enumerate() {
+        match raw.len() {
+            2 => {
+                let x = raw[0];
+                let y = raw[1];
+                if !x.is_finite() || !y.is_finite() {
+                    return Err(Error::new(
+                        Code::RoadInvalidParameter,
+                        format!("/points/{i}"),
+                        "control point coordinates must be finite",
+                    ));
+                }
+                let Some((tx, ty, lx, ly)) = world_to_tile_local(&terrain, x, y) else {
+                    return Err(Error::new(
+                        Code::RoadInvalidParameter,
+                        format!("/points/{i}"),
+                        format!("road control point [{x}, {y}] is outside terrain bounds"),
+                    ));
+                };
+                let key = tile_key(tx, ty);
+                let tile = read_tile_required(&terrain.composite_tiles, &key, n_tile, &|id| {
+                    load_layer_bytes(cx, id)
+                })?;
+                let (z, _, _) =
+                    sample_bilinear_tile(&tile, terrain.tile_samples, terrain.spacing_m, lx, ly);
+                ctrl_pts.push([x, y, z]);
+            }
+            3 => {
+                if !raw.iter().all(|v| v.is_finite()) {
+                    return Err(Error::new(
+                        Code::RoadInvalidParameter,
+                        format!("/points/{i}"),
+                        "control point coordinates must be finite",
+                    ));
+                }
+                ctrl_pts.push([raw[0], raw[1], raw[2]]);
+            }
+            _ => {
+                return Err(Error::new(
+                    Code::RoadInvalidParameter,
+                    format!("/points/{i}"),
+                    "each control point must have 2 ([x, y]) or 3 ([x, y, z]) numbers",
+                ));
+            }
+        }
+    }
+
+    let target_step = terrain.spacing_m.min(4.0);
+    let centerline = crate::road::sample_catmull_rom(&ctrl_pts, target_step)?;
+    let (ribbon_mesh, centerline_length_m, projected_area_m2) =
+        crate::road::build_ribbon_mesh(&centerline, input.width_m)?;
+
+    let layer_tiles = crate::road::compute_road_layer_tiles(
+        &terrain,
+        &layer_name,
+        &centerline,
+        input.width_m,
+        input.falloff_m,
+        &|id| load_layer_bytes(cx, id),
+    )?;
+
+    let layer_idx = ensure_height_layer_index(&mut terrain, &layer_name);
+    let mut tiles_changed = 0_usize;
+    for (key, buf) in layer_tiles {
+        let asset_id = cx.add_asset(encode_tile(&buf))?.to_string();
+        let prev = terrain.height_layers[layer_idx]
+            .tiles
+            .insert(key.clone(), asset_id.clone());
+        if prev.as_deref() != Some(asset_id.as_str()) {
+            let comp = sum_height_layers_tile(&terrain, &key, &|id| load_layer_bytes(cx, id))?;
+            let comp_asset = cx.add_asset(encode_tile(&comp))?.to_string();
+            terrain.composite_tiles.insert(key, comp_asset);
+            tiles_changed += 1;
+        }
+    }
+
+    let (min_h, max_h) = grid::compute_height_range(&terrain, &|id| load_layer_bytes(cx, id))?;
+    terrain.min_height_m = min_h;
+    terrain.max_height_m = max_h;
+
+    let raw_xy: Vec<[f64; 2]> = centerline.iter().map(|p| [p[0], p[1]]).collect();
+    let excl_pts = crate::road::simplify_polyline_2d(&raw_xy, 0.05);
+    let excl_half_w = input.width_m * 0.5 + input.falloff_m;
+    let excl_shape = ExclusionShapeDoc::Corridor {
+        points: excl_pts,
+        half_width_m: excl_half_w,
+    };
+
+    // Collect representative deck check points (centerline + near-edge) inside terrain bounds.
+    let mut deck_check_points = Vec::new();
+    let half_w = input.width_m * 0.5;
+    let sample_count = 5_usize.min(centerline.len());
+    for s in 0..sample_count {
+        let idx = if sample_count == 1 {
+            0
+        } else {
+            s * (centerline.len() - 1) / (sample_count - 1)
+        };
+        let p = centerline[idx];
+        let next = centerline[(idx + 1).min(centerline.len() - 1)];
+        let prev = centerline[idx.saturating_sub(1)];
+        let tx = next[0] - prev[0];
+        let ty = next[1] - prev[1];
+        let tlen = libm::hypot(tx, ty).max(1e-12);
+        let nx = -ty / tlen;
+        let ny = tx / tlen;
+        let edge_off = (half_w - 0.1).max(0.0);
+        for off in [-edge_off, 0.0, edge_off] {
+            let qx = p[0] + nx * off;
+            let qy = p[1] + ny * off;
+            if world_to_tile_local(&terrain, qx, qy).is_some() {
+                deck_check_points.push([qx, qy, p[2]]);
+            }
+        }
+    }
+
+    let doc = RoadDoc {
+        terrain: input.terrain.clone(),
+        height_layer: layer_name.clone(),
+        exclusion_shape: excl_id.clone(),
+        control_points: ctrl_pts,
+        width_m: input.width_m,
+        falloff_m: input.falloff_m,
+        centerline_length_m,
+        projected_area_m2,
+    };
+
+    let scene = cx.scene_mut();
+    scene.terrains.insert(input.terrain.clone(), terrain);
+    scene.exclusion_shapes.insert(excl_id.clone(), excl_shape);
+    scene.roads.insert(input.id.clone(), doc);
+    insert_mesh_entity(scene, &input.id, ribbon_mesh);
+
+    Ok(RoadCreateOutput {
+        id: input.id,
+        terrain: input.terrain,
+        height_layer: layer_name,
+        exclusion_shape: excl_id,
+        width_m: input.width_m,
+        falloff_m: input.falloff_m,
+        centerline_length_m,
+        projected_area_m2,
+        tiles_changed,
+        deck_check_points,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RoadRemoveInput {
+    /// Road ID to remove.
+    id: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct RoadRemoveOutput {
+    id: String,
+    terrain: String,
+    tiles_restored: usize,
+}
+
+fn road_remove_op(cx: &mut EditContext, input: RoadRemoveInput) -> Result<RoadRemoveOutput> {
+    let road = cx.scene().roads.get(&input.id).cloned().ok_or_else(|| {
+        Error::new(
+            Code::RoadNotFound,
+            "/id",
+            format!("road {:?} does not exist", input.id),
+        )
+        .hint("create a road first with road.create")
+    })?;
+
+    let mut tiles_restored = 0_usize;
+    if let Some(mut terrain) = cx.scene().terrains.get(&road.terrain).cloned() {
+        let removed_keys: Vec<String> = terrain
+            .height_layers
+            .iter()
+            .find(|l| l.name == road.height_layer)
+            .map(|l| l.tiles.keys().cloned().collect())
+            .unwrap_or_default();
+        terrain
+            .height_layers
+            .retain(|l| l.name != road.height_layer);
+        for key in removed_keys {
+            let comp = sum_height_layers_tile(&terrain, &key, &|id| load_layer_bytes(cx, id))?;
+            let comp_asset = cx.add_asset(encode_tile(&comp))?.to_string();
+            terrain.composite_tiles.insert(key, comp_asset);
+            tiles_restored += 1;
+        }
+        let (min_h, max_h) = grid::compute_height_range(&terrain, &|id| load_layer_bytes(cx, id))?;
+        terrain.min_height_m = min_h;
+        terrain.max_height_m = max_h;
+        cx.scene_mut()
+            .terrains
+            .insert(road.terrain.clone(), terrain);
+    }
+
+    let scene = cx.scene_mut();
+    scene.roads.remove(&input.id);
+    scene.exclusion_shapes.remove(&road.exclusion_shape);
+    scene.entities.remove(&input.id);
+    scene.mesh_assets.remove(&input.id);
+
+    Ok(RoadRemoveOutput {
+        id: input.id,
+        terrain: road.terrain,
+        tiles_restored,
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct BuildingCreateInput {
+    /// Building entity and mesh asset ID.
+    id: String,
+    /// Closed 2D footprint polygon `[[x, y], ...]` in meters.
+    footprint: Vec<[f64; 2]>,
+    /// Number of floors (`1..=200`).
+    floors: u32,
+    /// Height per floor in meters (`> 0`).
+    floor_height_m: f64,
+    /// Optional base elevation in meters (sampled from `terrain` when omitted and `terrain` is given, else 0.0).
+    base_z: Option<f64>,
+    /// Optional terrain ID for automatic base elevation sampling.
+    terrain: Option<String>,
+    /// Roof style (`flat` or `gable`). Defaults to `flat`.
+    #[serde(default)]
+    roof: crate::building::RoofKind,
+    /// Optional gable ridge rise above top floor in meters.
+    ridge_height_m: Option<f64>,
+    /// Recess wall thickness in meters for optional openings. Defaults to 0.25.
+    #[serde(default = "default_wall_thickness")]
+    wall_thickness_m: f64,
+    /// Optional modular door/window opening bays. When omitted, builds a closed shell with no openings.
+    openings: Option<crate::building::OpeningsSpec>,
+    /// Explicit deterministic seed. Defaults to 0.
+    #[serde(default)]
+    seed: u64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct BuildingCreateOutput {
+    id: String,
+    base_z: f64,
+    floors: u32,
+    floor_height_m: f64,
+    roof: crate::building::RoofKind,
+    volume_m3: f64,
+    euler_characteristic: i64,
+    non_manifold_edges: usize,
+    vertex_count: usize,
+    edge_count: usize,
+    face_count: usize,
+}
+
+fn building_create_op(
+    cx: &mut EditContext,
+    input: BuildingCreateInput,
+) -> Result<BuildingCreateOutput> {
+    formora_core::water_road::check_building_id("/id", &input.id)?;
+    if cx.scene().entities.contains_key(&input.id) || cx.scene().mesh_assets.contains_key(&input.id)
+    {
+        return Err(Error::new(
+            Code::BuildingInvalidParameter,
+            "/id",
+            format!("building entity or mesh {:?} already exists", input.id),
+        ));
+    }
+
+    let base_z = if let Some(bz) = input.base_z {
+        bz
+    } else if let Some(ref tid) = input.terrain {
+        let terrain = cx
+            .scene()
+            .terrains
+            .get(tid)
+            .cloned()
+            .ok_or_else(|| terrain_not_found(tid))?;
+        let n_tile = terrain.samples_per_tile();
+        let mut min_z = f64::INFINITY;
+        for pt in &input.footprint {
+            if let Some((tx, ty, lx, ly)) = world_to_tile_local(&terrain, pt[0], pt[1]) {
+                let key = tile_key(tx, ty);
+                let tile = read_tile_required(&terrain.composite_tiles, &key, n_tile, &|id| {
+                    load_layer_bytes(cx, id)
+                })?;
+                let (h, _, _) =
+                    sample_bilinear_tile(&tile, terrain.tile_samples, terrain.spacing_m, lx, ly);
+                if h < min_z {
+                    min_z = h;
+                }
+            }
+        }
+        if min_z.is_finite() { min_z } else { 0.0 }
+    } else {
+        0.0
+    };
+
+    let built = crate::building::build_building(
+        &input.footprint,
+        input.floors,
+        input.floor_height_m,
+        base_z,
+        input.roof,
+        input.ridge_height_m,
+        input.wall_thickness_m,
+        input.openings.as_ref(),
+        input.seed,
+    )?;
+
+    insert_mesh_entity(cx.scene_mut(), &input.id, built.mesh);
+
+    Ok(BuildingCreateOutput {
+        id: input.id,
+        base_z,
+        floors: input.floors,
+        floor_height_m: input.floor_height_m,
+        roof: input.roof,
+        volume_m3: built.volume_m3,
+        euler_characteristic: built.euler_characteristic,
+        non_manifold_edges: built.non_manifold_edges,
+        vertex_count: built.vertex_count,
+        edge_count: built.edge_count,
+        face_count: built.face_count,
+    })
 }
 
 // ---- helpers ----

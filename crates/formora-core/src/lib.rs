@@ -33,4 +33,5 @@ pub mod shapekey;
 pub mod sky;
 pub mod terrain;
 pub mod transforms;
+pub mod water_road;
 pub mod world_partition;

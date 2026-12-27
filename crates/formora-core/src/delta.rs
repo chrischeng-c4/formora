@@ -20,6 +20,7 @@ use crate::scene::{
 };
 use crate::shapekey::MeshShapeKeys;
 use crate::terrain::TerrainData;
+use crate::water_road::{RoadDoc, WaterBodyDoc};
 use crate::world_partition::WorldPartitionDoc;
 use crate::{instances, references, transforms};
 use serde::Serialize;
@@ -60,6 +61,8 @@ pub(crate) struct SceneDelta {
     pub lights: BTreeSet<String>,
     pub environment: bool,
     pub sky: bool,
+    pub waters: BTreeSet<String>,
+    pub roads: BTreeSet<String>,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -153,6 +156,8 @@ pub(crate) struct SceneUndo {
     pub lights: BTreeMap<String, Option<crate::lighting::LightDef>>,
     pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
     pub sky: Option<Option<crate::sky::SkyData>>,
+    pub waters: BTreeMap<String, Option<WaterBodyDoc>>,
+    pub roads: BTreeMap<String, Option<RoadDoc>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -184,6 +189,8 @@ pub(crate) struct SceneUndo {
     pub was_empty_pcg_graphs: Option<bool>,
     pub was_empty_material_graphs: Option<bool>,
     pub was_empty_lights: Option<bool>,
+    pub was_empty_waters: Option<bool>,
+    pub was_empty_roads: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -427,6 +434,8 @@ impl SceneUndo {
         if let Some(sky) = &self.sky {
             scene.sky = sky.clone();
         }
+        restore_map(&mut scene.waters, &self.waters);
+        restore_map(&mut scene.roads, &self.roads);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -581,6 +590,9 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if delta.sky {
         crate::sky::validate(scene)?;
+    }
+    if !delta.waters.is_empty() || !delta.roads.is_empty() {
+        crate::water_road::validate(scene)?;
     }
     for id in &delta.images {
         if let Some(image) = scene.images.get(id) {
@@ -1308,6 +1320,14 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         undo.was_empty_pcg_graphs,
         to_sorted_value
     );
+    diff_map!(
+        "waters",
+        waters,
+        true,
+        undo.was_empty_waters,
+        to_sorted_value
+    );
+    diff_map!("roads", roads, true, undo.was_empty_roads, to_sorted_value);
     if let Some(old_t) = undo.time_seconds {
         let old_val = to_sorted_value(&old_t);
         let new_val = to_sorted_value(&after.time_seconds);

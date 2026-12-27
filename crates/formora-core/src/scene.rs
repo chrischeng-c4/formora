@@ -16,6 +16,7 @@ use crate::physics::{
 use crate::shapekey::MeshShapeKeys;
 use crate::terrain::TerrainData;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
+use crate::water_road::{RoadDoc, WaterBodyDoc};
 use crate::world_partition::{StreamingState, WorldPartitionDoc};
 use crate::{instances, references};
 use schemars::JsonSchema;
@@ -434,6 +435,20 @@ pub struct Scene {
     /// Optional physical sky, atmosphere, cloud, fog, time, and weather settings. Omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sky: Option<crate::sky::SkyData>,
+    /// Water bodies (ocean, lake, river) keyed by water ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub waters: BTreeMap<String, WaterBodyDoc>,
+    /// Spline roads keyed by road ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub roads: BTreeMap<String, RoadDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -528,6 +543,8 @@ impl Default for Scene {
             lights: BTreeMap::new(),
             environment: None,
             sky: None,
+            waters: BTreeMap::new(),
+            roads: BTreeMap::new(),
         }
     }
 }
@@ -858,6 +875,7 @@ impl Scene {
         crate::material_graph::validate_scene(self)?;
         crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
         crate::sky::validate(self)?;
+        crate::water_road::validate(self)?;
         crate::anim::validate(self)
     }
 
