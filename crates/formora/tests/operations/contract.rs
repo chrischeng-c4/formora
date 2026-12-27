@@ -989,7 +989,7 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 14] = [
+const WARNINGS: [&str; 15] = [
     "alembic.ignored",
     "anim.ik_unreachable",
     "fbx.ignored",
