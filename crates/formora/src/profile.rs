@@ -749,15 +749,64 @@ struct ProfileCompareResult {
     comparisons: Vec<ProfileMetricDelta>,
 }
 
+/// Maximum profile report JSON file size accepted by `profile.compare` (16 MiB).
+const MAX_PROFILE_REPORT_BYTES: u64 = 16 * 1024 * 1024;
+
 fn load_report(path_str: &str, field_path: &str) -> Result<ProfileReport> {
+    use std::io::Read;
     let path = Path::new(path_str);
-    let bytes = fs::read(path).map_err(|err| {
+    let meta = fs::metadata(path).map_err(|err| {
         Error::new(
             Code::InputInvalid,
             field_path,
             format!("cannot read profile report {}: {err}", path.display()),
         )
     })?;
+    if !meta.is_file() {
+        return Err(Error::new(
+            Code::InputInvalid,
+            field_path,
+            format!("profile report {} is not a regular file", path.display()),
+        ));
+    }
+    if meta.len() > MAX_PROFILE_REPORT_BYTES {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            field_path,
+            format!(
+                "profile report {} ({} bytes) exceeds limit of {MAX_PROFILE_REPORT_BYTES} bytes",
+                path.display(),
+                meta.len()
+            ),
+        ));
+    }
+    let file = fs::File::open(path).map_err(|err| {
+        Error::new(
+            Code::InputInvalid,
+            field_path,
+            format!("cannot open profile report {}: {err}", path.display()),
+        )
+    })?;
+    let mut bytes = Vec::new();
+    file.take(MAX_PROFILE_REPORT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|err| {
+            Error::new(
+                Code::InputInvalid,
+                field_path,
+                format!("cannot read profile report {}: {err}", path.display()),
+            )
+        })?;
+    if bytes.len() as u64 > MAX_PROFILE_REPORT_BYTES {
+        return Err(Error::new(
+            Code::LimitExceeded,
+            field_path,
+            format!(
+                "profile report {} exceeds limit of {MAX_PROFILE_REPORT_BYTES} bytes",
+                path.display()
+            ),
+        ));
+    }
     serde_json::from_slice(&bytes).map_err(|err| {
         Error::new(
             Code::InputInvalid,

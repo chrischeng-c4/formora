@@ -253,7 +253,8 @@ pub struct SceneMetrics {
 /// For `1024x1024` RGBA8 (`bytes_per_pixel = 4`, `mip_count = 11`):
 /// `4194304 + 1048576 + 262144 + 65536 + 16384 + 4096 + 1024 + 256 + 64 + 16 + 4 = 5,592,404`.
 pub fn texture_mip_bytes(width: u32, height: u32, mip_count: u32, bytes_per_pixel: u64) -> u64 {
-    let levels = mip_count.max(1);
+    let max_mips = crate::texture::mip_count_for(width.max(1), height.max(1));
+    let levels = mip_count.clamp(1, max_mips);
     let mut total = 0_u64;
     for level in 0..levels {
         let shift = level.min(31);
@@ -567,5 +568,6 @@ mod tests {
     fn regression_405_texture_mip_bytes_clamps_excessive_mip_count() {
         // 1024x1024 RGBA8 has at most 11 mip levels (down to 1x1) = 5,592,404 bytes.
         assert_eq!(texture_mip_bytes(1024, 1024, 1_000, 4), 5_592_404);
+        assert_eq!(texture_mip_bytes(1024, 1024, u32::MAX, 4), 5_592_404);
     }
 }

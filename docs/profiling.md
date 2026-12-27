@@ -12,6 +12,8 @@ Core budget types, validation, and deterministic cost accounting live in `crates
 - `ticks`: `0..=100,000` (default `60`). Exceeding this returns `limit.exceeded`.
 - `frames`: `0..=100,000` (default `10`). Exceeding this returns `limit.exceeded`.
 - Chrome trace events: at most `1,000,000` events per trace file. Exceeding this returns `limit.exceeded`.
+- Profile report reads in `profile.compare`: regular files only (`input.invalid` otherwise), bounded at `16 MiB` (`limit.exceeded` when larger).
+- Texture mip chain accounting clamps `mip_count` to `1..=mip_count_for(width, height)` (at most 32 levels).
 - Warm-up: the first `10` iterations are discarded when computing `median_ms`, `p95_ms`, and `max_ms` if more than `10` iterations run. When `iterations <= 10`, all available samples are used (`warmup_discarded: 0`). When `iterations == 0`, timing fields are `null`.
 - All `trace` and `output` paths must lie outside `--project` (otherwise `input.invalid`).
 - Top-10 contributors per metric are sorted deterministically by `(value DESC, id ASC)`.
