@@ -251,6 +251,24 @@ fn run_example(operation: &Operation, index: usize) -> bool {
     for step in &example.after {
         workspace.run(&step.operation, NEW, &step.input);
     }
+    if name == "merge.resolve" {
+        workspace.run("scene.create", NEW, &json!({"id": "box", "kind": "cube"}));
+        let mut doc: Value = serde_json::from_slice(&workspace.stored(NEW)).unwrap();
+        doc["conflicts"] = json!({
+            "/entities/box/transform/translation": {
+                "path": "/entities/box/transform/translation",
+                "kind": "modify_modify",
+                "base": [0.0, 0.0, 0.0],
+                "ours": [1.0, 0.0, 0.0],
+                "theirs": [2.0, 0.0, 0.0]
+            }
+        });
+        std::fs::write(
+            workspace.document_path(NEW),
+            serde_json::to_vec_pretty(&doc).unwrap(),
+        )
+        .unwrap();
+    }
     assert_eq!(check(&operation.input_schema(), &example.input), Ok(()));
     let mut arguments = vec!["ops", "run", name, "--input", "-"];
     let makes_project = json!(operation.project()) == "new";

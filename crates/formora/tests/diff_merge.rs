@@ -70,7 +70,13 @@ impl Workspace {
         let payload = json!({ "operations": ops }).to_string();
         let ans = self.json(
             &[
-                "ops", "run", "batch.run", "--project", project, "--input", &payload,
+                "ops",
+                "run",
+                "batch.run",
+                "--project",
+                project,
+                "--input",
+                &payload,
             ],
             0,
         );
@@ -581,7 +587,14 @@ fn ac5_delete_modify_reports_single_conflict() {
     ws.copy_project("base.formora", "theirs.formora");
 
     ws.json(
-        &["scene", "delete", "--project", "ours.formora", "--id", "chair"],
+        &[
+            "scene",
+            "delete",
+            "--project",
+            "ours.formora",
+            "--id",
+            "chair",
+        ],
         0,
     );
     ws.json(
@@ -944,7 +957,14 @@ fn file_mode_updates_ours_in_place_for_git_merge_driver() {
 
     let res = ws.json(
         &[
-            "merge", "run", "--file", "--base", "base.json", "--ours", "ours.json", "--theirs",
+            "merge",
+            "run",
+            "--file",
+            "--base",
+            "base.json",
+            "--ours",
+            "ours.json",
+            "--theirs",
             "theirs.json",
         ],
         0,
@@ -1019,7 +1039,10 @@ fn mesh_diff_by_hash_and_assets_copied_including_conflicted_blobs() {
         2,
     );
     assert_eq!(merged["result"]["conflict_count"], 1);
-    assert_eq!(merged["result"]["conflicts"][0]["path"], "/mesh_assets/hero");
+    assert_eq!(
+        merged["result"]["conflicts"][0]["path"],
+        "/mesh_assets/hero"
+    );
 
     // Resolving to theirs succeeds and the theirs asset blob is already present in merged.formora/assets/.
     ws.json(

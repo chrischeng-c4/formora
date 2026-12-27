@@ -296,6 +296,21 @@ fn every_edit_is_one_step_that_undo_takes_back() {
             for before in &example.after {
                 folder.ok(&before.operation, rewrite(&before.input));
             }
+            if operation.name() == "merge.resolve" {
+                folder.ok("scene.create", json!({"id": "box", "kind": "cube"}));
+                let pj = folder.project().join("project.json");
+                let mut doc: Value = serde_json::from_slice(&fs::read(&pj).unwrap()).unwrap();
+                doc["conflicts"] = json!({
+                    "/entities/box/transform/translation": {
+                        "path": "/entities/box/transform/translation",
+                        "kind": "modify_modify",
+                        "base": [0.0, 0.0, 0.0],
+                        "ours": [1.0, 0.0, 0.0],
+                        "theirs": [2.0, 0.0, 0.0]
+                    }
+                });
+                fs::write(&pj, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+            }
             let before = folder.content();
             let input = rewrite(&example.input);
             folder.ok(operation.name(), input);

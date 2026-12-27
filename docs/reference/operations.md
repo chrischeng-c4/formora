@@ -31,6 +31,7 @@
 | [`curve.create`](#curvecreate) | edit | Create a persistent poly or Bezier curve in the project |
 | [`curve.to_mesh`](#curveto_mesh) | edit | Sweep, profile-extrude, or spin a stored curve into a mesh and entity |
 | [`diff.images`](#diffimages) | query | Compare two PNG images pixel by pixel with a channel tolerance |
+| [`diff.projects`](#diffprojects) | query | Compare two project folders by ID and field-level JSON Pointer |
 | [`diff.revisions`](#diffrevisions) | query | Compare two revisions of the project from its history |
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
@@ -55,6 +56,8 @@
 | [`measure.bounds`](#measurebounds) | query | Compute the world-space axis-aligned bounding box of entities |
 | [`measure.distance`](#measuredistance) | query | Measure exact f64 distance between two entities or two 3D points |
 | [`measure.mesh`](#measuremesh) | query | Measure world-space surface area, volume, counts and Euler characteristic of meshes |
+| [`merge.resolve`](#mergeresolve) | edit | Resolve one unresolved merge conflict using base, ours, theirs or a value |
+| [`merge.run`](#mergerun) | external | Three-way merge of project folders or single JSON files (--file) |
 | [`mesh.attribute_remove`](#meshattribute_remove) | edit | Remove a named attribute layer from a mesh |
 | [`mesh.attribute_set`](#meshattribute_set) | edit | Create a named attribute layer or update values on a mesh |
 | [`mesh.bevel`](#meshbevel) | edit | Bevel selected edges or vertices with configurable width, segments, profile, and clamping |
@@ -755,6 +758,29 @@ Effect: query. Works without a project.
 formora ops run diff.images --input '{"a":"texture/four-colors.png","b":"texture/four-colors.png","tolerance":2}'
 ```
 
+### diff.projects
+
+Compare two project folders by ID and field-level JSON Pointer.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `left` | string | required | Path to the left `.formora` project folder. |
+| `right` | string | required | Path to the right `.formora` project folder. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entries` | list of objects | Field-level differences sorted by JSON Pointer path. |
+| `left_only_assets` | list of strings | Asset SHA-256 hashes present only in `left/assets/`. |
+| `passed` | boolean | True when both projects have identical content (ignoring `revision`). |
+| `right_only_assets` | list of strings | Asset SHA-256 hashes present only in `right/assets/`. |
+| `total` | integer | Total number of differing entries. |
+
+```sh
+formora ops run diff.projects --input '{"left":"project-empty","right":"project-empty"}'
+```
+
 ### diff.revisions
 
 Compare two revisions of the project from its history.
@@ -1373,6 +1399,55 @@ Effect: query. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"floor","kind":"cube","size":[4,3,0.1]}'
 formora ops run measure.mesh --project room.formora --input '{"ids":["floor"]}'
+```
+
+### merge.resolve
+
+Resolve one unresolved merge conflict using base, ours, theirs or a value.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `conflict` | string | required | JSON Pointer path of the conflict to resolve (must exist in `conflicts`). |
+| `take` | "base" or "ours" or "theirs" | - | Take the recorded value from `base`, `ours`, or `theirs`. Cannot be combined with `value`. |
+| `value` | any JSON | - | Explicit JSON replacement value (`null` deletes a map entry or unsets an optional field). Cannot be combined with `take`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `conflict` | string | JSON Pointer path of the resolved conflict. |
+| `remaining` | list of strings | Remaining conflict paths sorted canonically. |
+| `remaining_conflicts` | integer | Number of unresolved conflicts still remaining. |
+
+```sh
+formora ops run merge.resolve --project room.formora --input '{"conflict":"/entities/box/transform/translation","take":"theirs"}'
+```
+
+### merge.run
+
+Three-way merge of project folders or single JSON files (--file).
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `base` | string | required | Base project folder, or base JSON file when `file` is true. |
+| `file` | boolean | `false` | Single-file git merge driver mode: treat base, ours, theirs as JSON document files. Defaults to false. |
+| `ours` | string | required | Ours project folder, or ours JSON file when `file` is true. |
+| `output` | string | - | Output project folder (required in folder mode). In `--file` mode, updates `ours` in place when omitted. |
+| `overwrite` | boolean | `false` | Allow overwriting an existing output folder or file. Defaults to false. |
+| `theirs` | string | required | Theirs project folder, or theirs JSON file when `file` is true. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `assets_copied` | integer | Number of asset files copied into the output project (0 in `--file` mode). |
+| `conflict_count` | integer | Number of unresolved conflicts recorded in the output document. |
+| `conflicts` | list of objects | Unresolved conflicts sorted by canonical JSON Pointer path. |
+| `output` | string | Output project folder or file path. |
+| `passed` | boolean | True when zero conflicts remain. |
+
+```sh
+formora ops run merge.run --input '{"base":"project-empty","ours":"project-empty","output":"merged.formora","theirs":"project-empty"}'
 ```
 
 ### mesh.attribute_remove
@@ -4790,6 +4865,8 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `material.unsupported_producer` | The producer of the material project is not supported. |
 | `material.unsupported_profile` | The profile of the material project is not supported. |
 | `material.unsupported_scene_state` | The scene has content that the profile excludes. |
+| `merge.conflict_not_found` | No unresolved merge conflict has this path. |
+| `merge.unresolved` | The project has unresolved merge conflicts. |
 | `mesh.already_exists` | A mesh asset already has this ID. |
 | `mesh.attribute_exists` | A layer already has this name. |
 | `mesh.attribute_mismatch` | The value or element does not match the domain or type of the layer. |
@@ -4905,6 +4982,7 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `scene.parent_cycle` | The new parent is the entity or below it. |
 | `scene.unrepresentable_transform` | No translation, rotation and scale keep the world placement. |
 | `schema.unsupported_version` | The project has a schema version that this program cannot read. |
+| `schema.version_mismatch` | The projects have different schema versions. |
 | `script.forbidden_import` | The WASM module imports a function outside the permitted formora host module. |
 | `script.fuel_exhausted` | Script execution exceeded the per-call fuel limit. |
 | `script.invalid_module` | The WASM or WAT module is malformed or missing required exports. |

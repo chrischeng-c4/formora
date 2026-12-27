@@ -140,6 +140,7 @@ pub(crate) struct SceneUndo {
     pub constraints: BTreeMap<String, Option<Constraint>>,
     pub curves: BTreeMap<String, Option<Curve>>,
     pub modifiers: BTreeMap<String, Option<Vec<Modifier>>>,
+    pub conflicts: BTreeMap<String, Option<crate::merge::MergeConflict>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -167,6 +168,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_constraints: Option<bool>,
     pub was_empty_curves: Option<bool>,
     pub was_empty_modifiers: Option<bool>,
+    pub was_empty_conflicts: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -260,6 +262,11 @@ impl SceneUndo {
         record_map_key!(self, scene, characters, was_empty_characters, entity_id);
         self.delta.characters.insert(entity_id.to_owned());
         self.step_delta.characters.insert(entity_id.to_owned());
+    }
+
+    #[cfg(test)]
+    pub fn record_conflict(&mut self, scene: &Scene, path: &str) {
+        record_map_key!(self, scene, conflicts, was_empty_conflicts, path);
     }
 
     pub fn record_modifiers(&mut self, scene: &Scene, entity_id: &str) {
@@ -401,6 +408,7 @@ impl SceneUndo {
         restore_map(&mut scene.constraints, &self.constraints);
         restore_map(&mut scene.curves, &self.curves);
         restore_map(&mut scene.modifiers, &self.modifiers);
+        restore_map(&mut scene.conflicts, &self.conflicts);
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -1013,6 +1021,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         to_sorted_value
     );
     diff_map!(
+        "conflicts",
+        conflicts,
+        true,
+        undo.was_empty_conflicts,
+        to_sorted_value
+    );
+    diff_map!(
         "constraints",
         constraints,
         true,
@@ -1329,6 +1344,17 @@ mod tests {
             Collection {
                 entities: BTreeSet::from(["e1".into()]),
                 visible: true,
+            },
+        );
+        undo.record_conflict(&after, "/entities/e1/transform/translation");
+        after.conflicts.insert(
+            "/entities/e1/transform/translation".into(),
+            crate::merge::MergeConflict {
+                path: "/entities/e1/transform/translation".into(),
+                kind: crate::merge::ConflictKind::ModifyModify,
+                base: json!([0.0, 0.0, 0.0]),
+                ours: json!([1.0, 0.0, 0.0]),
+                theirs: json!([2.0, 0.0, 0.0]),
             },
         );
         undo.record_door(&after, "d1");

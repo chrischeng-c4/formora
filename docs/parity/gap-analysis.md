@@ -35,8 +35,8 @@ A test keeps this table equal to the data.
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
-| 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 75 | 24 | 136 | 235 | 42 |
+| 0.9 Production pipeline and delivery | 1 | 3 | 19 | 23 | 5 |
+| All | 76 | 24 | 135 | 235 | 42 |
 
 ## What works today
 
@@ -80,7 +80,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
-- **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), static USDA export
+- **Production.** An active camera with a field of view (`sequence.camera-cut`, `camera.lens`), semantic scene diff and three-way merge with conflict resolution and git merge driver (`collab.diff-merge`), static USDA export
   of a scene (`io.usd`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
   and GLB files (`view.viewport`).
 
@@ -140,7 +140,7 @@ No timeline or shots (`sequence.timeline`, `sequence.shots`, `camera.motion`), r
 ### 0.9 Production pipeline and delivery
 
 No asset library (`asset.library`, `asset.link-append`, `asset.dependencies`, `asset.validation`), FBX or Alembic
-(`io.fbx`, `io.alembic`), plugins or merging (`plugin.extend`, `collab.diff-merge`), cooking and packaging
+(`io.fbx`, `io.alembic`), plugins (`plugin.extend`), cooking and packaging
 (`build.cook`, `build.package`), profiling (`profile.stats`, `profile.budget`, `profile.trace`), display overlays
 (`view.overlays`) or agent guide (`agent.guide`).
 

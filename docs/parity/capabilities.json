@@ -4895,17 +4895,33 @@
    "version": "0.9",
    "title": "Scene comparison and three-way merge",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Collaboration and Version Control in Unreal Engine",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/collaboration-and-version-control-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Semantic diff, three-way merge, conflict resolution and a git merge driver.",
+   "today": "diff.projects compares two project folders by ID and field-level JSON Pointer (with whole-content SHA-256 comparison for mesh buffers and binary assets). merge.run performs symmetric three-way field-level merge in both folder mode (copying required and conflicted assets) and --file git merge driver mode, records modify_modify, delete_modify, add_add, reference, and cycle conflicts in project.json with exit code 2, and repairs cycles and broken references so merged projects stay valid. merge.resolve applies base/ours/theirs or an explicit JSON value and re-validates.",
+   "gap": "Vertex-level mesh merge, live multi-user sync, git/Perforce CLI invocation, and semantic node-graph merging are out of scope.",
    "issue": 199,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "diff.projects",
+    "merge.run",
+    "merge.resolve"
+   ],
+   "tests": [
+    "crates/formora/tests/diff_merge.rs::ac1_disjoint_edits_merge_cleanly",
+    "crates/formora/tests/diff_merge.rs::ac2_modify_modify_same_translation_reports_one_conflict_exit_2",
+    "crates/formora/tests/diff_merge.rs::ac3_merge_base_x_base_matches_x_for_30_seeds",
+    "crates/formora/tests/diff_merge.rs::ac4_symmetry_under_swapping_ours_and_theirs",
+    "crates/formora/tests/diff_merge.rs::ac5_delete_modify_reports_single_conflict",
+    "crates/formora/tests/diff_merge.rs::ac6_parent_cycle_and_broken_reference_checks",
+    "crates/formora/tests/diff_merge.rs::ac7_resolve_all_conflicts_leaves_empty_conflicts_and_valid_project",
+    "crates/formora/tests/diff_merge.rs::file_mode_updates_ours_in_place_for_git_merge_driver",
+    "crates/formora/tests/diff_merge.rs::mesh_diff_by_hash_and_assets_copied_including_conflicted_blobs",
+    "crates/formora/tests/diff_merge.rs::error_codes_for_version_mismatch_exists_and_bad_resolve",
+    "crates/formora/tests/diff_merge.rs::epic_09_step_6_merge_two_copies_of_game_project"
+   ]
   },
   {
    "id": "collab.multi-user",

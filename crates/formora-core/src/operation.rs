@@ -144,6 +144,11 @@ impl<'a> EditContext<'a> {
         self.scene
     }
 
+    /// The saved project folder path, if this edit runs on an on-disk project.
+    pub(crate) fn folder_path(&self) -> Option<Arc<Path>> {
+        self.folder.map(|f| Arc::clone(f.path()))
+    }
+
     /// The registry that runs this call, for its evaluators.
     pub fn registry(&self) -> &'a Registry {
         self.registry
