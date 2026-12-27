@@ -54,11 +54,16 @@
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
 | [`io.inspect`](#ioinspect) | query | Inspect a glTF, GLB, OBJ, STL or PLY file and report lossy features |
+| [`material.compile`](#materialcompile) | query | Compile a material graph or instance into deterministic WGSL and node stats |
+| [`material.create`](#materialcreate) | edit | Create a layered PBR material with a default constant node graph |
+| [`material.evaluate`](#materialevaluate) | query | Evaluate all layered PBR output channels of a material on the CPU at a UV point |
 | [`material.import`](#materialimport) | external | Check a material project and copy it to a new folder |
 | [`material.inspect`](#materialinspect) | query | Check a material project and the hashes of its files |
+| [`material.instance`](#materialinstance) | edit | Create a material instance that overrides declared parameters of a parent material |
 | [`material.sample`](#materialsample) | query | Read texture colors at UV points of a material project |
 | [`material.schema`](#materialschema) | query | Show the JSON Schemas of material projects and their receipts |
 | [`material.set`](#materialset) | edit | Create or replace a material with a color, roughness and metalness |
+| [`material.set_graph`](#materialset_graph) | edit | Validate and replace the JSON node graph of a material |
 | [`measure.angle`](#measureangle) | query | Measure the angle between three 3D points or two entity axes |
 | [`measure.bounds`](#measurebounds) | query | Compute the world-space axis-aligned bounding box of entities |
 | [`measure.distance`](#measuredistance) | query | Measure exact f64 distance between two entities or two 3D points |
@@ -183,6 +188,10 @@
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
 | [`text.to_mesh`](#textto_mesh) | edit | Extrude a UTF-8 string into a closed manifold mesh using a TrueType .ttf font |
+| [`texture.generate`](#texturegenerate) | edit | Generate a deterministic procedural texture asset (noise, fbm, voronoi, checker, or gradient) |
+| [`texture.import`](#textureimport) | edit | Import a PNG, JPEG, Radiance HDR, or OpenEXR image (or {udim} tile set) as a content-addressed texture asset |
+| [`texture.info`](#textureinfo) | query | Inspect metadata, mip count, sampler settings, UDIM tiles, and content SHA-256 of a texture asset |
+| [`texture.sample`](#texturesample) | query | Sample a texture asset at UV coordinates (bottom-left origin) and mip level or trilinear LOD |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
 | [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
@@ -1356,6 +1365,86 @@ Effect: query. Works without a project.
 formora ops run io.inspect --input '{"file":"triangle.glb"}'
 ```
 
+### material.compile
+
+Compile a material graph or instance into deterministic WGSL and node stats.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Material ID to compile. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `function_count` | integer |  |
+| `id` | string |  |
+| `instruction_count` | integer |  |
+| `model` | "layered" |  |
+| `node_count` | integer |  |
+| `parameter_count` | integer |  |
+| `resolved_from` | string |  |
+| `wgsl` | string |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.compile --project room.formora --input '{"id":"paint"}'
+```
+
+### material.create
+
+Create a layered PBR material with a default constant node graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | New material ID: 1 to 128 of A-Z a-z 0-9 _ - |
+| `model` | "layered" | `"layered"` | Shading model (`layered`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `model` | "layered" |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+```
+
+### material.evaluate
+
+Evaluate all layered PBR output channels of a material on the CPU at a UV point.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Material ID to evaluate. |
+| `normal` | list of 3 numbers | `[0.0,0.0,1.0]` | Surface normal vector (Z up). |
+| `position` | list of 3 numbers | `[0.0,0.0,0.0]` | World-space surface position in metres (Z up). |
+| `uv` | list of 2 numbers | `[0.0,0.0]` | Texture coordinates `[u, v]`. |
+| `vertex_color` | list of 4 numbers | `[1.0,1.0,1.0,1.0]` | Linear RGBA vertex color. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `base_color` | list of 3 numbers |  |
+| `coat` | number |  |
+| `coat_roughness` | number |  |
+| `emission` | list of 3 numbers |  |
+| `id` | string |  |
+| `ior` | number |  |
+| `metallic` | number |  |
+| `normal` | list of 3 numbers |  |
+| `opacity` | number |  |
+| `roughness` | number |  |
+| `sheen` | number |  |
+| `transmission` | number |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.evaluate --project room.formora --input '{"id":"paint","uv":[0.5,0.5]}'
+```
+
 ### material.import
 
 Check a material project and copy it to a new folder.
@@ -1427,6 +1516,30 @@ Effect: query. Works without a project.
 formora ops run material.inspect --input '{"expected_project_sha256":"21ed6a4ded954936347102b1b9d44c2c990aab7aaf0d21ebe1ea1ee911065f0e","file":"texture/project.json"}'
 ```
 
+### material.instance
+
+Create a material instance that overrides declared parameters of a parent material.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | New material instance ID: 1 to 128 of A-Z a-z 0-9 _ - |
+| `params` | object | `{}` | Parameter overrides keyed by parameter name declared in the parent graph. |
+| `parent` | string | required | Parent material ID (graph, instance, or legacy material). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `overridden` | list of strings |  |
+| `parent` | string |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.set_graph --project room.formora --input '{"id":"paint","nodes":{"tint":{"params":{"default":[0.2,0.4,0.8],"name":"tint"},"type":"param"}},"outputs":{"base_color":"tint"}}'
+formora ops run material.instance --project room.formora --input '{"id":"paint_red","params":{"tint":[0.8,0.05,0.05]},"parent":"paint"}'
+```
+
 ### material.sample
 
 Read texture colors at UV points of a material project.
@@ -1496,6 +1609,31 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run material.set --project room.formora --input '{"base_color":[0.5,0.15,0.1,1],"id":"brick","metallic":0,"roughness":0.9}'
+```
+
+### material.set_graph
+
+Validate and replace the JSON node graph of a material.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `functions` | object | `{}` | Reusable function subgraphs callable via `call` nodes (maximum call depth 8). |
+| `id` | string | required | Existing material ID whose graph will be replaced. |
+| `nodes` | object | `{}` | Node definitions keyed by node ID (maximum 256 nodes). |
+| `outputs` | object | `{}` | Output channel connections for layered PBR. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `function_count` | integer |  |
+| `id` | string |  |
+| `node_count` | integer |  |
+| `parameter_count` | integer |  |
+
+```sh
+formora ops run material.create --project room.formora --input '{"id":"paint","model":"layered"}'
+formora ops run material.set_graph --project room.formora --input '{"id":"paint","nodes":{"base":{"params":{"value":[0.2,0.5,0.8]},"type":"constant"},"rough":{"params":{"value":0.4},"type":"constant"}},"outputs":{"base_color":"base","roughness":"rough"}}'
 ```
 
 ### measure.angle
@@ -4850,6 +4988,141 @@ Effect: edit. Needs `--project`.
 formora ops run text.to_mesh --project room.formora --input '{"extrude":0.01,"font":"font.ttf","mesh":"label","size":0.1,"text":"O"}'
 ```
 
+### texture.generate
+
+Generate a deterministic procedural texture asset (noise, fbm, voronoi, checker, or gradient).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `color_a` | list of 4 numbers | `[0.0,0.0,0.0,1.0]` | First color for `checker`/`gradient` (default opaque black). |
+| `color_b` | list of 4 numbers | `[1.0,1.0,1.0,1.0]` | Second color for `checker`/`gradient` (default opaque white). |
+| `color_space` | "srgb" or "linear" or "normal" | `"linear"` | Color space interpretation (default `linear`). |
+| `filter` | "nearest" or "linear" or "trilinear" | `"linear"` | Sampling filter. |
+| `gain` | number | `0.5` | fBM amplitude multiplier per octave (default `0.5`). |
+| `id` | string | required | Texture asset ID. |
+| `lacunarity` | number | `2.0` | fBM frequency multiplier per octave (default `2.0`). |
+| `octaves` | integer | `4` | Number of fBM octaves (`1..=16`, default `4`). |
+| `scale` | number | - | Pattern scale (default `1.0` for `gradient`, `4.0` otherwise). |
+| `seed` | integer | `0` | Deterministic PRNG seed (default `0`). |
+| `size` | list of 2 integers | `[256,256]` | Output dimensions `[width, height]`. |
+| `type` | "noise" or "fbm" or "voronoi" or "checker" or "gradient" | required | Procedural generator type. |
+| `wrap` | "repeat" or "clamp" or "mirror" | `"repeat"` | Wrap mode. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `color_space` | "srgb" or "linear" or "normal" |  |
+| `filter` | "nearest" or "linear" or "trilinear" |  |
+| `format` | "png" or "jpeg" or "hdr" or "exr" |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `mip_count` | integer |  |
+| `seed` | integer |  |
+| `sha256` | string |  |
+| `source` | "imported" or "procedural" |  |
+| `tile_count` | integer |  |
+| `udim_tiles` | list of integers |  |
+| `width` | integer |  |
+| `wrap` | "repeat" or "clamp" or "mirror" |  |
+
+```sh
+formora ops run texture.generate --project room.formora --input '{"id":"n1","scale":8.0,"seed":42,"size":[64,64],"type":"noise"}'
+```
+
+### texture.import
+
+Import a PNG, JPEG, Radiance HDR, or OpenEXR image (or {udim} tile set) as a content-addressed texture asset.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `color_space` | "srgb" or "linear" or "normal" | `"srgb"` | Color space interpretation (`srgb`, `linear`, or `normal`). |
+| `file` | string | required | File path or `{udim}` pattern (starting at 1001). |
+| `filter` | "nearest" or "linear" or "trilinear" | `"linear"` | Sampling filter (`nearest`, `linear`, or `trilinear`). |
+| `id` | string | required | Texture asset ID. |
+| `wrap` | "repeat" or "clamp" or "mirror" | `"repeat"` | Wrap mode (`repeat`, `clamp`, or `mirror`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `color_space` | "srgb" or "linear" or "normal" |  |
+| `filter` | "nearest" or "linear" or "trilinear" |  |
+| `format` | "png" or "jpeg" or "hdr" or "exr" |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `mip_count` | integer |  |
+| `seed` | integer |  |
+| `sha256` | string |  |
+| `source` | "imported" or "procedural" |  |
+| `tile_count` | integer |  |
+| `udim_tiles` | list of integers |  |
+| `width` | integer |  |
+| `wrap` | "repeat" or "clamp" or "mirror" |  |
+
+```sh
+formora ops run texture.import --project room.formora --input '{"color_space":"srgb","file":"texture/four-colors.png","id":"wood"}'
+```
+
+### texture.info
+
+Inspect metadata, mip count, sampler settings, UDIM tiles, and content SHA-256 of a texture asset.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Texture asset ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `color_space` | "srgb" or "linear" or "normal" |  |
+| `filter` | "nearest" or "linear" or "trilinear" |  |
+| `format` | "png" or "jpeg" or "hdr" or "exr" |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `mip_count` | integer |  |
+| `seed` | integer |  |
+| `sha256` | string |  |
+| `source` | "imported" or "procedural" |  |
+| `tile_count` | integer |  |
+| `udim_tiles` | list of integers |  |
+| `width` | integer |  |
+| `wrap` | "repeat" or "clamp" or "mirror" |  |
+
+```sh
+formora ops run texture.generate --project room.formora --input '{"id":"n1","scale":2.0,"size":[16,16],"type":"checker"}'
+formora ops run texture.info --project room.formora --input '{"id":"n1"}'
+```
+
+### texture.sample
+
+Sample a texture asset at UV coordinates (bottom-left origin) and mip level or trilinear LOD.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Texture asset ID. |
+| `lod` | number | - | Optional continuous LOD for trilinear filtering. |
+| `mip` | integer | `0` | Explicit mip level (default `0`). |
+| `uv` | list of 2 numbers | `[0.0,0.0]` | UV coordinates `[u, v]` (bottom-left origin). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `color_space` | "srgb" or "linear" or "normal" |  |
+| `id` | string |  |
+| `linear` | list of 4 numbers |  |
+| `mip` | integer |  |
+| `srgb` | list of 4 integers |  |
+| `udim_tile` | integer |  |
+| `uv` | list of 2 numbers |  |
+
+```sh
+formora ops run texture.generate --project room.formora --input '{"id":"n1","scale":2.0,"size":[16,16],"type":"checker"}'
+formora ops run texture.sample --project room.formora --input '{"id":"n1","mip":0,"uv":[0.25,0.75]}'
+```
+
 ### usd.export
 
 Write the scene or some entities as a USD ASCII file (.usda).
@@ -5182,6 +5455,7 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `limit.exceeded` | The input is larger than a stated limit. |
 | `material.closure_mismatch` | The material project does not name exactly the files that it uses. |
 | `material.exists` | A material already has this ID. |
+| `material.graph_cycle` | A material node graph, function call graph, or instance chain contains a cycle. |
 | `material.hash_mismatch` | A file of the material project has another SHA-256. |
 | `material.image_missing` | An image of the material project cannot be read. |
 | `material.invalid_binding` | A binding of the material project is not valid. |
@@ -5193,11 +5467,16 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `material.invalid_sample` | A sample point does not exist or is out of range. |
 | `material.invalid_scene` | The scene of the material project is not valid. |
 | `material.io_error` | The file system refused a read or a write. |
+| `material.limit_exceeded` | A material node graph exceeded the node count or function call depth limit. |
+| `material.missing_input` | A material node or output is missing a required input or names a nonexistent node. |
 | `material.missing_uv` | A textured face has no UV layer of the bound name. |
 | `material.not_found` | No material has this ID. |
 | `material.output_exists` | The output folder already exists. |
 | `material.project_missing` | The material project file cannot be read. |
 | `material.scene_missing` | The scene of the material project cannot be read. |
+| `material.type_mismatch` | A material node input, output, or parameter override has an incompatible type. |
+| `material.unknown_node` | A material node specifies an unknown node type. |
+| `material.unknown_parameter` | A material instance overrides a parameter that is not declared by its parent. |
 | `material.unsupported_image` | The image format is not supported. |
 | `material.unsupported_producer` | The producer of the material project is not supported. |
 | `material.unsupported_profile` | The profile of the material project is not supported. |
@@ -5346,6 +5625,12 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
 | `text.invalid_font` | The TrueType font file is missing, unreadable, or malformed. |
 | `text.missing_glyph` | The font does not contain a glyph for a requested character. |
+| `texture.decode_failed` | The texture file is corrupt, truncated, or cannot be decoded. |
+| `texture.exists` | A texture asset already has this ID. |
+| `texture.invalid_value` | A texture parameter, sampler option, UV coordinate, mip level, or procedural spec is invalid. |
+| `texture.not_found` | No texture asset has this ID. |
+| `texture.size_limit` | Texture dimensions or decoded byte size exceed the permitted limit. |
+| `texture.udim_missing` | A UDIM pattern is missing tile 1001 or has a gap in its tile sequence. |
 | `transform.singular` | The transform matrix is singular and cannot be inverted. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |

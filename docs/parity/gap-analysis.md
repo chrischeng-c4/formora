@@ -29,14 +29,14 @@ A test keeps this table equal to the data.
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
 | 0.2 Modeling | 26 | 1 | 3 | 30 | 1 |
-| 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
+| 0.3 Materials and rendering | 6 | 4 | 18 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
-| 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 76 | 24 | 135 | 235 | 42 |
+| 0.9 Production pipeline and delivery | 5 | 3 | 15 | 23 | 5 |
+| All | 86 | 22 | 127 | 235 | 42 |
 
 ## What works today
 
