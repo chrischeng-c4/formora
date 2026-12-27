@@ -932,3 +932,177 @@ fn asset_check_detects_missing_id_and_cycle_in_tampered_project() {
         "{cycle_check}"
     );
 }
+
+#[test]
+fn regression_325_unchecked_check_handles_short_and_utf8_sha256() {
+    let ws = Workspace::new();
+    let lib = ws.init_project("lib.formora");
+    ws.create_mesh_chair(&lib, "chair");
+
+    let game = ws.init_project("game.formora");
+    ws.ok(&[
+        "asset",
+        "add-library",
+        "--project",
+        &game,
+        "--name",
+        "lib",
+        "--path",
+        "../lib.formora",
+    ]);
+    ws.ok(&[
+        "asset",
+        "link",
+        "--project",
+        &game,
+        "--library",
+        "lib",
+        "--id",
+        "chair",
+        "--as",
+        "chair_link",
+    ]);
+
+    // Short SHA-256 and multi-byte UTF-8 SHA-256 must not panic asset.check.
+    for bad_sha in ["abc", "éééééééé"] {
+        let mut doc = ws.read_doc(&game);
+        doc["asset_links"]["chair_link"]["sha256"] = json!(bad_sha);
+        ws.write_doc(&game, &doc);
+        let check = ws.op_exit(&game, "asset.check", &json!({}), 2);
+        assert_eq!(check["ok"], true, "sha={bad_sha}: {check}");
+        assert_eq!(check["result"]["passed"], false, "sha={bad_sha}: {check}");
+        assert!(
+            check["result"]["counts"]["hash_mismatch"].as_u64().unwrap() >= 1,
+            "sha={bad_sha}: {check}"
+        );
+    }
+}
+
+#[test]
+fn regression_325_path_traversal_asset_hash_rejected_without_reading_outside() {
+    let ws = Workspace::new();
+    let secret_path = ws.path("secret.txt");
+    fs::write(&secret_path, b"TOP_SECRET_OUTSIDE_PROJECT").unwrap();
+
+    let lib = ws.init_project("lib.formora");
+    let mut lib_doc = ws.read_doc(&lib);
+    lib_doc["mesh_assets"] = json!({"evil": {"asset": "../../secret.txt"}});
+    ws.write_doc(&lib, &lib_doc);
+
+    let game = ws.init_project("game.formora");
+    ws.ok(&[
+        "asset",
+        "add-library",
+        "--project",
+        &game,
+        "--name",
+        "lib",
+        "--path",
+        "../lib.formora",
+    ]);
+
+    // asset.link on a library mesh with a traversal asset path must fail cleanly without reading secret.txt.
+    let link_err = ws.op_err(
+        &game,
+        "asset.link",
+        &json!({"library": "lib", "id": "evil"}),
+        "project.corrupt",
+    );
+    assert!(!link_err.to_string().contains("TOP_SECRET_OUTSIDE_PROJECT"));
+
+    // asset.check on an unchecked tampered cache_asset must flag hash_mismatch without reading outside assets/.
+    let mut game_doc = ws.read_doc(&game);
+    game_doc["asset_links"] = json!({
+        "evil_link": {
+            "library": "lib",
+            "source_id": "evil",
+            "kind": "mesh",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cache_asset": "../secret.txt"
+        }
+    });
+    ws.write_doc(&game, &game_doc);
+    let check = ws.op_exit(&game, "asset.check", &json!({}), 2);
+    assert_eq!(check["ok"], true, "{check}");
+    assert!(!check.to_string().contains("TOP_SECRET_OUTSIDE_PROJECT"));
+    assert!(
+        check["result"]["counts"]["hash_mismatch"].as_u64().unwrap() >= 1,
+        "{check}"
+    );
+}
+
+#[test]
+fn regression_325_override_kind_checks_and_evaluated_visibility_scope() {
+    let ws = Workspace::new();
+    let lib = ws.init_project("lib.formora");
+    ws.op_ok(
+        &lib,
+        "material.set",
+        &json!({"id": "wood", "base_color": [0.5, 0.3, 0.1, 1.0], "roughness": 0.6, "metallic": 0.0}),
+    );
+    ws.op_ok(&lib, "scene.create", &json!({"id": "pivot", "kind": "empty"}));
+
+    let game = ws.init_project("game.formora");
+    ws.op_ok(
+        &game,
+        "material.set",
+        &json!({"id": "red", "base_color": [1.0, 0.0, 0.0, 1.0], "roughness": 0.4, "metallic": 0.0}),
+    );
+    ws.ok(&[
+        "asset",
+        "add-library",
+        "--project",
+        &game,
+        "--name",
+        "lib",
+        "--path",
+        "../lib.formora",
+    ]);
+
+    // Material link rejects visible and material overrides.
+    ws.op_err(
+        &game,
+        "asset.link",
+        &json!({"library": "lib", "id": "wood", "kind": "material", "visible": false}),
+        "asset.override_unsupported",
+    );
+    ws.op_err(
+        &game,
+        "asset.link",
+        &json!({"library": "lib", "id": "wood", "kind": "material", "material": "red"}),
+        "asset.override_unsupported",
+    );
+    // Empty entity link rejects material override.
+    ws.op_err(
+        &game,
+        "asset.link",
+        &json!({"library": "lib", "id": "pivot", "kind": "entity", "material": "red"}),
+        "asset.override_unsupported",
+    );
+
+    // Manually craft a material AssetLink sharing the same ID as a visible cube entity:
+    // its overrides must NOT bleed onto the entity during evaluation.
+    ws.op_ok(
+        &game,
+        "scene.create",
+        &json!({"id": "shared_id", "kind": "cube", "size": [1.0, 1.0, 1.0]}),
+    );
+    let mut doc = ws.read_doc(&game);
+    let fake_sha = "0".repeat(64);
+    doc["asset_links"] = json!({
+        "shared_id": {
+            "library": "lib",
+            "source_id": "wood",
+            "kind": "material",
+            "sha256": fake_sha,
+            "cache_asset": fake_sha,
+            "overrides": { "visible": false }
+        }
+    });
+    ws.write_doc(&game, &doc);
+    let bounds = ws.op_ok(&game, "measure.bounds", &json!({}));
+    assert!(
+        bounds["result"]["min"].is_array(),
+        "material asset link override must not hide entity with same ID: {bounds}"
+    );
+}
