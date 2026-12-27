@@ -420,6 +420,13 @@ pub struct Scene {
     /// Optional color management view transform settings. Omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_view: Option<crate::color_mgmt::ColorViewSettings>,
+    /// Compositor node graphs keyed by graph ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub composite_graphs: BTreeMap<String, crate::composite::CompositeGraphDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -533,6 +540,7 @@ impl Default for Scene {
             environment: None,
             camera_lens: BTreeMap::new(),
             sequences: BTreeMap::new(),
+            composite_graphs: BTreeMap::new(),
             color_view: None,
         }
     }
@@ -879,6 +887,7 @@ impl Scene {
         crate::material_graph::validate_scene(self)?;
         crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
         crate::sequence::validate(self)?;
+        crate::composite::validate(self)?;
         crate::anim::validate(self)
     }
 

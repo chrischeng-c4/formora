@@ -32,6 +32,10 @@
 | [`collection.link`](#collectionlink) | edit | Add entities to a collection or take them out |
 | [`collection.set_visible`](#collectionset_visible) | edit | Show or hide the entities of a collection |
 | [`color.set_view`](#colorset_view) | edit | Set color management view transform, exposure (EV), and white balance (Kelvin) |
+| [`composite.node_types`](#compositenode_types) | query | List supported compositor node types, sockets, and parameter schemas |
+| [`composite.render`](#compositerender) | external | Evaluate a compositor graph over an inclusive frame range and write PNG or EXR frames |
+| [`composite.set_graph`](#compositeset_graph) | edit | Validate and create or replace a JSON compositor node graph |
+| [`composite.validate`](#compositevalidate) | query | Check a compositor graph for missing inputs, type errors, cycles, and missing files |
 | [`constraint.add`](#constraintadd) | edit | Add an IK or transform constraint to a rig bone or scene entity |
 | [`constraint.query`](#constraintquery) | query | Query constraint stack, evaluated world transforms, IK residual errors, and warnings |
 | [`constraint.remove`](#constraintremove) | edit | Remove a constraint (fails with scene.in_use if animated or driven) |
@@ -53,6 +57,7 @@
 | [`image.convert`](#imageconvert) | external | Convert an EXR or PNG image layer to PNG or EXR with a view transform and exposure |
 | [`image.denoise`](#imagedenoise) | external | Denoise a linear EXR or PNG image with an edge-avoiding a-trous filter guided by albedo and normals |
 | [`image.info`](#imageinfo) | query | Report image format, dimensions, layers, channels, and per-channel statistics |
+| [`image.sample`](#imagesample) | query | Sample a pixel or region average from a PNG or EXR file as linear and sRGB RGBA |
 | [`input.set_map`](#inputset_map) | edit | Define logical action and axis mappings to keyboard, mouse, and gamepad codes |
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
@@ -785,6 +790,102 @@ Effect: edit. Needs `--project`.
 formora ops run color.set_view --project room.formora --input '{"exposure":0.0,"transform":"standard","white_balance_kelvin":6500.0}'
 ```
 
+### composite.node_types
+
+List supported compositor node types, sockets, and parameter schemas.
+
+Effect: query. Works without a project.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `node_types` | list of objects |  |
+
+```sh
+formora ops run composite.node_types --input '{}'
+```
+
+### composite.render
+
+Evaluate a compositor graph over an inclusive frame range and write PNG or EXR frames.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `end` | integer | required | Inclusive zero-based end frame (`>= start`). |
+| `format` | "png" or "exr" | `"png"` | Output image format (`png` or `exr`, default `png`). |
+| `graph` | string | required | Existing composite graph ID in the project. |
+| `output` | string | required | Output directory for rendered frames (`000000.png`.. or `000000.exr`..). |
+| `start` | integer | required | Inclusive zero-based start frame. |
+| `threads` | integer | `1` | Number of deterministic worker threads (`1..=64`, default `1`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `end` | integer |  |
+| `format` | string |  |
+| `frames` | integer |  |
+| `graph` | string |  |
+| `height` | integer |  |
+| `output` | string |  |
+| `start` | integer |  |
+| `threads` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run composite.set_graph --project room.formora --input '{"id":"grade","links":[{"from_node":"src","from_socket":"image","to_node":"exp","to_socket":"image"},{"from_node":"exp","from_socket":"image","to_node":"out","to_socket":"image"}],"nodes":{"exp":{"params":{"stops":1.0},"type":"exposure"},"out":{"type":"output"},"src":{"params":{"color":[0.25,0.25,0.25,1.0],"height":4,"width":4},"type":"solid_color"}}}'
+formora ops run composite.render --project room.formora --input '{"end":0,"format":"exr","graph":"grade","output":"comp_out","start":0}'
+```
+
+### composite.set_graph
+
+Validate and create or replace a JSON compositor node graph.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Composite graph ID (`1..=128` of `A-Z a-z 0-9 _ -`). |
+| `links` | list of objects | `[]` | Directed socket links between nodes. |
+| `nodes` | object | required | Complete map of node IDs to node definitions. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `link_count` | integer |  |
+| `node_count` | integer |  |
+
+```sh
+formora ops run composite.set_graph --project room.formora --input '{"id":"grade","links":[{"from_node":"src","from_socket":"image","to_node":"exp","to_socket":"image"},{"from_node":"exp","from_socket":"image","to_node":"out","to_socket":"image"}],"nodes":{"exp":{"params":{"stops":1.0},"type":"exposure"},"out":{"type":"output"},"src":{"params":{"color":[0.25,0.25,0.25,1.0],"height":4,"width":4},"type":"solid_color"}}}'
+```
+
+### composite.validate
+
+Check a compositor graph for missing inputs, type errors, cycles, and missing files.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `end` | integer | - | Optional inclusive end frame for verifying `sequence_input` files. |
+| `graph` | string | - | Existing composite graph ID in the project. |
+| `links` | list of objects | - | Optional inline links paired with `nodes`. |
+| `nodes` | object | - | Optional inline node map to validate instead of a stored graph. |
+| `start` | integer | - | Optional inclusive start frame for verifying `sequence_input` files. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `graph` | string |  |
+| `issues` | list of objects |  |
+| `node_count` | integer |  |
+| `passed` | boolean |  |
+
+```sh
+formora ops run composite.set_graph --project room.formora --input '{"id":"grade","links":[{"from_node":"src","from_socket":"image","to_node":"exp","to_socket":"image"},{"from_node":"exp","from_socket":"image","to_node":"out","to_socket":"image"}],"nodes":{"exp":{"params":{"stops":1.0},"type":"exposure"},"out":{"type":"output"},"src":{"params":{"color":[0.25,0.25,0.25,1.0],"height":4,"width":4},"type":"solid_color"}}}'
+formora ops run composite.validate --project room.formora --input '{"graph":"grade"}'
+```
+
 ### constraint.add
 
 Add an IK or transform constraint to a rig bone or scene entity.
@@ -1358,6 +1459,38 @@ Effect: query. Works without a project.
 
 ```sh
 formora ops run image.info --input '{"file":"texture/four-colors.png"}'
+```
+
+### image.sample
+
+Sample a pixel or region average from a PNG or EXR file as linear and sRGB RGBA.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a PNG or OpenEXR image file. |
+| `height` | integer | `1` | Sample region height in pixels (default `1`). |
+| `pass` | string | - | Optional multi-layer EXR pass/layer name (default `"color"`). |
+| `width` | integer | `1` | Sample region width in pixels (default `1`). |
+| `x` | integer | required | Zero-based pixel X coordinate from left edge. |
+| `y` | integer | required | Zero-based pixel Y coordinate from top edge. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `file` | string |  |
+| `format` | string |  |
+| `height` | integer |  |
+| `linear` | list of 4 numbers |  |
+| `sample_height` | integer |  |
+| `sample_width` | integer |  |
+| `srgb` | list of 4 numbers |  |
+| `width` | integer |  |
+| `x` | integer |  |
+| `y` | integer |  |
+
+```sh
+formora ops run image.sample --input '{"file":"video/frames/000000.png","x":0,"y":0}'
 ```
 
 ### input.set_map
@@ -5445,6 +5578,13 @@ formora ops run video.probe --input '{"file":"video/sample.avi"}'
 | `cli.usage` | The command line is wrong. |
 | `collection.exists` | A collection already has this ID. |
 | `collection.not_found` | No collection has this ID. |
+| `composite.cycle` | A composite node graph contains a cycle. |
+| `composite.invalid_parameter` | A composite node parameter is invalid or out of range. |
+| `composite.missing_input` | A composite node or output is missing a required input or references an unknown node. |
+| `composite.not_found` | No composite node graph has this ID. |
+| `composite.size_mismatch` | Connected composite images have different dimensions without a transform resize node. |
+| `composite.type_mismatch` | A composite node connection connects incompatible socket types. |
+| `composite.unknown_node` | A composite node specifies an unknown node type. |
 | `constraint.chain_invalid` | The IK chain length is out of range or exceeds available ancestors. |
 | `constraint.cycle` | Constraints form a circular dependency. |
 | `constraint.exists` | A constraint already has this ID. |

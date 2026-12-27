@@ -3155,6 +3155,103 @@ fn render_queue_video_failures(table: &mut Table) {
     table.0.insert("video.unsupported_codec".into());
 }
 
+fn composite_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "composite.cycle",
+        &ws,
+        "composite.set_graph",
+        &json!({
+            "id": "cyc",
+            "nodes": {
+                "a": {"type": "exposure"},
+                "b": {"type": "exposure"},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "a", "from_socket": "image", "to_node": "b", "to_socket": "image"},
+                {"from_node": "b", "from_socket": "image", "to_node": "a", "to_socket": "image"},
+                {"from_node": "b", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    table.run(
+        "composite.invalid_parameter",
+        &ws,
+        "composite.set_graph",
+        &json!({
+            "id": "bad_p",
+            "nodes": {
+                "s": {"type": "solid_color", "params": {"width": 4, "height": 4}},
+                "b": {"type": "gaussian_blur", "params": {"radius": 900.0}},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "s", "from_socket": "image", "to_node": "b", "to_socket": "image"},
+                {"from_node": "b", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    table.run(
+        "composite.missing_input",
+        &ws,
+        "composite.set_graph",
+        &json!({"id": "miss", "nodes": {"out": {"type": "output"}}, "links": []}),
+    );
+    table.run(
+        "composite.not_found",
+        &ws,
+        "composite.validate",
+        &json!({"graph": "missing"}),
+    );
+    table.run(
+        "composite.size_mismatch",
+        &ws,
+        "composite.set_graph",
+        &json!({
+            "id": "sz",
+            "nodes": {
+                "fg": {"type": "solid_color", "params": {"width": 4, "height": 4}},
+                "bg": {"type": "solid_color", "params": {"width": 8, "height": 8}},
+                "over": {"type": "alpha_over"},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "fg", "from_socket": "image", "to_node": "over", "to_socket": "fg"},
+                {"from_node": "bg", "from_socket": "image", "to_node": "over", "to_socket": "bg"},
+                {"from_node": "over", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    table.run(
+        "composite.type_mismatch",
+        &ws,
+        "composite.set_graph",
+        &json!({
+            "id": "tm",
+            "nodes": {
+                "m": {"type": "box_mask", "params": {"width": 4, "height": 4}},
+                "out": {"type": "output"}
+            },
+            "links": [
+                {"from_node": "m", "from_socket": "mask", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+    table.run(
+        "composite.unknown_node",
+        &ws,
+        "composite.set_graph",
+        &json!({
+            "id": "unk",
+            "nodes": {"x": {"type": "no_such_node"}, "out": {"type": "output"}},
+            "links": [
+                {"from_node": "x", "from_socket": "image", "to_node": "out", "to_socket": "image"}
+            ]
+        }),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3176,6 +3273,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     game_failures(&mut table);
     audio_failures(&mut table);
     render_queue_video_failures(&mut table);
+    composite_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);
     let mut covered = table.0;

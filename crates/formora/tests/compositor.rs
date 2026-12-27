@@ -292,8 +292,8 @@ fn ac2_exposure_plus_one_doubles_linear_quarter_to_half() {
 
     let s = ws.sample(&out_dir.join("000000.exr"), 1, 1);
     let lin = s["result"]["linear"].as_array().unwrap();
-    for ch in 0..3 {
-        let v = lin[ch].as_f64().unwrap();
+    for (ch, item) in lin.iter().enumerate().take(3) {
+        let v = item.as_f64().unwrap();
         assert!((v - 0.5).abs() < 1e-6, "ch={ch} v={v}");
     }
     assert!((lin[3].as_f64().unwrap() - 1.0).abs() < 1e-6);
@@ -611,7 +611,15 @@ fn ac7_threads_one_and_eight_produce_identical_hashes() {
     let seq_dir = ws.path("seq_frames");
     for f in 0..8u32 {
         let v = (f as f32 + 1.0) / 10.0;
-        write_test_exr(&seq_dir.join(format!("{f:06}.exr")), 16, 12, v, 0.2, 0.4, 1.0);
+        write_test_exr(
+            &seq_dir.join(format!("{f:06}.exr")),
+            16,
+            12,
+            v,
+            0.2,
+            0.4,
+            1.0,
+        );
     }
 
     ws.set_graph(
@@ -693,7 +701,15 @@ fn epic_step6_exr_sequence_exposure_and_transparent_png_overlay() {
         ov_rgba[idx..idx + 4].copy_from_slice(&[255, 0, 0, 255]);
     }
     for f in 0..96u32 {
-        write_test_exr(&exr_dir.join(format!("{f:06}.exr")), w, h, 0.2, 0.3, 0.4, 1.0);
+        write_test_exr(
+            &exr_dir.join(format!("{f:06}.exr")),
+            w,
+            h,
+            0.2,
+            0.3,
+            0.4,
+            1.0,
+        );
         write_rgba_png(&ov_dir.join(format!("{f:06}.png")), w, h, &ov_rgba);
     }
 
@@ -1071,4 +1087,3 @@ fn remaining_nodes_mix_hsv_spill_transform_and_masks_work() {
         "expected green suppressed to 0.2, got {g_right}"
     );
 }
-

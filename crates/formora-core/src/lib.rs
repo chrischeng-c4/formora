@@ -8,6 +8,7 @@ mod batch;
 pub mod call;
 pub mod changes;
 pub mod color_mgmt;
+pub mod composite;
 pub mod constraints;
 pub(crate) mod delta;
 pub mod error;

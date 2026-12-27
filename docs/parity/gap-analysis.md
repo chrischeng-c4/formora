@@ -34,9 +34,9 @@ A test keeps this table equal to the data.
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 14 | 2 | 12 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
-| 0.8 Image and video production | 9 | 0 | 19 | 28 | 8 |
+| 0.8 Image and video production | 12 | 0 | 16 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 97 | 16 | 122 | 235 | 42 |
+| All | 100 | 16 | 119 | 235 | 42 |
 
 ## What works today
 
@@ -85,7 +85,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
-- **Production.** Timeline sequences with rational frame rates, camera cuts, single-level shots, camera lens FOV calculation, and camera rigs (`sequence.timeline`, `sequence.shots`, `sequence.camera-cut`, `camera.lens`, `camera.motion`), offline frame render queue with project snapshots, crash-safe atomic resume, SHA-256 verification, linear-light multi-subframe motion blur, multi-layer EXR/color-managed PNG frame output, and RIFF AVI MJPEG/PNG + PCM s16le video muxing/probing/extraction (`render.queue`, `render.motion-blur`, `render.image-output`, `video.encode`), static USDA export
+- **Production.** Timeline sequences with rational frame rates, camera cuts, single-level shots, camera lens FOV calculation, and camera rigs (`sequence.timeline`, `sequence.shots`, `sequence.camera-cut`, `camera.lens`, `camera.motion`), offline frame render queue with project snapshots, crash-safe atomic resume, SHA-256 verification, linear-light multi-subframe motion blur, multi-layer EXR/color-managed PNG frame output, and RIFF AVI MJPEG/PNG + PCM s16le video muxing/probing/extraction (`render.queue`, `render.motion-blur`, `render.image-output`, `video.encode`), CPU linear-light premultiplied RGBA JSON compositor node graphs with validation, blend/grade/filter/transform/mask nodes, chroma keying and despill, deterministic multi-threaded rendering, and pixel sampling (`composite.graph`, `composite.color`, `composite.keying`), static USDA export
   of a scene (`io.usd`), checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
   and GLB files (`view.viewport`).
 
@@ -136,8 +136,7 @@ No terrain (`terrain.heightfield`, `terrain.layers`, `terrain.erosion`), scatter
 
 ### 0.8 Image and video production
 
-Compositing (`composite.graph`,
-`composite.color`, `composite.keying`), editing or mixing (`edit.strips`, `edit.transitions`, `audio.mix`),
+Editing or mixing (`edit.strips`, `edit.transitions`, `audio.mix`),
 2D animation (`stroke.drawing`, `stroke.animation`), tracking or masks (`tracking.points`, `tracking.solve`,
 `mask.spline`).
 

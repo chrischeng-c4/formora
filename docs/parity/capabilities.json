@@ -4495,7 +4495,7 @@
    "version": "0.8",
    "title": "Compositing node graph",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Using The Compositor",
     "url": "https://docs.blender.org/manual/en/5.2/compositing/usage.html"
@@ -4504,18 +4504,30 @@
     "feature": "Real-Time Compositing with Composure",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No node graph, type checks or execution for each frame.",
+   "today": "JSON compositor node graphs with validation, cycle detection, multi-threaded deterministic CPU rendering, and pixel sampling.",
+   "gap": "",
    "issue": 191,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "composite.set_graph",
+    "composite.validate",
+    "composite.node_types",
+    "composite.render",
+    "image.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/compositor.rs::ac6_cycle_rejected_and_revision_unchanged",
+    "crates/formora/tests/compositor.rs::ac7_threads_one_and_eight_produce_identical_hashes",
+    "crates/formora/tests/compositor.rs::epic_step6_exr_sequence_exposure_and_transparent_png_overlay",
+    "crates/formora/tests/compositor.rs::validate_reports_missing_file_exit_2_and_node_types_lists_all_nodes",
+    "crates/formora/tests/compositor.rs::validation_errors_reject_unknown_type_mismatch_missing_size_and_limits"
+   ]
   },
   {
    "id": "composite.color",
    "version": "0.8",
    "title": "Blend, grade and filter nodes",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Color Balance Node",
     "url": "https://docs.blender.org/manual/en/5.2/compositing/types/color/adjust/color_balance.html"
@@ -4524,18 +4536,28 @@
     "feature": "Real-Time Compositing with Composure",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No alpha over, exposure, color balance, blur or warp.",
+   "today": "Linear premultiplied alpha_over, mix (mix/add/multiply/screen), exposure, color_balance (lift/gamma/gain), hue_saturation, gaussian_blur, transform, and box/ellipse/id masks.",
+   "gap": "",
    "issue": 191,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "composite.set_graph",
+    "composite.render",
+    "image.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/compositor.rs::ac1_alpha_over_linear_premultiplied_red_over_blue",
+    "crates/formora/tests/compositor.rs::ac2_exposure_plus_one_doubles_linear_quarter_to_half",
+    "crates/formora/tests/compositor.rs::ac3_gaussian_blur_conserves_impulse_energy",
+    "crates/formora/tests/compositor.rs::ac5_color_balance_identity_matches_passthrough",
+    "crates/formora/tests/compositor.rs::remaining_nodes_mix_hsv_spill_transform_and_masks_work"
+   ]
   },
   {
    "id": "composite.keying",
    "version": "0.8",
    "title": "Chroma keying",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Chroma Key Node",
     "url": "https://docs.blender.org/manual/en/5.2/compositing/types/keying/chroma_key.html"
@@ -4544,11 +4566,18 @@
     "feature": "Real-Time Compositing with Composure",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/realtime-compositing-with-composure-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No chroma key or despill.",
+   "today": "Smoothstep chroma_key (image + mask outputs) and color_spill suppression for green, blue, and red screens.",
+   "gap": "",
    "issue": 191,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "composite.set_graph",
+    "composite.render",
+    "image.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/compositor.rs::ac4_chroma_key_green_screen_with_red_square",
+    "crates/formora/tests/compositor.rs::remaining_nodes_mix_hsv_spill_transform_and_masks_work"
+   ]
   },
   {
    "id": "composite.color-management",

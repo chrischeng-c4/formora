@@ -419,6 +419,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             mark!(35, "audio");
                             scene.audio = map.next_value()?;
                         }
+                        "composite_graphs" => {
+                            mark!(36, "composite_graphs");
+                            scene.composite_graphs =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -613,6 +618,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "camera_lens"
             | "characters"
             | "collections"
+            | "composite_graphs"
             | "constraints"
             | "drivers"
             | "game"
