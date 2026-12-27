@@ -989,7 +989,7 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 14] = [
+const WARNINGS: [&str; 15] = [
     "anim.ik_unreachable",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
@@ -1000,6 +1000,7 @@ const WARNINGS: [&str; 14] = [
     "mesh.snap_out_of_range",
     "ragdoll.short_bone_merged",
     "render.gpu_culling_unsupported",
+    "render.non_finite_sample",
     "rig.weights_fallback",
     "sculpt.no_effect",
     "usd.corner_colors_not_shaded",
@@ -1567,6 +1568,10 @@ fn render_failures(table: &mut Table) {
     table.run("render.pass_unsupported", &room, "render.image", &multi);
     let missing_cam = json!({"output": "a.png", "view": "camera:missing", "engine": "cpu"});
     table.run("camera.not_found", &room, "render.image", &missing_cam);
+    let bad_spp = json!({"output": "a.exr", "engine": "path", "spp": 0});
+    table.run("render.invalid_setting", &room, "render.image", &bad_spp);
+    let timeout = json!({"output": "a.exr", "engine": "path", "width": 64, "height": 64, "spp": 65536, "time_limit": 0.000001});
+    table.run("render.time_limit", &room, "render.image", &timeout);
     let empty = Workspace::new();
     empty.ok(&["project", "init", "--project", "empty.formora"]);
     let empty_input = json!({"output": "empty.png", "engine": "cpu"});
