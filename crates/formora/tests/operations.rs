@@ -269,6 +269,22 @@ fn run_example(operation: &Operation, index: usize) -> bool {
         )
         .unwrap();
     }
+    if matches!(name, "package.verify" | "package.run") {
+        let target = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            "macos-aarch64"
+        } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+            "macos-x86_64"
+        } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+            "windows-x86_64"
+        } else {
+            "linux-x86_64"
+        };
+        workspace.run(
+            "package.build",
+            NEW,
+            &json!({"target": target, "output": "pkg"}),
+        );
+    }
     assert_eq!(check(&operation.input_schema(), &example.input), Ok(()));
     let mut arguments = vec!["ops", "run", name, "--input", "-"];
     let makes_project = json!(operation.project()) == "new";

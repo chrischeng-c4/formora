@@ -125,6 +125,48 @@ pub fn read<T>(path: &Path, f: impl FnMut(&Scene) -> Result<T>) -> Result<(u64, 
     read_with(path, f, Folder::is_replaced)
 }
 
+/// Serializes `scene` into canonical sorted `project.json` bytes (LF, trailing newline).
+pub fn scene_to_canonical_bytes(scene: &Scene) -> Result<Vec<u8>> {
+    document::to_bytes(&document::of(scene))
+}
+
+/// Loads `project.json` from a project or cooked package folder with lazy asset handles attached.
+pub fn load_scene_from_folder(folder: &Path) -> Result<Scene> {
+    let resolved = folder.canonicalize().map_err(|error| {
+        Error::new(
+            Code::ProjectIo,
+            "",
+            format!("cannot read {}: {error}", folder.display()),
+        )
+    })?;
+    let bytes = read_document(&resolved).map_err(|failure| match failure {
+        disk::Failure::TooLarge => document::too_large(),
+        disk::Failure::NotAFile => Error::new(
+            Code::ProjectIo,
+            "",
+            format!(
+                "{} is not a regular file",
+                resolved.join(document::NAME).display()
+            ),
+        ),
+        disk::Failure::Io(error) => Error::new(
+            Code::ProjectIo,
+            "",
+            format!(
+                "cannot read {}: {error}",
+                resolved.join(document::NAME).display()
+            ),
+        ),
+    })?;
+    let path: Arc<Path> = resolved.into();
+    document::from_bytes(&bytes, &path)
+}
+
+/// Reads and SHA-256 verifies a content-addressed asset blob from `folder/assets/<id>`.
+pub fn read_asset_bytes(folder: &Path, id: &AssetId) -> Result<Vec<u8>> {
+    assets::read(folder, id)
+}
+
 fn read_with<T>(
     path: &Path,
     mut f: impl FnMut(&Scene) -> Result<T>,

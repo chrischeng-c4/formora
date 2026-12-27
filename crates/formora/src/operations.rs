@@ -72,6 +72,13 @@ fn register(registry: &mut Registry) -> std::result::Result<(), RegistrationErro
             play_window_op,
         )
         .example_after([cube()], json!({"window": true})),
+        Operation::external(
+            "package.run",
+            "Verify and run a packaged game headlessly for fixed ticks with optional PNG captures",
+            package_run_op,
+        )
+        .without_project()
+        .example(json!({"dir": "pkg", "ticks": 10, "seed": 0})),
     ] {
         registry.add(operation)?;
     }
@@ -333,6 +340,113 @@ fn play_window_op(
         input.record.as_deref(),
         input.overwrite,
     )
+}
+
+// ---- package.run ----
+
+fn default_shot_width() -> u32 {
+    320
+}
+
+fn default_shot_height() -> u32 {
+    240
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PackageRunInput {
+    /// Package directory containing manifest.json. Defaults to "." or adjacent to the running executable.
+    dir: Option<String>,
+    /// Number of fixed ticks to execute (0..=1,000,000).
+    ticks: u64,
+    /// Fixed tick rate in Hz (1..=240). Defaults to 60.
+    #[serde(default = "default_tick_rate")]
+    tick_rate: u32,
+    /// Explicit PRNG seed. Defaults to 0.
+    #[serde(default)]
+    seed: u64,
+    /// Optional path to an input log or replay JSON file.
+    inputs: Option<String>,
+    /// Capture a headless PNG every N ticks (must be >= 1).
+    render_every: Option<u64>,
+    /// Output directory for captured PNGs. Defaults to `<dir>/shots`.
+    output: Option<String>,
+    /// Capture width in pixels (16..=8192). Defaults to 320.
+    #[serde(default = "default_shot_width")]
+    width: u32,
+    /// Capture height in pixels (16..=8192). Defaults to 240.
+    #[serde(default = "default_shot_height")]
+    height: u32,
+    /// Allow overwriting existing PNG captures in `--output`. Defaults to false.
+    #[serde(default)]
+    overwrite: bool,
+}
+
+fn package_run_op(
+    cx: &mut ExternalContext,
+    input: PackageRunInput,
+) -> Result<formora_game::package::PackageRunSummary> {
+    let dir = formora_game::package::resolve_package_dir(input.dir.as_deref());
+    let shots_dir = input
+        .output
+        .as_deref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| dir.join("shots"));
+    let options = formora_game::package::PackageRunOptions {
+        ticks: input.ticks,
+        tick_rate: input.tick_rate,
+        seed: input.seed,
+        inputs: input.inputs.as_deref().map(PathBuf::from),
+        render_every: input.render_every,
+    };
+    let registry = cx.registry();
+    let width = input.width;
+    let height = input.height;
+    let overwrite = input.overwrite;
+    formora_game::package::run_package(&dir, &options, |snap, tick| {
+        std::fs::create_dir_all(&shots_dir).map_err(|err| {
+            Error::new(
+                Code::RenderFailed,
+                "/output",
+                format!(
+                    "cannot create shots directory {}: {err}",
+                    shots_dir.display()
+                ),
+            )
+        })?;
+        let filename = format!("{tick:06}.png");
+        let path = shots_dir.join(&filename);
+        if path.symlink_metadata().is_ok() && !overwrite {
+            return Err(Error::new(
+                Code::RenderOutputExists,
+                "/output",
+                format!("capture {} already exists", path.display()),
+            )
+            .hint("pass overwrite: true or choose a new output directory"));
+        }
+        let req = formora_render::operations::ImageBytesRequest {
+            width: Some(width),
+            height: Some(height),
+            view: None,
+            passes: vec![formora_render::cpu_raster::RenderPass::Color],
+            engine: formora_render::cpu_raster::RenderEngine::Auto,
+        };
+        let rendered = formora_render::operations::render_image_bytes(
+            registry,
+            snap,
+            &req,
+            width,
+            formora_render::cpu_raster::MAX_IMAGE_SIDE,
+        )?;
+        std::fs::write(&path, &rendered.png).map_err(|err| {
+            Error::new(
+                Code::RenderFailed,
+                "/output",
+                format!("cannot write capture {}: {err}", path.display()),
+            )
+        })?;
+        Ok(Some(filename))
+    })
 }
 
 // ---- the reference ----

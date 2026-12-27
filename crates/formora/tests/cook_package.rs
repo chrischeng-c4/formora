@@ -183,7 +183,10 @@ fn tree_hashes(root: &Path) -> BTreeMap<String, String> {
 
 fn png_non_background_pixels(path: &Path) -> usize {
     let bytes = fs::read(path).unwrap();
-    assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "not a PNG: {path:?}");
+    assert!(
+        bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "not a PNG: {path:?}"
+    );
     let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     let mut reader = decoder.read_info().unwrap();
     let mut buf = vec![0; reader.output_buffer_size().unwrap()];
@@ -245,7 +248,10 @@ fn ac1_cook_is_byte_for_byte_deterministic() {
     let h2 = tree_hashes(&ws.path("cooked_b"));
     assert!(!h1.is_empty());
     assert_eq!(h1, h2);
-    assert_eq!(r1["result"]["manifest_sha256"], r2["result"]["manifest_sha256"]);
+    assert_eq!(
+        r1["result"]["manifest_sha256"],
+        r2["result"]["manifest_sha256"]
+    );
 }
 
 // AC 2: Project with 3 used meshes and 2 unused meshes -> cooked manifest/scene list ONLY 3.
@@ -365,14 +371,7 @@ fn ac3_package_run_matches_play_run_after_project_removed() {
 
     let run = ws.json(
         &[
-            "package",
-            "run",
-            "--dir",
-            "pkg",
-            "--ticks",
-            "600",
-            "--seed",
-            "42",
+            "package", "run", "--dir", "pkg", "--ticks", "600", "--seed", "42",
         ],
         0,
     );
@@ -403,7 +402,10 @@ fn ac4_tampered_byte_caught_by_verify_and_run() {
 
     let proj_file = ws.path("pkg/project.json");
     let mut bytes = fs::read(&proj_file).unwrap();
-    let idx = bytes.iter().position(|&b| b == b'5').expect("digit present");
+    let idx = bytes
+        .iter()
+        .position(|&b| b == b'5')
+        .expect("digit present");
     bytes[idx] = b'6';
     fs::write(&proj_file, bytes).unwrap();
 
@@ -717,7 +719,10 @@ fn overwrite_safety_and_version_mismatch_and_adjacent_launch() {
         1,
     );
     assert_eq!(refused["error"]["code"], "cook.output_not_empty");
-    assert_eq!(fs::read(ws.path("user_dir/important.txt")).unwrap(), b"keep me");
+    assert_eq!(
+        fs::read(ws.path("user_dir/important.txt")).unwrap(),
+        b"keep me"
+    );
 
     // Build package, then refuse overwrite without flag, then succeed with --overwrite true.
     ws.json(
@@ -786,7 +791,11 @@ fn overwrite_safety_and_version_mismatch_and_adjacent_launch() {
     let mpath = ws.path("pkg/manifest.json");
     let mut manifest: Value = serde_json::from_slice(&fs::read(&mpath).unwrap()).unwrap();
     manifest["runtime_version"] = json!("99.0.0");
-    fs::write(&mpath, serde_json::to_string_pretty(&manifest).unwrap() + "\n").unwrap();
+    fs::write(
+        &mpath,
+        serde_json::to_string_pretty(&manifest).unwrap() + "\n",
+    )
+    .unwrap();
 
     let ver_mm = ws.json(&["package", "verify", "--dir", "pkg"], 2);
     assert_eq!(ver_mm["ok"], true);

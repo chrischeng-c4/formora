@@ -1,7 +1,9 @@
 //! Fixed-tick deterministic runtime, headless play, input logs, and replay verification.
+pub mod cook;
 pub mod events;
 pub mod occluders;
 pub mod operations;
+pub mod package;
 pub mod planar;
 pub mod play_window;
 pub mod ragdoll;

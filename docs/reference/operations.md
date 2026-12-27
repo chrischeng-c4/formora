@@ -35,6 +35,7 @@
 | [`constraint.query`](#constraintquery) | query | Query constraint stack, evaluated world transforms, IK residual errors, and warnings |
 | [`constraint.remove`](#constraintremove) | edit | Remove a constraint (fails with scene.in_use if animated or driven) |
 | [`constraint.set`](#constraintset) | edit | Update constraint parameters, influence, enabled flag, or stack index |
+| [`cook.build`](#cookbuild) | external | Cook a project into a deterministic, self-contained content folder |
 | [`curve.create`](#curvecreate) | edit | Create a persistent poly or Bezier curve in the project |
 | [`curve.to_mesh`](#curveto_mesh) | edit | Sweep, profile-extrude, or spin a stored curve into a mesh and entity |
 | [`diff.images`](#diffimages) | query | Compare two PNG images pixel by pixel with a channel tolerance |
@@ -120,6 +121,9 @@
 | [`object.set_origin`](#objectset_origin) | edit | Move an object's origin without changing world-space vertex positions |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
 | [`ops.list`](#opslist) | query | List or search the operations |
+| [`package.build`](#packagebuild) | external | Cook a project and bundle it with a runtime executable and manifest |
+| [`package.run`](#packagerun) | external | Verify and run a packaged game headlessly for fixed ticks with optional PNG captures |
+| [`package.verify`](#packageverify) | query | Verify a cooked or packaged folder against its manifest and SHA-256 digests |
 | [`paint.image_create`](#paintimage_create) | edit | Create a deterministic 8-bit sRGB RGBA PNG image asset (max 8192x8192) |
 | [`paint.image_export`](#paintimage_export) | external | Export a stored project image asset to a PNG file |
 | [`paint.texture`](#painttexture) | edit | Fill or paint 3D object-space strokes onto a project image through a UV layer |
@@ -875,6 +879,37 @@ formora ops run rig.template --project room.formora --input '{"height":1.8,"kind
 formora ops run scene.create --project room.formora --input '{"id":"foot_target","kind":"empty","translation":[0.1,0.0,0.2]}'
 formora ops run constraint.add --project room.formora --input '{"bone":"shin.L","chain_length":2,"id":"ik_leg_l","influence":1.0,"rig":"hero","target":"foot_target","type":"ik"}'
 formora ops run constraint.set --project room.formora --input '{"constraint":"ik_leg_l","influence":0.5}'
+```
+
+### cook.build
+
+Cook a project into a deterministic, self-contained content folder.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `output` | string | required | Output directory for cooked content (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Allow overwriting an existing cooked or packaged output directory. Defaults to false. |
+| `target` | string | required | Target triple: windows-x86_64, linux-x86_64, macos-aarch64, or macos-x86_64. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes` | integer | Total bytes across all files listed in `manifest.json`. |
+| `files` | integer | Number of files listed in `manifest.json`. |
+| `manifest` | string | Manifest filename (`"manifest.json"`). |
+| `manifest_sha256` | string | Lowercase hex SHA-256 of `manifest.json`. |
+| `output` | string | Output directory path. |
+| `pruned_materials` | integer | Number of unused materials pruned. |
+| `pruned_meshes` | integer | Number of unused mesh assets pruned. |
+| `pruned_scripts` | integer | Number of unused scripts pruned. |
+| `pruned_textures` | integer | Number of unused textures pruned. |
+| `runtime_version` | string | Runtime version recorded in the manifest. |
+| `target` | string | Target triple that was cooked for. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run cook.build --project room.formora --input '{"output":"cooked","target":"linux-x86_64"}'
 ```
 
 ### curve.create
@@ -3149,6 +3184,100 @@ Effect: query. Works without a project.
 
 ```sh
 formora ops run ops.list --input '{"domain":"scene","search":"parent"}'
+```
+
+### package.build
+
+Cook a project and bundle it with a runtime executable and manifest.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `output` | string | required | Output directory for the packaged game (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Allow overwriting an existing cooked or packaged output directory. Defaults to false. |
+| `runner` | string | - | Path to a prebuilt runner executable. Required when target differs from host target. |
+| `target` | string | required | Target triple: windows-x86_64, linux-x86_64, macos-aarch64, or macos-x86_64. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes` | integer | Total bytes across all files listed in `manifest.json`. |
+| `files` | integer | Total files listed in `manifest.json` (including runner). |
+| `manifest` | string | Manifest filename (`"manifest.json"`). |
+| `manifest_sha256` | string | Lowercase hex SHA-256 of `manifest.json`. |
+| `output` | string | Output package directory path. |
+| `pruned_materials` | integer | Number of unused materials pruned. |
+| `pruned_meshes` | integer | Number of unused mesh assets pruned. |
+| `pruned_scripts` | integer | Number of unused scripts pruned. |
+| `pruned_textures` | integer | Number of unused textures pruned. |
+| `runner` | string | Packaged runner filename (`"formora"` or `"formora.exe"`). |
+| `runtime_version` | string | Runtime version recorded in `manifest.json`. |
+| `target` | string | Target triple this package was built for. |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run package.build --project room.formora --input '{"output":"pkg","target":"macos-aarch64"}'
+```
+
+### package.run
+
+Verify and run a packaged game headlessly for fixed ticks with optional PNG captures.
+
+Effect: external. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `dir` | string | - | Package directory containing manifest.json. Defaults to "." or adjacent to the running executable. |
+| `height` | integer | `240` | Capture height in pixels (16..=8192). Defaults to 240. |
+| `inputs` | string | - | Optional path to an input log or replay JSON file. |
+| `output` | string | - | Output directory for captured PNGs. Defaults to `<dir>/shots`. |
+| `overwrite` | boolean | `false` | Allow overwriting existing PNG captures in `--output`. Defaults to false. |
+| `render_every` | integer | - | Capture a headless PNG every N ticks (must be >= 1). |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | required | Number of fixed ticks to execute (0..=1,000,000). |
+| `width` | integer | `320` | Capture width in pixels (16..=8192). Defaults to 320. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `checkpoints` | integer | Number of 60-tick checkpoints computed. |
+| `completed_ticks` | integer | Completed tick count. |
+| `ended` | object | End condition outcome if the run ended early. |
+| `entity_count` | integer | Number of entities simulated. |
+| `input_count` | integer | Number of input events applied. |
+| `rendered` | list of strings | Paths of PNG frames written when `--render-every` was specified. |
+| `seed` | integer | Explicit seed used for the run. |
+| `state_sha256` | string | Lowercase hex SHA-256 of the canonical final runtime state (matches `play.run`). |
+| `tick_rate` | integer | Fixed tick rate in Hz. |
+| `ticks` | integer | Requested maximum ticks. |
+| `time_seconds` | number | Simulated time in seconds (`completed_ticks / tick_rate`). |
+
+```sh
+formora ops run package.run --input '{"dir":"pkg","seed":0,"ticks":10}'
+```
+
+### package.verify
+
+Verify a cooked or packaged folder against its manifest and SHA-256 digests.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `dir` | string | `"."` | Cooked or packaged directory to verify. Defaults to ".". |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `dir` | string | Verified directory path. |
+| `files_checked` | integer | Number of files verified successfully. |
+| `files_total` | integer | Total files listed in `manifest.json`. |
+| `issues` | list of objects | List of problems found (empty when `passed` is `true`). |
+| `passed` | boolean | True when the manifest schema, runtime version, and all file hashes passed. |
+| `runtime_version` | string | Runtime version from `manifest.json`, when readable. |
+| `target` | string | Target triple from `manifest.json`, when readable. |
+
+```sh
+formora ops run package.verify --input '{"dir":"pkg"}'
 ```
 
 ### paint.image_create
@@ -5428,6 +5557,9 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `constraint.invalid_value` | A constraint parameter or influence value is invalid. |
 | `constraint.not_found` | No constraint has this ID. |
 | `constraint.target_not_found` | A constraint target or pole reference does not exist. |
+| `cook.missing_asset` | A referenced asset blob is missing or corrupted. |
+| `cook.output_not_empty` | The output folder is non-empty or is not a cooked/package folder. |
+| `cook.unsupported_target` | The target platform triple is not supported. |
 | `curve.exists` | A curve already has this ID. |
 | `curve.invalid` | A curve definition or parameter is invalid or out of range. |
 | `curve.not_found` | No curve has this ID. |
@@ -5540,6 +5672,9 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `modifier.not_found` | No modifier with this ID exists on the entity. |
 | `modifier.target_not_found` | A modifier target entity does not exist or has no mesh. |
 | `op.not_found` | No operation has this name. |
+| `package.corrupt` | The package manifest or a listed file is missing, resized, or has a mismatched SHA-256. |
+| `package.runner_required` | Cross-target packaging requires an explicit --runner executable path. |
+| `package.version_mismatch` | The package runtime version is incompatible with this Formora executable. |
 | `paint.image_exists` | An image with this ID already exists. |
 | `paint.image_not_found` | No image with this ID exists in the project. |
 | `paint.invalid_value` | A paint color, weight, radius, strength, dimension, or stroke value is invalid or out of range. |

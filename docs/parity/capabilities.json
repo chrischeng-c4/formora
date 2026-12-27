@@ -5028,24 +5028,32 @@
    "version": "0.9",
    "title": "Content cooking",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Content Cooking",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cooking-content-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Collect only the assets in use and produce a verifiable content package.",
+   "today": "cook.build prunes unused assets, checks SHA-256 digests and unresolved merge conflicts, strips host paths and external links, and writes deterministic cooked folders with manifest.json.",
+   "gap": "",
    "issue": 200,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "cook.build"
+   ],
+   "tests": [
+    "crates/formora/tests/cook_package.rs::ac1_cook_is_byte_for_byte_deterministic",
+    "crates/formora/tests/cook_package.rs::ac2_cook_prunes_unused_meshes",
+    "crates/formora/tests/cook_package.rs::ac5_missing_referenced_asset_leaves_no_output",
+    "crates/formora/tests/cook_package.rs::ac6_no_host_absolute_paths_in_manifest_or_cooked_files",
+    "crates/formora/tests/cook_package.rs::unresolved_merge_conflict_blocks_cook"
+   ]
   },
   {
    "id": "build.package",
    "version": "0.9",
    "title": "Packaging and running",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Command Line Arguments",
     "url": "https://docs.blender.org/manual/en/5.2/advanced/command_line/arguments.html"
@@ -5054,11 +5062,21 @@
     "feature": "Packaging Unreal Engine Projects",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/packaging-your-project?application_version=5.8"
    },
-   "today": "",
-   "gap": "Produce one folder with the runtime executable and content that can run headless.",
+   "today": "package.build bundles cooked content and the target runner executable with manifest.json; package.verify checks schema, version and SHA-256 digests (exit 2 on problems); package.run verifies and executes fixed ticks headlessly with optional PNG captures via --render-every.",
+   "gap": "",
    "issue": 200,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "package.build",
+    "package.verify",
+    "package.run"
+   ],
+   "tests": [
+    "crates/formora/tests/cook_package.rs::ac3_package_run_matches_play_run_after_project_removed",
+    "crates/formora/tests/cook_package.rs::ac4_tampered_byte_caught_by_verify_and_run",
+    "crates/formora/tests/cook_package.rs::ac7_render_every_produces_exact_pngs_with_visible_pixels",
+    "crates/formora/tests/cook_package.rs::target_validation_runner_required_and_cross_target_runner_name",
+    "crates/formora/tests/cook_package.rs::overwrite_safety_and_version_mismatch_and_adjacent_launch"
+   ]
   },
   {
    "id": "build.mobile-console",

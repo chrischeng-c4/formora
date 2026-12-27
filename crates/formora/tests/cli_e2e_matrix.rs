@@ -130,6 +130,39 @@ fn rewrite_paths(op: &str, input: &Value, ws: &Workspace, tag: &str) -> Value {
         }
         obj.insert("file".into(), json!(legacy.to_str().unwrap()));
     }
+    if matches!(op, "package.verify" | "package.run") {
+        let src = ws.path("fixture-pkg-src.formora");
+        let pkg = ws.path("fixture-pkg-out");
+        if !pkg.exists() {
+            let init = ws.run_str(&["project", "init", "--project", src.to_str().unwrap()]);
+            assert!(init.status.success());
+            let target = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+                "macos-aarch64"
+            } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+                "macos-x86_64"
+            } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+                "windows-x86_64"
+            } else {
+                "linux-x86_64"
+            };
+            let build = ws.run_str(&[
+                "package",
+                "build",
+                "--project",
+                src.to_str().unwrap(),
+                "--target",
+                target,
+                "--output",
+                pkg.to_str().unwrap(),
+            ]);
+            assert!(
+                build.status.success(),
+                "fixture package.build failed: {}",
+                String::from_utf8_lossy(&build.stdout)
+            );
+        }
+        obj.insert("dir".into(), json!(pkg.to_str().unwrap()));
+    }
     if let Some(Value::String(rel)) = obj.get("output") {
         let unique = ws.path(&format!("{tag}-{rel}"));
         obj.insert("output".into(), json!(unique.to_str().unwrap()));

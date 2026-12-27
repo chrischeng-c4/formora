@@ -1006,7 +1006,7 @@ const WARNINGS: [&str; 13] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 14] = [
+const NOT_RUN: [&str; 13] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -1018,8 +1018,6 @@ const NOT_RUN: [&str; 14] = [
     },
     // Emitted inside a running serve.run session (tested in serve::tests and tests/serve.rs).
     "serve.busy",
-    // Returned by cook.build (#200) when Scene::conflicts is non-empty.
-    "merge.unresolved",
     // Library-only topology codes not yet exposed by a single operation call.
     "mesh.attribute_exists",
     "mesh.element_in_use",
@@ -3306,11 +3304,128 @@ fn merge_failures(table: &mut Table) {
         &json!({"left": PROJECT, "right": "v3.formora"}),
     );
 }
+fn cook_package_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let target = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        "macos-aarch64"
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        "macos-x86_64"
+    } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        "windows-x86_64"
+    } else {
+        "linux-x86_64"
+    };
+    let other_target = if target == "linux-x86_64" {
+        "windows-x86_64"
+    } else {
+        "linux-x86_64"
+    };
+    table.run(
+        "cook.unsupported_target",
+        &ws,
+        "cook.build",
+        &json!({"target": "android-arm64", "output": ws.path("cooked_bad")}),
+    );
+    table.run(
+        "package.runner_required",
+        &ws,
+        "package.build",
+        &json!({"target": other_target, "output": ws.path("pkg_cross")}),
+    );
+    std::fs::create_dir_all(ws.path("non_empty")).unwrap();
+    std::fs::write(ws.path("non_empty/file.txt"), b"keep").unwrap();
+    table.run(
+        "cook.output_not_empty",
+        &ws,
+        "cook.build",
+        &json!({"target": target, "output": ws.path("non_empty"), "overwrite": true}),
+    );
+    table.run(
+        "package.corrupt",
+        &ws,
+        "package.run",
+        &json!({"dir": ws.path("no_such_pkg"), "ticks": 1}),
+    );
+    let mismatch_dir = ws.path("mismatch_pkg");
+    std::fs::create_dir_all(&mismatch_dir).unwrap();
+    std::fs::write(
+        mismatch_dir.join("manifest.json"),
+        json!({
+            "schema_version": 1,
+            "kind": "cooked",
+            "runtime_version": "99.0.0",
+            "target": target,
+            "files": []
+        })
+        .to_string(),
+    )
+    .unwrap();
+    table.run(
+        "package.version_mismatch",
+        &ws,
+        "package.run",
+        &json!({"dir": mismatch_dir, "ticks": 1}),
+    );
+    // cook.missing_asset
+    let missing_ws = Workspace::room();
+    let mesh_out = missing_ws.call(
+        "mesh.create",
+        &json!({
+            "mesh": "m_missing",
+            "positions": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            "faces": [[0, 1, 2]]
+        }),
+        &[],
+        0,
+    );
+    assert_eq!(mesh_out["ok"], true);
+    let ent_out = missing_ws.call(
+        "scene.create",
+        &json!({"id": "ent_missing", "kind": "mesh", "mesh": "m_missing"}),
+        &[],
+        0,
+    );
+    assert_eq!(ent_out["ok"], true);
+    let doc: Value = serde_json::from_slice(&missing_ws.stored(PROJECT)).unwrap();
+    let sha = doc["mesh_assets"]["m_missing"]["asset"].as_str().unwrap();
+    std::fs::remove_file(missing_ws.path(PROJECT).join("assets").join(sha)).unwrap();
+    table.run(
+        "cook.missing_asset",
+        &missing_ws,
+        "cook.build",
+        &json!({"target": target, "output": missing_ws.path("cooked_missing")}),
+    );
+    // merge.unresolved
+    let conflict_ws = Workspace::room();
+    let mut cdoc: Value = serde_json::from_slice(&conflict_ws.stored(PROJECT)).unwrap();
+    cdoc["conflicts"] = json!({
+        "/entities/floor/transform/translation": {
+            "path": "/entities/floor/transform/translation",
+            "kind": "modify_modify",
+            "base": [0.0, 0.0, 0.0],
+            "ours": [1.0, 0.0, 0.0],
+            "theirs": [2.0, 0.0, 0.0]
+        }
+    });
+    std::fs::write(
+        conflict_ws.path(PROJECT).join("project.json"),
+        serde_json::to_string_pretty(&cdoc).unwrap() + "\n",
+    )
+    .unwrap();
+    table.run(
+        "merge.unresolved",
+        &conflict_ws,
+        "cook.build",
+        &json!({"target": target, "output": conflict_ws.path("cooked_conflict")}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
     scene_failures(&mut table);
     merge_failures(&mut table);
+    cook_package_failures(&mut table);
     mesh_cleanup_failures(&mut table);
     anim_failures(&mut table);
     shapekey_failures(&mut table);

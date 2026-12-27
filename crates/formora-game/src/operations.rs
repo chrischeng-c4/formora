@@ -180,11 +180,118 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             play_replay,
         )
         .example_after([cube()], json!({"replay": "game/empty.replay.json"})),
+        Operation::external(
+            "cook.build",
+            "Cook a project into a deterministic, self-contained content folder",
+            cook_build,
+        )
+        .example_after(
+            [cube()],
+            json!({"target": "linux-x86_64", "output": "cooked"}),
+        ),
+        Operation::external(
+            "package.build",
+            "Cook a project and bundle it with a runtime executable and manifest",
+            package_build,
+        )
+        .example_after(
+            [cube()],
+            json!({
+                "target": crate::cook::host_target().unwrap_or("linux-x86_64"),
+                "output": "pkg"
+            }),
+        ),
+        Operation::query(
+            "package.verify",
+            "Verify a cooked or packaged folder against its manifest and SHA-256 digests",
+            package_verify,
+        )
+        .without_project()
+        .example(json!({"dir": "pkg"})),
     ] {
         registry.add(operation)?;
     }
     crate::ragdoll::register(registry)?;
     Ok(())
+}
+
+// ---- cook.build / package.build / package.verify ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CookBuildInput {
+    /// Target triple: windows-x86_64, linux-x86_64, macos-aarch64, or macos-x86_64.
+    target: String,
+    /// Output directory for cooked content (must be outside the project folder).
+    #[schemars(length(min = 1))]
+    output: String,
+    /// Allow overwriting an existing cooked or packaged output directory. Defaults to false.
+    #[serde(default)]
+    overwrite: bool,
+}
+
+fn cook_build(cx: &mut ExternalContext, input: CookBuildInput) -> Result<crate::cook::CookSummary> {
+    let out = Path::new(&input.output);
+    let in_project = cx.is_in_project(out);
+    crate::cook::build_cooked(
+        cx.scene()?,
+        |id| cx.asset(id),
+        &input.target,
+        out,
+        input.overwrite,
+        in_project,
+    )
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PackageBuildInput {
+    /// Target triple: windows-x86_64, linux-x86_64, macos-aarch64, or macos-x86_64.
+    target: String,
+    /// Path to a prebuilt runner executable. Required when target differs from host target.
+    runner: Option<String>,
+    /// Output directory for the packaged game (must be outside the project folder).
+    #[schemars(length(min = 1))]
+    output: String,
+    /// Allow overwriting an existing cooked or packaged output directory. Defaults to false.
+    #[serde(default)]
+    overwrite: bool,
+}
+
+fn package_build(
+    cx: &mut ExternalContext,
+    input: PackageBuildInput,
+) -> Result<crate::package::PackageBuildSummary> {
+    let out = Path::new(&input.output);
+    let in_project = cx.is_in_project(out);
+    crate::package::build_package(
+        cx.scene()?,
+        |id| cx.asset(id),
+        &input.target,
+        input.runner.as_deref().map(Path::new),
+        out,
+        input.overwrite,
+        in_project,
+    )
+}
+
+fn default_verify_dir() -> String {
+    ".".to_owned()
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PackageVerifyInput {
+    /// Cooked or packaged directory to verify. Defaults to ".".
+    #[serde(default = "default_verify_dir")]
+    dir: String,
+}
+
+fn package_verify(
+    _: &mut QueryContext,
+    input: PackageVerifyInput,
+) -> Result<crate::package::PackageVerifyResult> {
+    Ok(crate::package::verify_package(Path::new(&input.dir)))
 }
 
 // ---- game.set_component ----
