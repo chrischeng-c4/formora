@@ -9,6 +9,13 @@
       }
     },
     {
+      "operation": "uv.project",
+      "input": {
+        "mesh": "floor",
+        "method": "smart"
+      }
+    },
+    {
       "operation": "scene.create",
       "input": {
         "id": "main_cam",

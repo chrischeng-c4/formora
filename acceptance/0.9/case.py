@@ -324,6 +324,16 @@ def define(case) -> None:
     )
 
     # Step 5b: FBX & Alembic round-trip smoke (#197)
+    def make_min_entities_check(label: str, minimum: int):
+        def check_entities(output) -> None:
+            data = _ok(output)
+            items = data["result"]["items"]
+            assert len(items) >= minimum, (
+                f"{label}: expected >= {minimum} imported entities, got {len(items)}"
+            )
+
+        return check_entities
+
     chain.step(
         "step05b-fbx-export",
         case.formora("fbx", "export", "--project", props, "--output", table_fbx, "--overwrite", "true"),
@@ -336,6 +346,11 @@ def define(case) -> None:
         check=_check_ok,
     )
     chain.step(
+        "step05b-fbx-verify",
+        case.formora("scene", "query", "--project", fbx_imported, "--fields", "id,kind"),
+        check=make_min_entities_check("fbx_imported", 2),
+    )
+    chain.step(
         "step05b-abc-export",
         case.formora("alembic", "export", "--project", props, "--output", table_abc, "--overwrite", "true"),
         check=_check_ok,
@@ -345,6 +360,11 @@ def define(case) -> None:
         "step05b-abc-import",
         case.formora("alembic", "import", "--project", abc_imported, "--file", table_abc),
         check=_check_ok,
+    )
+    chain.step(
+        "step05b-abc-verify",
+        case.formora("scene", "query", "--project", abc_imported, "--fields", "id,kind"),
+        check=make_min_entities_check("abc_imported", 2),
     )
 
     # Step 6: copy game.formora -> a.formora, b.formora; modify disjoint objects; merge run -> 0 conflicts
@@ -464,17 +484,17 @@ def define(case) -> None:
     )
 
     # Step 8: validate merged.formora, render image (> 0 non-bg px), view snapshot, guide smoke
-    def check_validate_no_errors(output) -> None:
-        data = output.json()
-        problems = data.get("result", {}).get("problems", [])
-        errors = [p for p in problems if p.get("severity") == "error"]
-        assert not errors, f"validate reported errors: {errors}"
+    def check_validate_clean(output) -> None:
+        data = _ok(output)
+        res = data["result"]
+        assert res.get("passed") is True, f"validate failed: {res}"
+        problems = res.get("problems", [])
+        assert not problems, f"validate reported problems: {problems}"
 
     chain.step(
         "step08-validate",
         case.formora("validate", "--project", merged),
-        exit=2,
-        check=check_validate_no_errors,
+        check=check_validate_clean,
     )
 
     def check_render(output) -> None:
