@@ -45,7 +45,7 @@ fn register(registry: &mut Registry) -> std::result::Result<(), RegistrationErro
         .example_after([cube()], json!({"id": "box", "world": true})),
         Operation::external(
             "usd.export",
-            "Write the scene or some entities as a USD ASCII file (.usda)",
+            "Write the scene or some entities as a USD ASCII (.usda) or USDZ (.usdz) file",
             export_usd,
         )
         .example_after([cube()], json!({"output": "box.usda", "ids": ["box"]})),

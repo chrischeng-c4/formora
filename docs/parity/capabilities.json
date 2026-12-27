@@ -4918,7 +4918,7 @@
    "version": "0.9",
    "title": "USD import and export",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Universal Scene Description",
     "url": "https://docs.blender.org/manual/en/5.2/files/import_export/usd.html"
@@ -4927,16 +4927,26 @@
     "feature": "Universal Scene Description (USD)",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/universal-scene-description-usd-in-unreal-engine?application_version=5.8"
    },
-   "today": "usd export writes a scene or some entities as static USDA with meshes, hierarchy, materials, cameras and lights.",
-   "gap": "No USD import, no USDZ, no textures and no animation.",
+   "today": "usd import, export and inspect exchange static USDA and uncompressed 64-byte-aligned USDZ scenes with meshes (preserving polygons), GeomSubsets, UsdPreviewSurface materials (including ior and emissiveColor), cameras, and Distant/Sphere/Rect/Dome lights.",
+   "gap": "",
    "issue": 196,
    "operations": [
-    "usd.export"
+    "usd.export",
+    "usd.import",
+    "usd.inspect"
    ],
    "tests": [
     "crates/formora/tests/usd.rs::the_documented_example_is_the_output",
     "crates/formora/tests/usd.rs::the_mcp_tool_returns_the_same_document_and_file",
-    "crates/formora/tests/usd.rs::the_openusd_tools_accept_the_output"
+    "crates/formora/tests/usd.rs::the_openusd_tools_accept_the_output",
+    "crates/formora/tests/usd_io.rs::ac1_cube_units_and_up_axis_import",
+    "crates/formora/tests/usd_io.rs::ac2_asymmetric_y_up_marker_imports_at_plus_z",
+    "crates/formora/tests/usd_io.rs::ac3_export_reimport_preserves_polygon_topology_and_euler",
+    "crates/formora/tests/usd_io.rs::ac4_repeated_exports_are_bit_identical_and_usdz_64byte_aligned",
+    "crates/formora/tests/usd_io.rs::ac5_usd_preview_surface_material_round_trip",
+    "crates/formora/tests/usd_io.rs::ac6_ten_malformed_or_truncated_inputs_fail_cleanly_without_revision_change",
+    "crates/formora/tests/usd_io.rs::ac7_usdz_unsafe_member_path_rejected_without_writing_outside",
+    "crates/formora/tests/usd_io.rs::epic10_step5_round_trip_entity_count_and_volume"
    ]
   },
   {

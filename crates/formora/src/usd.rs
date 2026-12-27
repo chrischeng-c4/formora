@@ -30,7 +30,7 @@ static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportRequest {
-    /// The file to write. It ends in `.usda`.
+    /// The file to write. It ends in `.usda` or `.usdz`.
     pub output: String,
     /// Entity IDs, each written with its descendants. Without it, the whole scene.
     pub ids: Option<Vec<String>>,
@@ -954,8 +954,82 @@ impl Writer {
         let by_name: BTreeMap<_, _> = ids.iter().map(|id| (prim_name(id), *id)).collect();
         for (name, id) in by_name {
             let material = &scene.materials[id];
-            // Validation keeps every value from 0 to 1.
-            let [r, g, b, a] = material.base_color.map(|n| n as f32);
+            let mut diffuse = [
+                material.base_color[0],
+                material.base_color[1],
+                material.base_color[2],
+            ];
+            let mut opacity = material.base_color[3];
+            let mut metallic = material.metallic;
+            let mut roughness = material.roughness;
+            let mut extra_ior: Option<f64> = None;
+            let mut extra_emission: Option<[f64; 3]> = None;
+
+            if scene.material_graphs.contains_key(id) {
+                if let Ok(resolved) = formora_core::material_graph::resolve_material(
+                    &scene.materials,
+                    &scene.material_graphs,
+                    id,
+                ) {
+                    let extract = |node_id: Option<&str>| -> Option<
+                        formora_core::material_graph::ParamValue,
+                    > {
+                        let nid = node_id?;
+                        let node = resolved.graph.nodes.get(nid)?;
+                        match node.node_type.as_str() {
+                            "constant" => node.params.get("value").and_then(|v| {
+                                formora_core::material_graph::ParamValue::from_json(v, "").ok()
+                            }),
+                            "param" => {
+                                let pname = node.params.get("name")?.as_str()?;
+                                resolved.params.get(pname).cloned()
+                            }
+                            _ => None,
+                        }
+                    };
+                    if let Some(val) = extract(resolved.graph.outputs.base_color.as_deref()) {
+                        if let Some(formora_core::material_graph::ParamValue::Vec3(rgb)) =
+                            val.coerce_to(formora_core::material_graph::ValueType::Vec3)
+                        {
+                            diffuse = rgb.map(|v| v.clamp(0.0, 1.0));
+                        }
+                    }
+                    if let Some(formora_core::material_graph::ParamValue::Float(a)) =
+                        extract(resolved.graph.outputs.opacity.as_deref())
+                    {
+                        opacity = a.clamp(0.0, 1.0);
+                    }
+                    if let Some(formora_core::material_graph::ParamValue::Float(m)) =
+                        extract(resolved.graph.outputs.metallic.as_deref())
+                    {
+                        metallic = m.clamp(0.0, 1.0);
+                    }
+                    if let Some(formora_core::material_graph::ParamValue::Float(r)) =
+                        extract(resolved.graph.outputs.roughness.as_deref())
+                    {
+                        roughness = r.clamp(0.0, 1.0);
+                    }
+                    if let Some(formora_core::material_graph::ParamValue::Float(ior)) =
+                        extract(resolved.graph.outputs.ior.as_deref())
+                    {
+                        if ior.is_finite() && ior > 0.0 {
+                            extra_ior = Some(ior);
+                        }
+                    }
+                    if let Some(val) = extract(resolved.graph.outputs.emission.as_deref()) {
+                        if let Some(formora_core::material_graph::ParamValue::Vec3(rgb)) =
+                            val.coerce_to(formora_core::material_graph::ValueType::Vec3)
+                        {
+                            if rgb.iter().all(|v| v.is_finite()) {
+                                extra_emission = Some(rgb);
+                            }
+                        }
+                    }
+                }
+            }
+
+            let [r, g, b] = diffuse.map(|n| n as f32);
+            let a = opacity as f32;
             self.open("Material", &name, None)?;
             self.line(&format!("custom string formora:id = {}", quoted(id)))?;
             self.line(&format!(
@@ -964,9 +1038,15 @@ impl Writer {
             self.open("Shader", "Surface", None)?;
             self.line("uniform token info:id = \"UsdPreviewSurface\"")?;
             self.value("color3f inputs:diffuseColor", &[r, g, b])?;
-            self.value("float inputs:metallic", &(material.metallic as f32))?;
+            if let Some(em) = extra_emission {
+                self.value("color3f inputs:emissiveColor", &em.map(|n| n as f32))?;
+            }
+            if let Some(ior) = extra_ior {
+                self.value("float inputs:ior", &(ior as f32))?;
+            }
+            self.value("float inputs:metallic", &(metallic as f32))?;
             self.value("float inputs:opacity", &a)?;
-            self.value("float inputs:roughness", &(material.roughness as f32))?;
+            self.value("float inputs:roughness", &(roughness as f32))?;
             self.line("token outputs:surface")?;
             self.close()?;
             self.close()?;
@@ -1190,6 +1270,7 @@ fn evaluated_document(
     // The meshes and materials alone, so that a mesh is read and checked as one of a scene.
     let data = Scene {
         materials: evaluated.materials.clone(),
+        material_graphs: evaluated.material_graphs.clone(),
         mesh_assets: meshes
             .map(|(id, mesh)| (id.clone(), mesh.mesh.clone()))
             .collect(),
@@ -1356,12 +1437,14 @@ pub fn write(
     request: &ExportRequest,
 ) -> Result<(Exported, Vec<Warning>), Error> {
     let output = Path::new(&request.output);
-    if !request.output.ends_with(".usda") {
+    let is_usda = request.output.ends_with(".usda");
+    let is_usdz = request.output.ends_with(".usdz");
+    if !is_usda && !is_usdz {
         return Err(Error::new(
             Code::UsdUnsupportedFormat,
             "/output",
-            "the output does not end in .usda",
-            "only USD ASCII is written; name a file that ends in .usda",
+            "the output does not end in .usda or .usdz",
+            "name a file that ends in .usda or .usdz",
         ));
     }
     if source.is_some_and(|source| same_file(source, output)) {
@@ -1378,12 +1461,19 @@ pub fn write(
     }
     let ids = request.ids.as_deref();
     let document = evaluated_document(registry, scene, ids, MAX_OUTPUT_BYTES)?;
-    write_atomic(output, document.text.as_bytes(), request.overwrite)?;
+    let bytes: Vec<u8> = if is_usdz {
+        // Fixed root layer name keeps repeated exports bit-identical regardless of output filename.
+        formora_io::usd::usdz::write_usdz(&[("scene.usda", document.text.as_bytes())])
+            .map_err(|e| Error::new(e.code, e.path, e.message, e.hint))?
+    } else {
+        document.text.as_bytes().to_vec()
+    };
+    write_atomic(output, &bytes, request.overwrite)?;
     let exported = Exported {
         counts: document.counts,
         output: request.output.clone(),
-        bytes: document.text.len(),
-        sha256: format!("{:x}", Sha256::digest(document.text.as_bytes())),
+        bytes: bytes.len(),
+        sha256: format!("{:x}", Sha256::digest(&bytes)),
     };
     Ok((exported, document.warnings))
 }
