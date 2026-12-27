@@ -3327,6 +3327,13 @@ fn cook_package_failures(table: &mut Table) {
         "budget.check",
         &json!({"name": "no_such_budget"}),
     );
+    let before = ws.hashes();
+    let guide_err = ws.formora(&["guide", "show", "--topic", "packagin"], b"");
+    assert_eq!(guide_err.status.code(), Some(1));
+    let guide_json: Value = serde_json::from_slice(&guide_err.stdout).unwrap();
+    assert_eq!(guide_json["error"]["code"], "guide.not_found");
+    assert_eq!(ws.hashes(), before);
+    table.0.insert("guide.not_found".into());
     table.run(
         "cook.unsupported_target",
         &ws,

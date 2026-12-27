@@ -3,6 +3,7 @@
 //! The modules of the lower crates keep their public paths here.
 pub mod agent;
 pub mod baseline;
+pub mod guide;
 pub mod model_package;
 pub mod operations;
 pub mod parity;

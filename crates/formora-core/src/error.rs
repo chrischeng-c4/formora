@@ -78,6 +78,7 @@ codes! {
     EventCascadeLimit "event.cascade_limit" "Event processing exceeded the per-tick cascade limit of 64.",
     GameComponentUnknown "game.component_unknown" "No game component or rule has this name.",
     GameTemplateUnknown "game.template_unknown" "No game template has this name.",
+    GuideNotFound "guide.not_found" "No guide topic has this name.",
     HistoryEmpty "history.empty" "There are not that many steps to undo or redo.",
     HistoryUnavailable "history.unavailable" "The requested revision is not in the project history.",
     ImageInvalid "image.invalid" "The image file cannot be read or is not a valid PNG.",

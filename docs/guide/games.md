@@ -11,11 +11,10 @@ Formora runs games at a deterministic fixed tick rate (`1..=240` Hz, default `60
 ## Example: Game Template, Input Map, and Deterministic Simulation
 
 ```bash
-formora project init --project game.formora
 formora ops run game.template --project game.formora --input '{"name":"robot_course"}'
 formora ops run input.set_map --project game.formora --input '{"actions":{"jump":{"keyboard":["Space"]}},"axes":{"move_forward":{"gamepad":["LeftStickY"],"keyboard":["KeyW","KeyS"]}}}'
 formora ops run play.run --project game.formora --input '{"seed":7,"ticks":60}'
-formora ops run play.state --project game.formora --input '{"tick":60}'
+formora ops run play.state --project game.formora --input '{"at_tick":60}'
 formora ops run play.events --project game.formora --input '{"ticks":60}'
 ```
 

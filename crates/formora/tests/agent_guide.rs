@@ -1,5 +1,5 @@
 //! Integration tests for issue #204 (`guide.list`, `guide.show`, `docs/guide/*.md`, `skills/formora/SKILL.md`).
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,8 +40,9 @@ fn run_formora(args: &[&str]) -> (i32, Value, String) {
     let code = output.status.code().unwrap_or(-1);
     let stdout = String::from_utf8(output.stdout).expect("utf8 stdout");
     let stderr = String::from_utf8(output.stderr).expect("utf8 stderr");
-    let parsed: Value = serde_json::from_str(&stdout)
-        .unwrap_or_else(|e| panic!("invalid JSON stdout ({e}) for {args:?}:\n{stdout}\nstderr:\n{stderr}"));
+    let parsed: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| {
+        panic!("invalid JSON stdout ({e}) for {args:?}:\n{stdout}\nstderr:\n{stderr}")
+    });
     (code, parsed, stderr)
 }
 
@@ -221,6 +222,10 @@ fn run_bash_block_in_dir(block: &str, cwd: &Path, label: &str) {
 fn ac1_every_mentioned_operation_exists_in_ops_list() {
     let ops = known_operations();
     let domains = known_domains(&ops);
+    let known_codes: BTreeSet<&str> = formora::error::Code::ALL
+        .iter()
+        .map(|c| c.as_str())
+        .collect();
     let mut files = collect_guide_files();
     files.push(repo_root().join("skills").join("formora").join("SKILL.md"));
 
@@ -228,6 +233,9 @@ fn ac1_every_mentioned_operation_exists_in_ops_list() {
     for file in files {
         let content = fs::read_to_string(&file).expect("read markdown");
         for op in extract_backticked_ops(&content, &domains) {
+            if op == "project.json" || known_codes.contains(op.as_str()) {
+                continue;
+            }
             if !ops.contains(&op) {
                 missing.push(format!("{}: {op}", file.display()));
             }
@@ -263,14 +271,16 @@ fn ac2_all_guide_bash_blocks_execute_with_expected_exit_codes() {
 #[test]
 fn ac3_guide_list_matches_docs_guide_pages_and_respects_size_limit() {
     let files = collect_guide_files();
-    assert_eq!(files.len(), EXPECTED_TOPICS.len(), "expected 10 guide pages");
+    assert_eq!(
+        files.len(),
+        EXPECTED_TOPICS.len(),
+        "expected 10 guide pages"
+    );
 
     let (code, body, _) = run_formora(&["guide", "list"]);
     assert_eq!(code, 0, "guide list failed: {body}");
     assert_eq!(body["ok"], true);
-    let topics = body["result"]["topics"]
-        .as_array()
-        .expect("topics array");
+    let topics = body["result"]["topics"].as_array().expect("topics array");
     assert_eq!(topics.len(), files.len());
 
     let listed_names: BTreeSet<&str> = topics
@@ -295,9 +305,15 @@ fn ac3_guide_list_matches_docs_guide_pages_and_respects_size_limit() {
             "topic {topic} content exceeds {MAX_GUIDE_BYTES} bytes: {}",
             content.len()
         );
-        let disk_path = repo_root().join("docs").join("guide").join(format!("{topic}.md"));
+        let disk_path = repo_root()
+            .join("docs")
+            .join("guide")
+            .join(format!("{topic}.md"));
         let disk_content = fs::read_to_string(&disk_path).expect("read disk guide");
-        assert_eq!(content, disk_content, "compiled content must match disk file for {topic}");
+        assert_eq!(
+            content, disk_content,
+            "compiled content must match disk file for {topic}"
+        );
     }
 }
 
@@ -322,7 +338,10 @@ fn ac5_end_to_end_init_build_render_package_run_from_guides() {
     assert!(!blocks.is_empty());
     run_bash_block_in_dir(&blocks[0], &dir, "e2e-packaging");
     assert!(dir.join("preview.png").is_file(), "preview.png missing");
-    assert!(dir.join("pkg").join("manifest.json").is_file(), "manifest.json missing");
+    assert!(
+        dir.join("pkg").join("manifest.json").is_file(),
+        "manifest.json missing"
+    );
     assert!(dir.join("shots").is_dir(), "shots dir missing");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -331,7 +350,10 @@ fn ac5_end_to_end_init_build_render_package_run_from_guides() {
 fn ac6_skill_frontmatter_and_zero_broken_relative_links() {
     let skill_path = repo_root().join("skills").join("formora").join("SKILL.md");
     let skill = fs::read_to_string(&skill_path).expect("read SKILL.md");
-    assert!(skill.starts_with("---\n"), "SKILL.md must start with YAML frontmatter");
+    assert!(
+        skill.starts_with("---\n"),
+        "SKILL.md must start with YAML frontmatter"
+    );
     let rest = &skill[4..];
     let end = rest.find("\n---").expect("closing frontmatter ---");
     let frontmatter = &rest[..end];
@@ -342,7 +364,8 @@ fn ac6_skill_frontmatter_and_zero_broken_relative_links() {
     assert!(
         frontmatter
             .lines()
-            .any(|l| l.trim_start().starts_with("description:") && l.trim().len() > "description:".len()),
+            .any(|l| l.trim_start().starts_with("description:")
+                && l.trim().len() > "description:".len()),
         "SKILL.md frontmatter must declare a non-empty description"
     );
 
@@ -355,7 +378,11 @@ fn ac6_skill_frontmatter_and_zero_broken_relative_links() {
         for link in extract_relative_links(&content) {
             let resolved = base.join(&link);
             if !resolved.exists() {
-                broken.push(format!("{}: {link} -> {}", file.display(), resolved.display()));
+                broken.push(format!(
+                    "{}: {link} -> {}",
+                    file.display(),
+                    resolved.display()
+                ));
             }
         }
     }

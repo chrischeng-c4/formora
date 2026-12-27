@@ -5246,7 +5246,7 @@
    "version": "0.9",
    "title": "Guide and skills for agents",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Scripting & Extending Blender",
     "url": "https://docs.blender.org/manual/en/5.2/advanced/scripting/index.html"
@@ -5255,11 +5255,21 @@
     "feature": "Unreal MCP",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor?application_version=5.8"
    },
-   "today": "docs/agent-interface.md describes the current MCP tools.",
-   "gap": "A workflow guide, skills, runnable examples and automatic checks.",
+   "today": "docs/guide/ has 10 executable topic pages compiled into the binary via guide.list and guide.show, plus skills/formora/SKILL.md.",
+   "gap": "",
    "issue": 204,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "guide.list",
+    "guide.show"
+   ],
+   "tests": [
+    "crates/formora/tests/agent_guide.rs::ac1_every_mentioned_operation_exists_in_ops_list",
+    "crates/formora/tests/agent_guide.rs::ac2_all_guide_bash_blocks_execute_with_expected_exit_codes",
+    "crates/formora/tests/agent_guide.rs::ac3_guide_list_matches_docs_guide_pages_and_respects_size_limit",
+    "crates/formora/tests/agent_guide.rs::ac4_guide_show_unknown_topic_returns_guide_not_found_with_hint",
+    "crates/formora/tests/agent_guide.rs::ac5_end_to_end_init_build_render_package_run_from_guides",
+    "crates/formora/tests/agent_guide.rs::ac6_skill_frontmatter_and_zero_broken_relative_links"
+   ]
   }
  ]
 }

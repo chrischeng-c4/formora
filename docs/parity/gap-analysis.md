@@ -35,8 +35,8 @@ A test keeps this table equal to the data.
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
-| 0.9 Production pipeline and delivery | 10 | 3 | 10 | 23 | 5 |
-| All | 91 | 22 | 122 | 235 | 42 |
+| 0.9 Production pipeline and delivery | 11 | 3 | 9 | 23 | 5 |
+| All | 92 | 22 | 121 | 235 | 42 |
 
 ## What works today
 
@@ -84,6 +84,7 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   (`asset.library`, `asset.link-append`, `asset.dependencies`, `asset.validation`), semantic scene diff and three-way merge
   (`collab.diff-merge`), deterministic content cooking and standalone packaging (`build.cook`, `build.package`),
   profiling, budgets, Chrome traces, and report comparison (`profile.stats`, `profile.budget`, `profile.trace`),
+  agent guide topics and skill documentation (`agent.guide`),
   checks on three platforms without a GPU (`ci.headless`) and preview windows for projects
   and GLB files (`view.viewport`).
 
@@ -142,7 +143,7 @@ No timeline or shots (`sequence.timeline`, `sequence.shots`, `camera.motion`), r
 
 ### 0.9 Production pipeline and delivery
 
-No FBX or Alembic (`io.fbx`, `io.alembic`), plugins (`plugin.extend`), display overlays (`view.overlays`) or agent guide (`agent.guide`).
+No FBX or Alembic (`io.fbx`, `io.alembic`), plugins (`plugin.extend`) or display overlays (`view.overlays`).
 
 ## Out of scope
 

@@ -21,7 +21,7 @@ case "$(uname -s)-$(uname -m)" in
   *) TARGET=linux-x86_64 ;;
 esac
 formora project init --project demo.formora
-formora batch --project demo.formora --input '{"operations":[{"operation":"scene.create","input":{"id":"floor","kind":"plane","size":[6,6]}},{"operation":"scene.create","input":{"id":"box","kind":"cube","size":[1,1,1],"translation":[0,0,0.5]}},{"operation":"scene.create","input":{"id":"sun","kind":"light","light_kind":"directional","intensity":2.0,"rotation_euler_degrees":[-45,0,30]}},{"operation":"scene.create","input":{"id":"cam","kind":"camera","translation":[3,-3,2.5],"rotation_euler_degrees":[65,0,45]}},{"operation":"scene.set_active_camera","input":{"id":"cam"}}]}'
+formora batch --project demo.formora --input '{"operations":[{"operation":"scene.create","input":{"id":"floor","kind":"plane","size":[6,6]}},{"operation":"scene.create","input":{"id":"box","kind":"cube","size":[1,1,1],"translation":[0,0,0.5]}},{"operation":"scene.create","input":{"id":"sun","kind":"light","intensity":2.0,"translation":[2,-2,4]}},{"operation":"scene.create","input":{"id":"cam","kind":"camera","translation":[3,-3,2.5],"rotation_euler_degrees":[65,0,45]}},{"operation":"scene.set_active_camera","input":{"id":"cam"}}]}'
 formora render image --project demo.formora --view iso --width 256 --height 256 --engine cpu --output preview.png
 formora cook build --project demo.formora --target "$TARGET" --output cooked
 formora package build --project demo.formora --target "$TARGET" --output pkg
