@@ -1571,6 +1571,84 @@ fn usd_failures(table: &mut Table) {
     let error = room.error(&arguments, b"");
     assert_eq!(error["code"], "usd.output_is_source", "{error}");
     table.0.insert("usd.output_is_source".into());
+    // Import failure codes.
+    let imp_room = Workspace::room();
+    imp_room.write("bad.usda", "#usda\n");
+    table.run(
+        "usd.parse_error",
+        &imp_room,
+        "usd.import",
+        &json!({"file": imp_room.path("bad.usda")}),
+    );
+    imp_room.write("unsupported.usda", "#usda 1.0\ndef BasisCurves \"H\" {}\n");
+    table.run(
+        "usd.unsupported_feature",
+        &imp_room,
+        "usd.import",
+        &json!({"file": imp_room.path("unsupported.usda"), "strict": true}),
+    );
+    // Minimal uncompressed ZIP containing member `../x` with valid CRC.
+    let payload = b"#usda 1.0\n";
+    let mut crc = !0u32;
+    for &b in payload {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    let crc = !crc;
+    let name = b"../x";
+    let mut zip = Vec::new();
+    zip.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+    zip.extend_from_slice(&20u16.to_le_bytes());
+    zip.extend_from_slice(&0u16.to_le_bytes());
+    zip.extend_from_slice(&0u16.to_le_bytes());
+    zip.extend_from_slice(&0u16.to_le_bytes());
+    zip.extend_from_slice(&0u16.to_le_bytes());
+    zip.extend_from_slice(&crc.to_le_bytes());
+    zip.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    zip.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    zip.extend_from_slice(&0u16.to_le_bytes());
+    zip.extend_from_slice(name);
+    zip.extend_from_slice(payload);
+    let cd_off = zip.len() as u32;
+    let mut cd = Vec::new();
+    cd.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+    cd.extend_from_slice(&20u16.to_le_bytes());
+    cd.extend_from_slice(&20u16.to_le_bytes());
+    cd.extend_from_slice(&0u16.to_le_bytes());
+    cd.extend_from_slice(&0u16.to_le_bytes());
+    cd.extend_from_slice(&0u16.to_le_bytes());
+    cd.extend_from_slice(&0u16.to_le_bytes());
+    cd.extend_from_slice(&crc.to_le_bytes());
+    cd.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    cd.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    cd.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    cd.extend_from_slice(&0u16.to_le_bytes());
+    cd.extend_from_slice(&0u16.to_le_bytes());
+    cd.extend_from_slice(&0u16.to_le_bytes());
+    cd.extend_from_slice(&0u16.to_le_bytes());
+    cd.extend_from_slice(&0u32.to_le_bytes());
+    cd.extend_from_slice(&0u32.to_le_bytes());
+    cd.extend_from_slice(name);
+    let cd_len = cd.len() as u32;
+    zip.extend_from_slice(&cd);
+    zip.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    zip.extend_from_slice(&0u16.to_le_bytes());
+    zip.extend_from_slice(&0u16.to_le_bytes());
+    zip.extend_from_slice(&1u16.to_le_bytes());
+    zip.extend_from_slice(&1u16.to_le_bytes());
+    zip.extend_from_slice(&cd_len.to_le_bytes());
+    zip.extend_from_slice(&cd_off.to_le_bytes());
+    zip.extend_from_slice(&0u16.to_le_bytes());
+    imp_room.write("unsafe.usdz", zip);
+    table.run(
+        "usd.unsafe_path",
+        &imp_room,
+        "usd.import",
+        &json!({"file": imp_room.path("unsafe.usdz")}),
+    );
 }
 
 fn render_failures(table: &mut Table) {
