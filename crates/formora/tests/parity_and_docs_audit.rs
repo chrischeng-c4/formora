@@ -87,10 +87,8 @@ struct TempWorkspace(PathBuf);
 impl TempWorkspace {
     fn new(label: &str) -> Self {
         let id = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "formora-audit-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("formora-audit-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -270,7 +268,9 @@ fn run_single_example(operation: &Operation, index: usize) -> Result<bool, Strin
     let before = ws.stored("new.formora");
     let out = run_bin(&args, &ws.0, input.to_string().as_bytes());
     if name == "serve.run" {
-        if out.status.code() != Some(0) || !out.stdout.is_empty() || ws.stored("new.formora") != before
+        if out.status.code() != Some(0)
+            || !out.stdout.is_empty()
+            || ws.stored("new.formora") != before
         {
             return Err(format!("serve.run[{index}] failed: {:?}", out.status));
         }
@@ -331,7 +331,10 @@ fn ac2_every_done_row_operation_examples_execute() {
         .iter()
         .map(|name| {
             let op = op_map[name];
-            assert!(!op.examples().is_empty(), "done-row op {name} has no examples");
+            assert!(
+                !op.examples().is_empty(),
+                "done-row op {name} has no examples"
+            );
             op
         })
         .collect();
@@ -387,12 +390,12 @@ fn ac2_every_done_row_operation_examples_execute() {
 
 fn collect_doc_files() -> Vec<PathBuf> {
     let root = repo_root();
-    let mut files = vec![
-        root.join("README.md"),
-        root.join("skills/formora/SKILL.md"),
-    ];
+    let mut files = vec![root.join("README.md"), root.join("skills/formora/SKILL.md")];
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        let mut entries: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+        let mut entries: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
         entries.sort();
         for path in entries {
             if path.is_dir() {
@@ -520,8 +523,17 @@ fn shell_split(cmd: &str) -> Vec<String> {
 fn is_legacy_or_top_level(sub: &str) -> bool {
     matches!(
         sub,
-        "ops" | "batch" | "serve" | "undo" | "redo" | "parity" | "baseline" | "model" | "material"
-            | "render-glb" | "mcp"
+        "ops"
+            | "batch"
+            | "serve"
+            | "undo"
+            | "redo"
+            | "parity"
+            | "baseline"
+            | "model"
+            | "material"
+            | "render-glb"
+            | "mcp"
     )
 }
 
@@ -540,7 +552,7 @@ fn check_doc_command_syntax_and_help(
     op_cli_map: &BTreeMap<(String, String), String>,
     cwd: &Path,
 ) -> Result<(), String> {
-    let stripped = cmd.replace('[', " ").replace(']', " ");
+    let stripped = cmd.replace(['[', ']'], " ");
     let tokens = shell_split(&stripped);
     if tokens.len() < 2 || tokens[0] != "formora" {
         return Err(format!("not a formora command: {cmd}"));
@@ -731,26 +743,161 @@ fn ac3_all_doc_formora_command_examples_validate_and_execute() {
     let run_ws = TempWorkspace::new("doc-workflows");
     for args in [
         &["project", "init", "--project", "room.formora"][..],
-        &["scene", "create", "--project", "room.formora", "--id", "floor", "--kind", "cube", "--size", "4,3,0.1"],
-        &["scene", "set-transform", "--project", "room.formora", "--id", "floor", "--translation", "0,0,-0.05"],
+        &[
+            "scene",
+            "create",
+            "--project",
+            "room.formora",
+            "--id",
+            "floor",
+            "--kind",
+            "cube",
+            "--size",
+            "4,3,0.1",
+        ],
+        &[
+            "scene",
+            "set-transform",
+            "--project",
+            "room.formora",
+            "--id",
+            "floor",
+            "--translation",
+            "0,0,-0.05",
+        ],
         &["undo", "--project", "room.formora"],
         &["redo", "--project", "room.formora"],
-        &["history", "list", "--project", "room.formora", "--limit", "20"],
+        &[
+            "history",
+            "list",
+            "--project",
+            "room.formora",
+            "--limit",
+            "20",
+        ],
         &["project", "info", "--project", "room.formora"],
-        &["scene", "create", "--project", "room.formora", "--id", "chair", "--kind", "cube", "--size", "0.5,0.5,0.9"],
-        &["collection", "create", "--project", "room.formora", "--id", "chairs"],
-        &["collection", "link", "--project", "room.formora", "--id", "chairs", "--add", "chair"],
-        &["scene", "create", "--project", "room.formora", "--id", "copy", "--kind", "instance", "--collection", "chairs", "--translation", "2,0,0"],
-        &["scene", "query", "--project", "room.formora", "--where", r#"{"kind":"instance"}"#, "--fields", "id,world_bounds"],
-        &["measure", "bounds", "--project", "room.formora", "--ids", "floor"],
-        &["measure", "distance", "--project", "room.formora", "--points", "[[0,0,0],[3,4,0]]"],
-        &["measure", "angle", "--project", "room.formora", "--points", "[[1,0,0],[0,0,0],[0,1,0]]"],
-        &["measure", "mesh", "--project", "room.formora", "--ids", "floor"],
-        &["validate", "--project", "room.formora", "--max-triangles", "100000"],
-        &["annotation", "add", "--project", "room.formora", "--entity", "chair", "--text", "Leg looks solid"],
-        &["annotation", "add", "--project", "room.formora", "--position", "1,0,1.2", "--text", "Window marker"],
+        &[
+            "scene",
+            "create",
+            "--project",
+            "room.formora",
+            "--id",
+            "chair",
+            "--kind",
+            "cube",
+            "--size",
+            "0.5,0.5,0.9",
+        ],
+        &[
+            "collection",
+            "create",
+            "--project",
+            "room.formora",
+            "--id",
+            "chairs",
+        ],
+        &[
+            "collection",
+            "link",
+            "--project",
+            "room.formora",
+            "--id",
+            "chairs",
+            "--add",
+            "chair",
+        ],
+        &[
+            "scene",
+            "create",
+            "--project",
+            "room.formora",
+            "--id",
+            "copy",
+            "--kind",
+            "instance",
+            "--collection",
+            "chairs",
+            "--translation",
+            "2,0,0",
+        ],
+        &[
+            "scene",
+            "query",
+            "--project",
+            "room.formora",
+            "--where",
+            r#"{"kind":"instance"}"#,
+            "--fields",
+            "id,world_bounds",
+        ],
+        &[
+            "measure",
+            "bounds",
+            "--project",
+            "room.formora",
+            "--ids",
+            "floor",
+        ],
+        &[
+            "measure",
+            "distance",
+            "--project",
+            "room.formora",
+            "--points",
+            "[[0,0,0],[3,4,0]]",
+        ],
+        &[
+            "measure",
+            "angle",
+            "--project",
+            "room.formora",
+            "--points",
+            "[[1,0,0],[0,0,0],[0,1,0]]",
+        ],
+        &[
+            "measure",
+            "mesh",
+            "--project",
+            "room.formora",
+            "--ids",
+            "floor",
+        ],
+        &[
+            "validate",
+            "--project",
+            "room.formora",
+            "--max-triangles",
+            "100000",
+        ],
+        &[
+            "annotation",
+            "add",
+            "--project",
+            "room.formora",
+            "--entity",
+            "chair",
+            "--text",
+            "Leg looks solid",
+        ],
+        &[
+            "annotation",
+            "add",
+            "--project",
+            "room.formora",
+            "--position",
+            "1,0,1.2",
+            "--text",
+            "Window marker",
+        ],
         &["annotation", "list", "--project", "room.formora"],
-        &["annotation", "list", "--project", "room.formora", "--entity", "chair"],
+        &[
+            "annotation",
+            "list",
+            "--project",
+            "room.formora",
+            "--entity",
+            "chair",
+        ],
     ] {
         let out = run_bin(args, &run_ws.0, b"");
         if out.status.code() != Some(0) {
@@ -765,7 +912,11 @@ fn ac3_all_doc_formora_command_examples_validate_and_execute() {
 
     // Legacy scene init + diagnose flow from docs/scene-diagnose.md
     let legacy_ws = TempWorkspace::new("doc-legacy");
-    let init_out = run_bin(&["scene", "init", "--scene", "cube.scene.json"], &legacy_ws.0, b"");
+    let init_out = run_bin(
+        &["scene", "init", "--scene", "cube.scene.json"],
+        &legacy_ws.0,
+        b"",
+    );
     if init_out.status.code() != Some(0) {
         failures.push(format!(
             "legacy scene init failed: {}",
@@ -773,7 +924,13 @@ fn ac3_all_doc_formora_command_examples_validate_and_execute() {
         ));
     }
     let diag_out = run_bin(
-        &["scene", "diagnose", "--scene", "cube.scene.json", "--geometry"],
+        &[
+            "scene",
+            "diagnose",
+            "--scene",
+            "cube.scene.json",
+            "--geometry",
+        ],
         &legacy_ws.0,
         b"",
     );
@@ -790,7 +947,10 @@ fn ac3_all_doc_formora_command_examples_validate_and_execute() {
         failures.len(),
         failures.join("\n")
     );
-    assert!(checked >= 200, "expected >= 200 doc commands checked, got {checked}");
+    assert!(
+        checked >= 200,
+        "expected >= 200 doc commands checked, got {checked}"
+    );
     eprintln!(
         "AC3: {checked} doc formora commands validated/executed ({interactive_skipped} interactive window/serve commands syntax-checked via --help)"
     );
@@ -818,7 +978,9 @@ fn ac4_gap_analysis_and_readme_are_honest_and_current() {
     }
     assert!(
         gap_md.contains(&format!("{done_count} done"))
-            || gap_md.contains(&format!("| All | {done_count} | {partial_count} | {missing_count} |")),
+            || gap_md.contains(&format!(
+                "| All | {done_count} | {partial_count} | {missing_count} |"
+            )),
         "gap-analysis.md must reflect current counts ({done_count} done / {partial_count} partial / {missing_count} missing)"
     );
     for row in rows.iter().filter(|r| r["status"] == "partial") {
@@ -862,7 +1024,9 @@ fn ac4_gap_analysis_and_readme_are_honest_and_current() {
             || lower.contains("no gui editor");
         for span in line.split('`').skip(1).step_by(2) {
             if missing_ids.contains(span) && !is_disclaimer {
-                panic!("README.md cites missing capability `{span}` outside a disclaimer line: {line}");
+                panic!(
+                    "README.md cites missing capability `{span}` outside a disclaimer line: {line}"
+                );
             }
         }
     }
