@@ -33,6 +33,11 @@ fn renderer() -> Option<Renderer> {
     match pollster::block_on(Renderer::new(None, WIDTH, HEIGHT)) {
         Ok(renderer) => Some(renderer),
         Err(error) if error.0.starts_with("no GPU adapter") => {
+            if formora::adapter::require_gpu_enabled() {
+                panic!(
+                    "render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping GPU test: {error}"
+                );
+            }
             eprintln!("skipped GPU test: {error}");
             None
         }

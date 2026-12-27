@@ -191,6 +191,7 @@
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
+| [`system.info`](#systeminfo) | query | Report Formora version, target triple, compiled features, and available adapters |
 | [`text.to_mesh`](#textto_mesh) | edit | Extrude a UTF-8 string into a closed manifold mesh using a TrueType .ttf font |
 | [`texture.generate`](#texturegenerate) | edit | Generate a deterministic procedural texture asset (noise, fbm, voronoi, checker, or gradient) |
 | [`texture.import`](#textureimport) | edit | Import a PNG, JPEG, Radiance HDR, or OpenEXR image (or {udim} tile set) as a content-addressed texture asset |
@@ -4165,6 +4166,7 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `adapter` | string | - | GPU adapter selector: auto, software, hardware, or an enumerated adapter name substring. Defaults to FORMORA_ADAPTER or auto. |
 | `cell_size` | integer | `512` | Width and height of each cell in pixels, from 16 to 8192 (default 512). |
 | `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
 | `output` | string | required | The PNG file to write. |
@@ -4243,6 +4245,7 @@ Effect: external. Needs `--project`.
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
+| `adapter` | string | - | GPU adapter selector: auto, software, hardware, or an enumerated adapter name substring. Defaults to FORMORA_ADAPTER or auto. |
 | `engine` | "auto" or "cpu" or "gpu" | `"auto"` | Rendering backend: auto (GPU if available, else CPU), cpu, or gpu. |
 | `height` | integer | `1024` | Pixels, from 16 to 8192. |
 | `output` | string | required | The PNG file to write. |
@@ -4275,15 +4278,20 @@ Report available GPU adapters, device limits, HDR format, and supported passes.
 
 Effect: query. Works without a project.
 
-Input: no fields.
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `adapter` | string | - | GPU adapter selector: auto, software, hardware, or an enumerated adapter name substring. Defaults to FORMORA_ADAPTER or auto. |
 
 | Result | Type | Meaning |
 |---|---|---|
 | `adapters` | list of any JSON |  |
+| `available_adapters` | list of strings |  |
 | `default_engine` | string |  |
 | `hdr_format` | string |  |
 | `max_image_side` | integer |  |
 | `passes` | list of strings |  |
+| `requested_adapter` | string |  |
+| `selected_adapter` | object |  |
 
 ```sh
 formora ops run render.info --input '{}'
@@ -5084,6 +5092,28 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
 formora ops run state_machine.set --project room.formora --input '{"entity":"crate","id":"door_sm","initial":"closed","states":[{"name":"closed"},{"name":"open"}],"transitions":[{"event":"door.open","from":"closed","to":"open"}]}'
+```
+
+### system.info
+
+Report Formora version, target triple, compiled features, and available adapters.
+
+Effect: query. Works without a project.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `adapters` | list of objects | Available rendering adapters (always includes the built-in `"cpu"` rasterizer). |
+| `arch` | string | CPU architecture (`std::env::consts::ARCH`). |
+| `cook_target` | string | Matching `cook.build` target name, or `null` on unsupported hosts. |
+| `features` | list of strings | Sorted list of compiled Cargo features. |
+| `os` | string | Operating system (`std::env::consts::OS`). |
+| `target` | string | Compile-time Rust target triple matching the CI matrix. |
+| `version` | string | Formora package version (`env!("CARGO_PKG_VERSION")`). |
+
+```sh
+formora ops run system.info --input '{}'
 ```
 
 ### text.to_mesh

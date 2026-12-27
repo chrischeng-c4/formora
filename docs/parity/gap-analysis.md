@@ -35,8 +35,8 @@ A test keeps this table equal to the data.
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
-| 0.9 Production pipeline and delivery | 7 | 3 | 13 | 23 | 5 |
-| All | 88 | 22 | 125 | 235 | 42 |
+| 0.9 Production pipeline and delivery | 8 | 2 | 13 | 23 | 5 |
+| All | 89 | 21 | 125 | 235 | 42 |
 
 ## What works today
 

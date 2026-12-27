@@ -269,6 +269,9 @@ fn loads_synthetic_glb_and_renders_png_on_gpu() {
     );
     let report = match report {
         Err(e) if e.contains("GPU adapter") => {
+            if crate::adapter::require_gpu_enabled() {
+                panic!("render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping GPU test: {e}");
+            }
             eprintln!("skipped GPU render: no adapter ({e})");
             return;
         }

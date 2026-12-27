@@ -384,6 +384,11 @@ fn ac5_same_adapter_renders_byte_identical_rgba8_png() {
     if r1.status.code() != Some(0) {
         let doc: Value = serde_json::from_slice(&r1.stdout).unwrap();
         assert_eq!(doc["error"]["code"], "render.no_adapter", "{doc}");
+        if formora::adapter::require_gpu_enabled() {
+            panic!(
+                "render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping GPU determinism test"
+            );
+        }
         eprintln!("skipped GPU determinism test: no adapter");
         return;
     }

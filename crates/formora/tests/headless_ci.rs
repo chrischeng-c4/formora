@@ -129,9 +129,9 @@ fn system_info_reports_version_target_features_and_nonempty_adapters() {
     let adapters = res["adapters"].as_array().expect("adapters array");
     assert!(!adapters.is_empty(), "expected >= 1 adapter: {doc}");
     assert!(
-        adapters
-            .iter()
-            .any(|a| a["name"] == "cpu" && a["kind"] == "cpu_rasterizer" && a["is_software"] == true),
+        adapters.iter().any(|a| a["name"] == "cpu"
+            && a["kind"] == "cpu_rasterizer"
+            && a["is_software"] == true),
         "expected built-in cpu rasterizer entry: {doc}"
     );
 }
@@ -366,4 +366,3 @@ fn adapter_selection_hardware_and_software_behavior_matches_host() {
         );
     }
 }
-

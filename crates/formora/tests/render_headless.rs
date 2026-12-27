@@ -443,6 +443,11 @@ fn ac6_ac7_gpu_and_auto_engine_behavior() {
         ]);
         assert_eq!(auto_doc["result"]["engine"], "cpu");
         assert!(auto_path.exists());
+        if formora::adapter::require_gpu_enabled() {
+            panic!(
+                "render.no_adapter: FORMORA_REQUIRE_GPU=1 forbids skipping GPU vs CPU comparison"
+            );
+        }
         eprintln!("skipped GPU vs CPU comparison: no adapter");
         return;
     }

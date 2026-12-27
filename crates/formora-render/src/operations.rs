@@ -346,35 +346,51 @@ enum ResolvedBackend {
 }
 
 impl ResolvedBackend {
-    fn acquire(engine: RenderEngine) -> Result<Self> {
+    fn acquire(engine: RenderEngine, adapter: Option<&str>) -> Result<Self> {
         match engine {
-            RenderEngine::Cpu => Ok(Self::Cpu),
+            RenderEngine::Cpu => {
+                if let Some(raw) = adapter {
+                    let request = crate::adapter::AdapterRequest::parse(raw);
+                    if !request.is_auto() {
+                        validate_adapter_exists(&request)?;
+                    }
+                }
+                Ok(Self::Cpu)
+            }
             RenderEngine::Gpu => {
+                let request = crate::adapter::resolve_adapter_request(adapter);
                 #[cfg(feature = "preview")]
                 {
-                    Ok(Self::Gpu(crate::core::gpu::UnifiedRenderer::new()?))
+                    Ok(Self::Gpu(
+                        crate::core::gpu::UnifiedRenderer::new_with_adapter(&request)?,
+                    ))
                 }
                 #[cfg(not(feature = "preview"))]
                 {
-                    Err(Error::new(
-                        Code::RenderNoAdapter,
-                        "",
-                        "no GPU adapter is available in this build",
-                    )
-                    .hint("use --engine cpu or --engine auto, or build with --features preview"))
+                    Err(crate::adapter::no_adapter_error(&request, &[]).hint(
+                        "use --engine cpu or --engine auto, or build with --features preview",
+                    ))
                 }
             }
             RenderEngine::Auto => {
+                let request = crate::adapter::resolve_adapter_request(adapter);
                 #[cfg(feature = "preview")]
                 {
-                    match crate::core::gpu::UnifiedRenderer::new() {
+                    match crate::core::gpu::UnifiedRenderer::new_with_adapter(&request) {
                         Ok(gpu) => Ok(Self::Gpu(gpu)),
-                        Err(_) => Ok(Self::Cpu),
+                        Err(_) if request.is_auto() => Ok(Self::Cpu),
+                        Err(err) => Err(err),
                     }
                 }
                 #[cfg(not(feature = "preview"))]
                 {
-                    Ok(Self::Cpu)
+                    if request.is_auto() {
+                        Ok(Self::Cpu)
+                    } else {
+                        Err(crate::adapter::no_adapter_error(&request, &[]).hint(
+                            "use --engine cpu or --adapter auto, or build with --features preview",
+                        ))
+                    }
                 }
             }
         }
@@ -436,6 +452,9 @@ struct RenderImage {
     /// Rendering backend: auto (GPU if available, else CPU), cpu, or gpu.
     #[serde(default)]
     engine: RenderEngine,
+    /// GPU adapter selector: auto, software, hardware, or an enumerated adapter name substring. Defaults to FORMORA_ADAPTER or auto.
+    #[serde(default)]
+    adapter: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -486,6 +505,8 @@ pub struct ImageBytesRequest {
     pub passes: Vec<RenderPass>,
     #[serde(default)]
     pub engine: RenderEngine,
+    #[serde(default)]
+    pub adapter: Option<String>,
 }
 
 /// Parameters for rendering a contact sheet in memory (shared by CLI and MCP).
@@ -500,6 +521,8 @@ pub struct ContactSheetBytesRequest {
     pub passes: Vec<RenderPass>,
     #[serde(default)]
     pub engine: RenderEngine,
+    #[serde(default)]
+    pub adapter: Option<String>,
 }
 
 /// Render one view and pass into PNG bytes using the same pipeline as `render.image`.
@@ -520,6 +543,7 @@ pub fn render_image_bytes(
         req.view.as_deref(),
         &req.passes,
         req.engine,
+        req.adapter.as_deref(),
         max_side,
     )?;
     let png = buffer.encode_png()?;
@@ -565,6 +589,7 @@ pub fn render_contact_sheet_bytes(
         cell_size,
         &req.passes,
         req.engine,
+        req.adapter.as_deref(),
         max_side,
         None,
     )?;
@@ -608,6 +633,7 @@ fn render_image_buffer(
     view: Option<&str>,
     passes: &[RenderPass],
     engine: RenderEngine,
+    adapter: Option<&str>,
     max_side: u32,
 ) -> Result<(RasterBuffer, ImageMeta)> {
     check_size(
@@ -633,7 +659,7 @@ fn render_image_buffer(
         height,
         "/view",
     )?;
-    let backend = ResolvedBackend::acquire(engine)?;
+    let backend = ResolvedBackend::acquire(engine, adapter)?;
     let buffer = backend.render(&render_scene, &camera, width, height, pass)?;
     Ok((
         buffer,
@@ -670,6 +696,7 @@ fn render_contact_sheet_buffer(
     cell_size: u32,
     passes: &[RenderPass],
     engine: RenderEngine,
+    adapter: Option<&str>,
     max_side: u32,
     output_check: Option<(&ExternalContext, &Path, bool)>,
 ) -> Result<(RasterBuffer, ContactSheetMeta)> {
@@ -729,7 +756,7 @@ fn render_contact_sheet_buffer(
             &format!("/views/{i}"),
         )?);
     }
-    let backend = ResolvedBackend::acquire(engine)?;
+    let backend = ResolvedBackend::acquire(engine, adapter)?;
     let mut sheet = RasterBuffer::blank(width, height, pass);
     for (idx, camera) in cameras.iter().enumerate() {
         let cell = backend.render(&render_scene, camera, cell_size, cell_size, pass)?;
@@ -770,6 +797,7 @@ fn render_image(cx: &mut ExternalContext, input: RenderImage) -> Result<Image> {
         input.view.as_deref(),
         &input.passes,
         input.engine,
+        input.adapter.as_deref(),
         MAX_IMAGE_SIDE,
     )?;
     buffer.write_png(&input.output)?;
@@ -808,6 +836,9 @@ struct RenderContactSheet {
     /// Rendering backend: auto (GPU if available, else CPU), cpu, or gpu.
     #[serde(default)]
     engine: RenderEngine,
+    /// GPU adapter selector: auto, software, hardware, or an enumerated adapter name substring. Defaults to FORMORA_ADAPTER or auto.
+    #[serde(default)]
+    adapter: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -859,6 +890,7 @@ fn render_contact_sheet(
         input.cell_size,
         &input.passes,
         input.engine,
+        input.adapter.as_deref(),
         MAX_IMAGE_SIDE,
         Some((cx, &input.output, input.overwrite)),
     )?;
@@ -1069,6 +1101,27 @@ fn draw_glb(_: RenderGlb) -> Result<GlbImage> {
 
 // ---- render.info & render.settings ----
 
+fn validate_adapter_exists(request: &crate::adapter::AdapterRequest) -> Result<()> {
+    #[cfg(feature = "render")]
+    {
+        let instance = crate::adapter::primary_instance();
+        crate::adapter::select_adapter(&instance, request, None)?;
+        Ok(())
+    }
+    #[cfg(not(feature = "render"))]
+    {
+        Err(crate::adapter::no_adapter_error(request, &[]))
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RenderInfoInput {
+    /// GPU adapter selector: auto, software, hardware, or an enumerated adapter name substring. Defaults to FORMORA_ADAPTER or auto.
+    #[serde(default)]
+    adapter: Option<String>,
+}
+
 #[derive(Serialize, JsonSchema)]
 struct InfoReport {
     adapters: Vec<Value>,
@@ -1076,27 +1129,46 @@ struct InfoReport {
     max_image_side: u32,
     hdr_format: String,
     passes: Vec<String>,
+    requested_adapter: String,
+    selected_adapter: Option<crate::adapter::SelectedAdapterReport>,
+    available_adapters: Vec<String>,
 }
 
-fn render_info(_: &mut QueryContext, _: Nothing) -> Result<InfoReport> {
+fn render_info(_: &mut QueryContext, input: RenderInfoInput) -> Result<InfoReport> {
+    let request = crate::adapter::resolve_adapter_request(input.adapter.as_deref());
     #[cfg(feature = "render")]
     {
-        let report = crate::core::gpu::inspect_adapters();
-        let adapters = report
-            .adapters
-            .into_iter()
-            .map(|a| serde_json::to_value(a).expect("adapter report serializes"))
-            .collect();
+        let instance = crate::adapter::primary_instance();
+        let report = crate::core::gpu::inspect_adapters_with_instance(&instance);
+        let available_adapters = crate::adapter::available_adapter_names(&instance);
+        let selected_adapter = match crate::adapter::select_adapter(&instance, &request, None) {
+            Ok(adapter) => Some(crate::adapter::adapter_to_selected_report(&adapter)),
+            Err(_) if request.is_auto() => None,
+            Err(err) => return Err(err),
+        };
+        let mut adapters = Vec::with_capacity(report.adapters.len());
+        for a in report.adapters {
+            adapters.push(
+                serde_json::to_value(a)
+                    .map_err(|e| Error::new(Code::RenderFailed, "", e.to_string()))?,
+            );
+        }
         Ok(InfoReport {
             adapters,
             default_engine: report.default_engine,
             max_image_side: report.max_image_side,
             hdr_format: report.hdr_format,
             passes: report.passes,
+            requested_adapter: request.as_str().to_owned(),
+            selected_adapter,
+            available_adapters,
         })
     }
     #[cfg(not(feature = "render"))]
     {
+        if !request.is_auto() {
+            return Err(crate::adapter::no_adapter_error(&request, &[]));
+        }
         Ok(InfoReport {
             adapters: Vec::new(),
             default_engine: "cpu".into(),
@@ -1106,6 +1178,9 @@ fn render_info(_: &mut QueryContext, _: Nothing) -> Result<InfoReport> {
                 .iter()
                 .map(|s| (*s).to_owned())
                 .collect(),
+            requested_adapter: request.as_str().to_owned(),
+            selected_adapter: None,
+            available_adapters: Vec::new(),
         })
     }
 }
