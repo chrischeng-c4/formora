@@ -16,8 +16,11 @@ use crate::scene::{
     Annotation, Command, Entity, EntityKind, Geometry, Material, Rotation, Scene, Transform,
     check_new_id, unit_rotation, unknown_entity, unknown_mesh,
 };
-use crate::transforms::{Delta, EulerOrder, from_euler};
-use glam::DQuat;
+use crate::transforms::{
+    Delta, EulerOrder, NamedSpace, TransformSpace, custom_basis_mat3, decompose, from_euler,
+    invert_affine, local_matrix, orthonormal_basis_from_mat4, world_matrix,
+};
+use glam::{DMat3, DMat4, DQuat, DVec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -660,16 +663,27 @@ fn instance(scene: &Scene, collection: Option<String>) -> Result<EntityKind> {
     Ok(EntityKind::Instance { collection })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum ObjectPivot {
+    /// Entity origin (or world origin when transforming about world origin).
+    Origin,
+    /// Center of the entity's geometry world bounding box.
+    BoundsCenter,
+    /// Explicit world-space point given in `pivot_point`.
+    Point,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SetTransform {
     /// The entity to place. Fields that are left out keep their value.
     id: String,
-    /// Position in metres, relative to the parent.
+    /// Position in metres, relative to the parent (or in `space` when set).
     translation: Option<[f64; 3]>,
     /// Unit quaternion x, y, z, w. It replaces every stored rotation channel.
     rotation: Option<Rotation>,
-    /// Degrees about the fixed X, then Y, then Z axis of the parent. Not together with rotation.
+    /// Degrees about the fixed X, then Y, then Z axis. Not together with rotation.
     rotation_euler_degrees: Option<[f64; 3]>,
     /// Factors along x, y, z.
     scale: Option<[f64; 3]>,
@@ -679,22 +693,230 @@ struct SetTransform {
     /// multiply the scale, in place of setting them.
     #[serde(default)]
     relative: bool,
+    /// Optional coordinate space: `world`, `local`, `parent`, or a custom orthonormal basis `{ x, y, z }`.
+    space: Option<TransformSpace>,
+    /// Optional pivot point for space-based rotation/scale: `origin`, `bounds_center`, or `point`.
+    pivot: Option<ObjectPivot>,
+    /// Explicit world-space pivot coordinates in metres when `pivot` is `point`.
+    pivot_point: Option<[f64; 3]>,
+}
+
+fn entity_local_bounds_center(scene: &Scene, entity: &Entity) -> Option<DVec3> {
+    let EntityKind::Mesh { geometry, .. } = &entity.content else {
+        return None;
+    };
+    match geometry {
+        Geometry::Cube { .. } | Geometry::Plane { .. } => Some(DVec3::ZERO),
+        Geometry::Asset { id } => {
+            let asset = scene.mesh(id).ok()?;
+            let mut iter = asset.vertices.values().copied();
+            let first = iter.next()?;
+            let mut min = DVec3::from_array(first);
+            let mut max = min;
+            for p in iter {
+                let v = DVec3::from_array(p);
+                min = min.min(v);
+                max = max.max(v);
+            }
+            Some((min + max) * 0.5)
+        }
+    }
+}
+
+fn set_transform_in_space(
+    scene: &Scene,
+    id: &str,
+    entity: &Entity,
+    input: SetTransform,
+) -> Result<Transform> {
+    if input.transform.is_some() {
+        return Err(invalid(
+            "/transform",
+            "transform is the whole placement and cannot be combined with space or pivot",
+        ));
+    }
+    if input.rotation.is_some() && input.rotation_euler_degrees.is_some() {
+        return Err(invalid(
+            "/rotation_euler_degrees",
+            "give either rotation or rotation_euler_degrees",
+        ));
+    }
+    let space = input
+        .space
+        .unwrap_or(TransformSpace::Named(NamedSpace::World));
+    let pivot_mode = input.pivot.unwrap_or(ObjectPivot::Origin);
+    if pivot_mode == ObjectPivot::Point && input.pivot_point.is_none() {
+        return Err(invalid(
+            "/pivot_point",
+            "pivot_point is required when pivot is point",
+        ));
+    }
+    if pivot_mode != ObjectPivot::Point && input.pivot_point.is_some() {
+        return Err(invalid(
+            "/pivot_point",
+            "pivot_point is only used when pivot is point",
+        ));
+    }
+
+    let current_local =
+        local_matrix(&entity.transform).map_err(|e| Error::new(Code::SceneInvalid, "/id", e.0))?;
+    let current_world =
+        world_matrix(scene, id).map_err(|e| Error::new(Code::SceneInvalid, "/id", e.0))?;
+    let parent_world = match &entity.parent {
+        Some(parent_id) => world_matrix(scene, parent_id)
+            .map_err(|e| Error::new(Code::SceneInvalid, "/id", e.0))?,
+        None => DMat4::IDENTITY,
+    };
+
+    let basis = match space {
+        TransformSpace::Named(NamedSpace::World) => DMat3::IDENTITY,
+        TransformSpace::Named(NamedSpace::Local) => {
+            if invert_affine(current_local).is_none() {
+                return Err(Error::new(
+                    Code::TransformSingular,
+                    "/space",
+                    format!(
+                        "entity {} has a singular local transform (for example a scale component is 0)",
+                        quoted(id)
+                    ),
+                )
+                .hint("set non-zero scale values before querying or transforming in local space"));
+            }
+            orthonormal_basis_from_mat4(current_world).ok_or_else(|| {
+                Error::new(
+                    Code::TransformSingular,
+                    "/space",
+                    format!("entity {} has a singular world transform", quoted(id)),
+                )
+                .hint("ensure the entity and its parents have non-zero scale")
+            })?
+        }
+        TransformSpace::Named(NamedSpace::Parent) => {
+            if entity.parent.is_some() {
+                orthonormal_basis_from_mat4(parent_world).ok_or_else(|| {
+                    Error::new(
+                        Code::TransformSingular,
+                        "/space",
+                        "parent entity has a singular world transform",
+                    )
+                    .hint("ensure parent entities have non-zero scale")
+                })?
+            } else {
+                DMat3::IDENTITY
+            }
+        }
+        TransformSpace::Named(NamedSpace::Normal) => {
+            return Err(invalid(
+                "/space",
+                "normal space applies only to mesh element transforms, not scene.set_transform",
+            ));
+        }
+        TransformSpace::Custom(custom) => {
+            custom_basis_mat3(&custom).map_err(|msg| invalid("/space", msg))?
+        }
+    };
+
+    let pivot_world = match pivot_mode {
+        ObjectPivot::Origin => match space {
+            TransformSpace::Named(NamedSpace::World) => DVec3::ZERO,
+            _ => current_world.w_axis.truncate(),
+        },
+        ObjectPivot::BoundsCenter => {
+            let local_center = entity_local_bounds_center(scene, entity).unwrap_or(DVec3::ZERO);
+            current_world.transform_point3(local_center)
+        }
+        ObjectPivot::Point => {
+            let pt = input.pivot_point.unwrap();
+            if !pt.iter().all(|v| v.is_finite()) {
+                return Err(invalid("/pivot_point", "pivot_point values must be finite"));
+            }
+            DVec3::from_array(pt)
+        }
+    };
+
+    let t = input.translation.unwrap_or([0.0; 3]);
+    if !t.iter().all(|v| v.is_finite()) {
+        return Err(invalid("/translation", "translation values must be finite"));
+    }
+    let s = input.scale.unwrap_or([1.0; 3]);
+    if !s.iter().all(|v| v.is_finite()) {
+        return Err(invalid("/scale", "scale values must be finite"));
+    }
+    let rot_quat = if let Some(q) = input.rotation {
+        check_rotation("/rotation", &q)?;
+        DQuat::from_array(q).normalize()
+    } else if let Some(deg) = input.rotation_euler_degrees {
+        if !deg.iter().all(|v| v.is_finite()) {
+            return Err(invalid(
+                "/rotation_euler_degrees",
+                "rotation_euler_degrees values must be finite",
+            ));
+        }
+        from_euler(deg.map(f64::to_radians), EulerOrder::Xyz)
+    } else {
+        DQuat::IDENTITY
+    };
+
+    // Build delta matrix in space frame: scale -> rotate -> translate, around pivot_world.
+    let basis4 = DMat4::from_mat3(basis);
+    let basis4_t = DMat4::from_mat3(basis.transpose());
+    let delta_space = DMat4::from_scale_rotation_translation(
+        DVec3::from_array(s),
+        rot_quat,
+        DVec3::from_array(t),
+    );
+    let pivot_to_origin = DMat4::from_translation(-pivot_world);
+    let origin_to_pivot = DMat4::from_translation(pivot_world);
+    let delta_world = origin_to_pivot * basis4 * delta_space * basis4_t * pivot_to_origin;
+    let new_world = delta_world * current_world;
+
+    let new_local = if entity.parent.is_some() {
+        let parent_inv = invert_affine(parent_world).ok_or_else(|| {
+            Error::new(
+                Code::TransformSingular,
+                "/space",
+                "parent entity has a singular world transform",
+            )
+            .hint("ensure parent entities have non-zero scale")
+        })?;
+        parent_inv * new_world
+    } else {
+        new_world
+    };
+
+    let (new_t, new_r, new_s) = decompose(new_local, DVec3::from_array(entity.transform.scale));
+    let mut transform = entity.transform.clone();
+    transform.translation = new_t.to_array();
+    transform.rotation = new_r.to_array().into();
+    transform.scale = new_s.to_array();
+    transform.delta = Delta::default();
+    Ok(transform)
 }
 
 fn set_transform(cx: &mut EditContext, input: SetTransform) -> Result<Target> {
-    let id = input.id;
-    let Some(entity) = cx.scene().entities.get(&id) else {
+    let id = input.id.clone();
+    let Some(entity) = cx.scene().entities.get(&id).cloned() else {
         return Err(unknown_entity(cx.scene(), "/id", &id));
     };
-    let mut transform = entity.transform.clone();
-    Placement {
-        translation: input.translation,
-        rotation: input.rotation,
-        rotation_euler_degrees: input.rotation_euler_degrees,
-        scale: input.scale,
-        transform: input.transform,
-    }
-    .change(&mut transform, input.relative)?;
+    let transform = if input.space.is_some() || input.pivot.is_some() {
+        set_transform_in_space(cx.scene(), &id, &entity, input)?
+    } else if input.pivot_point.is_some() {
+        return Err(invalid(
+            "/pivot_point",
+            "pivot_point is only used when pivot is point",
+        ));
+    } else {
+        let mut transform = entity.transform;
+        Placement {
+            translation: input.translation,
+            rotation: input.rotation,
+            rotation_euler_degrees: input.rotation_euler_degrees,
+            scale: input.scale,
+            transform: input.transform,
+        }
+        .change(&mut transform, input.relative)?;
+        transform
+    };
     apply(cx, id, |id| Command::SetTransform { id, transform })
 }
 
@@ -778,6 +1000,21 @@ fn set_material(cx: &mut EditContext, input: SetMaterial) -> Result<Target> {
         roughness: input.roughness,
         metallic: input.metallic,
     };
+    let scene = cx.scene();
+    if scene.material_graphs.contains_key(&input.id) {
+        let mut trial_materials = scene.materials.clone();
+        trial_materials.insert(input.id.clone(), material.clone());
+        let mut trial_graphs = scene.material_graphs.clone();
+        trial_graphs.remove(&input.id);
+        for (other_id, other_def) in &trial_graphs {
+            if matches!(
+                other_def,
+                crate::material_graph::MaterialDef::Instance { .. }
+            ) {
+                crate::material_graph::resolve_material(&trial_materials, &trial_graphs, other_id)?;
+            }
+        }
+    }
     apply(cx, input.id, |id| Command::SetMaterial { id, material })
 }
 

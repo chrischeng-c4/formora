@@ -5,18 +5,24 @@
 use crate::anim::{Action, Driver};
 use crate::anim_graph::{AnimGraph, NlaTrack};
 use crate::constraints::Constraint;
+use crate::curve::Curve;
 use crate::game::GameData;
 use crate::image::ImageAsset;
+use crate::lod::LodEntry;
+use crate::material_graph::MaterialDef;
 use crate::mesh::MeshHandle;
+use crate::modifier::Modifier;
 use crate::motion::{RigData, SkinBinding};
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
+use crate::procedural::{ProceduralBinding, ProceduralGraph};
 use crate::project::history::{self, Change, Key};
 use crate::scene::{
     Annotation, Collection, Door, Entity, EntityKind, Geometry, Material, NamedSelection,
     RenderSettings, Result, Scene, SceneError, fail, valid_id,
 };
+use crate::sculpt::MultiresHierarchy;
 use crate::shapekey::MeshShapeKeys;
 use crate::{instances, references, transforms};
 use serde::Serialize;
@@ -50,6 +56,19 @@ pub(crate) struct SceneDelta {
     pub characters: BTreeSet<String>,
     pub ragdolls: BTreeSet<String>,
     pub constraints: BTreeSet<String>,
+    pub curves: BTreeSet<String>,
+    pub modifiers: BTreeSet<String>,
+    pub procedural_graphs: BTreeSet<String>,
+    pub procedural_bindings: BTreeSet<String>,
+    pub multires: BTreeSet<String>,
+    pub material_graphs: BTreeSet<String>,
+    pub lod_assets: BTreeSet<String>,
+    pub textures: BTreeSet<String>,
+    pub lightmaps: BTreeSet<String>,
+    pub lights: BTreeSet<String>,
+    pub camera_lens: BTreeSet<String>,
+    pub environment: bool,
+    pub color_view: bool,
     pub nla_tracks: BTreeSet<String>,
     pub anim_graphs: BTreeSet<String>,
     pub annotations_from: Option<usize>,
@@ -137,6 +156,19 @@ pub(crate) struct SceneUndo {
     pub characters: BTreeMap<String, Option<CharacterConfig>>,
     pub ragdolls: BTreeMap<String, Option<RagdollData>>,
     pub constraints: BTreeMap<String, Option<Constraint>>,
+    pub curves: BTreeMap<String, Option<Curve>>,
+    pub modifiers: BTreeMap<String, Option<Vec<Modifier>>>,
+    pub procedural_graphs: BTreeMap<String, Option<ProceduralGraph>>,
+    pub procedural_bindings: BTreeMap<String, Option<ProceduralBinding>>,
+    pub multires: BTreeMap<String, Option<MultiresHierarchy>>,
+    pub material_graphs: BTreeMap<String, Option<MaterialDef>>,
+    pub lod_assets: BTreeMap<String, Option<LodEntry>>,
+    pub textures: BTreeMap<String, Option<crate::texture::TextureAsset>>,
+    pub lightmaps: BTreeMap<String, Option<crate::scene::LightmapBinding>>,
+    pub lights: BTreeMap<String, Option<crate::lighting::LightDef>>,
+    pub camera_lens: BTreeMap<String, Option<crate::postfx::CameraLens>>,
+    pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
+    pub color_view: Option<Option<crate::color_mgmt::ColorViewSettings>>,
     pub nla_tracks: BTreeMap<String, Option<Vec<NlaTrack>>>,
     pub anim_graphs: BTreeMap<String, Option<AnimGraph>>,
     pub annotations_orig_len: Option<usize>,
@@ -164,6 +196,17 @@ pub(crate) struct SceneUndo {
     pub was_empty_characters: Option<bool>,
     pub was_empty_ragdolls: Option<bool>,
     pub was_empty_constraints: Option<bool>,
+    pub was_empty_curves: Option<bool>,
+    pub was_empty_modifiers: Option<bool>,
+    pub was_empty_procedural_graphs: Option<bool>,
+    pub was_empty_procedural_bindings: Option<bool>,
+    pub was_empty_multires: Option<bool>,
+    pub was_empty_material_graphs: Option<bool>,
+    pub was_empty_lod_assets: Option<bool>,
+    pub was_empty_textures: Option<bool>,
+    pub was_empty_lightmaps: Option<bool>,
+    pub was_empty_lights: Option<bool>,
+    pub was_empty_camera_lens: Option<bool>,
     pub was_empty_nla_tracks: Option<bool>,
     pub was_empty_anim_graphs: Option<bool>,
     pub delta: SceneDelta,
@@ -219,6 +262,12 @@ impl SceneUndo {
         self.step_delta.touch_material(id);
     }
 
+    pub fn record_material_graph(&mut self, scene: &Scene, id: &str) {
+        record_map_key!(self, scene, material_graphs, was_empty_material_graphs, id);
+        self.delta.material_graphs.insert(id.to_owned());
+        self.step_delta.material_graphs.insert(id.to_owned());
+    }
+
     pub fn record_mesh_asset(&mut self, scene: &Scene, id: &str) {
         record_map_key!(self, scene, mesh_assets, was_empty_mesh_assets, id);
         self.delta.touch_mesh_asset(id);
@@ -249,16 +298,49 @@ impl SceneUndo {
         self.step_delta.shape_keys.insert(mesh_id.to_owned());
     }
 
+    pub fn record_multires(&mut self, scene: &Scene, mesh_id: &str) {
+        record_map_key!(self, scene, multires, was_empty_multires, mesh_id);
+        self.delta.multires.insert(mesh_id.to_owned());
+        self.step_delta.multires.insert(mesh_id.to_owned());
+    }
+
+    pub fn record_lod_asset(&mut self, scene: &Scene, mesh_id: &str) {
+        record_map_key!(self, scene, lod_assets, was_empty_lod_assets, mesh_id);
+        self.delta.lod_assets.insert(mesh_id.to_owned());
+        self.step_delta.lod_assets.insert(mesh_id.to_owned());
+    }
+
     pub fn record_skin_binding(&mut self, scene: &Scene, mesh_id: &str) {
         record_map_key!(self, scene, skin_bindings, was_empty_skin_bindings, mesh_id);
         self.delta.skin_bindings.insert(mesh_id.to_owned());
         self.step_delta.skin_bindings.insert(mesh_id.to_owned());
     }
 
+    pub fn record_lightmap(&mut self, scene: &Scene, entity_id: &str) {
+        if self.was_empty_lightmaps.is_none() {
+            self.was_empty_lightmaps = Some(scene.lightmaps.is_empty());
+        }
+        self.lightmaps
+            .entry(entity_id.to_owned())
+            .or_insert_with(|| scene.lightmaps.get(entity_id).cloned());
+    }
+
     pub fn record_character(&mut self, scene: &Scene, entity_id: &str) {
         record_map_key!(self, scene, characters, was_empty_characters, entity_id);
         self.delta.characters.insert(entity_id.to_owned());
         self.step_delta.characters.insert(entity_id.to_owned());
+    }
+
+    pub fn record_camera_lens(&mut self, scene: &Scene, entity_id: &str) {
+        record_map_key!(self, scene, camera_lens, was_empty_camera_lens, entity_id);
+        self.delta.camera_lens.insert(entity_id.to_owned());
+        self.step_delta.camera_lens.insert(entity_id.to_owned());
+    }
+
+    pub fn record_modifiers(&mut self, scene: &Scene, entity_id: &str) {
+        record_map_key!(self, scene, modifiers, was_empty_modifiers, entity_id);
+        self.delta.modifiers.insert(entity_id.to_owned());
+        self.step_delta.modifiers.insert(entity_id.to_owned());
     }
 
     #[cfg(test)]
@@ -392,6 +474,23 @@ impl SceneUndo {
         restore_map(&mut scene.characters, &self.characters);
         restore_map(&mut scene.ragdolls, &self.ragdolls);
         restore_map(&mut scene.constraints, &self.constraints);
+        restore_map(&mut scene.curves, &self.curves);
+        restore_map(&mut scene.modifiers, &self.modifiers);
+        restore_map(&mut scene.procedural_graphs, &self.procedural_graphs);
+        restore_map(&mut scene.procedural_bindings, &self.procedural_bindings);
+        restore_map(&mut scene.multires, &self.multires);
+        restore_map(&mut scene.material_graphs, &self.material_graphs);
+        restore_map(&mut scene.lod_assets, &self.lod_assets);
+        restore_map(&mut scene.textures, &self.textures);
+        restore_map(&mut scene.lightmaps, &self.lightmaps);
+        restore_map(&mut scene.lights, &self.lights);
+        restore_map(&mut scene.camera_lens, &self.camera_lens);
+        if let Some(env) = &self.environment {
+            scene.environment = env.clone();
+        }
+        if let Some(cv) = &self.color_view {
+            scene.color_view = cv.clone();
+        }
         restore_map(&mut scene.nla_tracks, &self.nla_tracks);
         restore_map(&mut scene.anim_graphs, &self.anim_graphs);
         if let Some(orig_len) = self.annotations_orig_len {
@@ -503,10 +602,73 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
                 "skin_bindings refers to missing mesh asset: {mesh_id}"
             ));
         }
+        if scene.multires.contains_key(mesh_id) {
+            return fail(format!("multires refers to missing mesh asset: {mesh_id}"));
+        }
+        if scene.lod_assets.contains_key(mesh_id) {
+            return fail(format!(
+                "lod_assets refers to missing mesh asset: {mesh_id}"
+            ));
+        }
+    }
+    for mesh_id in &delta.multires {
+        if let Some(hierarchy) = scene.multires.get(mesh_id) {
+            crate::sculpt::validate_entry(scene, mesh_id, hierarchy)?;
+        }
     }
     for mesh_id in &delta.shape_keys {
         if let Some(mesh_keys) = scene.shape_keys.get(mesh_id) {
             crate::shapekey::validate_entry(scene, mesh_id, mesh_keys)?;
+        }
+    }
+    for mesh_id in &delta.lod_assets {
+        if let Some(entry) = scene.lod_assets.get(mesh_id) {
+            crate::lod::validate_entry(scene, mesh_id, entry)?;
+        }
+    }
+    if !delta.lights.is_empty() {
+        crate::lighting::validate_lights(&scene.lights).map_err(|e| SceneError(e.message))?;
+    }
+    if !delta.camera_lens.is_empty() {
+        for (cam_id, lens) in &scene.camera_lens {
+            if !valid_id(cam_id) {
+                return fail(format!("invalid camera_lens entity ID: {cam_id}"));
+            }
+            match scene.entities.get(cam_id).map(|e| &e.content) {
+                Some(EntityKind::Camera { .. }) => {}
+                _ => {
+                    return fail(format!(
+                        "camera_lens refers to missing or non-camera entity: {cam_id}"
+                    ));
+                }
+            }
+            lens.validate().map_err(|e| SceneError(e.message))?;
+        }
+    }
+    if delta.environment {
+        if let Some(env) = &scene.environment {
+            crate::lighting::validate_environment(env).map_err(|e| SceneError(e.message))?;
+        }
+    }
+    for id in &delta.textures {
+        if let Some(tex) = scene.textures.get(id) {
+            crate::texture::check_texture_dimensions(tex.width, tex.height, 16, id)?;
+        }
+    }
+    for id in &delta.lightmaps {
+        if let Some(binding) = scene.lightmaps.get(id) {
+            if !scene.entities.contains_key(id) {
+                return fail(format!("lightmap binding references missing entity: {id}"));
+            }
+            if !scene.textures.contains_key(&binding.texture) {
+                return fail(format!(
+                    "lightmap binding for {id} references missing texture: {}",
+                    binding.texture
+                ));
+            }
+            if binding.uv_layer.is_empty() {
+                return fail(format!("lightmap binding for {id} has an empty uv_layer"));
+            }
         }
     }
     for rig_id in &delta.rigs {
@@ -522,6 +684,22 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     if !delta.constraints.is_empty() || !delta.rigs.is_empty() || !delta.entities_removed.is_empty()
     {
         crate::constraints::validate(scene)?;
+    }
+    for id in &delta.curves {
+        if let Some(curve) = scene.curves.get(id) {
+            crate::curve::validate_curve(id, curve)?;
+        }
+    }
+    if !delta.modifiers.is_empty() || !delta.entities_removed.is_empty() {
+        crate::modifier::validate(scene)?;
+    }
+    if !delta.material_graphs.is_empty() || !delta.materials_removed.is_empty() {
+        crate::material_graph::validate_scene(scene)?;
+    }
+    if delta.color_view {
+        if let Some(cv) = &scene.color_view {
+            crate::color_mgmt::validate_color_view(cv).map_err(|e| SceneError(e.message))?;
+        }
     }
     if !delta.nla_tracks.is_empty()
         || !delta.anim_graphs.is_empty()
@@ -765,9 +943,16 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
         instances::check(scene)?;
     }
     if !delta.entities_removed.is_empty()
+        || !delta.procedural_graphs.is_empty()
+        || !delta.procedural_bindings.is_empty()
+    {
+        crate::procedural::validate(scene)?;
+    }
+    if !delta.entities_removed.is_empty()
         || !delta.materials_removed.is_empty()
         || !delta.mesh_assets_removed.is_empty()
         || !delta.shape_keys.is_empty()
+        || !delta.multires.is_empty()
         || !delta.rigs.is_empty()
         || !delta.constraints.is_empty()
         || !delta.actions.is_empty()
@@ -1018,12 +1203,26 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         undo.was_empty_constraints,
         to_sorted_value
     );
+    diff_map!(
+        "curves",
+        curves,
+        true,
+        undo.was_empty_curves,
+        to_sorted_value
+    );
     diff_map!("doors", doors, false, None::<bool>, to_sorted_value);
     diff_map!(
         "drivers",
         drivers,
         true,
         undo.was_empty_drivers,
+        to_sorted_value
+    );
+    diff_map!(
+        "material_graphs",
+        material_graphs,
+        true,
+        undo.was_empty_material_graphs,
         to_sorted_value
     );
     diff_map!("entities", entities, false, None::<bool>, to_sorted_value);
@@ -1063,6 +1262,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         undo.was_empty_mesh_selections,
         to_sorted_value
     );
+    diff_map!(
+        "multires",
+        multires,
+        true,
+        undo.was_empty_multires,
+        to_sorted_value
+    );
     if let Some(ref old_ctx) = undo.object_context {
         let old_val = old_ctx.clone().map(|mut v| {
             v.sort_all_objects();
@@ -1094,6 +1300,13 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         to_sorted_value
     );
     diff_map!(
+        "modifiers",
+        modifiers,
+        true,
+        undo.was_empty_modifiers,
+        to_sorted_value
+    );
+    diff_map!(
         "physics_bodies",
         physics_bodies,
         true,
@@ -1119,6 +1332,20 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         physics_joints,
         true,
         undo.was_empty_physics_joints,
+        to_sorted_value
+    );
+    diff_map!(
+        "procedural_bindings",
+        procedural_bindings,
+        true,
+        undo.was_empty_procedural_bindings,
+        to_sorted_value
+    );
+    diff_map!(
+        "procedural_graphs",
+        procedural_graphs,
+        true,
+        undo.was_empty_procedural_graphs,
         to_sorted_value
     );
     if let Some(ref old_rs) = undo.render_settings {
@@ -1153,6 +1380,75 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
             changes.insert("previous_time_seconds".into(), d.clone());
         } else if diff.get("fields").is_some() {
             changed_fields.push("previous_time_seconds");
+        }
+    }
+    diff_map!(
+        "lod_assets",
+        lod_assets,
+        true,
+        undo.was_empty_lod_assets,
+        to_sorted_value
+    );
+    diff_map!(
+        "textures",
+        textures,
+        true,
+        undo.was_empty_textures,
+        to_sorted_value
+    );
+    diff_map!(
+        "lightmaps",
+        lightmaps,
+        true,
+        undo.was_empty_lightmaps,
+        to_sorted_value
+    );
+    diff_map!(
+        "lights",
+        lights,
+        true,
+        undo.was_empty_lights,
+        to_sorted_value
+    );
+    diff_map!(
+        "camera_lens",
+        camera_lens,
+        true,
+        undo.was_empty_camera_lens,
+        to_sorted_value
+    );
+    if let Some(ref old_env) = undo.environment {
+        let old_val = old_env.as_ref().map(to_sorted_value);
+        let new_val = after.environment.as_ref().map(to_sorted_value);
+        let dummy_before = old_val
+            .map(|r| json!({ "environment": r }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|r| json!({ "environment": r }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("environment") {
+            changes.insert("environment".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("environment");
+        }
+    }
+    if let Some(ref old_cv) = undo.color_view {
+        let old_val = old_cv.as_ref().map(to_sorted_value);
+        let new_val = after.color_view.as_ref().map(to_sorted_value);
+        let dummy_before = old_val
+            .map(|r| json!({ "color_view": r }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|r| json!({ "color_view": r }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("color_view") {
+            changes.insert("color_view".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("color_view");
         }
     }
     diff_map!(

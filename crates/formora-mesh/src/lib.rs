@@ -6,15 +6,22 @@ use serde::Serialize;
 
 pub mod boolean;
 pub mod check;
+pub mod cleanup;
 pub mod feedback;
+pub mod generative;
+pub mod lod;
 pub mod modeling;
+pub mod modifier;
 pub mod operations;
 pub mod paint;
 pub mod primitives;
+pub mod procedural;
 pub mod queries;
+pub mod sculpt;
 pub mod selection;
 pub mod surfaces;
 mod tessellation;
+pub mod transform;
 pub mod uv;
 
 /// Compiles and runs the example of the page.

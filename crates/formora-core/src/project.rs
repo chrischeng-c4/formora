@@ -61,6 +61,16 @@ impl AssetId {
     pub fn of(bytes: &[u8]) -> Self {
         Self(Sha256::digest(bytes).into())
     }
+
+    /// Raw 32-byte SHA-256 digest.
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    /// Constructs an asset ID from a raw 32-byte SHA-256 digest.
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
 }
 
 impl fmt::Display for AssetId {
@@ -238,6 +248,26 @@ fn all_assets(completed: &Completed, folder: Option<&Path>) -> Result<NewAssets>
             }
         }
     }
+    for hierarchy in completed
+        .scene
+        .iter()
+        .flat_map(|scene| scene.multires.values())
+    {
+        if !folder.is_some_and(|folder| hierarchy.base_asset.is_stored_in(folder)) {
+            if let Some(bytes) = hierarchy.base_asset.cached_bytes() {
+                assets::check_size(&bytes)?;
+                assets.insert(hierarchy.base_asset.id(), bytes);
+            }
+        }
+        for level in &hierarchy.levels {
+            if !folder.is_some_and(|folder| level.displacements.is_stored_in(folder)) {
+                if let Some(bytes) = level.displacements.cached_bytes() {
+                    assets::check_size(&bytes)?;
+                    assets.insert(level.displacements.id(), bytes);
+                }
+            }
+        }
+    }
     for image in completed
         .scene
         .iter()
@@ -247,6 +277,32 @@ fn all_assets(completed: &Completed, folder: Option<&Path>) -> Result<NewAssets>
             if let Some(bytes) = image.asset.cached_bytes() {
                 assets::check_size(&bytes)?;
                 assets.insert(image.asset.id(), bytes);
+            }
+        }
+    }
+    for lod in completed
+        .scene
+        .iter()
+        .flat_map(|scene| scene.lod_assets.values())
+    {
+        if !folder.is_some_and(|folder| lod.asset.is_stored_in(folder)) {
+            if let Some(bytes) = lod.asset.cached_bytes() {
+                assets::check_size(&bytes)?;
+                assets.insert(lod.asset.id(), bytes);
+            }
+        }
+    }
+    for texture in completed
+        .scene
+        .iter()
+        .flat_map(|scene| scene.textures.values())
+    {
+        for handle in texture.tiles.values() {
+            if !folder.is_some_and(|folder| handle.is_stored_in(folder)) {
+                if let Some(bytes) = handle.cached_bytes() {
+                    assets::check_size(&bytes)?;
+                    assets.insert(handle.id(), bytes);
+                }
             }
         }
     }

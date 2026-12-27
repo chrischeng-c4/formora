@@ -241,14 +241,14 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
             ) -> std::result::Result<Self::Value, A::Error> {
                 let mut scene = Scene::default();
                 let mut version: Option<RawVersion> = None;
-                let mut seen: u32 = 0;
+                let mut seen: u64 = 0;
 
                 macro_rules! mark {
                     ($bit:expr, $key:expr) => {
-                        if seen & (1 << $bit) != 0 {
+                        if seen & (1u64 << $bit) != 0 {
                             return Err(de::Error::custom(format!("duplicate JSON key: {}", $key)));
                         }
-                        seen |= 1 << $bit;
+                        seen |= 1u64 << $bit;
                     };
                 }
 
@@ -387,13 +387,76 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.constraints =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "curves" => {
+                            mark!(29, "curves");
+                            scene.curves =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "modifiers" => {
+                            mark!(30, "modifiers");
+                            scene.modifiers =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "procedural_graphs" => {
+                            mark!(31, "procedural_graphs");
+                            scene.procedural_graphs =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "procedural_bindings" => {
+                            mark!(32, "procedural_bindings");
+                            scene.procedural_bindings =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "multires" => {
+                            mark!(33, "multires");
+                            scene.multires =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "material_graphs" => {
+                            mark!(34, "material_graphs");
+                            scene.material_graphs =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "lod_assets" => {
+                            mark!(35, "lod_assets");
+                            scene.lod_assets =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "textures" => {
+                            mark!(36, "textures");
+                            scene.textures =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "lights" => {
+                            mark!(37, "lights");
+                            scene.lights =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "environment" => {
+                            mark!(38, "environment");
+                            scene.environment = map.next_value()?;
+                        }
+                        "camera_lens" => {
+                            mark!(39, "camera_lens");
+                            scene.camera_lens =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "color_view" => {
+                            mark!(40, "color_view");
+                            scene.color_view = map.next_value()?;
+                        }
+                        "lightmaps" => {
+                            mark!(41, "lightmaps");
+                            scene.lightmaps =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         "nla_tracks" => {
-                            mark!(29, "nla_tracks");
+                            mark!(42, "nla_tracks");
                             scene.nla_tracks =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         "anim_graphs" => {
-                            mark!(30, "anim_graphs");
+                            mark!(43, "anim_graphs");
                             scene.anim_graphs =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
@@ -404,7 +467,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                 }
 
                 // Required fields that `Scene` does not default when deserialized normally.
-                const REQUIRED: [(u32, &str); 7] = [
+                const REQUIRED: [(u64, &str); 7] = [
                     (1, "revision"),
                     (2, "time_seconds"),
                     (3, "entities"),
@@ -414,7 +477,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                     (15, "annotations"),
                 ];
                 for (bit, name) in REQUIRED {
-                    if seen & (1 << bit) == 0 {
+                    if seen & (1u64 << bit) == 0 {
                         return Err(de::Error::custom(format!("missing field `{name}`")));
                     }
                 }
@@ -437,7 +500,10 @@ pub(super) fn from_bytes(bytes: &[u8], folder: &Arc<Path>) -> Result<Scene> {
         Ok((mut scene, version)) if de.end().is_ok() => match version {
             Some(RawVersion::U64(v)) if v == u64::from(SCHEMA_VERSION) => {
                 crate::shapekey::attach_folders(&mut scene, folder);
+                crate::sculpt::attach_folders(&mut scene, folder);
                 crate::image::attach_folders(&mut scene, folder);
+                crate::lod::attach_folders(&mut scene, folder);
+                crate::texture::attach_folders(&mut scene, folder);
                 Ok(scene)
             }
             _ => fallback_from_bytes(bytes, folder),
@@ -506,7 +572,10 @@ pub(super) fn to_scene(mut document: Value, folder: &Arc<Path>) -> Result<Scene>
         scene.mesh_assets.insert(id, mesh);
     }
     crate::shapekey::attach_folders(&mut scene, folder);
+    crate::sculpt::attach_folders(&mut scene, folder);
     crate::image::attach_folders(&mut scene, folder);
+    crate::lod::attach_folders(&mut scene, folder);
+    crate::texture::attach_folders(&mut scene, folder);
     Ok(scene)
 }
 
@@ -588,23 +657,34 @@ fn is_omittable_map(field: &str) -> bool {
         field,
         "actions"
             | "anim_graphs"
+            | "camera_lens"
             | "characters"
             | "collections"
             | "constraints"
+            | "curves"
             | "drivers"
             | "game"
             | "images"
+            | "lights"
+            | "lod_assets"
+            | "material_graphs"
             | "mesh_assets"
             | "mesh_selections"
+            | "modifiers"
+            | "multires"
             | "nla_tracks"
             | "physics_bodies"
             | "physics_colliders"
             | "physics_fields"
             | "physics_joints"
+            | "procedural_bindings"
+            | "procedural_graphs"
             | "ragdolls"
             | "rigs"
             | "shape_keys"
             | "skin_bindings"
+            | "textures"
+            | "lightmaps"
     )
 }
 
@@ -612,7 +692,12 @@ fn is_omittable_map(field: &str) -> bool {
 fn is_omittable_opt(field: &str) -> bool {
     matches!(
         field,
-        "authoring_context" | "object_context" | "previous_time_seconds" | "render_settings"
+        "authoring_context"
+            | "color_view"
+            | "environment"
+            | "object_context"
+            | "previous_time_seconds"
+            | "render_settings"
     )
 }
 

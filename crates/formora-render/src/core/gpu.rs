@@ -398,6 +398,21 @@ impl UnifiedRenderer {
             RenderPass::Normal => (3.0, true, false),
             RenderPass::ObjectId => (4.0, false, false),
             RenderPass::Wireframe => (5.0, true, false),
+            RenderPass::Albedo
+            | RenderPass::Position
+            | RenderPass::Direct
+            | RenderPass::Indirect
+            | RenderPass::Emission => {
+                return Err(Error::new(
+                    Code::RenderPassUnsupported,
+                    "/passes",
+                    format!(
+                        "GPU raster pass \"{}\" is not supported directly",
+                        pass.as_str()
+                    ),
+                )
+                .hint("use --output *.exr for multi-layer AOV passes"));
+            }
         };
         let eye = camera.position.as_vec3();
         let uniforms = UnifiedUniforms {
@@ -494,7 +509,13 @@ impl UnifiedRenderer {
                 b: 0.0,
                 a: 1.0,
             },
-            RenderPass::Normal | RenderPass::ObjectId => wgpu::Color {
+            RenderPass::Normal
+            | RenderPass::ObjectId
+            | RenderPass::Albedo
+            | RenderPass::Position
+            | RenderPass::Direct
+            | RenderPass::Indirect
+            | RenderPass::Emission => wgpu::Color {
                 r: 0.0,
                 g: 0.0,
                 b: 0.0,

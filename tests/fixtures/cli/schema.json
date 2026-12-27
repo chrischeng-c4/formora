@@ -366,22 +366,28 @@
     "inputSchema": {
       "$defs": {
         "RenderEngine": {
-          "description": "Rendering engine selection (`auto`, `cpu`, `gpu`).",
+          "description": "Rendering engine selection (`auto`, `cpu`, `gpu`, `path`).",
           "enum": [
             "auto",
             "cpu",
-            "gpu"
+            "gpu",
+            "path"
           ],
           "type": "string"
         },
         "RenderPass": {
-          "description": "Single render pass (`color`, `unlit`, `depth`, `normal`, `object_id`, `wireframe`).",
+          "description": "Render pass (`color`, `unlit`, `depth`, `normal`, `albedo`, `object_id`, `position`, `direct`, `indirect`, `emission`, `wireframe`).",
           "enum": [
             "color",
             "unlit",
             "depth",
             "normal",
+            "albedo",
             "object_id",
+            "position",
+            "direct",
+            "indirect",
+            "emission",
             "wireframe"
           ],
           "type": "string"

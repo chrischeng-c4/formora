@@ -116,9 +116,15 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     crate::selection::register(registry)?;
     crate::primitives::register(registry)?;
     crate::modeling::register(registry)?;
+    crate::transform::register(registry)?;
     crate::uv::register(registry)?;
     crate::boolean::register(registry)?;
+    crate::modifier::register(registry)?;
     crate::paint::register(registry)?;
+    crate::cleanup::register(registry)?;
+    crate::generative::register(registry)?;
+    crate::procedural::register(registry)?;
+    crate::sculpt::register(registry)?;
     Ok(())
 }
 
@@ -389,6 +395,7 @@ fn create(cx: &mut EditContext, input: Create) -> Result<Created> {
     if let Ok((topo, _)) = handle.topology() {
         cx.scene_mut().prune_mesh_selections(&mesh_id, topo);
     }
+    cx.scene_mut().multires.remove(&mesh_id);
     cx.scene_mut().mesh_assets.insert(mesh_id.clone(), handle);
     Ok(Created {
         mesh: mesh_id,

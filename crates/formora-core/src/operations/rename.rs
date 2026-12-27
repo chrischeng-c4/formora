@@ -87,6 +87,9 @@ fn apply_id_renames(
             move_keys(&mut scene.physics_bodies, renames);
             move_keys(&mut scene.physics_colliders, renames);
             move_keys(&mut scene.characters, renames);
+            move_keys(&mut scene.camera_lens, renames);
+            move_keys(&mut scene.modifiers, renames);
+            move_keys(&mut scene.procedural_bindings, renames);
             move_keys(&mut scene.game.components, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Entity {
@@ -110,14 +113,18 @@ fn apply_id_renames(
                     states.insert(new_id, state);
                 }
             }
+            move_keys(&mut scene.lightmaps, renames);
             anim::rename_entity_targets(scene, renames);
             crate::constraints::rename_entity_targets(scene, renames);
+            crate::modifier::rename_entity_targets(scene, renames);
         }
         KindOf::Meshes => {
             move_keys(&mut scene.mesh_assets, renames);
             move_keys(&mut scene.mesh_selections, renames);
             move_keys(&mut scene.shape_keys, renames);
+            move_keys(&mut scene.multires, renames);
             move_keys(&mut scene.skin_bindings, renames);
+            move_keys(&mut scene.lod_assets, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Mesh {
                     if let Some(new_id) = renames.get(reference.as_str()) {
@@ -129,6 +136,8 @@ fn apply_id_renames(
         }
         KindOf::Materials => {
             move_keys(&mut scene.materials, renames);
+            move_keys(&mut scene.material_graphs, renames);
+            crate::material_graph::rename_material_references(scene, renames);
             references::each_mut(scene, |_, named, reference| {
                 if named == Named::Material {
                     if let Some(new_id) = renames.get(reference.as_str()) {

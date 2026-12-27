@@ -764,7 +764,7 @@
    "version": "0.2",
    "title": "Element and object transforms, coordinate spaces and pivots",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Transform Pivot Point",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/pivot_point/index.html"
@@ -773,18 +773,29 @@
     "feature": "Transforming Actors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/transforming-actors-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora-core/src/transforms.rs places entities with quaternion, Euler and axis-angle rotations and delta channels. set_mesh_vertices moves vertices by ID.",
-   "gap": "No choice of coordinate space or pivot. No transform of a set of elements.",
+   "today": "mesh.transform transforms selected elements in world, local, parent, normal or custom orthonormal bases around origin, median, bounds_center, individual, active or point pivots. scene.set_transform supports space and pivot. object.apply_transform bakes channels and flips winding on negative determinant. object.set_origin moves the origin without moving world vertices.",
+   "gap": "",
    "issue": 136,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.transform",
+    "scene.set_transform",
+    "object.apply_transform",
+    "object.set_origin"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_transform.rs::ac1_rotate_point_about_origin_z_90_degrees",
+    "crates/formora/tests/mesh_transform.rs::ac3_individual_pivot_scales_disjoint_faces_in_place",
+    "crates/formora/tests/mesh_transform.rs::ac4_set_origin_preserves_world_positions",
+    "crates/formora/tests/mesh_transform.rs::ac5_apply_transform_negative_determinant_flips_winding",
+    "crates/formora/tests/mesh_transform.rs::ac7_singular_scale_local_space_returns_error_and_preserves_revision"
+   ]
   },
   {
    "id": "mesh.proportional",
    "version": "0.2",
    "title": "Proportional editing",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Proportional Editing",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/proportional_editing.html"
@@ -793,18 +804,24 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No falloff radius or falloff curve.",
+   "today": "mesh.transform supports proportional editing with constant, linear, smooth, sphere, root and sharp falloff curves over Euclidean or connected geodesic edge distance.",
+   "gap": "",
    "issue": 136,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.transform"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_transform.rs::ac2_proportional_linear_falloff",
+    "crates/formora/tests/mesh_transform.rs::proportional_smooth_falloff_formula",
+    "crates/formora-mesh/src/transform/proportional.rs::falloff_curves_match_spec"
+   ]
   },
   {
    "id": "mesh.snap",
    "version": "0.2",
    "title": "Snapping and alignment",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Snapping",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/snapping.html"
@@ -813,11 +830,17 @@
     "feature": "Actor Snapping",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/actor-snapping-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No snapping to grid, vertex, edge or face.",
+   "today": "mesh.snap snaps selected vertices to a grid (default 0.1 m) or the nearest vertex, edge or face of a target mesh, with smallest-ID tie-breaking and max_distance skipping with warnings.",
+   "gap": "",
    "issue": 136,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.snap"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_transform.rs::ac6_mesh_snap_vertex_grid_edge_face_and_max_distance",
+    "crates/formora-mesh/src/transform/snap.rs::grid_snap_rounds_deterministically",
+    "crates/formora-mesh/src/transform/snap.rs::closest_triangle_handles_interior_and_edge"
+   ]
   },
   {
    "id": "mesh.extrude-inset",
@@ -913,7 +936,7 @@
    "version": "0.2",
    "title": "Merge, dissolve, delete and split",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Deleting & Dissolving",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/delete.html"
@@ -922,18 +945,32 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A mesh can only be replaced as a whole.",
+   "today": "mesh.merge, mesh.dissolve, mesh.delete, mesh.split and mesh.join edit mesh topology deterministically while preserving layers and rejecting hole-creating dissolves.",
+   "gap": "",
    "issue": 138,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.merge",
+    "mesh.dissolve",
+    "mesh.delete",
+    "mesh.split",
+    "mesh.join"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_cleanup.rs::merge_split_cube_restores_eight_vertices_and_euler_two",
+    "crates/formora/tests/mesh_cleanup.rs::merge_target_modes_center_first_last_point",
+    "crates/formora/tests/mesh_cleanup.rs::limited_dissolve_subdivided_cube_restores_eight_vertices_six_faces",
+    "crates/formora/tests/mesh_cleanup.rs::dissolve_invalid_when_would_create_face_with_hole",
+    "crates/formora/tests/mesh_cleanup.rs::delete_cube_top_face_leaves_four_boundary_edges",
+    "crates/formora/tests/mesh_cleanup.rs::split_face_to_new_mesh_separates_top_face",
+    "crates/formora/tests/mesh_cleanup.rs::join_two_cubes_preserves_counts_and_uv_attributes"
+   ]
   },
   {
    "id": "mesh.symmetrize",
    "version": "0.2",
    "title": "Symmetrize",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Symmetrize",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/symmetrize.html"
@@ -942,18 +979,22 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No symmetrize.",
+   "today": "mesh.symmetrize clips across object-space x=0, y=0 or z=0, welds seam vertices within tolerance and mirrors with reversed winding.",
+   "gap": "",
    "issue": 138,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.symmetrize"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_cleanup.rs::symmetrize_offset_ico_sphere_has_exact_mirror_vertices"
+   ]
   },
   {
    "id": "mesh.normals",
    "version": "0.2",
    "title": "Normals, smooth shading and sharp edges",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Editing Normals",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/normals.html"
@@ -962,11 +1003,17 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "Mesh assets store the corner normals, polygon normals and smooth flags that the caller gives. Runtime and preview do not use the smooth flags.",
-   "gap": "No recalculation or flipping. No sharp edges. Smooth flags have no effect.",
+   "today": "mesh.normals recalculates outward/inward winding (rejecting non-orientable surfaces with mesh.not_orientable), flips faces, marks sharp edges and computes angle-weighted corner normals.",
+   "gap": "",
    "issue": 138,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.normals"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_cleanup.rs::normals_recalculate_outside_fixes_flipped_half_cube",
+    "crates/formora/tests/mesh_cleanup.rs::normals_sharp_30_degrees_cube_corner_normals_match_face_normals",
+    "crates/formora/tests/mesh_cleanup.rs::normals_recalculate_outside_on_mobius_strip_returns_not_orientable"
+   ]
   },
   {
    "id": "mesh.boolean",
@@ -1015,7 +1062,7 @@
    "version": "0.2",
    "title": "Non-destructive modifier stack",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "The Modifier Stack",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/introduction.html#modifier-stack"
@@ -1024,18 +1071,32 @@
     "feature": "Geometry Scripting",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No stack, evaluation or apply.",
+   "today": "Non-destructive stack (max 32) supporting mirror, array, solidify, subdivision, decimate, remesh, shrinkwrap, displace, boolean, triangulate, and weld with content-hash caching, cycle detection, face limits, and Stage::Modifier evaluator.",
+   "gap": "",
    "issue": 140,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "modifier.add",
+    "modifier.set",
+    "modifier.move",
+    "modifier.remove",
+    "modifier.apply",
+    "modifier.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/modifiers.rs::ac2_mirror_open_half_cube_matches_full_cube",
+    "crates/formora/tests/modifiers.rs::ac3_array_count_5_offset_2_bounds_x_9",
+    "crates/formora/tests/modifiers.rs::ac4_solidify_unit_plane_volume_and_euler",
+    "crates/formora/tests/modifiers.rs::ac7_shrinkwrap_cycle_returns_modifier_cycle",
+    "crates/formora/tests/modifiers.rs::ac8_modify_param_and_revert_keeps_hash_and_base_asset",
+    "crates/formora/tests/modifiers.rs::modifier_move_remove_enable_and_apply_through"
+   ]
   },
   {
    "id": "modifier.subdivision",
    "version": "0.2",
    "title": "Subdivision surfaces and creases",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Subdivision Surface Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/subdivision_surface.html"
@@ -1044,18 +1105,25 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No Catmull-Clark.",
+   "today": "Catmull-Clark subdivision levels 0..=6 with edge crease weights (0..=1) and smooth, keep_corners, and sharp boundary rules.",
+   "gap": "",
    "issue": 140,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "modifier.add",
+    "modifier.evaluate",
+    "modifier.apply"
+   ],
+   "tests": [
+    "crates/formora/tests/modifiers.rs::ac1_cube_subdivision_level_1_exact_5_9",
+    "crates/formora/tests/modifiers.rs::subdivision_edge_crease_and_boundary_rules"
+   ]
   },
   {
    "id": "modifier.reduce",
    "version": "0.2",
    "title": "Decimate, remesh and LOD",
    "required": true,
-   "status": "missing",
+   "status": "partial",
    "blender": {
     "feature": "Decimate Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
@@ -1064,18 +1132,25 @@
     "feature": "Static Mesh Automatic LOD Generation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/static-mesh-automatic-lod-generation-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "This version does decimate and remesh. Management of LOD chains is not in this version.",
+   "today": "Quadric error metrics (QEM) decimate modifier and narrow-band voxel Surface Nets remesh modifier.",
+   "gap": "Management of LOD chains is not in this version.",
    "issue": 140,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "modifier.add",
+    "modifier.evaluate",
+    "modifier.apply"
+   ],
+   "tests": [
+    "crates/formora/tests/modifiers.rs::ac5_decimate_icosphere_ratio_025",
+    "crates/formora/tests/modifiers.rs::ac6_remesh_unit_sphere_voxel_005"
+   ]
   },
   {
    "id": "procedural.graph",
    "version": "0.2",
    "title": "Procedural node graph",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Geometry Nodes",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/geometry_nodes/introduction.html"
@@ -1084,18 +1159,33 @@
     "feature": "PCG Editor Mode",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/pcg-editor-mode-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No JSON node graph, fields or instances.",
+   "today": "JSON procedural node graphs with 37 deterministic nodes, domain-evaluated fields, noise/random with explicit seeds, repeat up to 1,000, EvaluatedScene Modifier-stage binding, and mesh realization.",
+   "gap": "None for #141; simulation zones and terrain scatter are intentionally excluded.",
    "issue": 141,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "procedural.set_graph",
+    "procedural.nodes",
+    "procedural.evaluate",
+    "procedural.bind",
+    "procedural.realize"
+   ],
+   "tests": [
+    "crates/formora/tests/procedural.rs::grid_10x10_instances_100_cubes_and_realizes_800_vertices",
+    "crates/formora/tests/procedural.rs::distribute_points_seed_determinism",
+    "crates/formora/tests/procedural.rs::changing_count_param_doubles_instance_count",
+    "crates/formora/tests/procedural.rs::set_position_z_equals_sin_x_within_1e_12",
+    "crates/formora/tests/procedural.rs::cycle_graph_fails_without_changing_revision",
+    "crates/formora/tests/procedural.rs::vec3_to_bool_type_mismatch_points_to_exact_link",
+    "crates/formora/tests/procedural.rs::every_node_in_catalog_has_executable_example_that_passes",
+    "crates/formora/tests/procedural.rs::cli_alias_set_graph_from_file_and_limits_enforced"
+   ]
   },
   {
    "id": "curve.mesh",
    "version": "0.2",
    "title": "Curves to mesh",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Curves",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/curves/introduction.html"
@@ -1104,18 +1194,25 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No Bezier curves, tube extrusion or lathe.",
+   "today": "Poly and cubic/quadratic Bezier curves with per-point radius, tilt, closed flag, adaptive chord-error sampling, parallel-transport tube/profile sweeps with caps, and rotational spin.",
+   "gap": "",
    "issue": 142,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "curve.create",
+    "curve.to_mesh"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_generative.rs::straight_line_sweep_volume_matches_cylinder",
+    "crates/formora/tests/mesh_generative.rs::bezier_circle_sampling_radius_error",
+    "crates/formora/tests/mesh_generative.rs::square_profile_spin_360_euler_zero"
+   ]
   },
   {
    "id": "text.mesh",
    "version": "0.2",
    "title": "Text to mesh",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Text",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/texts/introduction.html"
@@ -1124,18 +1221,23 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No font loading or extrusion.",
+   "today": "Pure safe-Rust TrueType (.ttf) outline parser, hole bridging, ear-clipping triangulation, and closed manifold extrusion.",
+   "gap": "",
    "issue": 142,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "text.to_mesh"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_generative.rs::ttf_letter_o_extruded_manifold_euler_zero",
+    "crates/formora/tests/mesh_generative.rs::ttf_missing_glyph_returns_error"
+   ]
   },
   {
    "id": "volume.mesh",
    "version": "0.2",
    "title": "Implicit volumes to mesh",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Volume to Mesh Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/volume_to_mesh.html"
@@ -1144,18 +1246,24 @@
     "feature": "Geometry Scripting",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No SDF, metaballs or isosurface extraction.",
+   "today": "SDF primitives (sphere, box, capsule, torus), CSG (union, subtract, smooth_union), metaballs, pre-allocation 512^3 voxel guard, and watertight isosurface extraction.",
+   "gap": "",
    "issue": 142,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "volume.to_mesh"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_generative.rs::volume_sphere_sdf_volume_within_one_percent",
+    "crates/formora/tests/mesh_generative.rs::volume_smooth_union_one_component_euler_two",
+    "crates/formora/tests/mesh_generative.rs::volume_tiny_voxel_size_limit_exceeded"
+   ]
   },
   {
    "id": "sculpt.stroke",
    "version": "0.2",
    "title": "Stroke sculpting and dynamic topology",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Dyntopo",
     "url": "https://docs.blender.org/manual/en/5.2/sculpt_paint/sculpting/tool_settings/dyntopo.html"
@@ -1164,28 +1272,50 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No strokes described as data.",
+   "today": "Data-driven sculpt strokes (`draw`, `clay`, `inflate`, `grab`, `smooth`, `flatten`, `pinch`, `crease`) with fixed `(1-(d/r)^2)^2` falloff, symmetry, masking, manifold dyntopo refinement, and watertight Dual Surface Nets voxel remeshing are implemented in `formora-mesh::sculpt`.",
+   "gap": "",
    "issue": 143,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sculpt.stroke",
+    "sculpt.remesh",
+    "sculpt.mask"
+   ],
+   "tests": [
+    "crates/formora/tests/sculpt.rs::draw_falloff_exact_and_outside_radius_bit_identical",
+    "crates/formora/tests/sculpt.rs::x_symmetry_produces_exact_mirror_displacement",
+    "crates/formora/tests/sculpt.rs::smooth_ten_iterations_reduces_noisy_sphere_radius_stddev",
+    "crates/formora/tests/sculpt.rs::dyntopo_detail_bounds_manifold_and_euler",
+    "crates/formora/tests/sculpt.rs::identical_stroke_file_produces_identical_sha256",
+    "crates/formora/tests/sculpt.rs::mask_blocks_movement_and_all_brushes_and_no_effect_warning",
+    "crates/formora/tests/sculpt.rs::voxel_remesh_produces_watertight_manifold_mesh",
+    "crates/formora/tests/sculpt.rs::accept_style_ico_sphere_sculpt_keeps_euler_two",
+    "crates/formora/tests/sculpt.rs::mask_stroke_spacing_dyntopo_quad_and_multires_undo_redo"
+   ]
   },
   {
    "id": "sculpt.multires",
    "version": "0.2",
    "title": "Multiresolution",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Multiresolution Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/multiresolution.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "No layered displacement.",
+   "today": "Catmull-Clark multiresolution subdivision (levels 0..=6) with sparse tangent-space displacement assets (`FORMULT\\0`) persisted on `Scene::multires` is implemented in `formora-core::sculpt` and `formora-mesh::sculpt::multires`.",
+   "gap": "",
    "issue": 143,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "sculpt.multires_subdivide",
+    "sculpt.multires_set_level"
+   ],
+   "tests": [
+    "crates/formora/tests/sculpt.rs::multires_preserves_level2_detail_magnitude_after_level0_deformation",
+    "crates/formora/tests/sculpt.rs::limits_and_error_codes_fail_clearly",
+    "crates/formora/tests/sculpt.rs::multires_survives_rename_and_delete_cleans_up",
+    "crates/formora/tests/sculpt.rs::mask_stroke_spacing_dyntopo_quad_and_multires_undo_redo"
+   ]
   },
   {
    "id": "uv.unwrap",
@@ -1341,14 +1471,23 @@
    "version": "0.2",
    "title": "D25 static model package import",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": null,
-   "today": "crates/formora/src/model_package/ accepts only formora-static-triangles-main-v1.",
-   "gap": "The importer refuses polygons, edges and corner colors, although mesh assets can now store them.",
+   "today": "crates/formora/src/model_package/ validates, preserves verbatim, saves, and reopens both formora-static-triangles-main-v1 and formora-static-d25-v1 (polygons, loose edges, corner UVs/normals/RGBA, isolated vertices, and unused material slots).",
+   "gap": "",
    "issue": 119,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "model.import",
+    "model.schema"
+   ],
+   "tests": [
+    "crates/formora/src/model_package/tests.rs::d25_preserves_polygons_edges_corner_colors_isolated_vertices_and_unused_slots",
+    "crates/formora/src/model_package/tests.rs::d25_rejects_wrong_producer_units_and_scene_hash",
+    "crates/formora/src/model_package/tests.rs::d25_rejects_closure_mismatch_invalid_corner_data_and_scene_state",
+    "crates/formora/tests/model_package_cli.rs::d25_cli_and_mcp_import_reopen_match_receipt_and_preserve_all_data",
+    "crates/formora/tests/model_package_cli.rs::d25_cli_rejects_hash_mismatch_without_creating_output"
+   ]
   },
   {
    "id": "io.usd-fbx",
@@ -1405,7 +1544,7 @@
    "version": "0.3",
    "title": "Material node graph",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Shader Nodes",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/index.html"
@@ -1414,18 +1553,29 @@
     "feature": "Materials",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-materials?application_version=5.8"
    },
-   "today": "Material in crates/formora-core/src/scene.rs has only base_color, roughness and metallic.",
-   "gap": "A JSON node graph, type checks, WGSL generation and CPU evaluation.",
+   "today": "JSON material node graphs live in formora-core/src/material_graph.rs with deterministic WGSL compilation and libm CPU evaluation in formora-render/src/material_graph/, supporting float/vec2/vec3/vec4 with float-only auto-splatting, all 11 output channels, limits (256 nodes, depth 8), strict error codes, and legacy material migration.",
+   "gap": "Texture nodes are added in 0.3-03.",
    "issue": 148,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "material.create",
+    "material.set_graph",
+    "material.compile",
+    "material.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/material_graph.rs::create_set_graph_compile_and_validate_every_node_type_with_naga",
+    "crates/formora/tests/material_graph.rs::permuting_json_key_order_yields_byte_identical_wgsl",
+    "crates/formora/tests/material_graph.rs::graph_cycle_and_validation_errors_leave_revision_unchanged",
+    "crates/formora/tests/material_graph.rs::legacy_material_migrates_to_constant_graph_for_compile_and_evaluate",
+    "crates/formora-render/src/material_graph/tests.rs::hundred_random_graphs_match_cpu_and_gpu_within_two_255ths"
+   ]
   },
   {
    "id": "material.layered-pbr",
    "version": "0.3",
    "title": "Layered PBR shading",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Principled BSDF",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/shader/principled.html"
@@ -1434,18 +1584,25 @@
     "feature": "Substrate Materials",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/substrate-materials-in-unreal-engine?application_version=5.8"
    },
-   "today": "The project preview uses simple point-light shading. render-glb shades GLB files with metallic-roughness PBR, normal maps, emissive factors and alpha modes.",
-   "gap": "No coat, sheen or transmission. No full energy conservation. Projects cannot use the GLB shading.",
+   "today": "Clean-room layered PBR BRDF in formora-render/src/material_graph/brdf.rs (Lambert + height-correlated Smith GGX + Kulla-Conty multiple-scattering energy compensation with VNDF albedo LUT + energy-conserving clearcoat, Charlie sheen, and transmission) paired with matching WGSL shading helpers.",
+   "gap": "Subsurface scattering, hair, and anisotropy are excluded from 0.3-02.",
    "issue": 148,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "material.create",
+    "material.compile",
+    "material.evaluate"
+   ],
+   "tests": [
+    "crates/formora-render/src/material_graph/tests.rs::white_furnace_energy_conservation_across_roughness_and_metallic",
+    "crates/formora-render/src/material_graph/tests.rs::clearcoat_over_white_base_never_exceeds_energy_bound_at_any_angle"
+   ]
   },
   {
    "id": "material.reuse",
    "version": "0.3",
    "title": "Material functions and instances",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Node Groups",
     "url": "https://docs.blender.org/manual/en/5.2/interface/controls/nodes/groups.html"
@@ -1454,11 +1611,17 @@
     "feature": "Material Instances",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/instanced-materials-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Instances with parameter overrides and reusable subgraphs.",
+   "today": "Reusable function subgraphs (depth <= 8, cycle-checked) and material.instance parameter overrides with unknown-parameter rejection, parent immutability, rename/duplicate tracking, and instance-chain resolution.",
+   "gap": "",
    "issue": 148,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "material.instance",
+    "material.set_graph",
+    "material.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/material_graph.rs::material_instance_overrides_param_without_mutating_parent_and_rejects_unknown_param"
+   ]
   },
   {
    "id": "material.subsurface-hair",
@@ -1485,7 +1648,7 @@
    "version": "0.3",
    "title": "Texture import, sampling and color spaces",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Image Texture Node",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/textures/image.html"
@@ -1494,18 +1657,30 @@
     "feature": "Textures",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/textures-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora-render/src/material_project/image.rs reads PNG with nearest sampling and one mip level. render-glb reads PNG images embedded in a GLB file and builds mipmaps.",
-   "gap": "Content-addressed texture assets, HDR formats and UDIM. Mipmaps, wrap and filter settings for project textures.",
+   "today": "Scene::textures stores content-addressed texture assets (PNG 8/16-bit, baseline DCT JPEG, Radiance HDR, uncompressed OpenEXR) in assets/<sha256> with header prechecks (16384 max side, 1 GiB max decoded), srgb/linear/normal color spaces, linear-space box-filter mip chains with normal renormalization, nearest/linear/trilinear filtering, repeat/clamp/mirror wrapping, bottom-left UV origin, and UDIM tile sets (1001..).",
+   "gap": "",
    "issue": 149,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "texture.import",
+    "texture.info",
+    "texture.sample"
+   ],
+   "tests": [
+    "crates/formora/tests/textures.rs::checker_2x2_srgb_mip1_is_linear_half",
+    "crates/formora/tests/textures.rs::import_same_file_twice_deduplicates_assets_dir",
+    "crates/formora/tests/textures.rs::png_header_100000x100000_rejected_with_size_limit",
+    "crates/formora/tests/textures.rs::udim_1001_1002_sample_and_missing_tile",
+    "crates/formora-render/src/texture/tests.rs::normal_map_mip1_is_renormalized",
+    "crates/formora-render/src/texture/tests.rs::hdr_uncompressed_and_rle_decode_linear_values_above_one",
+    "crates/formora-render/src/texture/tests.rs::exr_uncompressed_float_and_half_decode"
+   ]
   },
   {
    "id": "texture.procedural",
    "version": "0.3",
    "title": "Procedural textures",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Noise Texture Node",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/textures/noise.html"
@@ -1514,11 +1689,19 @@
     "feature": "Texture Graph",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/getting-started-with-texture-graph-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Seeded noise, voronoi, checker and gradient.",
+   "today": "texture.generate creates deterministic seeded procedural textures (noise, fbm, voronoi, checker, gradient; default seed 0) stored as content-addressed PNG assets. The same procedural node types evaluate directly in material graphs on both CPU and generated WGSL validated by naga.",
+   "gap": "",
    "issue": 149,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "texture.generate",
+    "material.compile",
+    "material.evaluate"
+   ],
+   "tests": [
+    "crates/formora/tests/textures.rs::generate_same_seed_same_hash_different_seed_different_hash",
+    "crates/formora/tests/textures.rs::checker_scale4_512x512_exact_white_pixel_count",
+    "crates/formora-render/src/texture/tests.rs::procedural_material_nodes_compile_valid_wgsl_and_match_cpu_256_uvs"
+   ]
   },
   {
    "id": "texture.virtual",
@@ -1542,7 +1725,7 @@
    "version": "0.3",
    "title": "Sun, point, spot and area lights",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Light Objects",
     "url": "https://docs.blender.org/manual/en/5.2/render/lights/light_object.html"
@@ -1551,18 +1734,26 @@
     "feature": "Light Types and Their Mobility",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/light-types-and-their-mobility-in-unreal-engine?application_version=5.8"
    },
-   "today": "Light in crates/formora-core/src/scene.rs has only color and intensity and is drawn as a point light. render-glb has one sun that is set by command options.",
-   "gap": "Sun, spot and area lights in the scene, physical units, falloff and migration of old data.",
+   "today": "Physical lights (directional in W/m^2, point, spot, area rect/disk in W) with inverse-square attenuation, optional range windowing, legacy EntityKind::Light migration, and light.add/light.set operations.",
+   "gap": "",
    "issue": 150,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "light.add",
+    "light.set"
+   ],
+   "tests": [
+    "crates/formora/tests/lighting.rs::ac1_point_light_radiance_matches_inverse_square_law",
+    "crates/formora/tests/lighting.rs::ac2_directional_light_irradiance_at_0_and_60_degrees",
+    "crates/formora/tests/lighting.rs::ac6_light_limits_and_operations_and_validation",
+    "crates/formora/tests/lighting.rs::legacy_v1_scene_migrates_light_to_physical_point"
+   ]
   },
   {
    "id": "light.environment",
    "version": "0.3",
    "title": "HDRI environment light",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "World Settings",
     "url": "https://docs.blender.org/manual/en/5.2/render/cycles/world_settings.html"
@@ -1571,18 +1762,22 @@
     "feature": "Sky Lights",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-lights-in-unreal-engine?application_version=5.8"
    },
-   "today": "The project preview has ambient light of fixed strength. render-glb has a procedural sky light. Neither reads an environment map.",
-   "gap": "HDR and EXR import, prefiltered IBL and importance sampling tables.",
+   "today": "environment.set configures solid or texture HDRI environments with rotation and strength. Builds 9-band SH diffuse irradiance, irradiance cubemap, prefiltered GGX specular mip chain, and 2D luminance marginal/conditional CDF for 0.3-06 importance sampling.",
+   "gap": "",
    "issue": 150,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "environment.set"
+   ],
+   "tests": [
+    "crates/formora/tests/lighting.rs::ac3_uniform_white_environment_on_lambert_sphere"
+   ]
   },
   {
    "id": "light.shadows",
    "version": "0.3",
    "title": "Real-time shadows",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Lights",
     "url": "https://docs.blender.org/manual/en/5.2/render/lights/index.html"
@@ -1591,11 +1786,17 @@
     "feature": "Virtual Shadow Maps",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/virtual-shadow-maps-in-unreal-engine?application_version=5.8"
    },
-   "today": "render-glb and preview-glb draw one shadow map for one sun, with 16-tap filtering. Projects have no shadows.",
-   "gap": "Shadows for project scenes, cascades and point and spot shadows. No virtual shadow map.",
+   "today": "Project scenes support directional CSM (up to 4 cascades), spot perspective shadow maps, point omnidirectional 6-face shadow cubemaps, slope-scaled depth + normal-offset bias, and PCF/PCSS soft shadow filtering.",
+   "gap": "",
    "issue": 150,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "light.add",
+    "light.set"
+   ],
+   "tests": [
+    "crates/formora/tests/lighting.rs::ac4_cube_shadow_length_under_45_degree_sun",
+    "crates/formora/tests/lighting.rs::ac5_unoccluded_plane_shadow_acne_below_threshold"
+   ]
   },
   {
    "id": "light.linking",
@@ -1619,7 +1820,7 @@
    "version": "0.3",
    "title": "Real-time GI and reflections",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Raytracing",
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/raytracing.html"
@@ -1628,18 +1829,27 @@
     "feature": "Lumen Global Illumination and Reflections",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine?application_version=5.8"
    },
-   "today": "render-glb has screen-space ambient occlusion and sky light. It has no indirect light between surfaces and no scene reflections.",
-   "gap": "Probe-based diffuse GI, SSR and an environment reflection fallback. No hardware ray tracing.",
+   "today": "Irradiance probe grid GI over the scene SAH BVH with 9-band SH multi-bounce propagation and backface invalidity detection, plus SSR with binary-search refinement and environment/probe fallback, individually toggleable via render.settings with byte-identical toggle-off.",
+   "gap": "",
    "issue": 151,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.settings",
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/realtime_gi.rs::acceptance_1_cornell_box_gi_matches_4096_spp_and_beats_no_gi",
+    "crates/formora/tests/realtime_gi.rs::acceptance_3_planar_mirror_ssr_centroid_within_2px",
+    "crates/formora/tests/realtime_gi.rs::acceptance_4_toggling_gi_ssr_fog_off_is_byte_identical",
+    "crates/formora/tests/realtime_gi.rs::gi_validation_and_probe_limit_errors",
+    "crates/formora/tests/realtime_gi.rs::regression_default_auto_engine_applies_gi_ssr_fog_on_png"
+   ]
   },
   {
    "id": "realtime.volumetric-fog",
    "version": "0.3",
    "title": "Volumetric fog",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Principled Volume",
     "url": "https://docs.blender.org/manual/en/5.2/render/shader_nodes/shader/volume_principled.html"
@@ -1648,18 +1858,26 @@
     "feature": "Volumetric Fog",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/volumetric-fog-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Height fog and lit froxel volumetric fog.",
+   "today": "Exponential height fog and camera-aligned froxel volumetric fog with extinction density (1/m), height falloff, linear albedo, and Henyey-Greenstein phase anisotropy (-0.9..=0.9), toggleable via render.settings with byte-identical toggle-off.",
+   "gap": "",
    "issue": 151,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.settings",
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/realtime_gi.rs::acceptance_2_uniform_zero_scatter_fog_matches_beer_lambert",
+    "crates/formora/tests/realtime_gi.rs::acceptance_4_toggling_gi_ssr_fog_off_is_byte_identical",
+    "crates/formora/tests/realtime_gi.rs::gi_validation_and_probe_limit_errors",
+    "crates/formora/tests/realtime_gi.rs::regression_default_auto_engine_applies_gi_ssr_fog_on_png"
+   ]
   },
   {
    "id": "realtime.anti-aliasing",
    "version": "0.3",
    "title": "Temporal anti-aliasing",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Sampling",
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/sampling.html"
@@ -1668,18 +1886,23 @@
     "feature": "Anti-Aliasing and Upscaling",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/anti-aliasing-and-upscaling-in-unreal-engine?application_version=5.8"
    },
-   "today": "render-glb uses 4x MSAA. It has no temporal anti-aliasing.",
-   "gap": "TAA. No super resolution.",
+   "today": "Stateless Halton (2, 3) sub-pixel jitter accumulation for TAA via render.settings (disabled by default).",
+   "gap": "",
    "issue": 157,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.settings"
+   ],
+   "tests": [
+    "crates/formora/tests/postfx.rs::ac3_taa_halton_reduces_slanted_edge_rmse",
+    "crates/formora/tests/postfx.rs::review_render_image_taa_runs_and_is_deterministic"
+   ]
   },
   {
    "id": "realtime.lens-effects",
    "version": "0.3",
    "title": "Bloom, depth of field and motion blur",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Motion Blur",
     "url": "https://docs.blender.org/manual/en/5.2/render/eevee/render_settings/motion_blur.html"
@@ -1688,18 +1911,30 @@
     "feature": "Post Process Effects",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/post-process-effects-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Camera lens parameters and the three post effects.",
+   "today": "Physical thin-lens depth of field, bright-pass Gaussian bloom (byte-identical no-op when disabled, intensity=0, or threshold>=max), screen-space motion blur driven by EvaluatedScene previous transforms, and camera.set lens parameters.",
+   "gap": "",
    "issue": 157,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.settings",
+    "camera.set"
+   ],
+   "tests": [
+    "crates/formora/tests/postfx.rs::ac1_dof_bokeh_diameter_matches_thin_lens",
+    "crates/formora/tests/postfx.rs::ac2_motion_blur_streak_length",
+    "crates/formora/tests/postfx.rs::ac4_bloom_byte_identical_when_noop",
+    "crates/formora/tests/postfx.rs::ac5_invalid_settings_rejected_without_revision_change",
+    "crates/formora/tests/postfx.rs::review_render_image_dof_blurs_out_of_focus_object",
+    "crates/formora/tests/postfx.rs::review_render_image_motion_blur_uses_evaluated_velocity",
+    "crates/formora/tests/postfx.rs::review_render_image_bloom_hdr_halo_above_threshold_one",
+    "crates/formora/tests/postfx.rs::review_camera_rename_and_delete_keep_scene_valid"
+   ]
   },
   {
    "id": "offline.path-tracer",
    "version": "0.3",
    "title": "Offline path tracer",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Cycles",
     "url": "https://docs.blender.org/manual/en/5.2/render/cycles/index.html"
@@ -1708,18 +1943,27 @@
     "feature": "Path Tracer",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/path-tracer-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A deterministic CPU path tracer with BVH and MIS.",
+   "today": "Deterministic CPU path tracer with SAH BVH, NEE, Power Heuristic MIS, VNDF GGX sampling, Russian roulette, and non-finite sample rejection via render.image --engine path.",
+   "gap": "",
    "issue": 152,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/pathtracer.rs::acceptance_1_white_furnace_sphere_in_uniform_environment",
+    "crates/formora/tests/pathtracer.rs::acceptance_2_point_and_directional_lights_match_analytical_radiance",
+    "crates/formora/tests/pathtracer.rs::acceptance_3_threads_1_and_8_are_bit_identical",
+    "crates/formora/tests/pathtracer.rs::acceptance_4_and_5_cornell_box_convergence_and_denoise",
+    "crates/formora/tests/pathtracer.rs::acceptance_7_max_bounces_zero_ceiling_is_black",
+    "crates/formora-render/src/pathtracer/bvh.rs::acceptance_6_million_triangle_bvh_matches_brute_force"
+   ]
   },
   {
    "id": "offline.denoise",
    "version": "0.3",
    "title": "Denoising",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Denoise Node",
     "url": "https://docs.blender.org/manual/en/5.2/compositing/types/filter/denoise.html"
@@ -1728,11 +1972,16 @@
     "feature": "NNE Denoiser",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nne-denoiser-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A denoiser without neural networks, guided by albedo and normals.",
+   "today": "Non-neural guide-filtered edge-avoiding a-trous wavelet denoiser guided by albedo and normal AOVs (embedded in EXR or explicit files) via image.denoise.",
+   "gap": "",
    "issue": 152,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "image.denoise"
+   ],
+   "tests": [
+    "crates/formora/tests/pathtracer.rs::acceptance_4_and_5_cornell_box_convergence_and_denoise",
+    "crates/formora-render/src/pathtracer/denoise.rs::denoise_reduces_gaussian_noise_and_preserves_mean_luminance"
+   ]
   },
   {
    "id": "offline.gpu-tracing",
@@ -1759,24 +2008,32 @@
    "version": "0.3",
    "title": "Normal, AO and curvature baking",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Render Baking",
     "url": "https://docs.blender.org/manual/en/5.2/render/cycles/baking.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "High-to-low projection, a cage and edge padding.",
+   "today": "bake.run bakes tangent-space +Y-up normal maps (clean-room MikkTSpace-compatible basis), cosine-weighted hemisphere ray-traced AO, discrete Meyer et al. mean curvature, and world-space position maps with cage/max-distance and edge margin dilation into content-addressed Scene.textures assets.",
+   "gap": "",
    "issue": 153,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "bake.run"
+   ],
+   "tests": [
+    "crates/formora/tests/baking.rs::ac1_identical_plane_normal_bake_is_flat_128_128_255",
+    "crates/formora/tests/baking.rs::ac2_hemisphere_normal_bake_matches_analytical_within_2_deg",
+    "crates/formora/tests/baking.rs::ac3_ao_unoccluded_plane_and_tall_wall_foot",
+    "crates/formora/tests/baking.rs::ac4_sphere_r2_mean_curvature_is_half_within_5_pct",
+    "crates/formora/tests/baking.rs::ac6_determinism_and_missing_uv_error"
+   ]
   },
   {
    "id": "bake.lightmap",
    "version": "0.3",
    "title": "Lightmap baking",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Render Baking",
     "url": "https://docs.blender.org/manual/en/5.2/render/cycles/baking.html"
@@ -1785,18 +2042,23 @@
     "feature": "GPU Lightmass Global Illumination",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/gpu-lightmass-global-illumination-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Write static indirect light to a lightmap. The real-time renderer reads it back.",
+   "today": "bake.lightmap reuses the SAH BVH and physical light evaluator to bake direct and indirect irradiance into linear HDR OpenEXR texture assets bound on Scene.lightmaps and exposed via ExtractedScene and cpu_raster for real-time rendering.",
+   "gap": "",
    "issue": 153,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "bake.lightmap"
+   ],
+   "tests": [
+    "crates/formora/tests/baking.rs::ac5_lightmap_perpendicular_sun_pi_irradiance",
+    "crates/formora/tests/baking.rs::ac6_determinism_and_missing_uv_error"
+   ]
   },
   {
    "id": "output.passes",
    "version": "0.3",
    "title": "Render passes and AOVs",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Passes",
     "url": "https://docs.blender.org/manual/en/5.2/render/layers/passes.html"
@@ -1805,18 +2067,24 @@
     "feature": "Render Passes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/cinematic-render-passes-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "color, depth, normal, albedo, object ID, direct light and indirect light.",
+   "today": "render.image outputs multi-layer AOV passes (color, unlit, depth, normal, albedo, object_id, position, direct, indirect, emission, wireframe) to 32-bit float OpenEXR or single-pass PNG.",
+   "gap": "",
    "issue": 154,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/passes_exr_color.rs::ac3_path_energy_decomposition",
+    "crates/formora/tests/passes_exr_color.rs::ac4_realtime_vs_path_depth_and_normal_agreement",
+    "crates/formora/tests/passes_exr_color.rs::ac6_object_id_pass_distinct_count_and_lookup_table"
+   ]
   },
   {
    "id": "output.exr",
    "version": "0.3",
    "title": "EXR output",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "OpenEXR",
     "url": "https://docs.blender.org/manual/en/5.2/files/media/image_formats.html#files-images-openexr"
@@ -1825,18 +2093,24 @@
     "feature": "Movie Render Pipeline",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/movie-render-pipeline-in-unreal-engine?application_version=5.8"
    },
-   "today": "render and render-glb write only PNG.",
-   "gap": "Multilayer floating-point EXR. Video sequences are left to 0.8.",
+   "today": "render.image and image.convert read/write uncompressed scanline multi-layer 32-bit float OpenEXR with Rec.709 chromaticities, preserved layer names/order, and bit-identical f32 round-tripping.",
+   "gap": "Video sequences are left to 0.8.",
    "issue": 154,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.image",
+    "image.convert",
+    "image.info"
+   ],
+   "tests": [
+    "crates/formora/tests/passes_exr_color.rs::ac2_multilayer_exr_bit_identical_round_trip_and_layer_order"
+   ]
   },
   {
    "id": "color.management",
    "version": "0.3",
    "title": "Color management and view transforms",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Displays and Views",
     "url": "https://docs.blender.org/manual/en/5.2/render/color_management/displays_views.html"
@@ -1845,18 +2119,26 @@
     "feature": "Color Management with OpenColorIO",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/color-management-with-opencolorio-in-unreal-engine?application_version=5.8"
    },
-   "today": "The project preview and material renderer encode only through sRGB target formats. render-glb has exposure and AgX tone mapping.",
-   "gap": "Exposure and view transforms for projects, a choice of views and white balance. OCIO config files are not read.",
+   "today": "color.set_view and image.convert support Rec.709 standard (IEC 61966-2-1 sRGB), agx (Troy Sobotka, MIT), and raw view transforms, EV exposure (-32..=32), and white balance (Kelvin).",
+   "gap": "OCIO config files are not read.",
    "issue": 154,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "color.set_view",
+    "image.convert",
+    "image.info"
+   ],
+   "tests": [
+    "crates/formora/tests/passes_exr_color.rs::ac1_standard_transfer_and_exposure",
+    "crates/formora/tests/passes_exr_color.rs::ac5_raw_transform_exact",
+    "crates/formora/tests/passes_exr_color.rs::error_codes_and_color_set_view"
+   ]
   },
   {
    "id": "geometry.cluster-lod",
    "version": "0.3",
    "title": "Cluster LOD (virtualized geometry)",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Decimate Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
@@ -1865,28 +2147,45 @@
     "feature": "Nanite Virtualized Geometry",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-virtualized-geometry-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Cluster hierarchy, error-driven selection and no cracks. No software rasterizer or disk streaming.",
+   "today": "Content-addressed FORLOD cluster DAG built with Morton partitioning, adjacency grouping, boundary/seam-locked Garland-Heckbert QEM simplification, monotonic errors, enclosing bounding spheres, deterministic multi-thread output, CPU view-dependent cut selection, welded manifold checks, and in-memory CPU raster comparison.",
+   "gap": "No GPU cluster culling/drawing (0.3-12), software rasterizer, or disk streaming.",
    "issue": 155,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "lod.build",
+    "lod.cut",
+    "lod.info"
+   ],
+   "tests": [
+    "crates/formora/tests/lod.rs::lod_level7_icosphere_build_cuts_monotonic_quality_distance_and_determinism",
+    "crates/formora/tests/lod.rs::lod_stale_and_error_cases"
+   ]
   },
   {
    "id": "quality.image-regression",
    "version": "0.3",
    "title": "Image comparison and regression set",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Automation Test Framework",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/automation-test-framework-in-unreal-engine?application_version=5.8"
    },
-   "today": "protocols/material-render-v1.json compares four pixels only.",
-   "gap": "An image.compare metric, fixed scenes, reference images and a report.",
+   "today": "image.compare computes rmse, mean_rel, max_abs, and ssim over PNG (0..1) and uncompressed scanline OpenEXR (linear f32/f16) with optional diff PNG output and exit code 2 on threshold exceedance. render.suite runs tests/render/suite.json dynamically from operations, skips GPU cases cleanly when no adapter is available, enforces <= 256x256 and <= 5 MiB limits, and writes JSON reports.",
+   "gap": "",
    "issue": 156,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "image.compare",
+    "render.suite"
+   ],
+   "tests": [
+    "crates/formora/tests/render_suite.rs::image_compare_identical_exr_and_diff_png",
+    "crates/formora/tests/render_suite.rs::image_compare_uniform_delta_and_threshold_exit_2",
+    "crates/formora/tests/render_suite.rs::image_compare_size_mismatch_exit_1",
+    "crates/formora/tests/render_suite.rs::render_suite_detects_material_perturbation",
+    "crates/formora/tests/render_suite.rs::render_suite_skips_gpu_cases_without_adapter",
+    "crates/formora/tests/render_suite.rs::render_suite_repo_manifest_passes_within_budget"
+   ]
   },
   {
    "id": "render.npr-lines",
@@ -1910,7 +2209,7 @@
    "version": "0.3",
    "title": "GPU culling and drawing of clusters",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Decimate Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/decimate.html"
@@ -1919,11 +2218,20 @@
     "feature": "Nanite Virtualized Geometry",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/nanite-virtualized-geometry-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "Compute culling, occlusion culling and indirect draw.",
+   "today": "WGSL compute culling pipeline (frustum -> two-phase conservative Hi-Z occlusion -> exact lod.cut DAG error predicate -> deterministic slot-indexed indirect draw) with R32Float max-depth mip pyramid, 1,000,000 visible cluster limit (lod.cluster_limit), CPU fallback warning (render.gpu_culling_unsupported), and render.image --cluster-lod / --pixel-error / --occlusion-culling support.",
+   "gap": "",
    "issue": 158,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "render.image"
+   ],
+   "tests": [
+    "crates/formora/tests/lod_gpu.rs::ac1_twenty_cameras_match_lod_cut_with_occlusion_disabled",
+    "crates/formora/tests/lod_gpu.rs::ac2_occlusion_culling_on_vs_off_matches_within_point_one_percent",
+    "crates/formora/tests/lod_gpu.rs::ac3_occluded_and_behind_camera_clusters_are_not_drawn",
+    "crates/formora/tests/lod_gpu.rs::ac4_silhouette_mismatch_within_one_perimeter",
+    "crates/formora/tests/lod_gpu.rs::ac5_no_adapter_and_ac6_byte_identical_determinism",
+    "crates/formora/tests/lod_gpu.rs::cluster_lod_errors_and_default_omission"
+   ]
   },
   {
    "id": "anim.keyframes",

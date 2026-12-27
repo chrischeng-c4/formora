@@ -989,22 +989,27 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 11] = [
+const WARNINGS: [&str; 16] = [
     "anim.ik_unreachable",
+    "bake.missed_texels",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
     "mesh.not_closed",
     "mesh.selection_empty",
     "mesh.self_intersecting_polygon",
+    "mesh.snap_out_of_range",
     "ragdoll.short_bone_merged",
+    "render.gpu_culling_unsupported",
+    "render.non_finite_sample",
     "rig.weights_fallback",
+    "sculpt.no_effect",
     "usd.corner_colors_not_shaded",
     "usd.ignored",
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 13] = [
+const NOT_RUN: [&str; 15] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -1028,6 +1033,10 @@ const NOT_RUN: [&str; 13] = [
     "physics.snapshot_invalid",
     "physics.snapshot_unsupported",
     "physics.wrong_kind",
+    // Upfront 20M triangle limit exceeds project topology MAX_FACES (tested in formora_mesh::lod::tests).
+    "lod.triangle_limit",
+    // 1,000,000 visible cluster limit exceeds fixture size (tested in formora_render::lod::gpu::tests).
+    "lod.cluster_limit",
 ];
 
 #[derive(Default)]
@@ -1180,6 +1189,19 @@ fn scene_failures(table: &mut Table) {
         (
             "mesh.boolean_not_closed",
             vec![tri.clone(), step("mesh.self_union", json!({"mesh": "tri"}))],
+        ),
+        (
+            "transform.singular",
+            vec![
+                step(
+                    "scene.create",
+                    json!({"id": "flat", "kind": "cube", "scale": [1, 0, 1]}),
+                ),
+                step(
+                    "scene.set_transform",
+                    json!({"id": "flat", "translation": [1, 0, 0], "space": "local"}),
+                ),
+            ],
         ),
         (
             "mesh.invalid_face",
@@ -1537,6 +1559,8 @@ fn render_failures(table: &mut Table) {
     room.write("taken.png", "x");
     let size = json!({"output": "a.png", "width": 1});
     table.run("render.size_limit", &room, "render.image", &size);
+    let bad_taa = json!({"taa": {"samples": 0}});
+    table.run("render.invalid_setting", &room, "render.settings", &bad_taa);
     let taken = json!({"output": "taken.png"});
     table.run("render.output_exists", &room, "render.image", &taken);
     let folder = json!({"output": "absent/a.png"});
@@ -1545,6 +1569,19 @@ fn render_failures(table: &mut Table) {
     table.run("render.pass_unsupported", &room, "render.image", &multi);
     let missing_cam = json!({"output": "a.png", "view": "camera:missing", "engine": "cpu"});
     table.run("camera.not_found", &room, "render.image", &missing_cam);
+    let bad_spp = json!({"output": "a.exr", "engine": "path", "spp": 0});
+    table.run("render.invalid_setting", &room, "render.image", &bad_spp);
+    let too_many_probes = json!({"gi": {"enabled": true, "grid_dims": [33, 32, 32]}});
+    table.run(
+        "render.probe_limit",
+        &room,
+        "render.settings",
+        &too_many_probes,
+    );
+    let timeout = json!({"output": "a.exr", "engine": "path", "width": 64, "height": 64, "spp": 65536, "time_limit": 0.000001});
+    table.run("render.time_limit", &room, "render.image", &timeout);
+    let bad_fmt = json!({"output": "a.bmp", "engine": "cpu"});
+    table.run("render.unsupported_format", &room, "render.image", &bad_fmt);
     let empty = Workspace::new();
     empty.ok(&["project", "init", "--project", "empty.formora"]);
     let empty_input = json!({"output": "empty.png", "engine": "cpu"});
@@ -1652,6 +1689,161 @@ fn material_failures(table: &mut Table) {
         workspace.write("texture/four-colors.png", bytes);
         table.run(&code(name), &workspace, inspect, &input);
     }
+
+    // Material node graph error codes (#148).
+    let mg = Workspace::room();
+    mg.ok(&[
+        "ops",
+        "run",
+        "material.create",
+        "--project",
+        PROJECT,
+        "--input",
+        &json!({"id": "mg_paint", "model": "layered"}).to_string(),
+    ]);
+    mg.ok(&[
+        "ops",
+        "run",
+        "material.set_graph",
+        "--project",
+        PROJECT,
+        "--input",
+        &json!({
+            "id": "mg_paint",
+            "nodes": {
+                "tint": {"type": "param", "params": {"name": "tint", "default": [0.2, 0.4, 0.8]}}
+            },
+            "outputs": {"base_color": "tint"}
+        })
+        .to_string(),
+    ]);
+    table.run(
+        "material.graph_cycle",
+        &mg,
+        "material.set_graph",
+        &json!({
+            "id": "mg_paint",
+            "nodes": {
+                "a": {"type": "add", "inputs": {"a": "b", "b": "b"}},
+                "b": {"type": "add", "inputs": {"a": "a", "b": "a"}}
+            },
+            "outputs": {"roughness": "a"}
+        }),
+    );
+    table.run(
+        "material.type_mismatch",
+        &mg,
+        "material.set_graph",
+        &json!({
+            "id": "mg_paint",
+            "nodes": {
+                "v2": {"type": "constant", "params": {"value": [1.0, 2.0]}},
+                "v3": {"type": "constant", "params": {"value": [1.0, 2.0, 3.0]}},
+                "bad": {"type": "add", "inputs": {"a": "v2", "b": "v3"}}
+            },
+            "outputs": {"base_color": "bad"}
+        }),
+    );
+    table.run(
+        "material.unknown_node",
+        &mg,
+        "material.set_graph",
+        &json!({
+            "id": "mg_paint",
+            "nodes": {"bogus": {"type": "unknown_op"}},
+            "outputs": {"roughness": "bogus"}
+        }),
+    );
+    table.run(
+        "material.missing_input",
+        &mg,
+        "material.set_graph",
+        &json!({
+            "id": "mg_paint",
+            "nodes": {
+                "c": {"type": "constant", "params": {"value": 0.5}},
+                "inc": {"type": "add", "inputs": {"a": "c"}}
+            },
+            "outputs": {"roughness": "inc"}
+        }),
+    );
+    let mut too_many = serde_json::Map::new();
+    for i in 0..257 {
+        too_many.insert(
+            format!("n{i:03}"),
+            json!({"type": "constant", "params": {"value": 0.5}}),
+        );
+    }
+    table.run(
+        "material.limit_exceeded",
+        &mg,
+        "material.set_graph",
+        &json!({
+            "id": "mg_paint",
+            "nodes": too_many,
+            "outputs": {"roughness": "n000"}
+        }),
+    );
+    table.run(
+        "material.unknown_parameter",
+        &mg,
+        "material.instance",
+        &json!({
+            "id": "mg_child",
+            "parent": "mg_paint",
+            "params": {"missing_param": 0.5}
+        }),
+    );
+
+    // Texture error codes (#149).
+    let bad_tex = mg.path("bad.png");
+    std::fs::write(&bad_tex, b"corrupt bytes").unwrap();
+    mg.ok(&[
+        "ops",
+        "run",
+        "texture.generate",
+        "--project",
+        PROJECT,
+        "--input",
+        &json!({"id": "t_ok", "type": "checker", "size": [4, 4], "scale": 2.0}).to_string(),
+    ]);
+    table.run(
+        "texture.exists",
+        &mg,
+        "texture.generate",
+        &json!({"id": "t_ok", "type": "checker", "size": [4, 4], "scale": 2.0}),
+    );
+    table.run(
+        "texture.not_found",
+        &mg,
+        "texture.info",
+        &json!({"id": "no_such_tex"}),
+    );
+    table.run(
+        "texture.invalid_value",
+        &mg,
+        "texture.generate",
+        &json!({"id": "t_bad_scale", "type": "noise", "size": [4, 4], "scale": -1.0}),
+    );
+    table.run(
+        "texture.size_limit",
+        &mg,
+        "texture.generate",
+        &json!({"id": "t_big", "type": "checker", "size": [20000, 20000], "scale": 2.0}),
+    );
+    table.run(
+        "texture.decode_failed",
+        &mg,
+        "texture.import",
+        &json!({"id": "t_corrupt", "file": bad_tex.to_str().unwrap()}),
+    );
+    let udim_missing = mg.path("missing_{udim}.png");
+    table.run(
+        "texture.udim_missing",
+        &mg,
+        "texture.import",
+        &json!({"id": "t_udim", "file": udim_missing.to_str().unwrap()}),
+    );
 }
 
 fn model_failures(table: &mut Table) {
@@ -2748,6 +2940,67 @@ fn character_ragdoll_failures(table: &mut Table) {
     );
 }
 
+fn mesh_cleanup_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "mesh.create",
+        &json!({
+            "mesh": "ring",
+            "positions": [
+                [-2.0, -2.0, 0.0], [2.0, -2.0, 0.0], [2.0, 2.0, 0.0], [-2.0, 2.0, 0.0],
+                [-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]
+            ],
+            "faces": [[0, 1, 2, 6, 5, 4], [2, 3, 0, 4, 7, 6]]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "mesh.dissolve_invalid",
+        &ws,
+        "mesh.dissolve",
+        &json!({
+            "mesh": "ring",
+            "select": {"domain": "edge", "where": {"ids": ["e5"]}}
+        }),
+    );
+
+    let segments = 12usize;
+    let mut positions = Vec::with_capacity(segments * 2);
+    let mut faces = Vec::with_capacity(segments);
+    for i in 0..segments {
+        let theta = 2.0 * std::f64::consts::PI * (i as f64) / (segments as f64);
+        let half = theta * 0.5;
+        for s in [-1.0, 1.0] {
+            let w = s * 0.25;
+            let r = 1.0 + w * half.cos();
+            positions.push([r * theta.cos(), r * theta.sin(), w * half.sin()]);
+        }
+    }
+    for i in 0..segments {
+        let a0 = (i * 2) as u32;
+        let a1 = (i * 2 + 1) as u32;
+        if i + 1 < segments {
+            let next = i + 1;
+            faces.push(vec![a0, (next * 2) as u32, (next * 2 + 1) as u32, a1]);
+        } else {
+            faces.push(vec![a0, 1, 0, a1]);
+        }
+    }
+    ws.call(
+        "mesh.create",
+        &json!({"mesh": "mobius", "positions": positions, "faces": faces}),
+        &[],
+        0,
+    );
+    table.run(
+        "mesh.not_orientable",
+        &ws,
+        "mesh.normals",
+        &json!({"mesh": "mobius", "mode": "recalculate_outside"}),
+    );
+}
+
 fn constraint_failures(table: &mut Table) {
     let ws = Workspace::room();
     let setup_rig = vec![
@@ -2822,19 +3075,451 @@ fn constraint_failures(table: &mut Table) {
     }
 }
 
+fn generative_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let base_curve = json!({
+        "curve": "rail",
+        "kind": "poly",
+        "points": [{"position": [0, 0, 0]}, {"position": [0, 0, 1]}]
+    });
+    for (code, ops) in [
+        (
+            "curve.exists",
+            vec![
+                step("curve.create", base_curve.clone()),
+                step("curve.create", base_curve),
+            ],
+        ),
+        (
+            "curve.invalid",
+            vec![step(
+                "curve.create",
+                json!({"curve": "bad", "points": [{"position": [0, 0, 0]}]}),
+            )],
+        ),
+        (
+            "curve.not_found",
+            vec![step(
+                "curve.to_mesh",
+                json!({"curve": "ghost", "mesh": "m"}),
+            )],
+        ),
+        (
+            "text.invalid_font",
+            vec![step(
+                "text.to_mesh",
+                json!({"mesh": "t", "text": "O", "font": "missing.ttf"}),
+            )],
+        ),
+        (
+            "text.missing_glyph",
+            vec![step(
+                "text.to_mesh",
+                json!({"mesh": "t", "text": "Z", "font": "font.ttf"}),
+            )],
+        ),
+        (
+            "volume.invalid",
+            vec![step(
+                "volume.to_mesh",
+                json!({"mesh": "v", "shape": {"type": "sphere", "radius": -1.0}}),
+            )],
+        ),
+        (
+            "volume.limit_exceeded",
+            vec![step(
+                "volume.to_mesh",
+                json!({"mesh": "v", "voxel_size": 0.000001, "shape": {"type": "sphere", "radius": 0.5}}),
+            )],
+        ),
+    ] {
+        table.run(code, &ws, "batch.run", &json!({"operations": ops}));
+    }
+}
+
+fn modifier_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let setup = vec![
+        step(
+            "mesh.primitive_cube",
+            json!({"mesh": "a", "size": [1.0, 1.0, 1.0]}),
+        ),
+        step(
+            "mesh.primitive_cube",
+            json!({"mesh": "b", "size": [1.0, 1.0, 1.0]}),
+        ),
+        step("scene.create", json!({"id": "empty", "kind": "empty"})),
+    ];
+    for (code, extra_steps) in [
+        (
+            "modifier.cycle",
+            vec![
+                step(
+                    "modifier.add",
+                    json!({"entity": "a", "type": "shrinkwrap", "params": {"target": "b"}}),
+                ),
+                step(
+                    "modifier.add",
+                    json!({"entity": "b", "type": "shrinkwrap", "params": {"target": "a"}}),
+                ),
+            ],
+        ),
+        (
+            "modifier.exists",
+            vec![
+                step(
+                    "modifier.add",
+                    json!({"entity": "a", "id": "dup", "type": "triangulate"}),
+                ),
+                step(
+                    "modifier.add",
+                    json!({"entity": "a", "id": "dup", "type": "triangulate"}),
+                ),
+            ],
+        ),
+        (
+            "modifier.invalid_parameter",
+            vec![step(
+                "modifier.add",
+                json!({"entity": "a", "type": "subdivision", "params": {"levels": 7}}),
+            )],
+        ),
+        (
+            "modifier.invalid_type",
+            vec![step(
+                "modifier.add",
+                json!({"entity": "empty", "type": "triangulate"}),
+            )],
+        ),
+        (
+            "modifier.limit_exceeded",
+            vec![
+                step(
+                    "mesh.primitive_ico_sphere",
+                    json!({"mesh": "big", "radius": 1.0, "level": 5}),
+                ),
+                step(
+                    "modifier.add",
+                    json!({"entity": "big", "type": "array", "params": {"count": 1000}}),
+                ),
+                step("modifier.evaluate", json!({"entity": "big"})),
+            ],
+        ),
+        (
+            "modifier.not_found",
+            vec![step(
+                "modifier.remove",
+                json!({"entity": "a", "modifier": "missing"}),
+            )],
+        ),
+        (
+            "modifier.target_not_found",
+            vec![step(
+                "modifier.add",
+                json!({"entity": "a", "type": "shrinkwrap", "params": {"target": "ghost"}}),
+            )],
+        ),
+    ] {
+        let mut ops = setup.clone();
+        ops.extend(extra_steps);
+        table.run(code, &ws, "batch.run", &json!({"operations": ops}));
+    }
+}
+
+fn sculpt_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let setup = vec![step(
+        "mesh.primitive_cube",
+        json!({"mesh": "sculpt_box", "size": [1.0, 1.0, 1.0]}),
+    )];
+    for (code, extra_steps) in [
+        (
+            "sculpt.invalid_value",
+            vec![step(
+                "sculpt.remesh",
+                json!({"mesh": "sculpt_box", "voxel_size": 0.0}),
+            )],
+        ),
+        (
+            "sculpt.limit_exceeded",
+            vec![step(
+                "sculpt.remesh",
+                json!({"mesh": "sculpt_box", "voxel_size": 0.001}),
+            )],
+        ),
+        (
+            "sculpt.multires_conflict",
+            vec![
+                step("sculpt.multires_subdivide", json!({"mesh": "sculpt_box"})),
+                step(
+                    "sculpt.stroke",
+                    json!({
+                        "mesh": "sculpt_box",
+                        "strokes": [{
+                            "brush": "draw",
+                            "radius": 0.5,
+                            "strength": 0.05,
+                            "dyntopo": {"detail_size": 0.1},
+                            "points": [{"position": [0.0, 0.0, 0.5]}]
+                        }]
+                    }),
+                ),
+            ],
+        ),
+    ] {
+        let mut ops = setup.clone();
+        ops.extend(extra_steps);
+        table.run(code, &ws, "batch.run", &json!({"operations": ops}));
+    }
+}
+
+fn procedural_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "procedural.not_found",
+        &ws,
+        "procedural.evaluate",
+        &json!({"graph": "missing"}),
+    );
+    table.run(
+        "procedural.unknown_node",
+        &ws,
+        "procedural.set_graph",
+        &json!({
+            "graph": "unk",
+            "version": 1,
+            "nodes": [{"id": "n0", "type": "no_such_node"}],
+            "links": []
+        }),
+    );
+    table.run(
+        "procedural.invalid_graph",
+        &ws,
+        "procedural.set_graph",
+        &json!({
+            "graph": "bad_ver",
+            "version": 99,
+            "nodes": [],
+            "links": []
+        }),
+    );
+    table.run(
+        "procedural.cycle",
+        &ws,
+        "procedural.set_graph",
+        &json!({
+            "graph": "cyc",
+            "version": 1,
+            "nodes": [
+                {"id": "a", "type": "math"},
+                {"id": "b", "type": "math"}
+            ],
+            "links": [
+                {"from_node": "a", "from_socket": "value", "to_node": "b", "to_socket": "a"},
+                {"from_node": "b", "from_socket": "value", "to_node": "a", "to_socket": "a"}
+            ]
+        }),
+    );
+    table.run(
+        "procedural.type_mismatch",
+        &ws,
+        "procedural.set_graph",
+        &json!({
+            "graph": "tm",
+            "version": 1,
+            "nodes": [
+                {"id": "cube", "type": "cube"},
+                {"id": "pos", "type": "position"},
+                {"id": "sp", "type": "set_position"}
+            ],
+            "links": [
+                {"from_node": "cube", "from_socket": "geometry", "to_node": "sp", "to_socket": "geometry"},
+                {"from_node": "pos", "from_socket": "position", "to_node": "sp", "to_socket": "selection"}
+            ]
+        }),
+    );
+    table.run(
+        "procedural.limit_exceeded",
+        &ws,
+        "procedural.set_graph",
+        &json!({
+            "graph": "lim",
+            "version": 1,
+            "nodes": [
+                {"id": "c", "type": "cube"},
+                {"id": "r", "type": "repeat", "inputs": {"iterations": 1001}}
+            ],
+            "links": [
+                {"from_node": "c", "from_socket": "geometry", "to_node": "r", "to_socket": "geometry"}
+            ]
+        }),
+    );
+}
+
+fn lod_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let step = |op: &str, input: Value| json!({"operation": op, "input": input});
+    let ico = step(
+        "mesh.primitive_ico_sphere",
+        json!({"mesh": "ico", "radius": 1.0, "level": 3}),
+    );
+    let build = step("lod.build", json!({"mesh": "ico", "cluster_triangles": 64}));
+    let replace = step(
+        "mesh.create",
+        json!({
+            "mesh": "ico",
+            "positions": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            "faces": [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]
+        }),
+    );
+    let empty = step(
+        "mesh.create",
+        json!({"mesh": "empty", "positions": [], "faces": []}),
+    );
+    for (code, steps) in [
+        (
+            "lod.not_found",
+            vec![ico.clone(), step("lod.info", json!({"mesh": "ico"}))],
+        ),
+        (
+            "lod.stale",
+            vec![
+                ico,
+                build,
+                replace,
+                step("lod.info", json!({"mesh": "ico"})),
+            ],
+        ),
+        (
+            "lod.unsupported_mesh",
+            vec![empty, step("lod.build", json!({"mesh": "empty"}))],
+        ),
+    ] {
+        table.run(code, &ws, "batch.run", &json!({"operations": steps}));
+    }
+}
+
+fn light_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "light.invalid_value",
+        &ws,
+        "light.add",
+        &json!({"id": "bad", "type": "point", "power": -10.0}),
+    );
+    table.run(
+        "light.not_found",
+        &ws,
+        "light.set",
+        &json!({"id": "missing", "power": 10.0}),
+    );
+    let mut ops = Vec::new();
+    for i in 0..17 {
+        ops.push(step(
+            "light.add",
+            json!({"id": format!("sh_{i}"), "type": "point", "power": 10.0, "cast_shadows": true}),
+        ));
+    }
+    table.run(
+        "light.limit_exceeded",
+        &ws,
+        "batch.run",
+        &json!({"operations": ops}),
+    );
+}
+
+fn bake_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "bake.invalid_value",
+        &ws,
+        "bake.run",
+        &json!({"target": "missing", "type": "normal", "size": 8, "output_texture": "bad"}),
+    );
+    table.run(
+        "bake.target_not_found",
+        &ws,
+        "bake.run",
+        &json!({"target": "missing", "type": "normal", "size": 16, "output_texture": "bad"}),
+    );
+    let no_uv_ops = vec![
+        step(
+            "mesh.create",
+            json!({
+                "mesh": "p",
+                "positions": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+                "faces": [[0, 1, 2, 3]]
+            }),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "p", "kind": "mesh", "mesh": "p"}),
+        ),
+        step(
+            "bake.run",
+            json!({"target": "p", "type": "normal", "size": 16, "output_texture": "bad"}),
+        ),
+    ];
+    table.run(
+        "bake.missing_uv",
+        &ws,
+        "batch.run",
+        &json!({"operations": no_uv_ops}),
+    );
+    let ov_ops = vec![
+        step(
+            "mesh.create",
+            json!({
+                "mesh": "ov",
+                "positions": [
+                    [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
+                    [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]
+                ],
+                "faces": [[0, 1, 2, 3], [4, 5, 6, 7]]
+            }),
+        ),
+        step(
+            "uv.project",
+            json!({"mesh": "ov", "method": "planar", "axis": "z", "layer": "uv"}),
+        ),
+        step(
+            "scene.create",
+            json!({"id": "ov", "kind": "mesh", "mesh": "ov"}),
+        ),
+        step(
+            "bake.run",
+            json!({"target": "ov", "type": "normal", "size": 16, "output_texture": "bad"}),
+        ),
+    ];
+    table.run(
+        "bake.overlapping_uv",
+        &ws,
+        "batch.run",
+        &json!({"operations": ov_ops}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
     scene_failures(&mut table);
+    mesh_cleanup_failures(&mut table);
     anim_failures(&mut table);
     shapekey_failures(&mut table);
     rig_failures(&mut table);
     character_ragdoll_failures(&mut table);
     constraint_failures(&mut table);
+    generative_failures(&mut table);
+    modifier_failures(&mut table);
+    procedural_failures(&mut table);
+    sculpt_failures(&mut table);
+    lod_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);
     material_failures(&mut table);
+    light_failures(&mut table);
+    bake_failures(&mut table);
     model_failures(&mut table);
     physics_failures(&mut table);
     game_failures(&mut table);

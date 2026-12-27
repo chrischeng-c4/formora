@@ -348,9 +348,12 @@ impl<'a> Known<'a> {
                     ("material_slot", Face, I64(values)) => known.material_slot = Some(values),
                     ("smooth", Face, Bool(values)) => known.smooth = Some(values),
                     ("seam", Edge, Bool(values)) => known.seam = Some(values),
+                    ("sharp", Edge, Bool(_)) => {}
                     ("triangle", Face, Bool(values)) => known.triangle = Some(values),
                     ("implied", Edge, Bool(values)) => known.implied = Some(values),
                     ("triangle_id", Face, String(texts)) => known.triangle_id = Some(texts),
+                    // Sculpt mask lives in native FORMESH assets and has no legacy MeshAsset field.
+                    ("sculpt_mask", Vertex, F64(_)) => {}
                     _ => return no_place(name),
                 },
                 _ => return no_place(name),

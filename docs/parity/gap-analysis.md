@@ -28,15 +28,15 @@ A test keeps this table equal to the data.
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
-| 0.2 Modeling | 13 | 3 | 14 | 30 | 1 |
-| 0.3 Materials and rendering | 1 | 6 | 21 | 28 | 5 |
+| 0.2 Modeling | 28 | 1 | 1 | 30 | 1 |
+| 0.3 Materials and rendering | 23 | 0 | 5 | 28 | 5 |
 | 0.4 Animation and characters | 16 | 1 | 9 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 68 | 24 | 143 | 235 | 42 |
+| All | 105 | 16 | 114 | 235 | 42 |
 
 ## What works today
 
@@ -55,17 +55,24 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   and auxiliary passes (`color`, `depth`, `normal`, `object_id`, `wireframe`) on GPU or CPU (`render.views`, `render.aux-passes`).
   The code is in eight crates (`formora-core`, `formora-mesh`, `formora-io`, `formora-anim`, `formora-render`, `formora-physics`, `formora-game`, and `formora`) with checked dependencies (`core.modular`); the remaining domain crates described in [docs/architecture.md](../architecture.md) arrive in versions 0.2–0.9.
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
-  (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
-  that the caller supplies (`mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
-  checks (`uv.unwrap`, `uv.pack-check`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
-  (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), hard-surface modeling (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`), quaternion, Euler, axis-angle and delta transforms
-  and vertex moves (`mesh.transform`), conditional selection with combinators and named selections (`mesh.selection`), exact CSG booleans and self-union on closed orientable meshes (`mesh.boolean`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and import of one static model package profile (`io.d25-package`).
-- **Materials and rendering.** `render-glb` draws a GLB file to PNG with metallic-roughness PBR
-  (`material.layered-pbr`), embedded PNG textures (`texture.assets`), one sun (`light.types`) with a shadow map
-  (`light.shadows`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
+  (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), cleanup, symmetry, and angle-weighted normal recalculation (`mesh.cleanup`, `mesh.symmetrize`, `mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
+  checks (`uv.unwrap`, `uv.pack-check`), generative curves, text extrusion and implicit volumes (`curve.mesh`, `text.mesh`, `volume.mesh`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
+  (`paint.vertex-weight`, `paint.texture`), sculpting, dynamic topology, voxel remeshing, masking, and multiresolution (`sculpt.stroke`, `sculpt.multires`), cubes and planes (`mesh.primitives`), hard-surface modeling (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`), element and object transforms with spaces, pivots, proportional editing and snapping (`mesh.transform`, `mesh.proportional`, `mesh.snap`), conditional selection with combinators and named selections (`mesh.selection`), exact CSG booleans and self-union on closed orientable meshes (`mesh.boolean`), a non-destructive modifier stack with Catmull-Clark subdivision, QEM decimation, voxel Surface Nets remesh, mirror, array, solidify, shrinkwrap, displace, boolean, triangulate, and weld (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`), JSON procedural node graphs with 37 deterministic nodes, fields, instancing and realization (`procedural.graph`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
+- **Materials and rendering.** Material node graphs compile deterministically to WGSL and evaluate on CPU with reusable functions and parameter instances (`material.node-graph`, `material.reuse`), and a clean-room layered PBR BRDF supports energy-conserving GGX multi-scattering, clearcoat, sheen, and transmission (`material.layered-pbr`). Content-addressed texture assets support PNG (8/16-bit), baseline DCT JPEG, Radiance HDR, and uncompressed OpenEXR with header prechecks, linear-space mip chains, normal renormalization, UDIM tiles, and deterministic seeded procedural textures (`noise`, `fbm`, `voronoi`, `checker`, `gradient`) in both texture.generate and material graphs (`texture.assets`, `texture.procedural`). Physical lights (`directional`, `point`, `spot`, `area` rect/disk) support inverse-square attenuation, range windowing, legacy v1 migration (`light.types`), HDRI/solid environment IBL with SH irradiance, prefiltered GGX mips, and 2D luminance CDF (`light.environment`), and shadows with directional CSM, spot maps, point cubemaps, slope/normal bias, and PCF/PCSS filtering (`light.shadows`). `render-glb` draws a GLB file to PNG with metallic-roughness PBR,
+  embedded PNG textures, ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
   rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
   HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
-  A four-pixel reference check covers the material renderer (`quality.image-regression`).
+  Image comparison and render regression suite compare PNG and linear EXR images with numerical metrics (`rmse`, `mean_rel`, `max_abs`, `ssim`) and run regression manifests (`quality.image-regression`).
+  Content-addressed `FORLOD` cluster LOD DAGs support deterministic boundary/seam-locked QEM simplification, CPU
+  view-dependent cut selection, welded manifold checks, and in-memory CPU raster comparison (`geometry.cluster-lod`).
+  Cluster LOD GPU culling and rendering (`geometry.gpu-cluster-culling`) extends headless image rendering with WGSL compute
+  frustum culling, two-phase conservative Hi-Z occlusion culling, exact CPU-cut error selection, deterministic
+  indirect draw, a `1,000,000` visible cluster limit, and automatic CPU fallback.
+  Post-processing supports stateless Halton (2, 3) TAA accumulation (`realtime.anti-aliasing`), bright-pass bloom, thin-lens depth of field, motion blur from `EvaluatedScene` previous transforms, and camera lens parameters (`realtime.lens-effects`).
+  A deterministic CPU path tracer with SAH BVH, NEE, Power Heuristic MIS, VNDF GGX sampling, and Russian roulette runs via the path engine of render image (`offline.path-tracer`), paired with a non-neural feature-guided edge-avoiding à-trous wavelet denoiser (`offline.denoise`).
+  Real-time rendering adds individually toggleable irradiance probe grid GI over the SAH BVH with SH multi-bounce propagation, SSR reflections with environment and probe fallback (`realtime.gi-reflections`), and exponential height plus froxel volumetric fog with Henyey-Greenstein phase anisotropy (`realtime.volumetric-fog`).
+  Multi-layer 32-bit float OpenEXR output with Rec.709 primaries and preserved layer order (`output.exr`), AOV render passes (color, unlit, depth, normal, albedo, object_id, position, direct, indirect, emission, wireframe) (`output.passes`), and explicit color management (standard IEC 61966-2-1 sRGB, agx, raw, EV exposure, and Kelvin white balance) (`color.management`) are available through render image, color set-view, image convert, and image info.
+  Texture and lightmap baking generate tangent-space normal, ray-traced AO, discrete mean curvature, world-space position maps (`bake.maps`), and linear HDR OpenEXR lightmaps read back by real-time rendering (`bake.lightmap`).
 - **Animation.** Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys with sparse binary delta storage (`Stage::ShapeKey`), skeletal rigging with LBS/DQS skinning (`Stage::Skinning`), Baran & Popović (2007) heat-diffusion auto-weights, weight smooth/mirror editing, and FK posing (`rig.skeleton`, `rig.skinning`, `rig.auto_weights`, `rig.weight_edit`, `rig.pose_fk`), analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`Stage::Constraint`), and IK/FK pose matching (`rig.ik`, `rig.constraints`), plus NLA tracks/strips (`replace`/`additive`, fades, bone masks), animation state machines with crossfades, 1D/2D Delaunay blend spaces with phase synchronization, named action events, contact-interval `foot_lock` IK, baking, and horizontal foot-slide checking (`anim.blend`, `anim.nla`, `anim.state_machine`, `anim.blend_space`, `anim.events`) are available through the animation, rig, and constraint operations (`anim.keyframes`, `anim.curves`, `anim.drivers`, `anim.shape_keys`). From Rust only: a procedural gait (`anim.gait`).
 - **Physics and effects.** The crate `formora-physics` and the eight physics operations author and simulate rigid bodies with gravity and force fields
   in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
@@ -96,17 +103,11 @@ The base for every later version. All core operations, feedback tools, headless 
 
 ### 0.2 Modeling
 
-This is the largest distance from Blender. Missing: proportional editing and snapping (`mesh.proportional`, `mesh.snap`); cleanup and symmetry (`mesh.cleanup`, `mesh.symmetrize`); modifiers and procedural graphs
-(`modifier.stack`, `modifier.subdivision`, `modifier.reduce`, `procedural.graph`); curves, text and volumes
-(`curve.mesh`, `text.mesh`, `volume.mesh`); sculpting (`sculpt.stroke`, `sculpt.multires`).
+All required 0.2 modeling capabilities are implemented (including sculpting, dynamic topology, voxel remeshing, masking, and multiresolution).
 
 ### 0.3 Materials and rendering
 
-No material graph or instances (`material.node-graph`, `material.reuse`, `texture.procedural`), no HDRI environment
-light (`light.environment`), none of these real-time effects (`realtime.gi-reflections`,
-`realtime.volumetric-fog`, `realtime.anti-aliasing`, `realtime.lens-effects`), no path tracer or baking
-(`offline.path-tracer`, `offline.denoise`, `bake.maps`, `bake.lightmap`), no passes or EXR (`output.passes`,
-`output.exr`) and no virtualized geometry (`geometry.cluster-lod`, `geometry.gpu-cluster-culling`).
+All planned 0.3 material and rendering capabilities are implemented (5 rows are not planned for 0.3).
 
 ### 0.4 Animation and characters
 

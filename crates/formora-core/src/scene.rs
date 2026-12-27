@@ -2,16 +2,22 @@
 use crate::anim::{Action, Driver};
 use crate::anim_graph::{AnimGraph, NlaTrack};
 use crate::constraints::Constraint;
+use crate::curve::Curve;
 use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
 use crate::image::ImageAsset;
 use crate::json::pointer;
+use crate::lod::LodEntry;
+use crate::material_graph::MaterialDef;
 use crate::mesh::{MeshAsset, MeshHandle};
+use crate::modifier::Modifier;
 use crate::motion::{RigData, SkinBinding};
 use crate::operation;
 use crate::physics::{
     CharacterConfig, PhysicsBody, PhysicsCollider, PhysicsField, PhysicsJoint, RagdollData,
 };
+use crate::procedural::{ProceduralBinding, ProceduralGraph};
+use crate::sculpt::MultiresHierarchy;
 use crate::shapekey::MeshShapeKeys;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
 use crate::{instances, references};
@@ -240,6 +246,16 @@ pub struct NamedSelection {
     pub ids: Vec<String>,
 }
 
+/// Binds a baked linear HDR OpenEXR lightmap texture asset to a static entity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LightmapBinding {
+    /// Texture asset ID in `scene.textures`.
+    pub texture: String,
+    /// Corner `Vec2` UV layer name used for lightmap sampling.
+    pub uv_layer: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
@@ -383,6 +399,89 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub constraints: BTreeMap<String, Constraint>,
+    /// Poly and Bezier curves keyed by curve ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub curves: BTreeMap<String, Curve>,
+    /// Non-destructive modifier stacks keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub modifiers: BTreeMap<String, Vec<Modifier>>,
+    /// Multiresolution subdivision hierarchies keyed by mesh asset ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub multires: BTreeMap<String, MultiresHierarchy>,
+    /// Procedural JSON node graphs keyed by graph ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub procedural_graphs: BTreeMap<String, ProceduralGraph>,
+    /// Entity-to-procedural-graph bindings keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub procedural_bindings: BTreeMap<String, ProceduralBinding>,
+    /// Authored material node graphs and parameter instances keyed by material ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub material_graphs: BTreeMap<String, MaterialDef>,
+    /// Content-addressed cluster LOD DAG entries keyed by mesh asset ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub lod_assets: BTreeMap<String, LodEntry>,
+    /// Content-addressed texture assets (PNG/JPEG/HDR/EXR, UDIM, procedural) keyed by texture ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub textures: BTreeMap<String, crate::texture::TextureAsset>,
+    /// Physical light definitions keyed by light ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub lights: BTreeMap<String, crate::lighting::LightDef>,
+    /// Optional HDRI or solid-color environment lighting settings. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<crate::lighting::EnvironmentDef>,
+    /// Optional color management view transform settings. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_view: Option<crate::color_mgmt::ColorViewSettings>,
+    /// Physical camera lens and shutter parameters keyed by camera entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub camera_lens: BTreeMap<String, crate::postfx::CameraLens>,
+    /// Baked static lightmap bindings keyed by entity ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub lightmaps: BTreeMap<String, LightmapBinding>,
     /// NLA tracks keyed by rig ID. Omitted when empty.
     #[serde(
         default,
@@ -427,6 +526,27 @@ pub struct RenderSettings {
     pub ssao: bool,
     #[serde(default = "default_true")]
     pub shadows: bool,
+    /// Temporal Anti-Aliasing settings. Omitted when unset (defaults to disabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taa: Option<crate::postfx::TaaSettings>,
+    /// Bright-pass bloom settings. Omitted when unset (defaults to disabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bloom: Option<crate::postfx::BloomSettings>,
+    /// Thin-lens depth-of-field settings. Omitted when unset (defaults to disabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dof: Option<crate::postfx::DofSettings>,
+    /// Motion blur settings. Omitted when unset (defaults to disabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_blur: Option<crate::postfx::MotionBlurSettings>,
+    /// Real-time irradiance probe grid global illumination settings (omitted when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gi: Option<crate::gi_settings::GiSettings>,
+    /// Real-time screen-space reflection settings (omitted when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflections: Option<crate::gi_settings::ReflectionSettings>,
+    /// Real-time exponential height and froxel volumetric fog settings (omitted when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fog: Option<crate::gi_settings::FogSettings>,
 }
 
 impl Default for RenderSettings {
@@ -436,15 +556,37 @@ impl Default for RenderSettings {
             exposure: 0.0,
             ssao: true,
             shadows: true,
+            taa: None,
+            bloom: None,
+            dof: None,
+            motion_blur: None,
+            gi: None,
+            reflections: None,
+            fog: None,
         }
     }
 }
 
 impl RenderSettings {
-    /// Validate exposure bounds (`-20.0..=20.0`, finite).
+    /// Validate exposure, post-processing, and optional GI/SSR/fog settings bounds.
     pub fn validate(&self) -> Result<()> {
         if !self.exposure.is_finite() || !(-20.0..=20.0).contains(&self.exposure) {
             return fail("render_settings.exposure must be finite and between -20 and 20");
+        }
+        if let Some(taa) = &self.taa {
+            taa.validate().map_err(|e| SceneError(e.message))?;
+        }
+        if let Some(bloom) = &self.bloom {
+            bloom.validate().map_err(|e| SceneError(e.message))?;
+        }
+        if let Some(gi) = &self.gi {
+            gi.validate()?;
+        }
+        if let Some(reflections) = &self.reflections {
+            reflections.validate()?;
+        }
+        if let Some(fog) = &self.fog {
+            fog.validate()?;
         }
         Ok(())
     }
@@ -482,6 +624,19 @@ impl Default for Scene {
             characters: BTreeMap::new(),
             ragdolls: BTreeMap::new(),
             constraints: BTreeMap::new(),
+            curves: BTreeMap::new(),
+            modifiers: BTreeMap::new(),
+            multires: BTreeMap::new(),
+            procedural_graphs: BTreeMap::new(),
+            procedural_bindings: BTreeMap::new(),
+            material_graphs: BTreeMap::new(),
+            lod_assets: BTreeMap::new(),
+            textures: BTreeMap::new(),
+            lights: BTreeMap::new(),
+            environment: None,
+            color_view: None,
+            camera_lens: BTreeMap::new(),
+            lightmaps: BTreeMap::new(),
             nla_tracks: BTreeMap::new(),
             anim_graphs: BTreeMap::new(),
         }
@@ -683,6 +838,23 @@ impl Scene {
         if let Some(settings) = &self.render_settings {
             settings.validate()?;
         }
+        for (cam_id, lens) in &self.camera_lens {
+            if !valid_id(cam_id) {
+                return fail(format!("invalid camera_lens entity ID: {cam_id}"));
+            }
+            match self.entities.get(cam_id).map(|e| &e.content) {
+                Some(EntityKind::Camera { .. }) => {}
+                _ => {
+                    return fail(format!(
+                        "camera_lens refers to missing or non-camera entity: {cam_id}"
+                    ));
+                }
+            }
+            lens.validate().map_err(|e| SceneError(e.message))?;
+        }
+        if let Some(cv) = &self.color_view {
+            crate::color_mgmt::validate_color_view(cv).map_err(|e| SceneError(e.message))?;
+        }
         for (id, asset) in &self.mesh_assets {
             if !valid_id(id) {
                 return fail(format!("invalid mesh asset ID: {id}"));
@@ -771,6 +943,24 @@ impl Scene {
         }
         // A missing parent has its own message above.
         references::check(self)?;
+        for (entity_id, binding) in &self.lightmaps {
+            if !self.entities.contains_key(entity_id) {
+                return fail(format!(
+                    "lightmap binding references missing entity: {entity_id}"
+                ));
+            }
+            if !self.textures.contains_key(&binding.texture) {
+                return fail(format!(
+                    "lightmap binding for {entity_id} references missing texture: {}",
+                    binding.texture
+                ));
+            }
+            if binding.uv_layer.is_empty() {
+                return fail(format!(
+                    "lightmap binding for {entity_id} has an empty uv_layer"
+                ));
+            }
+        }
         if let Some(id) = &self.active_camera {
             if !matches!(
                 self.entities.get(id).map(|e| &e.content),
@@ -805,9 +995,16 @@ impl Scene {
         crate::game::validate(self)?;
         instances::check(self)?;
         crate::shapekey::validate(self)?;
+        crate::sculpt::validate(self)?;
+        crate::lod::validate(self)?;
         crate::image::validate(self)?;
         crate::motion::validate(self)?;
         crate::constraints::validate(self)?;
+        crate::curve::validate(self)?;
+        crate::modifier::validate(self)?;
+        crate::procedural::validate(self)?;
+        crate::material_graph::validate_scene(self)?;
+        crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
         crate::anim_graph::validate(self)?;
         crate::anim::validate(self)
     }
@@ -947,6 +1144,12 @@ impl Command {
                     }
                 }
                 scene.mesh_assets.insert(id.clone(), handle);
+                if scene.multires.contains_key(id) {
+                    if let Some(u) = undo.as_deref_mut() {
+                        u.record_multires(scene, id);
+                    }
+                    scene.multires.remove(id);
+                }
             }
             Self::SetMeshVertices { id, positions } => {
                 if positions.is_empty() {
@@ -1004,11 +1207,19 @@ impl Command {
                     if scene.skin_bindings.contains_key(id) {
                         u.record_skin_binding(scene, id);
                     }
+                    if scene.multires.contains_key(id) {
+                        u.record_multires(scene, id);
+                    }
+                    if scene.lod_assets.contains_key(id) {
+                        u.record_lod_asset(scene, id);
+                    }
                 }
                 scene.mesh_assets.remove(id);
                 scene.mesh_selections.remove(id);
                 scene.shape_keys.remove(id);
                 scene.skin_bindings.remove(id);
+                scene.multires.remove(id);
+                scene.lod_assets.remove(id);
             }
             Self::CreateEntity { id, entity } => {
                 if scene.entities.contains_key(id) {
@@ -1049,6 +1260,15 @@ impl Command {
                     if scene.characters.contains_key(id) {
                         u.record_character(scene, id);
                     }
+                    if scene.lightmaps.contains_key(id) {
+                        u.record_lightmap(scene, id);
+                    }
+                    if scene.camera_lens.contains_key(id) {
+                        u.record_camera_lens(scene, id);
+                    }
+                    if scene.modifiers.contains_key(id) {
+                        u.record_modifiers(scene, id);
+                    }
                     if scene.game.components.contains_key(id) {
                         u.record_game(scene);
                     }
@@ -1066,8 +1286,12 @@ impl Command {
             Self::SetMaterial { id, material } => {
                 if let Some(u) = undo.as_deref_mut() {
                     u.record_material(scene, id);
+                    if scene.material_graphs.contains_key(id) {
+                        u.record_material_graph(scene, id);
+                    }
                 }
                 scene.materials.insert(id.clone(), material.clone());
+                scene.material_graphs.remove(id);
             }
             Self::SetActiveCamera { id } => {
                 if let Some(u) = undo.as_deref_mut() {
@@ -1243,6 +1467,9 @@ pub(crate) fn remove_entity(scene: &mut Scene, id: &str) -> bool {
     scene.physics_bodies.remove(id);
     scene.physics_colliders.remove(id);
     scene.characters.remove(id);
+    scene.lightmaps.remove(id);
+    scene.camera_lens.remove(id);
+    scene.modifiers.remove(id);
     scene.game.components.remove(id);
     forget_placement(&mut scene.object_context, id);
     true

@@ -12,6 +12,7 @@ pub(crate) enum Referrer<'a> {
     Mesh(&'a str),
     Collection(&'a str),
     Constraint(&'a str),
+    Modifier(&'a str),
     Door(&'a str),
     PhysicsJoint(&'a str),
     GameEndCondition(&'a str),
@@ -22,6 +23,8 @@ pub(crate) enum Referrer<'a> {
     Action(&'a str),
     Driver(&'a str),
     SkinBinding(&'a str),
+    ProceduralBinding(&'a str),
+    MaterialGraph(&'a str),
     ActiveCamera,
 }
 
@@ -33,6 +36,7 @@ impl fmt::Display for Referrer<'_> {
             Self::Mesh(id) => write!(f, "mesh/{id}"),
             Self::Collection(id) => write!(f, "collection/{id}"),
             Self::Constraint(id) => write!(f, "constraint/{id}"),
+            Self::Modifier(id) => write!(f, "modifier/{id}"),
             Self::Door(id) => write!(f, "door/{id}"),
             Self::PhysicsJoint(id) => write!(f, "physics_joint/{id}"),
             Self::GameEndCondition(id) => write!(f, "game_end_condition/{id}"),
@@ -42,6 +46,8 @@ impl fmt::Display for Referrer<'_> {
             Self::Action(id) => write!(f, "action/{id}"),
             Self::Driver(target) => write!(f, "driver/{target}"),
             Self::SkinBinding(id) => write!(f, "skin_binding/{id}"),
+            Self::ProceduralBinding(id) => write!(f, "procedural_binding/{id}"),
+            Self::MaterialGraph(id) => write!(f, "material_graph/{id}"),
             Self::ActiveCamera => f.write_str("active_camera"),
         }
     }
@@ -135,7 +141,10 @@ pub(crate) fn each<'a>(scene: &'a Scene, mut visit: impl FnMut(Referrer<'a>, Nam
     references!(scene, visit, iter, members);
     crate::anim::visit_references(scene, &mut visit);
     crate::constraints::visit_references(scene, &mut visit);
-    crate::motion::visit_references(scene, visit);
+    crate::modifier::visit_references(scene, &mut visit);
+    crate::procedural::visit_references(scene, &mut visit);
+    crate::motion::visit_references(scene, &mut visit);
+    crate::material_graph::visit_references(scene, visit);
 }
 
 /// [`each`] with names that can be changed.

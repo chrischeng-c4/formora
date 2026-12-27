@@ -278,19 +278,26 @@ fn every_edit_is_one_step_that_undo_takes_back() {
     for operation in edits {
         for example in operation.examples() {
             let folder = Folder::new();
+            let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+            let rewrite = |value: &Value| {
+                let mut out = value.clone();
+                for key in ["file", "font"] {
+                    if let Some(rel) = out.get(key).and_then(Value::as_str) {
+                        if !Path::new(rel).is_absolute() {
+                            let candidate = fixtures.join(rel);
+                            if candidate.exists() {
+                                out[key] = json!(candidate.to_string_lossy());
+                            }
+                        }
+                    }
+                }
+                out
+            };
             for before in &example.after {
-                folder.ok(&before.operation, before.input.clone());
+                folder.ok(&before.operation, rewrite(&before.input));
             }
             let before = folder.content();
-            let mut input = example.input.clone();
-            if let Some(rel) = input.get("file").and_then(Value::as_str) {
-                let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../tests/fixtures")
-                    .join(rel);
-                if candidate.exists() {
-                    input["file"] = json!(candidate.to_string_lossy());
-                }
-            }
+            let input = rewrite(&example.input);
             folder.ok(operation.name(), input);
             folder.ok("history.undo", json!({}));
             assert_eq!(folder.content(), before, "{}", operation.name());
