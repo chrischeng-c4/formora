@@ -4086,7 +4086,7 @@
    "version": "0.7",
    "title": "Large world coordinates",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Object Origin",
     "url": "https://docs.blender.org/manual/en/5.2/scene_layout/object/origin.html"
@@ -4095,11 +4095,25 @@
     "feature": "Large World Coordinates",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/large-world-coordinates-in-unreal-engine-5?application_version=5.8"
    },
-   "today": "Transform in crates/formora-core/src/scene.rs uses f64. render-glb stores vertices relative to the scene centre.",
-   "gap": "No grid cell coordinates, origin-relative rendering of projects or precision checks.",
+   "today": "Full f64 meters authored storage, ±1e8 m bounds enforcement in world.* operations (`world.out_of_bounds`), cell-relative f32 storage (incl. `FMHLOD02` proxies), streaming origin rebasing (`origin_cell`), camera-relative f64->f32 CPU and GPU rendering, `world.locate`, and `world.precision_check` (`world.local_extent`).",
+   "gap": "",
    "issue": 188,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "world.locate",
+    "world.precision_check"
+   ],
+   "tests": [
+    "crates/formora/tests/large_world_coords.rs::ac1_far_position_roundtrips_with_sub_nanometer_precision",
+    "crates/formora/tests/large_world_coords.rs::ac2_cube_at_origin_and_1e7_render_identical_depth_and_object_id",
+    "crates/formora/tests/large_world_coords.rs::ac3_measure_distance_at_1e7_preserves_f64_precision",
+    "crates/formora/tests/large_world_coords.rs::ac4_camera_flight_0_to_100km_maintains_1mm_near_camera_precision",
+    "crates/formora/tests/large_world_coords.rs::ac5_origin_rebasing_preserves_world_locate_and_cells",
+    "crates/formora/tests/large_world_coords.rs::ac6_out_of_bounds_position_rejected_without_revision_change",
+    "crates/formora/tests/large_world_coords.rs::precision_check_reports_local_extent_and_out_of_bounds_exit_2",
+    "crates/formora-world/src/streaming/hlod.rs::hlod_v2_preserves_sub_millimeter_precision_at_1e7_and_reads_legacy_v1",
+    "crates/formora-render/src/core/extract.rs::relative_extraction_preserves_sub_millimeter_precision_at_1e7",
+    "crates/formora-render/src/core/gpu.rs::gpu_ac2_large_world_cube_at_origin_and_1e7_or_skip"
+   ]
   },
   {
    "id": "stream.data-layers",

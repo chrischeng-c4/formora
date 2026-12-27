@@ -353,12 +353,30 @@ pub fn prepare_scene(evaluated: &EvaluatedScene) -> Result<RenderScene> {
 #[derive(Clone, Copy, Debug)]
 pub struct RenderCamera {
     pub view: DMat4,
+    /// Rotation-only (zero-translation) view matrix used with camera-relative vertex positions.
+    pub view_rel: DMat4,
     pub projection: DMat4,
     pub view_projection: DMat4,
     pub position: DVec3,
     pub near: f64,
     pub far: f64,
     pub is_ortho: bool,
+}
+
+impl RenderCamera {
+    /// Returns an equivalent camera positioned at `DVec3::ZERO` for camera-relative `f64 -> f32` rendering.
+    pub fn relative(&self) -> Self {
+        Self {
+            view: self.view_rel,
+            view_rel: self.view_rel,
+            projection: self.projection,
+            view_projection: self.projection * self.view_rel,
+            position: DVec3::ZERO,
+            near: self.near,
+            far: self.far,
+            is_ortho: self.is_ortho,
+        }
+    }
 }
 
 /// Right-handed DirectX [0, 1] orthographic projection matrix.
@@ -404,6 +422,9 @@ pub fn build_camera(
         };
         let world = element.world_matrix();
         let view = world.inverse();
+        let mut world_rel = world;
+        world_rel.w_axis = DVec4::W;
+        let view_rel = world_rel.inverse();
         let position = world.transform_point3(DVec3::ZERO);
         let fov = vertical_fov_degrees.to_radians();
         let projection = glam::dcamera::rh::proj::directx::perspective(fov, aspect, near, far);
@@ -417,6 +438,7 @@ pub fn build_camera(
         }
         return Ok(RenderCamera {
             view,
+            view_rel,
             projection,
             view_projection,
             position,
@@ -480,6 +502,7 @@ pub fn build_camera(
     let far = (eye_dist + max_w + depth_pad).max(near + 0.01);
 
     let view = glam::dcamera::rh::view::look_at_mat4(position, center, up);
+    let view_rel = glam::dcamera::rh::view::look_at_mat4(DVec3::ZERO, forward, up);
     let projection = ortho_rh_dx(ortho_half_w, ortho_half_h, near, far);
     let view_projection = projection * view;
     if !view_projection.is_finite() || !view_projection.as_mat4().is_finite() {
@@ -492,6 +515,7 @@ pub fn build_camera(
 
     Ok(RenderCamera {
         view,
+        view_rel,
         projection,
         view_projection,
         position,
@@ -768,12 +792,13 @@ pub fn rasterize_cpu(
     let raw_dir = DVec3::new(0.4, -0.6, 0.7);
     let fixed_light = raw_dir / libm::sqrt(raw_dir.length_squared());
 
+    let rel_cam = camera.relative();
     for tri in &scene.triangles {
         let cv = [0, 1, 2].map(|i| {
-            let pos = tri.positions[i];
+            let pos = tri.positions[i] - camera.position;
             let p4 = DVec4::new(pos.x, pos.y, pos.z, 1.0);
-            let clip = camera.view_projection * p4;
-            let view_pos = camera.view * p4;
+            let clip = rel_cam.view_projection * p4;
+            let view_pos = rel_cam.view * p4;
             ClipVert {
                 clip,
                 world_pos: pos,
@@ -999,7 +1024,7 @@ pub fn rasterize_cpu(
                                         va.world_pos * p0 + vb.world_pos * p1 + vc.world_pos * p2;
                                     let mut acc = [base[0] * 0.18, base[1] * 0.18, base[2] * 0.18];
                                     for light in &scene.lights {
-                                        let to_l = light.position - world_pos;
+                                        let to_l = (light.position - camera.position) - world_pos;
                                         let dist_sq = to_l.length_squared();
                                         let dist = libm::sqrt(dist_sq).max(1e-6);
                                         let l_dir = to_l / dist;

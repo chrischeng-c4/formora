@@ -63,10 +63,102 @@ pub const CUBE_DECODED_BYTES: u64 =
 pub const PLANE_DECODED_BYTES: u64 =
     4 * MESH_DECODED_BYTES_PER_VERTEX + 2 * MESH_DECODED_BYTES_PER_TRIANGLE;
 
-/// Binary magic bytes for content-addressed HLOD proxy assets.
+/// Maximum absolute world coordinate allowed per axis in large-world operations (`±1e8 m`).
+pub const MAX_WORLD_COORD_M: f64 = 1.0e8;
+/// Maximum single-mesh local vertex coordinate magnitude or axis span before `world.local_extent`.
+pub const MAX_LOCAL_EXTENT_M: f64 = 8192.0;
+/// Default maximum allowed cell-relative `f32` quantization error in meters (1 mm).
+pub const DEFAULT_MAX_PRECISION_ERROR_M: f64 = 0.001;
+/// Radius around the camera checked for near-camera `f32` error during `world.traverse` (1 km).
+pub const NEAR_CAMERA_PRECISION_RADIUS_M: f64 = 1000.0;
+
+/// Binary magic bytes for legacy absolute-coordinate HLOD proxy assets.
 pub const HLOD_ASSET_MAGIC: [u8; 8] = *b"FMHLOD01";
-/// Binary header length for `FMHLOD01` assets (magic 8 + verts 4 + tris 4 + aabb 48).
+/// Binary magic bytes for origin-relative `f32` HLOD proxy assets.
+pub const HLOD_ASSET_MAGIC_V2: [u8; 8] = *b"FMHLOD02";
+/// Binary header length for `FMHLOD01`/`FMHLOD02` assets (magic 8 + verts 4 + tris 4 + aabb 48).
 pub const HLOD_ASSET_HEADER_LEN: usize = 64;
+
+fn is_zero_origin(origin: &[i32; 2]) -> bool {
+    *origin == [0, 0]
+}
+
+/// Returns `true` when every axis of `pos` is finite and within `±MAX_WORLD_COORD_M`.
+pub fn is_in_world_bounds(pos: [f64; 3]) -> bool {
+    pos.iter()
+        .all(|&c| c.is_finite() && c.abs() <= MAX_WORLD_COORD_M)
+}
+
+/// Validates that `pos` is finite and within `±MAX_WORLD_COORD_M` per axis.
+pub fn check_world_bounds(pos: [f64; 3], path: &str) -> crate::operation::Result<()> {
+    for (axis, &val) in ["x", "y", "z"].iter().zip(pos.iter()) {
+        if !val.is_finite() || val.abs() > MAX_WORLD_COORD_M {
+            return Err(crate::error::Error::new(
+                crate::error::Code::WorldOutOfBounds,
+                path,
+                format!(
+                    "world coordinate {axis}={val} is outside ±{MAX_WORLD_COORD_M:.0} m bounds"
+                ),
+            )
+            .hint("keep world coordinates within ±1e8 m per axis"));
+        }
+    }
+    Ok(())
+}
+
+/// Returns the IEEE-754 single-precision (`f32`) ULP spacing at `|value|`.
+pub fn f32_ulp(value: f64) -> f64 {
+    let v = value.abs() as f32;
+    if !v.is_finite() {
+        return f64::INFINITY;
+    }
+    let next = f32::from_bits(v.to_bits() + 1);
+    f64::from(next - v)
+}
+
+/// Maps world coordinates `[x, y, z]` onto 3D half-open cell `[floor(x/cell_m), floor(y/cell_m), floor(z/cell_m)]`.
+pub fn world_to_cell_3d(pos: [f64; 3], cell_m: f64) -> [i32; 3] {
+    [
+        libm::floor(pos[0] / cell_m) as i32,
+        libm::floor(pos[1] / cell_m) as i32,
+        libm::floor(pos[2] / cell_m) as i32,
+    ]
+}
+
+/// Returns the exact `f64` world origin `[cx * cell_m, cy * cell_m, cz * cell_m]` of a 3D cell.
+pub fn cell_origin_3d(cx: i32, cy: i32, cz: i32, cell_m: f64) -> [f64; 3] {
+    [
+        f64::from(cx) * cell_m,
+        f64::from(cy) * cell_m,
+        f64::from(cz) * cell_m,
+    ]
+}
+
+/// Splits a world `f64` position into `(cell, cell_origin_f64, local_offset_f32)`.
+pub fn to_cell_local_f32(pos: [f64; 3], cell_m: f64) -> ([i32; 3], [f64; 3], [f32; 3]) {
+    let cell = world_to_cell_3d(pos, cell_m);
+    let origin = cell_origin_3d(cell[0], cell[1], cell[2], cell_m);
+    let local_f32 = [
+        (pos[0] - origin[0]) as f32,
+        (pos[1] - origin[1]) as f32,
+        (pos[2] - origin[2]) as f32,
+    ];
+    (cell, origin, local_f32)
+}
+
+/// Computes a camera-relative `f32` position from an `f64` cell origin and cell-local `f32` offset:
+/// `((cell_origin_f64 - camera_pos_f64) + local_offset_f32 as f64) as f32`.
+pub fn camera_relative_f32(
+    cell_origin: [f64; 3],
+    local_offset: [f32; 3],
+    camera_pos: [f64; 3],
+) -> [f32; 3] {
+    [
+        ((cell_origin[0] - camera_pos[0]) + f64::from(local_offset[0])) as f32,
+        ((cell_origin[1] - camera_pos[1]) + f64::from(local_offset[1])) as f32,
+        ((cell_origin[2] - camera_pos[2]) + f64::from(local_offset[2])) as f32,
+    ]
+}
 
 /// Canonical cell key for signed grid coordinates `(cx, cy)`.
 pub fn cell_key(cx: i32, cy: i32) -> String {
@@ -170,6 +262,9 @@ pub struct WorldPartitionDoc {
     pub always_resident_entities: Vec<String>,
     /// SHA-256 asset hash of the canonical sorted JSON cell index map (`BTreeMap<String, WorldCellRecord>`).
     pub cells_index_asset: String,
+    /// Current streaming origin cell `[ox, oy]` used for origin rebasing.
+    #[serde(default, skip_serializing_if = "is_zero_origin")]
+    pub origin_cell: [i32; 2],
     /// Optional HLOD build summary populated by `world.hlod_build`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hlod: Option<HlodSummaryDoc>,
@@ -235,6 +330,7 @@ pub fn hlod_proxy_key(level: u32, cx: i32, cy: i32) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamingState {
     pub cell_m: f64,
+    pub origin_cell: [i32; 2],
     pub resident_full_cells: BTreeSet<(i32, i32)>,
     /// Map of `(cx, cy)` -> `(level, aabb [min_x, max_x, min_y, max_y, min_z, max_z])`.
     pub resident_hlod_cells: BTreeMap<(i32, i32), (u32, [f64; 6])>,
@@ -261,6 +357,18 @@ pub fn validate(scene: &Scene) -> Result<()> {
     }
     validate_asset_hash("world_partition.content_sha256", &wp.content_sha256)?;
     validate_asset_hash("world_partition.cells_index_asset", &wp.cells_index_asset)?;
+    let ox = f64::from(wp.origin_cell[0]) * wp.cell_m;
+    let oy = f64::from(wp.origin_cell[1]) * wp.cell_m;
+    if !ox.is_finite()
+        || !oy.is_finite()
+        || ox.abs() > MAX_WORLD_COORD_M
+        || oy.abs() > MAX_WORLD_COORD_M
+    {
+        return fail(format!(
+            "world_partition.origin_cell {:?} exceeds ±{MAX_WORLD_COORD_M:.0} m world bounds",
+            wp.origin_cell
+        ));
+    }
     if wp.cell_count > MAX_WORLD_CELLS {
         return fail(format!(
             "world_partition.cell_count {} exceeds {MAX_WORLD_CELLS}",

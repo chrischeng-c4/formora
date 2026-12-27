@@ -130,6 +130,7 @@ mod tests {
         hlod.insert((2, 0), (1_u32, [512.0, 768.0, 0.0, 256.0, 0.0, 10.0]));
         scene.streaming_state = Some(StreamingState {
             cell_m: 256.0,
+            origin_cell: [0, 0],
             resident_full_cells: BTreeSet::from([(0, 0)]),
             resident_hlod_cells: hlod,
             always_resident_entities: BTreeSet::from(["bridge".into()]),

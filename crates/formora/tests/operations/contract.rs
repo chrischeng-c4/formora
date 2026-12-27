@@ -1005,7 +1005,7 @@ const WARNINGS: [&str; 12] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 13] = [
+const NOT_RUN: [&str; 14] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -1029,6 +1029,8 @@ const NOT_RUN: [&str; 13] = [
     "physics.snapshot_invalid",
     "physics.snapshot_unsupported",
     "physics.wrong_kind",
+    // Finding code emitted inside world.precision_check result.issues (exit 2; tested in tests/large_world_coords.rs).
+    "world.local_extent",
 ];
 
 #[derive(Default)]
@@ -3032,6 +3034,12 @@ fn world_failures(table: &mut Table) {
         &ws,
         "world.cells",
         &json!({"at": [0.0, 0.0, 0.0], "radius_m": 256.0}),
+    );
+    table.run(
+        "world.out_of_bounds",
+        &ws,
+        "world.locate",
+        &json!({"position": [200_000_000.0, 0.0, 0.0]}),
     );
     table.run(
         "world.invalid_parameter",

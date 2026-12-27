@@ -178,7 +178,9 @@
 | [`validate.run`](#validaterun) | query | Validate scene references, mesh topology, normals, UVs and budgets |
 | [`world.cells`](#worldcells) | query | Query partitioned cells, decoded byte footprints, and streaming states |
 | [`world.hlod_build`](#worldhlod_build) | edit | Build multi-level QEM-simplified HLOD proxy meshes for partitioned cells |
+| [`world.locate`](#worldlocate) | query | Locate a world position's cell coordinates, f64 cell origin, cell-relative f32 offset, and ULP precision |
 | [`world.partition`](#worldpartition) | edit | Partition terrains, PCG instances, and entities onto a 2D XY cell grid |
+| [`world.precision_check`](#worldprecision_check) | query | Check entities, meshes, terrains, and PCG chunks against world bounds, local extent, and f32 error thresholds |
 | [`world.traverse`](#worldtraverse) | external | Simulate deterministic memory-budgeted streaming along a camera path |
 
 ## Aliases
@@ -4776,6 +4778,34 @@ formora ops run world.partition --project room.formora --input '{"cell_m":256.0}
 formora ops run world.hlod_build --project room.formora --input '{"levels":2,"triangle_ratio":0.1}'
 ```
 
+### world.locate
+
+Locate a world position's cell coordinates, f64 cell origin, cell-relative f32 offset, and ULP precision.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `position` | list of 3 numbers | required | World position `[x, y, z]` in `f64` meters (within `±1e8 m` per axis). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cell` | list of 3 integers | 3D half-open cell indices `[cx, cy, cz]`. |
+| `cell_2d` | list of 2 integers | 2D XY cell indices `[cx, cy]`. |
+| `cell_m` | number | Grid cell edge length in meters (`scene.world_partition.cell_m` or default `256.0`). |
+| `cell_origin_m` | list of 3 numbers | Exact `f64` world origin `[cx * cell_m, cy * cell_m, cz * cell_m]` of `cell`. |
+| `f32_ulp_at_world_m` | list of 3 numbers | Single-precision (`f32`) ULP spacing in meters at the world coordinate magnitude. |
+| `f32_ulp_in_cell_m` | list of 3 numbers | Single-precision (`f32`) ULP spacing in meters at the cell-local offset magnitude. |
+| `local_offset_f32` | list of 3 numbers | Cell-relative offset quantized to `f32`. |
+| `local_offset_m` | list of 3 numbers | Exact `f64` offset from `cell_origin_m` (strictly in `[0, cell_m)`). |
+| `max_f32_error_m` | number | Worst-case cell-relative `f32` quantization error (`0.5 * max_axis(f32_ulp_in_cell_m)`). |
+| `position` | list of 3 numbers | Original query position in `f64` meters. |
+| `reconstructed_world_m` | list of 3 numbers | World position reconstructed as `cell_origin_m + local_offset_m`. |
+
+```sh
+formora ops run world.locate --project room.formora --input '{"position":[10000000.0,0.0,0.0]}'
+```
+
 ### world.partition
 
 Partition terrains, PCG instances, and entities onto a 2D XY cell grid.
@@ -4785,6 +4815,7 @@ Effect: edit. Needs `--project`.
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `cell_m` | number | `256.0` | Grid cell edge length in meters (`32.0..=4096.0`). Defaults to 256.0. |
+| `rebase_origin` | list of 3 numbers | - | Optional world position `[x, y, z]` whose cell becomes the streaming `origin_cell`. |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -4794,6 +4825,7 @@ Effect: edit. Needs `--project`.
 | `cell_m` | number |  |
 | `cells_index_asset` | string |  |
 | `content_sha256` | string |  |
+| `origin_cell` | list of 2 integers |  |
 | `total_entities` | integer |  |
 | `total_instances` | integer |  |
 | `total_non_boundary_terrain_samples` | integer |  |
@@ -4803,6 +4835,35 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run terrain.create --project room.formora --input '{"amplitude_m":20.0,"id":"land","noise":"fbm","seed":7,"size_m":256.0,"spacing_m":4.0,"tile_samples":65}'
 formora ops run world.partition --project room.formora --input '{"cell_m":256.0}'
+```
+
+### world.precision_check
+
+Check entities, meshes, terrains, and PCG chunks against world bounds, local extent, and f32 error thresholds.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `max_error_m` | number | `0.001` | Maximum allowed cell-relative `f32` quantization error in meters (`> 0`). Defaults to 0.001. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cell_m` | number |  |
+| `checked_entities` | integer |  |
+| `checked_meshes` | integer |  |
+| `checked_pcg_chunks` | integer |  |
+| `checked_terrains` | integer |  |
+| `issue_count` | integer |  |
+| `issues` | list of objects |  |
+| `max_error_m` | number |  |
+| `max_local_extent_m` | number |  |
+| `max_world_coord_m` | number |  |
+| `passed` | boolean |  |
+| `worst_cell_error_m` | number |  |
+
+```sh
+formora ops run world.precision_check --project room.formora --input '{"max_error_m":0.001}'
 ```
 
 ### world.traverse
@@ -4827,9 +4888,12 @@ Effect: external. Needs `--project`.
 | `always_resident_bytes` | integer |  |
 | `budget_bytes` | integer |  |
 | `cell_m` | number |  |
+| `final_origin_cell` | list of 2 integers |  |
 | `load_radius_m` | number |  |
 | `loads_after_initial` | integer |  |
+| `max_near_camera_error_m` | number |  |
 | `minimum_required_bytes` | integer |  |
+| `origin_rebase_count` | integer |  |
 | `os_rss_bytes` | integer |  |
 | `peak_heap_bytes` | integer |  |
 | `peak_heap_limit_bytes` | integer |  |
@@ -5076,5 +5140,7 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `uv.non_manifold` | An edge has more than two incident face sides or inconsistent winding. |
 | `world.budget_too_small` | The streaming memory budget is smaller than the minimum required resident bytes. |
 | `world.invalid_parameter` | A world streaming or HLOD parameter is invalid or out of range. |
+| `world.local_extent` | A mesh has local coordinates exceeding 8192 m or cell-relative f32 error exceeds the threshold. |
 | `world.not_partitioned` | The project has not been partitioned yet. |
+| `world.out_of_bounds` | A world coordinate is non-finite or exceeds ±1e8 m per axis. |
 | `world.partition_stale` | Scene, terrain, or PCG content changed after world partitioning. |

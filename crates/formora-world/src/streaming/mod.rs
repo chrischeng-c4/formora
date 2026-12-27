@@ -3,8 +3,13 @@
 //! See `docs/world-streaming.md`.
 pub mod evaluator;
 pub mod hlod;
+pub mod large_coords;
 pub mod memory;
 pub mod operations;
+
+pub use large_coords::{
+    LocateOutput, PrecisionCheckOutput, PrecisionIssue, locate_position, precision_check,
+};
 
 use crate::grid::read_tile_required;
 use crate::pcg::storage::decode_chunk;
@@ -19,10 +24,11 @@ use formora_core::world_partition::{
     CUBE_DECODED_BYTES, DEFAULT_MAX_LOAD_BYTES_PER_TICK, DEFAULT_TICK_RATE,
     DEFAULT_UNLOAD_RADIUS_FACTOR, HlodManifest, HlodProxyEntry, HlodSummaryDoc, MAX_BUDGET_BYTES,
     MAX_BUDGET_MIB, MAX_FLIGHT_WAYPOINTS, MAX_HLOD_LEVELS, MAX_TICK_RATE, MAX_WORLD_CELLS,
-    PCG_DECODED_BYTES_PER_INSTANCE, PEAK_HEAP_ALLOWANCE_BYTES, PLANE_DECODED_BYTES,
-    TERRAIN_DECODED_BYTES_PER_QUAD, TERRAIN_DECODED_BYTES_PER_SAMPLE, WorldCellRecord,
-    WorldPartitionDoc, cell_center, cell_distance, cell_key, decoded_hlod_bytes,
-    decoded_mesh_bytes, hlod_proxy_key, world_to_cell,
+    NEAR_CAMERA_PRECISION_RADIUS_M, PCG_DECODED_BYTES_PER_INSTANCE, PEAK_HEAP_ALLOWANCE_BYTES,
+    PLANE_DECODED_BYTES, TERRAIN_DECODED_BYTES_PER_QUAD, TERRAIN_DECODED_BYTES_PER_SAMPLE,
+    WorldCellRecord, WorldPartitionDoc, camera_relative_f32, cell_center, cell_distance, cell_key,
+    check_world_bounds, decoded_hlod_bytes, decoded_mesh_bytes, hlod_proxy_key, to_cell_local_f32,
+    world_to_cell,
 };
 use glam::{DMat4, DVec3};
 use hlod::{TriMesh, max_aabb_deviation, simplify_qem};
@@ -327,6 +333,16 @@ pub fn partition_world(
     cell_m: f64,
     read_asset: &impl Fn(&AssetId) -> Result<Arc<[u8]>>,
 ) -> Result<PartitionOutcome> {
+    partition_world_with_origin(scene, cell_m, None, read_asset)
+}
+
+/// Like [`partition_world`], optionally setting `origin_cell` from a world position `rebase_origin`.
+pub fn partition_world_with_origin(
+    scene: &Scene,
+    cell_m: f64,
+    rebase_origin: Option<[f64; 3]>,
+    read_asset: &impl Fn(&AssetId) -> Result<Arc<[u8]>>,
+) -> Result<PartitionOutcome> {
     if !cell_m.is_finite()
         || !(formora_core::world_partition::MIN_CELL_SIZE_M
             ..=formora_core::world_partition::MAX_CELL_SIZE_M)
@@ -342,6 +358,14 @@ pub fn partition_world(
             ),
         ));
     }
+    let origin_cell = match rebase_origin {
+        Some(pos) => {
+            check_world_bounds(pos, "/rebase_origin")?;
+            let (ox, oy) = world_to_cell(pos[0], pos[1], cell_m);
+            [ox, oy]
+        }
+        None => [0, 0],
+    };
 
     let mut cells: BTreeMap<(i32, i32), WorldCellRecord> = BTreeMap::new();
     let mut total_terrain_samples = 0_u64;
@@ -350,6 +374,9 @@ pub fn partition_world(
 
     // 1. Partition terrains streamingly one tile at a time.
     for terrain in scene.terrains.values() {
+        let [bx0, bx1, by0, by1] = terrain.bounds();
+        check_world_bounds([bx0, by0, terrain.min_height_m], "/terrains")?;
+        check_world_bounds([bx1, by1, terrain.max_height_m], "/terrains")?;
         let origin = terrain.origin();
         let spacing = terrain.spacing_m;
         let total = terrain.total_samples as usize;
@@ -500,6 +527,7 @@ pub fn partition_world(
             let bytes = read_asset(&id)?;
             let (origin, _, records) = decode_chunk(&bytes, ck)?;
             drop(bytes);
+            check_world_bounds(origin, "/pcg_graphs")?;
             for rec in &records {
                 let wx = origin[0] + f64::from(rec.position[0]);
                 let wy = origin[1] + f64::from(rec.position[1]);
@@ -535,6 +563,7 @@ pub fn partition_world(
 
     for (eid, entity) in &scene.entities {
         let mat = world_mats.get(eid).copied().unwrap_or(DMat4::IDENTITY);
+        check_world_bounds([mat.w_axis.x, mat.w_axis.y, mat.w_axis.z], "/entities")?;
         let (aabb, ebytes, etris) =
             entity_bounds_and_cost(scene, mat, &entity.content, &mesh_cache)?;
         let span_x = aabb[1] - aabb[0];
@@ -599,6 +628,14 @@ pub fn partition_world(
     let cells_index_asset = AssetId::of(&cells_index_bytes).to_string();
     let content_sha256 = compute_content_sha256(scene)?;
 
+    let preserved_hlod = scene.world_partition.as_ref().and_then(|prev| {
+        if prev.cell_m == cell_m && prev.content_sha256 == content_sha256 {
+            prev.hlod.clone()
+        } else {
+            None
+        }
+    });
+
     let doc = WorldPartitionDoc {
         cell_m,
         content_sha256,
@@ -611,7 +648,8 @@ pub fn partition_world(
         always_resident_bytes,
         always_resident_entities,
         cells_index_asset,
-        hlod: None,
+        origin_cell,
+        hlod: preserved_hlod,
     };
 
     Ok(PartitionOutcome {
@@ -1050,6 +1088,9 @@ pub fn parse_flight_path(bytes: &[u8]) -> Result<FlightPath> {
 pub struct TickReport {
     pub tick: u64,
     pub position: [f64; 3],
+    pub origin_cell: [i32; 2],
+    pub rebased: bool,
+    pub max_near_camera_error_m: f64,
     pub resident_bytes: u64,
     pub full_cell_count: u64,
     pub hlod_cell_count: u64,
@@ -1078,6 +1119,9 @@ pub struct TraverseReport {
     pub minimum_required_bytes: u64,
     pub tick_count: u64,
     pub total_distance_m: f64,
+    pub origin_rebase_count: u64,
+    pub final_origin_cell: [i32; 2],
+    pub max_near_camera_error_m: f64,
     pub total_load_count: u64,
     pub loads_after_initial: u64,
     pub total_unload_count: u64,
@@ -1212,6 +1256,7 @@ pub fn simulate_traverse(
         key: (i32, i32),
         full_bytes: u64,
         hlod_bytes: Option<(u32, u64)>,
+        aabb: [f64; 6],
     }
     let mut cell_metas: Vec<CellMeta> = Vec::with_capacity(cells_map.len());
     for cell in cells_map.values() {
@@ -1224,14 +1269,16 @@ pub fn simulate_traverse(
             key: (cell.cx, cell.cy),
             full_bytes: cell.full_bytes,
             hlod_bytes,
+            aabb: cell.aabb,
         });
     }
     cell_metas.sort_by_key(|m| m.key);
 
-    // Pre-check minimum required bytes across all waypoints BEFORE any TrackedBytes allocation.
+    // Pre-check minimum required bytes and ±1e8 m world bounds across all waypoints BEFORE allocation.
     let mut minimum_required_bytes = wp.always_resident_bytes;
     let mut total_distance_m = 0.0_f64;
     for (wi, &pos) in params.flight.waypoints.iter().enumerate() {
+        check_world_bounds(pos, &format!("/path/{wi}"))?;
         if wi > 0 {
             let prev = params.flight.waypoints[wi - 1];
             total_distance_m += libm::sqrt(
@@ -1293,6 +1340,9 @@ pub fn simulate_traverse(
     let mut total_unload_count = 0_u64;
     let mut total_downgrade_count = 0_u64;
     let mut total_missing_cells = 0_u64;
+    let mut origin_cell = wp.origin_cell;
+    let mut origin_rebase_count = 0_u64;
+    let mut max_near_camera_error_m = 0.0_f64;
     let mut ticks = Vec::with_capacity(params.flight.waypoints.len());
     let total_cells = cell_metas.len() as u64;
 
@@ -1305,6 +1355,41 @@ pub fn simulate_traverse(
 
     for (tick_i, &cam) in params.flight.waypoints.iter().enumerate() {
         let tick = tick_i as u64;
+        let (cam_cx, cam_cy) = world_to_cell(cam[0], cam[1], cell_m);
+        let rebased = [cam_cx, cam_cy] != origin_cell;
+        if rebased {
+            origin_cell = [cam_cx, cam_cy];
+            origin_rebase_count = origin_rebase_count.saturating_add(1);
+        }
+        let mut tick_max_err = 0.0_f64;
+        for m in &cell_metas {
+            let [x0, x1, y0, y1, z0, z1] = m.aabb;
+            let sample_points = [
+                [x0, y0, z0],
+                [x1, y1, z1],
+                [0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1)],
+            ];
+            for pt in sample_points {
+                let d_exact = [pt[0] - cam[0], pt[1] - cam[1], pt[2] - cam[2]];
+                let dist = libm::sqrt(
+                    d_exact[0] * d_exact[0] + d_exact[1] * d_exact[1] + d_exact[2] * d_exact[2],
+                );
+                if dist <= NEAR_CAMERA_PRECISION_RADIUS_M {
+                    let (_, co, local_f32) = to_cell_local_f32(pt, cell_m);
+                    let gpu_pos = camera_relative_f32(co, local_f32, cam);
+                    let ex = f64::from(gpu_pos[0]) - d_exact[0];
+                    let ey = f64::from(gpu_pos[1]) - d_exact[1];
+                    let ez = f64::from(gpu_pos[2]) - d_exact[2];
+                    let err = libm::sqrt(ex * ex + ey * ey + ez * ez);
+                    if err > tick_max_err {
+                        tick_max_err = err;
+                    }
+                }
+            }
+        }
+        if tick_max_err > max_near_camera_error_m {
+            max_near_camera_error_m = tick_max_err;
+        }
         let mut load_count = 0_u64;
         let mut unload_count = 0_u64;
         let mut downgrade_count = 0_u64;
@@ -1546,6 +1631,9 @@ pub fn simulate_traverse(
         ticks.push(TickReport {
             tick,
             position: cam,
+            origin_cell,
+            rebased,
+            max_near_camera_error_m: tick_max_err,
             resident_bytes,
             full_cell_count,
             hlod_cell_count,
@@ -1582,6 +1670,9 @@ pub fn simulate_traverse(
         minimum_required_bytes,
         tick_count: ticks.len() as u64,
         total_distance_m,
+        origin_rebase_count,
+        final_origin_cell: origin_cell,
+        max_near_camera_error_m,
         total_load_count,
         loads_after_initial,
         total_unload_count,
@@ -1635,13 +1726,7 @@ pub fn query_cells(
     load_radius_m: Option<f64>,
     read_asset: &impl Fn(&AssetId) -> Result<Arc<[u8]>>,
 ) -> Result<CellsQueryOutput> {
-    if !at.iter().all(|v| v.is_finite()) {
-        return Err(Error::new(
-            Code::WorldInvalidParameter,
-            "/at",
-            "query position coordinates must be finite",
-        ));
-    }
+    check_world_bounds(at, "/at")?;
     if !radius_m.is_finite() || radius_m < 0.0 {
         return Err(Error::new(
             Code::WorldInvalidParameter,

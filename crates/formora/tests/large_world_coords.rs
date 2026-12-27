@@ -16,10 +16,8 @@ impl TempDir {
     fn new(label: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "formora-lwc-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("formora-lwc-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         Self(path)
@@ -171,7 +169,10 @@ fn ac1_far_position_roundtrips_with_sub_nanometer_precision() {
     // Cell-relative f32 precision is orders of magnitude finer than world-space f32 at 1e7 m.
     let ulp_world = r["f32_ulp_at_world_m"][0].as_f64().unwrap();
     let ulp_cell = r["f32_ulp_in_cell_m"][0].as_f64().unwrap();
-    assert!(ulp_world >= 0.5, "expected large world ULP, got {ulp_world}");
+    assert!(
+        ulp_world >= 0.5,
+        "expected large world ULP, got {ulp_world}"
+    );
     assert!(ulp_cell < 1e-4, "expected fine cell ULP, got {ulp_cell}");
 
     // Negative coordinate wraps cleanly into half-open cell [-1, 0, 0].
@@ -198,7 +199,12 @@ fn ac2_cube_at_origin_and_1e7_render_identical_depth_and_object_id() {
     init_project(&proj_far);
 
     // Rotate camera +90° around X so local -Z points along world +Y toward the cube.
-    let q_look_y = [std::f64::consts::FRAC_1_SQRT_2, 0.0, 0.0, std::f64::consts::FRAC_1_SQRT_2];
+    let q_look_y = [
+        std::f64::consts::FRAC_1_SQRT_2,
+        0.0,
+        0.0,
+        std::f64::consts::FRAC_1_SQRT_2,
+    ];
     for (proj, offset) in [(&proj_origin, 0.0_f64), (&proj_far, 10_000_000.0_f64)] {
         run_op(
             proj,
@@ -349,7 +355,9 @@ fn ac4_camera_flight_0_to_100km_maintains_1mm_near_camera_precision() {
     }
     run_op(&proj, "world.partition", &json!({"cell_m": 256.0}), 0);
 
-    let waypoints: Vec<[f64; 3]> = (0..=100).map(|km| [km as f64 * 1000.0, 0.0, 10.0]).collect();
+    let waypoints: Vec<[f64; 3]> = (0..=100)
+        .map(|km| [km as f64 * 1000.0, 0.0, 10.0])
+        .collect();
     let flight = tmp.path().join("flight_100km.json");
     fs::write(&flight, serde_json::to_vec(&waypoints).unwrap()).unwrap();
     let report_path = tmp.path().join("report.json");
@@ -567,7 +575,14 @@ fn precision_check_reports_local_extent_and_out_of_bounds_exit_2() {
                     "b": [10000.0, 0.0, 0.0],
                     "c": [0.0, 1.0, 0.0]
                 },
-                "triangles": {"t0": ["a", "b", "c"]},
+                "triangles": {
+                    "t0": {
+                        "vertices": ["a", "b", "c"],
+                        "uv_layers": {},
+                        "corner_normals": null,
+                        "material_slot": null
+                    }
+                },
                 "material_slots": []
             }
         }),

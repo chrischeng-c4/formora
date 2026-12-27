@@ -3,7 +3,7 @@
 //! Uses `libm` and deterministic `BTreeMap`/`BTreeSet` only (zero `HashMap`, zero `unsafe`).
 use formora_core::error::{Code, Error};
 use formora_core::operation::Result;
-use formora_core::world_partition::{HLOD_ASSET_HEADER_LEN, HLOD_ASSET_MAGIC};
+use formora_core::world_partition::{HLOD_ASSET_HEADER_LEN, HLOD_ASSET_MAGIC, HLOD_ASSET_MAGIC_V2};
 use std::collections::{BTreeMap, BTreeSet};
 
 const BOUNDARY_PENALTY_WEIGHT: f64 = 1000.0;
@@ -582,7 +582,8 @@ fn compact_mesh(positions: &[[f64; 3]], tris: &[Option<[usize; 3]>]) -> TriMesh 
     }
 }
 
-/// Encodes an HLOD proxy mesh into canonical little-endian `FMHLOD01` binary bytes.
+/// Encodes an HLOD proxy mesh into canonical little-endian `FMHLOD02` binary bytes
+/// with vertices stored as `f32` offsets relative to the `f64` AABB minimum corner.
 pub fn encode_hlod_mesh(mesh: &TriMesh, aabb: [f64; 6]) -> Result<Vec<u8>> {
     let vcount = u32::try_from(mesh.positions.len()).map_err(|_| {
         Error::new(
@@ -601,16 +602,17 @@ pub fn encode_hlod_mesh(mesh: &TriMesh, aabb: [f64; 6]) -> Result<Vec<u8>> {
     let byte_len = HLOD_ASSET_HEADER_LEN
         .saturating_add(mesh.positions.len().saturating_mul(12))
         .saturating_add(mesh.triangles.len().saturating_mul(12));
+    let origin = [aabb[0], aabb[2], aabb[4]];
     let mut out = Vec::with_capacity(byte_len);
-    out.extend_from_slice(&HLOD_ASSET_MAGIC);
+    out.extend_from_slice(&HLOD_ASSET_MAGIC_V2);
     out.extend_from_slice(&vcount.to_le_bytes());
     out.extend_from_slice(&tcount.to_le_bytes());
     for v in aabb {
         out.extend_from_slice(&v.to_le_bytes());
     }
     for p in &mesh.positions {
-        for c in p {
-            out.extend_from_slice(&(*c as f32).to_le_bytes());
+        for (axis, c) in p.iter().enumerate() {
+            out.extend_from_slice(&((*c - origin[axis]) as f32).to_le_bytes());
         }
     }
     for t in &mesh.triangles {
@@ -621,15 +623,26 @@ pub fn encode_hlod_mesh(mesh: &TriMesh, aabb: [f64; 6]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Decodes a canonical `FMHLOD01` binary asset.
+/// Decodes a canonical `FMHLOD02` (origin-relative `f32`) or legacy `FMHLOD01` (absolute `f32`) binary asset.
 pub fn decode_hlod_mesh(bytes: &[u8], label: &str) -> Result<(TriMesh, [f64; 6])> {
-    if bytes.len() < HLOD_ASSET_HEADER_LEN || bytes[..8] != HLOD_ASSET_MAGIC {
+    if bytes.len() < HLOD_ASSET_HEADER_LEN {
         return Err(Error::new(
             Code::ProjectCorrupt,
             "",
-            format!("{label}: invalid FMHLOD01 header"),
+            format!("{label}: invalid FMHLOD header"),
         ));
     }
+    let relative = if bytes[..8] == HLOD_ASSET_MAGIC_V2 {
+        true
+    } else if bytes[..8] == HLOD_ASSET_MAGIC {
+        false
+    } else {
+        return Err(Error::new(
+            Code::ProjectCorrupt,
+            "",
+            format!("{label}: invalid FMHLOD header"),
+        ));
+    };
     let read_u32 = |off: usize| -> u32 {
         u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
     };
@@ -671,13 +684,18 @@ pub fn decode_hlod_mesh(bytes: &[u8], label: &str) -> Result<(TriMesh, [f64; 6])
     for (i, dst) in aabb.iter_mut().enumerate() {
         *dst = read_f64(16 + i * 8);
     }
+    let origin = if relative {
+        [aabb[0], aabb[2], aabb[4]]
+    } else {
+        [0.0, 0.0, 0.0]
+    };
     let mut positions = Vec::with_capacity(vcount);
     let mut off = HLOD_ASSET_HEADER_LEN;
     for _ in 0..vcount {
         let p = [
-            f64::from(read_f32(off)),
-            f64::from(read_f32(off + 4)),
-            f64::from(read_f32(off + 8)),
+            origin[0] + f64::from(read_f32(off)),
+            origin[1] + f64::from(read_f32(off + 4)),
+            origin[2] + f64::from(read_f32(off + 8)),
         ];
         if !p.iter().all(|v| v.is_finite()) {
             return Err(Error::new(
@@ -762,5 +780,45 @@ mod tests {
         let (decoded, dec_aabb) = decode_hlod_mesh(&encoded, "test").unwrap();
         assert_eq!(decoded.triangles.len(), out.triangles.len());
         assert_eq!(dec_aabb, out_aabb);
+    }
+
+    #[test]
+    fn hlod_v2_preserves_sub_millimeter_precision_at_1e7_and_reads_legacy_v1() {
+        let base = 10_000_000.0_f64;
+        let mesh = TriMesh {
+            positions: vec![
+                [base, 0.0, 0.0],
+                [base + 1.001, 0.0, 0.0],
+                [base + 0.5, 1.001, 0.25],
+            ],
+            triangles: vec![[0, 1, 2]],
+        };
+        let aabb = mesh.aabb().unwrap();
+        let encoded_v2 = encode_hlod_mesh(&mesh, aabb).unwrap();
+        assert_eq!(&encoded_v2[..8], &HLOD_ASSET_MAGIC_V2);
+        let (decoded_v2, _) = decode_hlod_mesh(&encoded_v2, "v2").unwrap();
+        for (orig, dec) in mesh.positions.iter().zip(decoded_v2.positions.iter()) {
+            for i in 0..3 {
+                assert!(
+                    (orig[i] - dec[i]).abs() <= 1e-4,
+                    "orig={orig:?} dec={dec:?}"
+                );
+            }
+        }
+
+        // Verify legacy FMHLOD01 bytes decode identically.
+        let mut legacy = Vec::new();
+        legacy.extend_from_slice(&HLOD_ASSET_MAGIC);
+        legacy.extend_from_slice(&1_u32.to_le_bytes());
+        legacy.extend_from_slice(&0_u32.to_le_bytes());
+        for v in [1.0_f64, 2.0, 3.0, 4.0, 5.0, 6.0] {
+            legacy.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [1.5_f32, 3.5, 5.5] {
+            legacy.extend_from_slice(&v.to_le_bytes());
+        }
+        let (decoded_v1, aabb_v1) = decode_hlod_mesh(&legacy, "v1").unwrap();
+        assert_eq!(decoded_v1.positions, vec![[1.5, 3.5, 5.5]]);
+        assert_eq!(aabb_v1, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
     }
 }

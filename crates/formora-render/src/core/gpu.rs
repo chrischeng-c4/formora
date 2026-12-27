@@ -323,7 +323,7 @@ impl UnifiedRenderer {
         Ok(())
     }
 
-    /// Render a prepared [`RenderScene`] through the unified pipeline.
+    /// Render a prepared [`RenderScene`] through the unified pipeline using camera-relative `f64 -> f32` coordinates.
     pub fn render(
         &self,
         scene: &RenderScene,
@@ -332,8 +332,9 @@ impl UnifiedRenderer {
         height: u32,
         pass: RenderPass,
     ) -> Result<RasterBuffer> {
-        let extracted = ExtractedScene::from_render_scene(scene);
-        self.render_extracted(&extracted, camera, width, height, pass)
+        let extracted = ExtractedScene::from_render_scene_relative(scene, camera.position);
+        let rel_cam = camera.relative();
+        self.render_extracted(&extracted, &rel_cam, width, height, pass)
     }
 
     /// Render a pre-extracted [`ExtractedScene`] through the unified pass graph.
@@ -1036,6 +1037,100 @@ mod tests {
                     "AC1 probe {xy:?} ch {c}: actual={actual:?} golden={golden:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn gpu_ac2_large_world_cube_at_origin_and_1e7_or_skip() {
+        let renderer = match UnifiedRenderer::new() {
+            Ok(r) => r,
+            Err(e) if e.code == Code::RenderNoAdapter => {
+                eprintln!("skipped GPU test: {e}");
+                return;
+            }
+            Err(e) => panic!("{e}"),
+        };
+
+        let make_scene = |offset: f64| {
+            let mut s = Scene::default();
+            s.entities.insert(
+                "cube".into(),
+                Entity {
+                    name: "cube".into(),
+                    parent: None,
+                    transform: Transform {
+                        translation: [offset, 0.0, 0.0],
+                        ..Transform::default()
+                    },
+                    content: EntityKind::Mesh {
+                        geometry: Geometry::Cube {
+                            size: [1.0, 1.0, 1.0],
+                        },
+                        material: None,
+                    },
+                },
+            );
+            let eval = Registry::new().evaluate(&s).unwrap();
+            prepare_scene(&eval).unwrap()
+        };
+
+        let s0 = make_scene(0.0);
+        let s1 = make_scene(10_000_000.0);
+        let c0 = build_ortho_camera(
+            DVec3::new(0.0, -5.0, 0.0),
+            DVec3::ZERO,
+            DVec3::Z,
+            2.0,
+            2.0,
+            0.1,
+            10.0,
+        );
+        let c1 = build_ortho_camera(
+            DVec3::new(10_000_000.0, -5.0, 0.0),
+            DVec3::new(10_000_000.0, 0.0, 0.0),
+            DVec3::Z,
+            2.0,
+            2.0,
+            0.1,
+            10.0,
+        );
+
+        let id0 = renderer
+            .render(&s0, &c0, 128, 128, RenderPass::ObjectId)
+            .unwrap();
+        let id1 = renderer
+            .render(&s1, &c1, 128, 128, RenderPass::ObjectId)
+            .unwrap();
+        if let (RasterBuffer::Rgba8 { data: a, .. }, RasterBuffer::Rgba8 { data: b, .. }) =
+            (id0, id1)
+        {
+            let diff = a
+                .chunks_exact(4)
+                .zip(b.chunks_exact(4))
+                .filter(|(p, q)| p != q)
+                .count();
+            let frac = diff as f64 / (128.0 * 128.0);
+            assert!(
+                frac <= 0.001,
+                "GPU AC2 object_id diff fraction {frac:.6} > 0.1%"
+            );
+        }
+
+        let d0 = renderer
+            .render(&s0, &c0, 128, 128, RenderPass::Depth)
+            .unwrap();
+        let d1 = renderer
+            .render(&s1, &c1, 128, 128, RenderPass::Depth)
+            .unwrap();
+        if let (RasterBuffer::Gray16 { data: a, .. }, RasterBuffer::Gray16 { data: b, .. }) =
+            (d0, d1)
+        {
+            let diff = a.iter().zip(b.iter()).filter(|(p, q)| p != q).count();
+            let frac = diff as f64 / (128.0 * 128.0);
+            assert!(
+                frac <= 0.001,
+                "GPU AC2 depth diff fraction {frac:.6} > 0.1%"
+            );
         }
     }
 }

@@ -254,7 +254,9 @@ codes! {
     UvNonManifold "uv.non_manifold" "An edge has more than two incident face sides or inconsistent winding.",
     WorldBudgetTooSmall "world.budget_too_small" "The streaming memory budget is smaller than the minimum required resident bytes.",
     WorldInvalidParameter "world.invalid_parameter" "A world streaming or HLOD parameter is invalid or out of range.",
+    WorldLocalExtent "world.local_extent" "A mesh has local coordinates exceeding 8192 m or cell-relative f32 error exceeds the threshold.",
     WorldNotPartitioned "world.not_partitioned" "The project has not been partitioned yet.",
+    WorldOutOfBounds "world.out_of_bounds" "A world coordinate is non-finite or exceeds ±1e8 m per axis.",
     WorldPartitionStale "world.partition_stale" "Scene, terrain, or PCG content changed after world partitioning.",
 }
 

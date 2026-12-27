@@ -1,15 +1,18 @@
 //! Registered world streaming operations: `world.partition`, `world.hlod_build`,
-//! `world.traverse`, and `world.cells`, plus the `Stage::Streaming` evaluator.
+//! `world.traverse`, `world.cells`, `world.locate`, and `world.precision_check`,
+//! plus the `Stage::Streaming` evaluator.
 use super::{
-    CellsQueryOutput, TraverseParams, build_hlod, canonical_json_bytes, parse_flight_path,
-    partition_world, query_cells, simulate_traverse,
+    CellsQueryOutput, LocateOutput, PrecisionCheckOutput, TraverseParams, build_hlod,
+    canonical_json_bytes, locate_position, parse_flight_path, partition_world_with_origin,
+    precision_check, query_cells, simulate_traverse,
 };
 use formora_core::error::{Code, Error};
 use formora_core::operation::{
     EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
 };
 use formora_core::world_partition::{
-    DEFAULT_CELL_SIZE_M, DEFAULT_HLOD_LEVELS, DEFAULT_HLOD_TRIANGLE_RATIO, MAX_FLIGHT_FILE_BYTES,
+    DEFAULT_CELL_SIZE_M, DEFAULT_HLOD_LEVELS, DEFAULT_HLOD_TRIANGLE_RATIO,
+    DEFAULT_MAX_PRECISION_ERROR_M, MAX_FLIGHT_FILE_BYTES,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -82,6 +85,18 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             [base_land(), base_part()],
             json!({"at": [0.0, 0.0, 0.0], "radius_m": 512.0}),
         ),
+        Operation::query(
+            "world.locate",
+            "Locate a world position's cell coordinates, f64 cell origin, cell-relative f32 offset, and ULP precision",
+            locate_op,
+        )
+        .example(json!({"position": [10_000_000.0, 0.0, 0.0]})),
+        Operation::query(
+            "world.precision_check",
+            "Check entities, meshes, terrains, and PCG chunks against world bounds, local extent, and f32 error thresholds",
+            precision_check_op,
+        )
+        .example(json!({"max_error_m": 0.001})),
     ] {
         registry.add(op)?;
     }
@@ -100,11 +115,15 @@ struct PartitionInput {
     /// Grid cell edge length in meters (`32.0..=4096.0`). Defaults to 256.0.
     #[serde(default = "default_cell_m")]
     cell_m: f64,
+    /// Optional world position `[x, y, z]` whose cell becomes the streaming `origin_cell`.
+    #[serde(default)]
+    rebase_origin: Option<[f64; 3]>,
 }
 
 #[derive(Serialize, JsonSchema)]
 struct PartitionOutput {
     cell_m: f64,
+    origin_cell: [i32; 2],
     cell_count: u64,
     total_terrain_samples: u64,
     total_non_boundary_terrain_samples: u64,
@@ -118,11 +137,15 @@ struct PartitionOutput {
 }
 
 fn partition_op(cx: &mut EditContext, input: PartitionInput) -> Result<PartitionOutput> {
-    let outcome = partition_world(cx.scene(), input.cell_m, &|id| cx.asset(id))?;
+    let outcome =
+        partition_world_with_origin(cx.scene(), input.cell_m, input.rebase_origin, &|id| {
+            cx.asset(id)
+        })?;
     cx.add_asset(outcome.cells_index_bytes)?;
     let always_resident_count = outcome.doc.always_resident_entities.len();
     let out = PartitionOutput {
         cell_m: outcome.doc.cell_m,
+        origin_cell: outcome.doc.origin_cell,
         cell_count: outcome.doc.cell_count,
         total_terrain_samples: outcome.doc.total_terrain_samples,
         total_non_boundary_terrain_samples: outcome.doc.total_non_boundary_terrain_samples,
@@ -237,6 +260,9 @@ struct TraverseOutput {
     unload_radius_m: f64,
     tick_count: u64,
     total_distance_m: f64,
+    origin_rebase_count: u64,
+    final_origin_cell: [i32; 2],
+    max_near_camera_error_m: f64,
     total_raw_bytes: u64,
     always_resident_bytes: u64,
     minimum_required_bytes: u64,
@@ -346,6 +372,9 @@ fn traverse_op(cx: &mut ExternalContext, input: TraverseInput) -> Result<Travers
         unload_radius_m: report.unload_radius_m,
         tick_count: report.tick_count,
         total_distance_m: report.total_distance_m,
+        origin_rebase_count: report.origin_rebase_count,
+        final_origin_cell: report.final_origin_cell,
+        max_near_camera_error_m: report.max_near_camera_error_m,
         total_raw_bytes: report.total_raw_bytes,
         always_resident_bytes: report.always_resident_bytes,
         minimum_required_bytes: report.minimum_required_bytes,
@@ -386,4 +415,38 @@ fn cells_op(cx: &mut QueryContext, input: CellsInput) -> Result<CellsQueryOutput
         input.load_radius_m,
         &|id| cx.asset(id),
     )
+}
+
+// ---- world.locate ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct LocateInput {
+    /// World position `[x, y, z]` in `f64` meters (within `±1e8 m` per axis).
+    position: [f64; 3],
+}
+
+fn locate_op(cx: &mut QueryContext, input: LocateInput) -> Result<LocateOutput> {
+    locate_position(cx.scene()?, input.position)
+}
+
+// ---- world.precision_check ----
+
+fn default_max_error_m() -> f64 {
+    DEFAULT_MAX_PRECISION_ERROR_M
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PrecisionCheckInput {
+    /// Maximum allowed cell-relative `f32` quantization error in meters (`> 0`). Defaults to 0.001.
+    #[serde(default = "default_max_error_m")]
+    max_error_m: f64,
+}
+
+fn precision_check_op(
+    cx: &mut QueryContext,
+    input: PrecisionCheckInput,
+) -> Result<PrecisionCheckOutput> {
+    precision_check(cx.scene()?, input.max_error_m, &|id| cx.asset(id))
 }
