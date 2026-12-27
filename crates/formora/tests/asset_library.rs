@@ -288,6 +288,11 @@ fn ac2_append_survives_deleted_library_with_identical_volume() {
     let ws = Workspace::new();
     let props = ws.init_project("props.formora");
     ws.create_mesh_chair(&props, "chair");
+    ws.op_ok(
+        &props,
+        "uv.pack",
+        &json!({"mesh": "chair", "margin": 0.005}),
+    );
     let src_vol = ws.op_ok(&props, "measure.mesh", &json!({"ids": ["chair"]}))["result"]["volume"]
         .as_f64()
         .unwrap();
@@ -323,13 +328,17 @@ fn ac2_append_survives_deleted_library_with_identical_volume() {
     // validate.run passes with 0 issues.
     let val = ws.op_ok(&game, "validate.run", &json!({}));
     assert_eq!(val["result"]["passed"], true, "{val}");
-    assert_eq!(val["result"]["issues"].as_array().unwrap().len(), 0, "{val}");
+    assert_eq!(
+        val["result"]["problems"].as_array().unwrap().len(),
+        0,
+        "{val}"
+    );
 
     // measure.mesh volume matches source within 1e-9.
-    let dst_vol = ws.op_ok(&game, "measure.mesh", &json!({"ids": ["chair_local"]}))["result"]
-        ["volume"]
-        .as_f64()
-        .unwrap();
+    let dst_vol =
+        ws.op_ok(&game, "measure.mesh", &json!({"ids": ["chair_local"]}))["result"]["volume"]
+            .as_f64()
+            .unwrap();
     assert!(
         (dst_vol - src_vol).abs() <= 1e-9,
         "src={src_vol} dst={dst_vol}"
@@ -423,13 +432,13 @@ fn ac5_transform_override_shifts_bounds_center_and_leaves_source_untouched() {
     let props = ws.init_project("props.formora");
     ws.create_mesh_chair(&props, "table");
     let src_hashes = ws.dir_hashes(&props);
-    let src_center = ws.op_ok(&props, "measure.bounds", &json!({"ids": ["table"]}))["result"]
-        ["center"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_f64().unwrap())
-        .collect::<Vec<_>>();
+    let src_center =
+        ws.op_ok(&props, "measure.bounds", &json!({"ids": ["table"]}))["result"]["center"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect::<Vec<_>>();
 
     let game = ws.init_project("game.formora");
     ws.ok(&[
@@ -713,7 +722,10 @@ fn epic10_step3_and_error_paths_and_relink_and_naming_and_tags() {
         &json!({"id": "table", "translation": [0, 0, 1]}),
     );
     let changed_check = ws.op_exit(&game, "asset.check", &json!({}), 2);
-    assert_eq!(changed_check["result"]["counts"]["hash_mismatch"], 1, "{changed_check}");
+    assert_eq!(
+        changed_check["result"]["counts"]["hash_mismatch"], 1,
+        "{changed_check}"
+    );
     assert!(
         changed_check["warnings"]
             .as_array()
@@ -821,7 +833,10 @@ fn epic10_step3_and_error_paths_and_relink_and_naming_and_tags() {
         "red",
     ]);
     let mat_doc = ws.read_doc(&game_mat);
-    assert_eq!(mat_doc["entities"]["red_table"]["content"]["material"], "red");
+    assert_eq!(
+        mat_doc["entities"]["red_table"]["content"]["material"],
+        "red"
+    );
 
     // Retarget single link with --id and --source-id
     ws.ok(&[
@@ -846,16 +861,25 @@ fn epic10_step3_and_error_paths_and_relink_and_naming_and_tags() {
         &json!({"id": "orphan_mat", "base_color": [0.2, 0.2, 0.2, 1.0], "roughness": 0.5, "metallic": 0.0}),
     );
     let unused_check = ws.op_exit(&game_mat, "asset.check", &json!({}), 2);
-    assert_eq!(unused_check["result"]["counts"]["unused"], 1, "{unused_check}");
+    assert_eq!(
+        unused_check["result"]["counts"]["unused"], 1,
+        "{unused_check}"
+    );
 
     // Offline opening: deleting source library after link still allows measure.bounds,
     // while asset.check reports missing_file with exit 2.
     fs::remove_dir_all(ws.path(&props)).unwrap();
     let offline_bounds = ws.op_ok(&game_mat, "measure.bounds", &json!({"ids": ["red_table"]}));
-    assert!(offline_bounds["result"]["min"].is_array(), "{offline_bounds}");
+    assert!(
+        offline_bounds["result"]["min"].is_array(),
+        "{offline_bounds}"
+    );
     let offline_check = ws.op_exit(&game_mat, "asset.check", &json!({}), 2);
     assert!(
-        offline_check["result"]["counts"]["missing_file"].as_u64().unwrap() >= 1,
+        offline_check["result"]["counts"]["missing_file"]
+            .as_u64()
+            .unwrap()
+            >= 1,
         "{offline_check}"
     );
 }
@@ -893,7 +917,10 @@ fn asset_check_detects_missing_id_and_cycle_in_tampered_project() {
     // Delete chair from lib.formora -> game.formora check flags missing_id.
     ws.op_ok(&lib, "scene.delete", &json!({"id": "chair"}));
     let missing_check = ws.op_exit(&game, "asset.check", &json!({}), 2);
-    assert_eq!(missing_check["result"]["counts"]["missing_id"], 1, "{missing_check}");
+    assert_eq!(
+        missing_check["result"]["counts"]["missing_id"], 1,
+        "{missing_check}"
+    );
 
     // Manually inject a mutual library edge lib -> game -> lib -> cycle detected by check & link.
     let mut lib_doc = ws.read_doc(&lib);

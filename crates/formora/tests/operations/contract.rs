@@ -989,8 +989,9 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 12] = [
+const WARNINGS: [&str; 13] = [
     "anim.ik_unreachable",
+    "asset.source_changed",
     "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
@@ -2996,6 +2997,56 @@ fn modifier_failures(table: &mut Table) {
     }
 }
 
+fn asset_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "asset.library_not_found",
+        &ws,
+        "asset.add_library",
+        &json!({"name": "missing", "path": "../no_such.formora"}),
+    );
+    table.run(
+        "asset.invalid_pattern",
+        &ws,
+        "asset.check",
+        &json!({"naming": "[unclosed"}),
+    );
+    table.run(
+        "asset.cycle",
+        &ws,
+        "asset.add_library",
+        &json!({"name": "self_ref", "path": "."}),
+    );
+    let setup = vec![step(
+        "asset.add_library",
+        json!({"name": "props", "path": "../props.formora"}),
+    )];
+    for (code, extra) in [
+        (
+            "asset.library_exists",
+            step(
+                "asset.add_library",
+                json!({"name": "props", "path": "../props.formora"}),
+            ),
+        ),
+        (
+            "asset.not_found",
+            step("asset.link", json!({"library": "props", "id": "ghost"})),
+        ),
+        (
+            "asset.override_unsupported",
+            step(
+                "asset.link",
+                json!({"library": "props", "id": "chair", "overrides": {"name": "x"}}),
+            ),
+        ),
+    ] {
+        let mut ops = setup.clone();
+        ops.push(extra);
+        table.run(code, &ws, "batch.run", &json!({"operations": ops}));
+    }
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3008,6 +3059,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     constraint_failures(&mut table);
     generative_failures(&mut table);
     modifier_failures(&mut table);
+    asset_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

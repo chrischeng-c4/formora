@@ -17,6 +17,13 @@
 | [`anim.query`](#animquery) | query | List animation actions, channels, keyframes and drivers with paging |
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
+| [`asset.add_library`](#assetadd_library) | edit | Register another .formora project folder as a named asset library |
+| [`asset.append`](#assetappend) | edit | Deep-copy an external library asset and its dependencies as local items |
+| [`asset.check`](#assetcheck) | query | Check libraries, links, hashes, cycles, unused assets and naming rules |
+| [`asset.deps`](#assetdeps) | query | List forward or reverse asset dependencies across linked projects |
+| [`asset.link`](#assetlink) | edit | Create a read-only link to an external library asset with optional overrides |
+| [`asset.relink`](#assetrelink) | edit | Update a library path, retarget a link ID, or accept upstream source changes |
+| [`asset.search`](#assetsearch) | query | Search assets in the project or a registered library by name, kind and tag |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
 | [`character.set`](#characterset) | edit | Configure or remove a kinematic capsule character controller on an entity |
 | [`character.simulate`](#charactersimulate) | query | Simulate kinematic capsule movement over N frames without modifying the project |
@@ -381,6 +388,191 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run annotation.add --project room.formora --input '{"position":[1,0,1.2],"text":"The window goes here"}'
+```
+
+### asset.add_library
+
+Register another .formora project folder as a named asset library.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | required | Library name (1..=128 of A-Z a-z 0-9 _ -). |
+| `path` | string | required | Path to an existing `.formora` project folder (relative to project or absolute). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `name` | string |  |
+| `path` | string | Stored path relative to the current project folder, using `/` separators. |
+
+```sh
+formora ops run asset.add_library --project room.formora --input '{"name":"props","path":"../props.formora"}'
+```
+
+### asset.append
+
+Deep-copy an external library asset and its dependencies as local items.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `as` | string | - | Local ID for the appended copy. Defaults to `id`. |
+| `id` | string | required | Asset ID inside the source library. |
+| `kind` | "entity" or "mesh" or "material" or "collection" | - | Optional asset kind disambiguation. |
+| `library` | string | required | Registered library name. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `copied` | object |  |
+| `id` | string |  |
+| `kind` | "entity" or "mesh" or "material" or "collection" |  |
+| `library` | string |  |
+| `source_id` | string |  |
+
+```sh
+formora ops run asset.add_library --project room.formora --input '{"name":"props","path":"../props.formora"}'
+formora ops run asset.append --project room.formora --input '{"as":"chair_copy","id":"chair","library":"props"}'
+```
+
+### asset.check
+
+Check libraries, links, hashes, cycles, unused assets and naming rules.
+
+Effect: query. Needs `--project`, which can break the rules of the format.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `naming` | string | - | Optional bounded regex pattern checked against entity, mesh, material, collection and link IDs. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `counts` | object |  |
+| `issues` | list of objects |  |
+| `passed` | boolean |  |
+| `total_issues` | integer |  |
+
+```sh
+formora ops run asset.add_library --project room.formora --input '{"name":"props","path":"../props.formora"}'
+formora ops run asset.link --project room.formora --input '{"as":"chair1","id":"chair","library":"props"}'
+formora ops run asset.check --project room.formora --input '{}'
+```
+
+### asset.deps
+
+List forward or reverse asset dependencies across linked projects.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `depth` | integer | - | Maximum hop depth (1..=32). Default: 8. |
+| `direction` | "forward" or "reverse" | `"forward"` | Traversal direction: forward (default) or reverse. |
+| `id` | string | required | Asset ID in this project (or `<library>/<source_id>`). |
+| `scan_dir` | string | - | Optional directory scanned read-only for sibling `.formora` projects during reverse lookup. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cycles_checked` | boolean |  |
+| `items` | list of objects |  |
+| `layers` | list of list of objects |  |
+| `max_reached_depth` | integer |  |
+| `root` | object |  |
+
+```sh
+formora ops run asset.add_library --project room.formora --input '{"name":"props","path":"../props.formora"}'
+formora ops run asset.link --project room.formora --input '{"as":"chair1","id":"chair","library":"props"}'
+formora ops run asset.deps --project room.formora --input '{"depth":8,"direction":"forward","id":"chair1"}'
+```
+
+### asset.link
+
+Create a read-only link to an external library asset with optional overrides.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `as` | string | - | Local ID for the linked asset. Defaults to `id`. |
+| `id` | string | required | Asset ID inside the source library. |
+| `kind` | "entity" or "mesh" or "material" or "collection" | - | Optional asset kind disambiguation. |
+| `library` | string | required | Registered library name. |
+| `material` | string | - | Optional local material ID override. |
+| `overrides` | object | - | Optional override map. Only `transform`, `material`, and `visible` are allowed. |
+| `tags` | list of strings | - | Optional tags stored on the link. |
+| `transform` | any JSON | - | Optional transform override (full Transform or partial translation/rotation/rotation_euler_degrees/scale). |
+| `visible` | boolean | - | Optional visibility override. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cache_asset` | string |  |
+| `id` | string |  |
+| `kind` | "entity" or "mesh" or "material" or "collection" |  |
+| `library` | string |  |
+| `sha256` | string |  |
+| `source_id` | string |  |
+
+```sh
+formora ops run asset.add_library --project room.formora --input '{"name":"props","path":"../props.formora"}'
+formora ops run asset.link --project room.formora --input '{"as":"chair1","id":"chair","library":"props"}'
+```
+
+### asset.relink
+
+Update a library path, retarget a link ID, or accept upstream source changes.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `accept_changes` | boolean | `false` | Accept upstream source changes and refresh locked SHA-256 and cached snapshot. |
+| `id` | string | - | Optional local link ID to retarget. |
+| `library` | string | required | Registered library name. |
+| `path` | string | - | Optional new `.formora` project folder path for the library. |
+| `source_id` | string | - | Optional new source ID inside the library (requires `id`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `library` | string |  |
+| `path` | string |  |
+| `updated_links` | list of strings |  |
+| `warnings_count` | integer |  |
+
+```sh
+formora ops run asset.add_library --project room.formora --input '{"name":"props","path":"../props.formora"}'
+formora ops run asset.link --project room.formora --input '{"as":"chair1","id":"chair","library":"props"}'
+formora ops run asset.relink --project room.formora --input '{"accept_changes":true,"library":"props"}'
+```
+
+### asset.search
+
+Search assets in the project or a registered library by name, kind and tag.
+
+Effect: query. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `kind` | "entity" or "mesh" or "material" or "collection" | - | Filter by asset kind. |
+| `library` | string | - | Optional registered library name. Omit to search current project and all libraries. |
+| `limit` | integer | - | Maximum items per page (1..=1000). Default: 100. |
+| `name` | string | - | Case-insensitive substring or glob (`*`, `?`) filter on asset ID or display name. |
+| `offset` | integer | `0` | Zero-based pagination offset. Default: 0. |
+| `query` | string | - | Alias for `name`. |
+| `tag` | string | - | Filter by exact tag name. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `has_more` | boolean |  |
+| `items` | list of objects |  |
+| `limit` | integer |  |
+| `next_offset` | integer |  |
+| `offset` | integer |  |
+| `total` | integer |  |
+
+```sh
+formora ops run asset.add_library --project room.formora --input '{"name":"props","path":"../props.formora"}'
+formora ops run asset.search --project room.formora --input '{"kind":"entity","library":"props","limit":50}'
 ```
 
 ### batch.run
@@ -4729,6 +4921,13 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
+| `asset.cycle` | Asset library or linked asset references form a circular dependency. |
+| `asset.invalid_pattern` | A naming regex pattern is malformed or exceeds the complexity bound. |
+| `asset.library_exists` | An asset library with this name is already registered. |
+| `asset.library_not_found` | The asset library is not registered or its project folder does not exist. |
+| `asset.not_found` | No asset with this ID exists in the library or project. |
+| `asset.override_unsupported` | Only transform, material and visible can be overridden on a linked asset. |
+| `asset.source_changed` | A linked asset changed in its source library since it was linked. |
 | `camera.not_found` | No camera entity has this ID. |
 | `camera.target_not_found` | The camera target entity does not exist. |
 | `character.invalid_capsule` | The character capsule dimensions or movement parameters are invalid. |

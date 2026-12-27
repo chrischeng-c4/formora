@@ -226,6 +226,9 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     for operation in feedback::operations() {
         registry.add(operation)?;
     }
+    for operation in crate::asset_lib::operations() {
+        registry.add(operation)?;
+    }
     Ok(())
 }
 

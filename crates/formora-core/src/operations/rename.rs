@@ -114,6 +114,7 @@ fn apply_id_renames(
             anim::rename_entity_targets(scene, renames);
             crate::constraints::rename_entity_targets(scene, renames);
             crate::modifier::rename_entity_targets(scene, renames);
+            crate::asset_lib::rename_ids(scene, crate::asset_lib::AssetKind::Entity, renames);
         }
         KindOf::Meshes => {
             move_keys(&mut scene.mesh_assets, renames);
@@ -128,6 +129,7 @@ fn apply_id_renames(
                 }
             });
             anim::rename_mesh_targets(scene, renames);
+            crate::asset_lib::rename_ids(scene, crate::asset_lib::AssetKind::Mesh, renames);
         }
         KindOf::Materials => {
             move_keys(&mut scene.materials, renames);
@@ -154,6 +156,7 @@ fn apply_id_renames(
                 }
             }
             anim::rename_material_targets(scene, renames);
+            crate::asset_lib::rename_ids(scene, crate::asset_lib::AssetKind::Material, renames);
         }
         KindOf::Collections => {
             move_keys(&mut scene.collections, renames);
@@ -164,6 +167,7 @@ fn apply_id_renames(
                     }
                 }
             });
+            crate::asset_lib::rename_ids(scene, crate::asset_lib::AssetKind::Collection, renames);
         }
     }
     Ok(())

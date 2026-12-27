@@ -241,14 +241,14 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
             ) -> std::result::Result<Self::Value, A::Error> {
                 let mut scene = Scene::default();
                 let mut version: Option<RawVersion> = None;
-                let mut seen: u32 = 0;
+                let mut seen: u64 = 0;
 
                 macro_rules! mark {
                     ($bit:expr, $key:expr) => {
-                        if seen & (1 << $bit) != 0 {
+                        if seen & (1_u64 << $bit) != 0 {
                             return Err(de::Error::custom(format!("duplicate JSON key: {}", $key)));
                         }
-                        seen |= 1 << $bit;
+                        seen |= 1_u64 << $bit;
                     };
                 }
 
@@ -395,6 +395,21 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                         "modifiers" => {
                             mark!(30, "modifiers");
                             scene.modifiers =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "asset_libraries" => {
+                            mark!(31, "asset_libraries");
+                            scene.asset_libraries =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "asset_links" => {
+                            mark!(32, "asset_links");
+                            scene.asset_links =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "asset_tags" => {
+                            mark!(33, "asset_tags");
+                            scene.asset_tags =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
                         other => {
@@ -587,6 +602,9 @@ fn is_omittable_map(field: &str) -> bool {
     matches!(
         field,
         "actions"
+            | "asset_libraries"
+            | "asset_links"
+            | "asset_tags"
             | "characters"
             | "collections"
             | "constraints"

@@ -94,6 +94,15 @@ fn rewrite_paths(op: &str, input: &Value, ws: &Workspace, tag: &str) -> Value {
             }
         }
     }
+    if op == "asset.add_library" {
+        if let Some(Value::String(rel)) = obj.get("path") {
+            let stripped = rel.strip_prefix("../").unwrap_or(rel);
+            let candidate = fixtures.join(stripped);
+            if candidate.exists() {
+                obj.insert("path".into(), json!(candidate.to_str().unwrap()));
+            }
+        }
+    }
     if op == "project.migrate" && obj.get("file").is_some() {
         let legacy = ws.path(&format!("{tag}-legacy.scene.json"));
         if !legacy.exists() {

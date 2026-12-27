@@ -398,6 +398,27 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub modifiers: BTreeMap<String, Vec<Modifier>>,
+    /// Registered external asset library project folders keyed by library name. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub asset_libraries: BTreeMap<String, crate::asset_lib::AssetLibrary>,
+    /// Read-only links to assets in external libraries keyed by local ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub asset_links: BTreeMap<String, crate::asset_lib::AssetLink>,
+    /// Tags assigned to assets keyed by `"<kind>/<id>"`. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub asset_tags: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -485,6 +506,9 @@ impl Default for Scene {
             constraints: BTreeMap::new(),
             curves: BTreeMap::new(),
             modifiers: BTreeMap::new(),
+            asset_libraries: BTreeMap::new(),
+            asset_links: BTreeMap::new(),
+            asset_tags: BTreeMap::new(),
         }
     }
 }
@@ -811,6 +835,7 @@ impl Scene {
         crate::constraints::validate(self)?;
         crate::curve::validate(self)?;
         crate::modifier::validate(self)?;
+        crate::asset_lib::validate(self)?;
         crate::anim::validate(self)
     }
 
