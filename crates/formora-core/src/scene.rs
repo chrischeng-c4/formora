@@ -1,5 +1,6 @@
 //! Versioned scene data and transactional authoring commands.
 use crate::anim::{Action, Driver};
+use crate::anim_graph::{AnimGraph, NlaTrack};
 use crate::constraints::Constraint;
 use crate::curve::Curve;
 use crate::error::{Code, Error, did_you_mean, quoted, shortened};
@@ -402,6 +403,20 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub curves: BTreeMap<String, Curve>,
+    /// NLA tracks keyed by rig ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub nla_tracks: BTreeMap<String, Vec<NlaTrack>>,
+    /// Animation graphs (state machines and blend spaces) keyed by graph ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub anim_graphs: BTreeMap<String, AnimGraph>,
     /// Non-destructive modifier stacks keyed by entity ID. Omitted when empty.
     #[serde(
         default,
@@ -569,6 +584,8 @@ impl Default for Scene {
             asset_tags: BTreeMap::new(),
             conflicts: BTreeMap::new(),
             budgets: BTreeMap::new(),
+            nla_tracks: BTreeMap::new(),
+            anim_graphs: BTreeMap::new(),
         }
     }
 }
@@ -900,6 +917,7 @@ impl Scene {
         crate::material_graph::validate_scene(self)?;
         crate::asset_lib::validate(self)?;
         crate::budget::validate(self)?;
+        crate::anim_graph::validate(self)?;
         crate::anim::validate(self)
     }
 

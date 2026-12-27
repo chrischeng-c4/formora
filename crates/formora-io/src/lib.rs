@@ -7,9 +7,10 @@ use formora_core::mesh::topology::{
     AssetRest, AttributeType, Domain, MAX_FACE_CORNERS, MAX_FACES, MAX_VERTICES, Mesh,
     Value as Attr,
 };
+use formora_core::operation::Warning;
 use formora_core::scene::{Entity, EntityKind, Geometry, Material, Scene, Transform};
 use formora_core::transforms::TransformRotation;
-use glam::DQuat;
+use glam::{DMat4, DQuat};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,14 +18,15 @@ use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
+mod anim_bridge;
 mod gltf;
 mod obj;
 pub mod operations;
 mod ply;
 mod stl;
 
-/// Maximum input file size allowed for import and inspection (1 GiB).
-pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+/// Maximum input file size allowed for import and inspection (512 MiB).
+pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 /// Maximum JSON payload size for glTF files and GLB JSON chunks (256 MiB).
 pub(crate) const MAX_JSON_BYTES: usize = 256 * 1024 * 1024;
 /// Maximum node hierarchy depth.
@@ -140,6 +142,15 @@ pub struct ImportResult {
     pub meshes: Vec<String>,
     /// IDs of imported materials.
     pub materials: Vec<String>,
+    /// IDs of imported rigs.
+    #[serde(default)]
+    pub rigs: Vec<String>,
+    /// IDs of imported animation actions.
+    #[serde(default)]
+    pub actions: Vec<String>,
+    /// IDs of imported shape keys (`<mesh>/<key>`).
+    #[serde(default)]
+    pub shape_keys: Vec<String>,
     /// Features or details that were dropped or converted during import.
     pub loss_report: Vec<LossItem>,
 }
@@ -170,6 +181,8 @@ pub(crate) struct IoScene {
     pub nodes: Vec<IoNode>,
     pub meshes: Vec<IoMesh>,
     pub materials: Vec<IoMaterial>,
+    pub skins: Vec<IoSkin>,
+    pub animations: Vec<IoAnimation>,
     pub extensions_used: Vec<String>,
     pub extensions_required: Vec<String>,
     pub loss_report: Vec<LossItem>,
@@ -180,9 +193,69 @@ pub(crate) struct IoNode {
     pub name: String,
     pub parent: Option<usize>,
     pub mesh: Option<usize>,
+    pub skin: Option<usize>,
     pub translation: [f64; 3],
     pub rotation: [f64; 4],
     pub scale: [f64; 3],
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct IoSkin {
+    pub name: String,
+    /// Node indices in `IoScene::nodes`.
+    pub joints: Vec<usize>,
+    /// Column-major 4x4 inverse bind matrices corresponding to `joints`.
+    pub inverse_bind: Vec<[[f64; 4]; 4]>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct IoMorphTarget {
+    pub name: String,
+    /// Position deltas per vertex in `IoMesh::positions` order.
+    pub deltas: Vec<[f64; 3]>,
+    pub weight: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IoAnimInterp {
+    Linear,
+    Step,
+    CubicSpline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IoAnimPath {
+    Translation,
+    Rotation,
+    Scale,
+    Weights,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct IoAnimChannel {
+    pub target_node: usize,
+    pub path: IoAnimPath,
+    pub interpolation: IoAnimInterp,
+    pub times: Vec<f64>,
+    /// Flattened values:
+    /// - Translation/Scale: `times.len()` entries of `[x, y, z]` (or `3 * times.len()` for CubicSpline `[in, val, out]`)
+    /// - Rotation: `times.len()` entries of `[x, y, z, w]` (or `3 * times.len()` for CubicSpline)
+    /// - Weights: `times.len() * target_count` scalars (or `3 * times.len() * target_count` for CubicSpline)
+    pub values: Vec<f64>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct IoAnimEvent {
+    pub name: String,
+    pub from: f64,
+    pub to: f64,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct IoAnimation {
+    pub name: String,
+    pub channels: Vec<IoAnimChannel>,
+    pub events: Vec<IoAnimEvent>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -194,6 +267,10 @@ pub(crate) struct IoMesh {
     pub corner_normals: Option<Vec<Vec<[f64; 3]>>>,
     pub corner_colors: Option<Vec<Vec<[f64; 4]>>>,
     pub face_materials: Option<Vec<Option<usize>>>,
+    /// Up to 8 `(joint_index_in_skin, weight)` influences per vertex in `positions` order.
+    pub skin_weights: Option<Vec<Vec<(u16, f64)>>>,
+    /// Morph targets (relative position deltas) in deterministic order.
+    pub morph_targets: Vec<IoMorphTarget>,
 }
 
 #[derive(Debug, Clone)]
@@ -318,6 +395,45 @@ pub fn y_up_to_z_up_quat(q: [f64; 4]) -> [f64; 4] {
     ]
 }
 
+/// Convert a Formora Z-up 4x4 column-major matrix to glTF Y-up via similarity transform `C * M * C^-1`.
+#[inline]
+pub fn z_up_to_y_up_mat4(m: [[f64; 4]; 4], scale: f64, is_inverse: bool) -> [[f64; 4]; 4] {
+    // C maps (x, y, z) -> (x, z, -y); C^-1 maps (x, y, z) -> (x, -z, y).
+    let c = DMat4::from_cols(
+        glam::DVec4::new(1.0, 0.0, 0.0, 0.0),
+        glam::DVec4::new(0.0, 0.0, -1.0, 0.0),
+        glam::DVec4::new(0.0, 1.0, 0.0, 0.0),
+        glam::DVec4::new(0.0, 0.0, 0.0, 1.0),
+    );
+    let mut out = c * DMat4::from_cols_array_2d(&m) * c.transpose();
+    if scale != 1.0 {
+        let s = if is_inverse { 1.0 / scale } else { scale };
+        out.w_axis.x *= s;
+        out.w_axis.y *= s;
+        out.w_axis.z *= s;
+    }
+    out.to_cols_array_2d().map(|col| col.map(norm_f64))
+}
+
+/// Convert a glTF Y-up 4x4 column-major matrix to Formora Z-up via similarity transform `C^-1 * M * C`.
+#[inline]
+pub fn y_up_to_z_up_mat4(m: [[f64; 4]; 4], scale: f64, is_inverse: bool) -> [[f64; 4]; 4] {
+    let c = DMat4::from_cols(
+        glam::DVec4::new(1.0, 0.0, 0.0, 0.0),
+        glam::DVec4::new(0.0, 0.0, -1.0, 0.0),
+        glam::DVec4::new(0.0, 1.0, 0.0, 0.0),
+        glam::DVec4::new(0.0, 0.0, 0.0, 1.0),
+    );
+    let mut out = c.transpose() * DMat4::from_cols_array_2d(&m) * c;
+    if scale != 1.0 {
+        let s = if is_inverse { 1.0 / scale } else { scale };
+        out.w_axis.x *= s;
+        out.w_axis.y *= s;
+        out.w_axis.z *= s;
+    }
+    out.to_cols_array_2d().map(|col| col.map(norm_f64))
+}
+
 /// Swap Y and Z scale components when converting between Z-up and Y-up.
 #[inline]
 pub fn swap_yz_scale(s: [f64; 3]) -> [f64; 3] {
@@ -407,6 +523,66 @@ fn transform_scene(scene: &mut IoScene, src_axis: UpAxis, dst_axis: UpAxis, scal
                     }
                 }
             }
+            for target in &mut mesh.morph_targets {
+                for d in &mut target.deltas {
+                    let c = convert_pos(*d);
+                    *d = [
+                        norm_f64(c[0] * scale),
+                        norm_f64(c[1] * scale),
+                        norm_f64(c[2] * scale),
+                    ];
+                }
+            }
+        }
+        for skin in &mut scene.skins {
+            for ibm in &mut skin.inverse_bind {
+                *ibm = match (src_axis, dst_axis) {
+                    (UpAxis::Y, UpAxis::Z) => y_up_to_z_up_mat4(*ibm, scale, true),
+                    (UpAxis::Z, UpAxis::Y) => z_up_to_y_up_mat4(*ibm, scale, true),
+                    _ => {
+                        let mut m = *ibm;
+                        if scale != 1.0 {
+                            let inv = 1.0 / scale;
+                            m[3][0] = norm_f64(m[3][0] * inv);
+                            m[3][1] = norm_f64(m[3][1] * inv);
+                            m[3][2] = norm_f64(m[3][2] * inv);
+                        }
+                        m
+                    }
+                };
+            }
+        }
+        for anim in &mut scene.animations {
+            for ch in &mut anim.channels {
+                match ch.path {
+                    IoAnimPath::Translation => {
+                        for chunk in ch.values.chunks_exact_mut(3) {
+                            let c = convert_pos([chunk[0], chunk[1], chunk[2]]);
+                            chunk[0] = norm_f64(c[0] * scale);
+                            chunk[1] = norm_f64(c[1] * scale);
+                            chunk[2] = norm_f64(c[2] * scale);
+                        }
+                    }
+                    IoAnimPath::Rotation => {
+                        for chunk in ch.values.chunks_exact_mut(4) {
+                            let q = convert_quat([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                            chunk[0] = q[0];
+                            chunk[1] = q[1];
+                            chunk[2] = q[2];
+                            chunk[3] = q[3];
+                        }
+                    }
+                    IoAnimPath::Scale => {
+                        for chunk in ch.values.chunks_exact_mut(3) {
+                            let s = convert_scale([chunk[0], chunk[1], chunk[2]]);
+                            chunk[0] = s[0];
+                            chunk[1] = s[1];
+                            chunk[2] = s[2];
+                        }
+                    }
+                    IoAnimPath::Weights => {}
+                }
+            }
         }
         for node in &mut scene.nodes {
             let t = convert_pos(node.translation);
@@ -435,10 +611,14 @@ fn read_file_bounded_with_limit(
         return Err(fail(format!("{name} is not a regular file")));
     }
     if meta.len() > max_bytes {
-        return Err(fail(format!(
-            "file {name} is {} bytes; limit is {max_bytes} bytes",
-            meta.len()
-        )));
+        return Err(Error::new(
+            Code::IoLimitExceeded,
+            err_path,
+            format!(
+                "file {name} is {} bytes; limit is {max_bytes} bytes",
+                meta.len()
+            ),
+        ));
     }
     let file = fs::File::open(path).map_err(|e| fail(format!("cannot open {name}: {e}")))?;
     let mut bytes = Vec::new();
@@ -446,9 +626,11 @@ fn read_file_bounded_with_limit(
         .read_to_end(&mut bytes)
         .map_err(|e| fail(format!("failed reading {name}: {e}")))?;
     if bytes.len() as u64 > max_bytes {
-        return Err(fail(format!(
-            "file {name} grew past the {max_bytes}-byte limit"
-        )));
+        return Err(Error::new(
+            Code::IoLimitExceeded,
+            err_path,
+            format!("file {name} grew past the {max_bytes}-byte limit"),
+        ));
     }
     Ok(bytes)
 }
@@ -680,6 +862,28 @@ fn sanitize_id(raw: &str, fallback: &str) -> String {
     }
 }
 
+/// Sanitize a bone name preserving `.` (allowed by `docs/rig.md`, e.g. `foot.L`, `foot.R`).
+/// Rejects `"."` and `".."` by falling back to `fallback`.
+fn sanitize_bone_name(raw: &str, fallback: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(96));
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || ch == '.' {
+            out.push(ch);
+        } else if !out.is_empty() && !out.ends_with('_') {
+            out.push('_');
+        }
+        if out.len() >= 96 {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('_');
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        fallback.to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
 fn unique_id(base: &str, used: &mut BTreeSet<String>) -> String {
     let base: String = base.chars().take(120).collect();
     if used.insert(base.clone()) {
@@ -737,6 +941,8 @@ fn cube_io_mesh(name: &str, size: [f64; 3]) -> IoMesh {
         corner_normals: Some(corner_normals),
         corner_colors: None,
         face_materials: None,
+        skin_weights: None,
+        morph_targets: Vec::new(),
     }
 }
 
@@ -755,6 +961,8 @@ fn plane_io_mesh(name: &str, size: [f64; 2]) -> IoMesh {
         corner_normals: Some(vec![vec![[0.0, 0.0, 1.0]; 4]]),
         corner_colors: None,
         face_materials: None,
+        skin_weights: None,
+        morph_targets: Vec::new(),
     }
 }
 
@@ -998,6 +1206,8 @@ fn handle_to_io_mesh(
         corner_normals,
         corner_colors,
         face_materials,
+        skin_weights: None,
+        morph_targets: Vec::new(),
     })
 }
 
@@ -1121,7 +1331,9 @@ pub(crate) fn triangulate_io_mesh(
     Ok((io.positions.clone(), tris, uvs, normals, colors, mats))
 }
 
-fn scene_to_io(scene: &Scene, ids: Option<&[String]>) -> Result<IoScene, Error> {
+type SceneToIoResult = (IoScene, BTreeMap<String, usize>, BTreeMap<String, usize>);
+
+fn scene_to_io(scene: &Scene, ids: Option<&[String]>) -> Result<SceneToIoResult, Error> {
     let mut selected: BTreeSet<String> = BTreeSet::new();
     match ids {
         Some(list) => {
@@ -1175,6 +1387,7 @@ fn scene_to_io(scene: &Scene, ids: Option<&[String]>) -> Result<IoScene, Error> 
 
     let mut node_index_by_id: BTreeMap<String, usize> = BTreeMap::new();
     let mut mesh_index_by_key: BTreeMap<(String, Option<usize>), usize> = BTreeMap::new();
+    let mut asset_mesh_idx: BTreeMap<String, usize> = BTreeMap::new();
 
     for id in &selected {
         let entity = &scene.entities[id];
@@ -1216,6 +1429,7 @@ fn scene_to_io(scene: &Scene, ids: Option<&[String]>) -> Result<IoScene, Error> 
                             let idx = io.meshes.len();
                             io.meshes.push(mesh);
                             mesh_index_by_key.insert(key, idx);
+                            asset_mesh_idx.entry(mesh_id.clone()).or_insert(idx);
                             Some(idx)
                         }
                     }
@@ -1270,6 +1484,7 @@ fn scene_to_io(scene: &Scene, ids: Option<&[String]>) -> Result<IoScene, Error> 
             name: id.clone(),
             parent: None,
             mesh: mesh_idx,
+            skin: None,
             translation,
             rotation: quat,
             scale,
@@ -1283,7 +1498,7 @@ fn scene_to_io(scene: &Scene, ids: Option<&[String]>) -> Result<IoScene, Error> 
         }
     }
 
-    Ok(io)
+    Ok((io, node_index_by_id, asset_mesh_idx))
 }
 
 fn io_to_scene(
@@ -1418,11 +1633,26 @@ fn io_to_scene(
         );
     }
 
+    let mut used_rigs: BTreeSet<String> = scene.rigs.keys().cloned().collect();
+    let mut used_actions: BTreeSet<String> = scene.actions.keys().cloned().collect();
+    let (rigs, actions, shape_keys) = anim_bridge::import_skins_morphs_anims(
+        scene,
+        io,
+        &entity_ids,
+        &mesh_ids,
+        prefix,
+        &mut used_rigs,
+        &mut used_actions,
+    )?;
+
     Ok(ImportResult {
         format: String::new(),
         entities: entity_ids,
         meshes: mesh_ids,
         materials: material_ids,
+        rigs,
+        actions,
+        shape_keys,
         loss_report: io.loss_report.clone(),
     })
 }
@@ -1497,12 +1727,61 @@ pub fn export_from_scene(
     ascii: bool,
     overwrite: bool,
 ) -> Result<ExportResult, Error> {
+    let (res, _) = export_from_scene_with_options(
+        scene,
+        output,
+        format_arg,
+        ids,
+        None,
+        None,
+        up_axis_arg,
+        scale,
+        ascii,
+        overwrite,
+    )?;
+    Ok(res)
+}
+
+/// Export all or selected entities (plus optional rigs, morphs, and actions) from `scene` to `output`.
+#[allow(clippy::too_many_arguments)]
+pub fn export_from_scene_with_options(
+    scene: &Scene,
+    output: &Path,
+    format_arg: FormatArg,
+    ids: Option<&[String]>,
+    actions: Option<&[String]>,
+    bake_fps: Option<f64>,
+    up_axis_arg: UpAxisArg,
+    scale: f64,
+    ascii: bool,
+    overwrite: bool,
+) -> Result<(ExportResult, Vec<Warning>), Error> {
     let scale = check_scale(scale, "/scale")?;
+    let fps = bake_fps.unwrap_or(30.0);
+    if !fps.is_finite() || !(1.0..=240.0).contains(&fps) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/bake_fps",
+            format!("bake_fps must be finite and in 1..=240, got {fps}"),
+        ));
+    }
     let format = resolve_format(output, format_arg, "/output")?;
     let dst_axis = resolve_up_axis(format, up_axis_arg);
     ensure_writable(output, overwrite, "/output")?;
 
-    let mut io = scene_to_io(scene, ids)?;
+    let (mut io, exported_entities, exported_meshes) = scene_to_io(scene, ids)?;
+    let warnings = if matches!(format, Format::Glb | Format::Gltf) {
+        anim_bridge::export_skins_morphs_anims(
+            scene,
+            &mut io,
+            &exported_entities,
+            &exported_meshes,
+            actions,
+            fps,
+        )?
+    } else {
+        Vec::new()
+    };
     transform_scene(&mut io, UpAxis::Z, dst_axis, scale);
 
     let entity_count = io.nodes.len();
@@ -1565,15 +1844,18 @@ pub fn export_from_scene(
     }
     write_bytes(output, &primary_bytes, "/output")?;
 
-    Ok(ExportResult {
-        format: format.as_str().into(),
-        output: output.to_string_lossy().into_owned(),
-        bytes: total_bytes,
-        entities: entity_count,
-        triangles,
-        faces: face_count,
-        loss_report: io.loss_report,
-    })
+    Ok((
+        ExportResult {
+            format: format.as_str().into(),
+            output: output.to_string_lossy().into_owned(),
+            bytes: total_bytes,
+            entities: entity_count,
+            triangles,
+            faces: face_count,
+            loss_report: io.loss_report,
+        },
+        warnings,
+    ))
 }
 
 #[cfg(test)]
@@ -1660,6 +1942,7 @@ mod tests {
             corner_normals: Some(vec![vec![[0.0, 0.0, 1.0]; 4]]),
             corner_colors: Some(vec![vec![[1.0, 0.0, 0.0, 1.0]; 4]]),
             face_materials: Some(vec![Some(0)]),
+            ..IoMesh::default()
         };
         let mut loss = Vec::new();
         let (_, tris, uvs, ns, cs, ms) = triangulate_io_mesh(&quad, &mut loss).unwrap();
@@ -1673,6 +1956,7 @@ mod tests {
                 name: "weird".into(),
                 parent: None,
                 mesh: Some(0),
+                skin: None,
                 translation: [f64::NAN, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 0.0],
                 scale: [0.0, f64::INFINITY, 1.0],
@@ -1781,7 +2065,7 @@ mod tests {
                 },
             },
         );
-        let io_pl = scene_to_io(&s_plane, None).unwrap();
+        let (io_pl, _, _) = scene_to_io(&s_plane, None).unwrap();
         assert!(io_pl.meshes[0].face_materials.is_some());
 
         // io_to_scene normalizes all non-finite translation axes cleanly.
@@ -1791,6 +2075,7 @@ mod tests {
                 name: "nan_node".into(),
                 parent: None,
                 mesh: None,
+                skin: None,
                 translation: [f64::NAN, f64::INFINITY, f64::NEG_INFINITY],
                 rotation: [0.0, 0.0, 0.0, 1.0],
                 scale: [1.0, 1.0, 1.0],
@@ -1819,7 +2104,7 @@ mod tests {
                 content: EntityKind::Empty,
             },
         );
-        let io_flat = scene_to_io(&flat_scene, None).unwrap();
+        let (io_flat, _, _) = scene_to_io(&flat_scene, None).unwrap();
         assert_eq!(io_flat.nodes[0].scale, [1.0, 1.0, 0.0]);
         let mut dst3 = Scene::default();
         let r3 = io_to_scene(&mut dst3, &io_flat, None, "/file").unwrap();
@@ -1839,6 +2124,7 @@ mod tests {
             corner_normals: Some(vec![]),
             corner_colors: Some(vec![]),
             face_materials: Some(vec![Some(99)]),
+            ..IoMesh::default()
         };
         let (ph, fc) = io_mesh_to_handle(&partial, &[], "/file").unwrap();
         assert_eq!(fc, 1);
@@ -1896,7 +2182,7 @@ mod tests {
                 },
             },
         );
-        let mut io_h = scene_to_io(&s_hier, Some(&["p".into()])).unwrap();
+        let (mut io_h, _, _) = scene_to_io(&s_hier, Some(&["p".into()])).unwrap();
         assert_eq!(io_h.nodes.len(), 2);
         transform_scene(&mut io_h, UpAxis::Z, UpAxis::Y, 2.0);
         let c_idx = io_h.nodes.iter().position(|n| n.name == "c").unwrap();

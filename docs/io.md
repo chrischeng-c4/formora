@@ -8,14 +8,14 @@ The three registered operations are `io.import`, `io.export`, and `io.inspect`.
 | Operation | Effect | Project | CLI |
 |---|---|---|---|
 | `io.import` | `edit` | required | `formora io import --project P --file PATH [--format auto\|gltf\|glb\|obj\|stl\|ply] [--up-axis auto\|y\|z] [--scale 1.0] [--prefix PREFIX]` |
-| `io.export` | `external` | required | `formora io export --project P --output PATH [--format auto\|gltf\|glb\|obj\|stl\|ply] [--ids a,b] [--up-axis auto\|y\|z] [--scale 1.0] [--ascii false] [--overwrite false]` |
+| `io.export` | `external` | required | `formora io export --project P --output PATH [--format auto\|gltf\|glb\|obj\|stl\|ply] [--ids a,b] [--actions walk,run] [--bake-fps 30] [--up-axis auto\|y\|z] [--scale 1.0] [--ascii false] [--overwrite false]` |
 | `io.inspect` | `query` | none | `formora io inspect --file PATH [--format auto\|gltf\|glb\|obj\|stl\|ply] [--up-axis auto\|y\|z] [--scale 1.0]` |
 
 ## Formats
 
 | Format | Extensions | Import | Export | Notes |
 |---|---|---|---|---|
-| glTF 2.0 JSON | `.gltf` (+ `.bin` / data URI) | yes | yes | Node hierarchy, `POSITION`, `NORMAL`, `TEXCOORD_0`, `COLOR_0`, basic PBR material factors (`baseColorFactor`, `metallicFactor`, `roughnessFactor`). N-gons triangulated on export. |
+| glTF 2.0 JSON | `.gltf` (+ `.bin` / data URI) | yes | yes | Node hierarchy, `POSITION`, `NORMAL`, `TEXCOORD_0`, `COLOR_0`, `JOINTS_0`/`WEIGHTS_0`, `JOINTS_1`/`WEIGHTS_1`, skins, morph targets, animations (`LINEAR`/`STEP`/`CUBICSPLINE`), basic PBR material factors. N-gons triangulated on export. |
 | glTF 2.0 Binary | `.glb` | yes | yes | Single binary file with 4-byte aligned JSON (space-padded) and BIN (zero-padded) chunks. |
 | Wavefront OBJ + MTL | `.obj` (+ optional `.mtl`) | yes | yes | Preserves quads and n-gons (3..=1024 corners). Supports `v`, `vt`, `vn`, `f`, `o`, `g`, `mtllib`, `usemtl`, and MTL `newmtl`/`Kd`. |
 | STL | `.stl` | binary LE & ASCII | binary LE (default) or ASCII (`--ascii true`) | Binary STL has an 80-byte zero-padded header, `u32` LE triangle count, and 50 bytes per triangle (`84 + 50 * n` bytes exact). |
@@ -66,7 +66,7 @@ Exporting the same project twice with the same options in any format (`gltf`, `g
 
 ## Limits and security
 
-- Maximum file size: **1 GiB** (`1024 * 1024 * 1024` bytes), checked from file metadata before reading and bounded with `Read::take(MAX_FILE_BYTES + 1)`.
+- Maximum file size: **512 MiB** (`512 * 1024 * 1024` bytes), checked from file metadata before reading and bounded with `Read::take(MAX_FILE_BYTES + 1)` (`io.limit_exceeded`).
 - No unchecked allocation: GLB lengths, glTF `bufferView`/`accessor` spans, binary STL `84 + 50 * count == file_len`, and PLY element counts are validated against remaining bytes and mesh topology limits before allocating buffers.
 - External URI containment: `.gltf` (`buffers[*].uri`, `images[*].uri`) and `.obj` (`mtllib`, `map_Kd`) allow `data:...;base64,...` URIs (glTF only) and relative paths that remain strictly inside the source file's parent directory. Parent traversal (`..`), absolute paths, Windows drive prefixes, remote/file URLs, and symlinks escaping the source folder fail with `io.path_escape`.
 - Overwrite protection: `io.export` refuses to write inside the project folder (`input.invalid`), and refuses to overwrite an existing output file or companion `.bin`/`.mtl` file unless `--overwrite true` is passed (`io.output_exists`).
@@ -77,7 +77,9 @@ Exporting the same project twice with the same options in any format (`gltf`, `g
 
 | Code | Meaning |
 |---|---|
-| `io.invalid_file` | The file is absent, truncated, malformed, exceeds the 1 GiB limit, or breaks format rules. |
+| `io.baked` | Warning: non-glTF drivers, constraints, or state machines were baked to keyframes on export. |
+| `io.invalid_file` | The file is absent, truncated, malformed, or breaks format rules. |
+| `io.limit_exceeded` | The file exceeds the 512 MiB import size limit. |
 | `io.output_exists` | The output file (or a companion `.bin`/`.mtl` file) already exists and `overwrite` was not set. |
 | `io.path_escape` | An external URI or companion file path leaves the source folder. |
 | `io.unsupported_feature` | The file requires an extension or feature that is not supported. |

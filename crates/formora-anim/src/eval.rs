@@ -260,6 +260,7 @@ mod tests {
                 end: 1.0,
                 loop_playback: false,
                 channels,
+                events: Vec::new(),
             },
         );
         // Driver reads animated x (2.0 at t=0.5) AND resting target x (2.0).
@@ -310,6 +311,7 @@ mod tests {
                     "/entities/ghost/rotation/3".into(),
                     Channel::default(),
                 )]),
+                events: Vec::new(),
             },
         );
         assert_eq!(
@@ -377,6 +379,7 @@ mod tests {
                         ],
                     },
                 )]),
+                events: Vec::new(),
             },
         );
         let vals = sample_scene(&s2, Some("q_ok"), 0.5).unwrap();
@@ -393,6 +396,7 @@ mod tests {
                     "/rigs/hero/bones/missing/rotation/3".into(),
                     Channel::default(),
                 )]),
+                events: Vec::new(),
             },
         );
         assert_eq!(
@@ -410,6 +414,7 @@ mod tests {
                     "/rigs/ghost/bones/arm.L/rotation/3".into(),
                     Channel::default(),
                 )]),
+                events: Vec::new(),
             },
         );
         assert_eq!(
