@@ -129,6 +129,27 @@ impl<'a> QueryContext<'a> {
     }
 }
 
+/// Context passed to [`Operation::create_with_assets`] so a new project can include initial assets.
+pub struct CreateContext<'a> {
+    assets: &'a mut NewAssets,
+    dry_run: bool,
+}
+
+impl CreateContext<'_> {
+    /// True when the caller asked for `--dry-run`.
+    pub fn is_dry_run(&self) -> bool {
+        self.dry_run
+    }
+
+    /// Stores initial immutable asset bytes in the new project's `assets/` directory.
+    pub fn add_asset(&mut self, bytes: Vec<u8>) -> Result<AssetId> {
+        assets::check_size(&bytes)?;
+        let id = AssetId::of(&bytes);
+        self.assets.insert(id, bytes.into());
+        Ok(id)
+    }
+}
+
 /// What an edit receives: a mutable scene that replaces the project if the call succeeds.
 pub struct EditContext<'a> {
     scene: &'a mut Scene,
@@ -266,6 +287,10 @@ enum Run {
     External(Box<dyn Fn(&mut ExternalContext, Value) -> Result<Value> + Send + Sync>),
     /// Makes the scene of a new project.
     Create(Box<dyn Fn(&mut QueryContext, Value) -> Result<(Scene, Value)> + Send + Sync>),
+    /// Makes the scene and initial content-addressed assets of a new project.
+    CreateWithAssets(
+        Box<dyn Fn(&mut CreateContext, Value) -> Result<(Scene, Value)> + Send + Sync>,
+    ),
     /// `history.undo` and `history.redo`, which replace the document by another one.
     Travel(Direction),
     /// `batch.run`, the only operation that runs operations.
@@ -402,6 +427,25 @@ impl Operation {
         }
     }
 
+    /// Makes a new project with initial content-addressed assets.
+    pub fn create_with_assets<I, O>(
+        name: &str,
+        summary: &str,
+        run: fn(&mut CreateContext, I) -> Result<(Scene, O)>,
+    ) -> Self
+    where
+        I: DeserializeOwned + JsonSchema + 'static,
+        O: Serialize + JsonSchema + 'static,
+    {
+        let run = Run::CreateWithAssets(Box::new(move |cx, input| {
+            run(cx, decode(input)?).map(|(scene, output)| (scene, encode(output)))
+        }));
+        Self {
+            project: ProjectUse::New,
+            ..Self::new(name, summary, input_schema::<I>, output_schema::<O>, run)
+        }
+    }
+
     /// `history.undo` and `history.redo`.
     pub(crate) fn travel<I: JsonSchema, O: JsonSchema>(
         name: &str,
@@ -482,7 +526,11 @@ impl Operation {
     pub fn effect(&self) -> Effect {
         match self.run {
             Run::Query(_) => Effect::Query,
-            Run::Edit(_) | Run::Create(_) | Run::Travel(_) | Run::Batch => Effect::Edit,
+            Run::Edit(_)
+            | Run::Create(_)
+            | Run::CreateWithAssets(_)
+            | Run::Travel(_)
+            | Run::Batch => Effect::Edit,
             Run::External(_) => Effect::External,
         }
     }
@@ -639,7 +687,7 @@ impl Registry {
             return Err(RegistrationError::MissingExample(name));
         }
         let fits = match operation.run {
-            Run::Create(_) => operation.project == ProjectUse::New,
+            Run::Create(_) | Run::CreateWithAssets(_) => operation.project == ProjectUse::New,
             _ => operation.effect() != Effect::Edit || operation.project == ProjectUse::Required,
         };
         if !fits {
@@ -764,6 +812,15 @@ impl Registry {
                 scene.validate().map_err(scene_invalid)?;
                 (result, Some(scene))
             }
+            Run::CreateWithAssets(run) => {
+                let context = &mut CreateContext {
+                    assets: &mut assets,
+                    dry_run,
+                };
+                let (scene, result) = run(context, input)?;
+                scene.validate().map_err(scene_invalid)?;
+                (result, Some(scene))
+            }
             Run::Travel(direction) => {
                 let project = project.ok_or_else(project_required)?;
                 let count = decode::<Travel>(input)?.steps;
@@ -845,7 +902,9 @@ impl Registry {
                 result
             }
             // `run` handles them, and a batch does not run them.
-            Run::Batch | Run::Create(_) | Run::Travel(_) => unreachable!("not a step"),
+            Run::Batch | Run::Create(_) | Run::CreateWithAssets(_) | Run::Travel(_) => {
+                unreachable!("not a step")
+            }
         };
         Ok((result, scene))
     }
@@ -898,7 +957,11 @@ impl Registry {
                 edited = true;
                 result
             }
-            Run::Batch | Run::Create(_) | Run::Travel(_) | Run::External(_) => {
+            Run::Batch
+            | Run::Create(_)
+            | Run::CreateWithAssets(_)
+            | Run::Travel(_)
+            | Run::External(_) => {
                 unreachable!("not a step")
             }
         };

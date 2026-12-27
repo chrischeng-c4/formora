@@ -11,10 +11,11 @@ use formora_core::scene::{Door, Entity, EntityKind, Geometry, Scene, Transform};
 use serde_json::json;
 use std::collections::BTreeMap;
 
-/// Built-in template output containing the scene, winning input log, and recommended tick count.
+/// Built-in template output containing the scene, initial assets, winning input log, and recommended tick count.
 pub struct GeneratedTemplate {
     pub name: String,
     pub scene: Scene,
+    pub assets: Vec<Vec<u8>>,
     pub winning_input_log: InputLog,
     pub recommended_ticks: u64,
 }
@@ -349,9 +350,53 @@ fn build_robot_course() -> GeneratedTemplate {
         ],
     };
 
+    // Built-in 440 Hz synthesized beep sound asset and event bindings for door/goal cues.
+    let beep_wav = formora_audio::wav::synth_sine_wav_pcm16(
+        440.0,
+        0.25,
+        formora_core::audio::OUTPUT_SAMPLE_RATE,
+        0.5,
+    );
+    let beep_asset_id = formora_core::project::AssetId::of(&beep_wav);
+    let beep_frames = (beep_wav.len().saturating_sub(44) / 2) as u64;
+    scene.audio.sounds.insert(
+        "beep".into(),
+        formora_core::audio::SoundAsset {
+            asset: beep_asset_id.to_string(),
+            size_bytes: beep_wav.len() as u64,
+            sample_rate: formora_core::audio::OUTPUT_SAMPLE_RATE,
+            channels: 1,
+            frames: beep_frames,
+            duration_seconds: (beep_frames as f64)
+                / f64::from(formora_core::audio::OUTPUT_SAMPLE_RATE),
+        },
+    );
+    scene.audio.buses.insert(
+        "sfx".into(),
+        formora_core::audio::AudioBus {
+            parent: Some(formora_core::audio::MASTER_BUS.into()),
+            gain_db: 0.0,
+        },
+    );
+    for event_name in ["door.opened", "goal.won"] {
+        scene.audio.events.insert(
+            event_name.into(),
+            formora_core::audio::AudioEventBinding {
+                sound: "beep".into(),
+                bus: "sfx".into(),
+                attenuation: formora_core::audio::AttenuationMode::Inverse,
+                ref_distance: formora_core::audio::DEFAULT_REF_DISTANCE,
+                max_distance: formora_core::audio::DEFAULT_MAX_DISTANCE,
+                gain_db: 0.0,
+                max_voices: formora_core::audio::DEFAULT_MAX_VOICES,
+            },
+        );
+    }
+
     GeneratedTemplate {
         name: "robot_course".into(),
         scene,
+        assets: vec![beep_wav],
         winning_input_log,
         recommended_ticks: 240,
     }

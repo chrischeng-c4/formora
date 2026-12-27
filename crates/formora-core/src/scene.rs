@@ -1,5 +1,6 @@
 //! Versioned scene data and transactional authoring commands.
 use crate::anim::{Action, Driver};
+use crate::audio::AudioData;
 use crate::constraints::Constraint;
 use crate::error::{Code, Error, did_you_mean, quoted, shortened};
 use crate::game::GameData;
@@ -296,6 +297,8 @@ pub struct Scene {
     pub physics_fields: BTreeMap<String, PhysicsField>,
     #[serde(default, skip_serializing_if = "GameData::is_empty")]
     pub game: GameData,
+    #[serde(default, skip_serializing_if = "AudioData::is_empty")]
+    pub audio: AudioData,
     pub active_camera: Option<String>,
     pub annotations: Vec<Annotation>,
     /// Editor state of the source program. Formora keeps it and does not use it.
@@ -509,6 +512,7 @@ impl Default for Scene {
             physics_joints: BTreeMap::new(),
             physics_fields: BTreeMap::new(),
             game: GameData::default(),
+            audio: AudioData::default(),
             active_camera: None,
             annotations: Vec::new(),
             authoring_context: None,
@@ -866,6 +870,7 @@ impl Scene {
         }
         crate::physics::validate(self)?;
         crate::game::validate(self)?;
+        crate::audio::validate(self)?;
         instances::check(self)?;
         crate::shapekey::validate(self)?;
         crate::image::validate(self)?;

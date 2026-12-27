@@ -17,6 +17,11 @@
 | [`anim.query`](#animquery) | query | List animation actions, channels, keyframes and drivers with paging |
 | [`anim.sample`](#animsample) | query | Evaluate action channels and drivers at a time in seconds without editing the project |
 | [`annotation.add`](#annotationadd) | edit | Leave a note at a point of the scene for a person or an agent |
+| [`audio.import`](#audioimport) | edit | Validate and import a WAV sound file into content-addressed project assets |
+| [`audio.measure`](#audiomeasure) | query | Measure per-channel peak dBFS, RMS dBFS, and dominant Hz over a WAV window |
+| [`audio.render`](#audiorender) | external | Run headless play and mix triggered audio events into a 48 kHz stereo WAV |
+| [`audio.set_bus`](#audioset_bus) | edit | Configure an audio mixing bus parent and gain in dB |
+| [`audio.set_event`](#audioset_event) | edit | Bind a game event name to a sound asset, bus, attenuation, and voice limit |
 | [`batch.run`](#batchrun) | edit | Run several operations as one change: all of them or none |
 | [`camera.set`](#cameraset) | edit | Set physical lens and shutter parameters on a camera entity |
 | [`camera.set_rig`](#cameraset_rig) | edit | Set path follow, look-at target, and deterministic shake for a camera in a sequence |
@@ -70,8 +75,21 @@
 | [`measure.mesh`](#measuremesh) | query | Measure world-space surface area, volume, counts and Euler characteristic of meshes |
 | [`mesh.attribute_remove`](#meshattribute_remove) | edit | Remove a named attribute layer from a mesh |
 | [`mesh.attribute_set`](#meshattribute_set) | edit | Create a named attribute layer or update values on a mesh |
+| [`mesh.bevel`](#meshbevel) | edit | Bevel selected edges or vertices with configurable width, segments, profile, and clamping |
+| [`mesh.boolean`](#meshboolean) | edit | Compute union, difference, or intersect of two closed orientable meshes |
+| [`mesh.bridge`](#meshbridge) | edit | Connect two closed simple edge loops with a strip of quad faces |
 | [`mesh.create`](#meshcreate) | edit | Create or replace a mesh from vertex positions and face index lists |
+| [`mesh.delete`](#meshdelete) | edit | Delete selected vertices, edges, faces, or only faces |
 | [`mesh.delete_asset`](#meshdelete_asset) | edit | Delete a mesh asset that no entity uses |
+| [`mesh.dissolve`](#meshdissolve) | edit | Dissolve vertices, edges, faces, or flat edges by angle while preserving surface |
+| [`mesh.extrude`](#meshextrude) | edit | Extrude selected faces, edges, or vertices along a normal or direction |
+| [`mesh.fill`](#meshfill) | edit | Fill a closed simple edge loop with an n-gon or triangulated cap |
+| [`mesh.inset`](#meshinset) | edit | Inset selected faces inward with uniform thickness and optional depth |
+| [`mesh.join`](#meshjoin) | edit | Join multiple meshes into one while preserving all vertices, faces, and layers |
+| [`mesh.knife`](#meshknife) | edit | Cut mesh faces with a plane or a 3D polyline projected along an explicit direction |
+| [`mesh.loop_cut`](#meshloop_cut) | edit | Insert parallel edge loops along a quad edge ring with optional slide |
+| [`mesh.merge`](#meshmerge) | edit | Merge mesh vertices by distance or to a single target position |
+| [`mesh.normals`](#meshnormals) | edit | Recalculate outward/inward winding, flip faces, or compute angle-weighted normals |
 | [`mesh.primitive_circle`](#meshprimitive_circle) | edit | Create a centered XY circle mesh (ngon, triangle fan, or wire) and matching scene entity |
 | [`mesh.primitive_cone`](#meshprimitive_cone) | edit | Create a centered Z-up cone or frustum mesh and matching scene entity |
 | [`mesh.primitive_cube`](#meshprimitive_cube) | edit | Create a centered axis-aligned box mesh and matching scene entity |
@@ -84,11 +102,19 @@
 | [`mesh.select`](#meshselect) | edit | Select mesh vertices, edges, or faces by condition and optionally save by name |
 | [`mesh.selection_combine`](#meshselection_combine) | edit | Combine two selections or invert one using union, intersection, difference, or invert |
 | [`mesh.selection_grow`](#meshselection_grow) | edit | Expand, shrink, or collect connected elements from a selection |
+| [`mesh.self_union`](#meshself_union) | edit | Resolve self-intersections inside a single closed orientable mesh |
 | [`mesh.set_asset`](#meshset_asset) | edit | Create or replace a mesh asset with its vertices, faces and attributes |
 | [`mesh.set_vertices`](#meshset_vertices) | edit | Move vertices of a mesh asset by their IDs |
+| [`mesh.snap`](#meshsnap) | edit | Snap selected mesh vertices to a grid or to the nearest vertex, edge, or face of a target mesh |
+| [`mesh.split`](#meshsplit) | edit | Rip edges or separate selected faces into a new mesh |
+| [`mesh.subdivide`](#meshsubdivide) | edit | Subdivide selected faces planarly without altering shape or volume |
+| [`mesh.symmetrize`](#meshsymmetrize) | edit | Replace one half of a mesh across x=0, y=0, or z=0 with the mirror of the other |
+| [`mesh.transform`](#meshtransform) | edit | Translate, rotate, and scale selected mesh elements in a coordinate space and pivot with optional proportional editing |
 | [`mesh.validate`](#meshvalidate) | query | Report non-manifold edges, winding, zero-area, duplicate and loose elements |
 | [`model.import`](#modelimport) | external | Check a static model package and copy it to a new folder |
 | [`model.schema`](#modelschema) | query | Show the JSON Schemas of model packages and their receipts |
+| [`object.apply_transform`](#objectapply_transform) | edit | Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant |
+| [`object.set_origin`](#objectset_origin) | edit | Move an object's origin without changing world-space vertex positions |
 | [`ops.describe`](#opsdescribe) | query | Show the schemas, units, defaults and examples of one operation |
 | [`ops.list`](#opslist) | query | List or search the operations |
 | [`paint.image_create`](#paintimage_create) | edit | Create a deterministic 8-bit sRGB RGBA PNG image asset (max 8192x8192) |
@@ -371,6 +397,157 @@ Effect: edit. Needs `--project`.
 
 ```sh
 formora ops run annotation.add --project room.formora --input '{"position":[1,0,1.2],"text":"The window goes here"}'
+```
+
+### audio.import
+
+Validate and import a WAV sound file into content-addressed project assets.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to a local WAV file (PCM16, PCM24, or IEEE float32; mono or stereo; <= 256 MiB). |
+| `id` | string | required | Sound asset ID. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `channels` | integer |  |
+| `duration_seconds` | number |  |
+| `frames` | integer |  |
+| `id` | string |  |
+| `sample_rate` | integer |  |
+| `size_bytes` | integer |  |
+
+```sh
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+```
+
+### audio.measure
+
+Measure per-channel peak dBFS, RMS dBFS, and dominant Hz over a WAV window.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `duration` | number | - | Window duration in seconds (defaults to remainder of file). |
+| `file` | string | required | Path to the WAV file to measure. |
+| `start` | number | `0.0` | Window start offset in seconds (default `0.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channel_metrics` | list of objects |  |
+| `channels` | integer |  |
+| `dominant_hz` | number |  |
+| `duration_seconds` | number |  |
+| `file` | string |  |
+| `frames` | integer |  |
+| `peak_dbfs` | number |  |
+| `rms_dbfs` | number |  |
+| `sample_rate` | integer |  |
+| `start_seconds` | number |  |
+
+```sh
+formora ops run audio.measure --input '{"duration":0.05,"file":"audio/beep.wav","start":0.0}'
+```
+
+### audio.render
+
+Run headless play and mix triggered audio events into a 48 kHz stereo WAV.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `format` | "pcm16" or "float32" | `"pcm16"` | Output WAV sample format: `pcm16` (default) or `float32`. |
+| `input_log` | string | - | Optional path to a JSON input log file. |
+| `listener` | string | - | Optional listener entity ID (defaults to active_camera, or origin facing +X). |
+| `output` | string | required | Output WAV file path (must be outside the project folder). |
+| `overwrite` | boolean | `false` | Allow overwriting an existing WAV file. Defaults to false. |
+| `seed` | integer | `0` | Explicit PRNG seed. Defaults to 0. |
+| `tick_rate` | integer | `60` | Fixed tick rate in Hz (1..=240). Defaults to 60. |
+| `ticks` | integer | required | Number of fixed ticks to simulate and render (0..=1,000,000). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channels` | integer |  |
+| `clipped_samples` | integer |  |
+| `completed_ticks` | integer |  |
+| `duration_seconds` | number |  |
+| `events_triggered` | integer |  |
+| `format` | "pcm16" or "float32" |  |
+| `frames` | integer |  |
+| `output` | string |  |
+| `peak_dbfs` | number |  |
+| `rms_dbfs` | number |  |
+| `sample_rate` | integer |  |
+| `sha256` | string |  |
+| `voices_stolen` | integer |  |
+
+```sh
+formora ops run scene.create --project room.formora --input '{"id":"crate","kind":"cube"}'
+formora ops run audio.render --project room.formora --input '{"output":"mix.wav","seed":7,"ticks":6}'
+```
+
+### audio.set_bus
+
+Configure an audio mixing bus parent and gain in dB.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `gain_db` | number | `0.0` | Gain adjustment in decibels (`-120.0..=24.0`). Defaults to `0.0`. |
+| `id` | string | required | Bus ID (e.g. `"sfx"` or `"master"`). |
+| `parent` | string | - | Optional parent bus ID (defaults to `"master"` for non-master buses). |
+| `remove` | boolean | `false` | Remove the bus definition when true. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `gain_db` | number |  |
+| `id` | string |  |
+| `parent` | string |  |
+| `removed` | boolean |  |
+
+```sh
+formora ops run audio.set_bus --project room.formora --input '{"gain_db":-6.0,"id":"sfx","parent":"master"}'
+```
+
+### audio.set_event
+
+Bind a game event name to a sound asset, bus, attenuation, and voice limit.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `attenuation` | "inverse" or "linear" or "none" | `"inverse"` | Distance attenuation mode: `inverse` (default), `linear`, or `none`. |
+| `bus` | string | `"master"` | Target mixing bus ID. Defaults to `"master"`. |
+| `gain_db` | number | `0.0` | Per-event gain adjustment in dB (`-120.0..=24.0`). Defaults to `0.0`. |
+| `max_distance` | number | `100.0` | Maximum distance in metres for linear attenuation (`> 0`). Defaults to `100.0`. |
+| `max_voices` | integer | `8` | Maximum concurrent voices for this event (`1..=256`). Defaults to `8`. |
+| `on` | string | required | Game event name to bind (e.g. `"door.opened"`). |
+| `ref_distance` | number | `1.0` | Reference distance in metres (`> 0`). Defaults to `1.0`. |
+| `remove` | boolean | `false` | Remove the event binding when true. |
+| `sound` | string | - | Imported sound asset ID (required unless `remove: true`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `attenuation` | "inverse" or "linear" or "none" |  |
+| `bus` | string |  |
+| `gain_db` | number |  |
+| `max_distance` | number |  |
+| `max_voices` | integer |  |
+| `on` | string |  |
+| `ref_distance` | number |  |
+| `removed` | boolean |  |
+| `sound` | string |  |
+
+```sh
+formora ops run audio.import --project room.formora --input '{"file":"audio/beep.wav","id":"beep"}'
+formora ops run audio.set_event --project room.formora --input '{"attenuation":"inverse","bus":"sfx","max_voices":8,"on":"door.opened","sound":"beep"}'
 ```
 
 ### batch.run
@@ -1776,6 +1953,99 @@ formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"
 formora ops run mesh.attribute_set --project room.formora --input '{"domain":"face","mesh":"tri","name":"smooth","type":"bool","values":{"f0":true}}'
 ```
 
+### mesh.bevel
+
+Bevel selected edges or vertices with configurable width, segments, profile, and clamping.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clamp` | boolean | `false` | When true, clamp width to the maximum non-overlapping width and emit a warning. |
+| `mesh` | string | required | Mesh asset ID. |
+| `profile` | number | `0.5` | Profile curvature in `[0.0, 1.0]` (default `0.5` circular arc). |
+| `segments` | integer | `1` | Number of bevel profile segments, from 1 to 32 (default `1`). |
+| `select` | string or list of strings or object or any JSON | required | Edges or vertices to bevel (default domain: `edge`). |
+| `width` | number | required | Offset width in metres along adjacent faces (`> 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.bevel --project room.formora --input '{"mesh":"seat","segments":1,"select":{"all":[]},"width":0.1}'
+```
+
+### mesh.boolean
+
+Compute union, difference, or intersect of two closed orientable meshes.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Target mesh asset ID. Result overwrites this mesh in target local space. |
+| `mode` | "union" or "difference" or "intersect" | required | Boolean operation mode: union, difference, or intersect. |
+| `tool` | string | required | Tool mesh asset ID. Left unchanged. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners in the result. |
+| `edges` | integer | Number of edges in the result. |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces in the result. |
+| `mesh` | string | Target mesh asset ID. |
+| `mode` | "union" or "difference" or "intersect" | Boolean mode executed. |
+| `non_manifold_edges` | integer | Count of edges with more than two incident face sides. |
+| `non_manifold_vertices` | integer | Count of vertices with disconnected incident face fans. |
+| `tool` | string | Tool mesh asset ID. |
+| `vertices` | integer | Number of vertices in the result. |
+| `volume` | number | Absolute enclosed volume in cubic metres (0.0 when empty). |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1.0,1.0,1.0],"translation":[0.0,0.0,0.0]}'
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"hole","size":[1.0,1.0,1.0],"translation":[0.5,0.0,0.0]}'
+formora ops run mesh.boolean --project room.formora --input '{"mesh":"seat","mode":"difference","tool":"hole"}'
+```
+
+### mesh.bridge
+
+Connect two closed simple edge loops with a strip of quad faces.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `loop_a` | string or list of strings or object or any JSON | required | First closed simple edge loop selector (default domain: `edge`). |
+| `loop_b` | string or list of strings or object or any JSON | required | Second closed simple edge loop selector (default domain: `edge`). |
+| `mesh` | string | required | Mesh asset ID. |
+| `twist` | integer | `0` | Optional rotational shift applied when pairing vertices (default `0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,3,2,1],[4,5,6,7]],"mesh":"tube","positions":[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]]}'
+formora ops run mesh.bridge --project room.formora --input '{"loop_a":{"domain":"edge","where":{"box":{"max":[1.1,1.1,0.1],"min":[-0.1,-0.1,-0.1]}}},"loop_b":{"domain":"edge","where":{"box":{"max":[1.1,1.1,1.1],"min":[-0.1,-0.1,0.9]}}},"mesh":"tube"}'
+```
+
 ### mesh.create
 
 Create or replace a mesh from vertex positions and face index lists.
@@ -1802,6 +2072,36 @@ Effect: edit. Needs `--project`.
 formora ops run mesh.create --project room.formora --input '{"faces":[[0,1,2]],"mesh":"tri","positions":[[0,0,0],[1,0,0],[0,1,0]]}'
 ```
 
+### mesh.delete
+
+Delete selected vertices, edges, faces, or only faces.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID. |
+| `mode` | "verts" or "edges" or "faces" or "only_faces" | required | Delete mode: `verts`, `edges`, `faces`, or `only_faces`. |
+| `select` | string or object | required | Selector identifying elements to delete. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `mesh` | string |  |
+| `removed_edges` | integer |  |
+| `removed_faces` | integer |  |
+| `removed_vertices` | integer |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.delete --project room.formora --input '{"mesh":"seat","mode":"faces","select":{"domain":"face","where":{"normal":{"angle_degrees":1,"direction":[0,0,1]}}}}'
+```
+
 ### mesh.delete_asset
 
 Delete a mesh asset that no entity uses.
@@ -1819,6 +2119,273 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
 formora ops run mesh.delete_asset --project room.formora --input '{"mesh":"tri"}'
+```
+
+### mesh.dissolve
+
+Dissolve vertices, edges, faces, or flat edges by angle while preserving surface.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `angle_degrees` | number | - | Dihedral / turning angle threshold in degrees (`0..=180`) for limited dissolve. |
+| `mesh` | string | required | Mesh asset ID. |
+| `select` | string or object | - | Optional selector (`vertex`, `edge`, or `face`). When omitted with `angle_degrees`, all edges are considered for limited dissolve. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `dissolved_edges` | integer |  |
+| `dissolved_faces` | integer |  |
+| `dissolved_vertices` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `mesh` | string |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.dissolve --project room.formora --input '{"angle_degrees":1.0,"mesh":"seat"}'
+```
+
+### mesh.extrude
+
+Extrude selected faces, edges, or vertices along a normal or direction.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `direction` | list of 3 numbers | - | Optional finite non-zero direction vector overriding the automatic normal. |
+| `distance` | number | - | Signed displacement distance in metres along the extrusion normal or unit direction. |
+| `mesh` | string | required | Mesh asset ID. |
+| `mode` | "region" or "individual" or "along_normals" | `"region"` | Face extrusion mode: `region` (default), `individual`, or `along_normals`. |
+| `select` | string or list of strings or object or any JSON | required | Elements to extrude (default domain: `face`; supports `face`, `edge`, or `vertex`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.extrude --project room.formora --input '{"distance":0.5,"mesh":"seat","mode":"region","select":{"domain":"face","where":{"normal":{"angle_degrees":1,"direction":[0,0,1]}}}}'
+```
+
+### mesh.fill
+
+Fill a closed simple edge loop with an n-gon or triangulated cap.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID. |
+| `mode` | "ngon" or "triangles" | `"ngon"` | Fill mode: `ngon` (default) or `triangles`. |
+| `select` | string or list of strings or object or any JSON | required | Edges forming a single closed simple loop (default domain: `edge`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.create --project room.formora --input '{"faces":[[0,3,2,1],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]],"mesh":"box","positions":[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]]}'
+formora ops run mesh.fill --project room.formora --input '{"mesh":"box","mode":"ngon","select":{"domain":"edge","where":{"boundary":true}}}'
+```
+
+### mesh.inset
+
+Inset selected faces inward with uniform thickness and optional depth.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `depth` | number | `0.0` | Optional outward displacement along the face normal in metres (default `0.0`). |
+| `individual` | boolean | `false` | If true, inset each selected face independently. |
+| `mesh` | string | required | Mesh asset ID. |
+| `select` | string or list of strings or object or any JSON | required | Faces to inset (default domain: `face`). |
+| `thickness` | number | required | Uniform inward border thickness in metres (finite, `>= 0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_plane --project room.formora --input '{"mesh":"seat","size":[1,1]}'
+formora ops run mesh.inset --project room.formora --input '{"mesh":"seat","select":"all","thickness":0.1}'
+```
+
+### mesh.join
+
+Join multiple meshes into one while preserving all vertices, faces, and layers.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `into` | string | required | Destination mesh asset ID. |
+| `meshes` | list of strings | required | Non-empty list of source mesh asset IDs to join. |
+| `remove_sources` | boolean | - | When true, removes source mesh assets other than `into` (default false). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `mesh` | string |  |
+| `sources` | list of strings |  |
+| `uv_count` | integer |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"leg","size":[0.2,0.2,0.5]}'
+formora ops run mesh.join --project room.formora --input '{"into":"chair","meshes":["seat","leg"]}'
+```
+
+### mesh.knife
+
+Cut mesh faces with a plane or a 3D polyline projected along an explicit direction.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID. |
+| `plane` | object | - | Infinite cutting plane `{ point, normal }`. Mutually exclusive with `polyline`. |
+| `polyline` | object | - | 3D polyline with explicit projection direction. Mutually exclusive with `plane`. |
+| `select` | string or list of strings or object or any JSON | - | Optional face selector limiting which faces are cut (defaults to all faces). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.knife --project room.formora --input '{"mesh":"seat","plane":{"normal":[1,0,0],"point":[0,0,0]}}'
+```
+
+### mesh.loop_cut
+
+Insert parallel edge loops along a quad edge ring with optional slide.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cuts` | integer | `1` | Number of parallel cuts to insert, from 1 to 1000. |
+| `edge` | string | required | Starting edge ID defining the quad edge ring. |
+| `mesh` | string | required | Mesh asset ID. |
+| `slide` | number | `0.0` | Slide factor in `[-1.0, 1.0]` shifting cuts along the ring edges (default `0.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.loop_cut --project room.formora --input '{"cuts":1,"edge":"e0","mesh":"seat","slide":0.0}'
+```
+
+### mesh.merge
+
+Merge mesh vertices by distance or to a single target position.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `by_distance` | number | - | Merge distance threshold in metres (default 0.0001). Used when `target` is omitted. |
+| `mesh` | string | required | Mesh asset ID. |
+| `point` | list of 3 numbers | - | Explicit `[x, y, z]` coordinates in metres when `target` is `point`. |
+| `select` | string or object | - | Optional vertex selector. When omitted, all vertices are selected. |
+| `target` | "center" or "first" or "last" or "point" | - | Merge all selected vertices into a single target (`center`, `first`, `last`, or `point`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `merged_vertices` | integer |  |
+| `mesh` | string |  |
+| `removed_vertices` | integer |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.merge --project room.formora --input '{"by_distance":0.0001,"mesh":"seat"}'
+```
+
+### mesh.normals
+
+Recalculate outward/inward winding, flip faces, or compute angle-weighted normals.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID. |
+| `mode` | "recalculate_outside" or "recalculate_inside" or "flip" or "smooth" or "sharp" | required | Mode: `recalculate_outside`, `recalculate_inside`, `flip`, `smooth`, or `sharp`. |
+| `sharp_angle_degrees` | number | - | Sharp edge dihedral angle threshold in degrees (`0..=180`, default 30.0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `flipped_faces` | integer |  |
+| `mesh` | string |  |
+| `sharp_edges` | integer |  |
+| `signed_volume` | number |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.normals --project room.formora --input '{"mesh":"seat","mode":"recalculate_outside"}'
 ```
 
 ### mesh.primitive_circle
@@ -2161,6 +2728,34 @@ formora ops run mesh.select --project room.formora --input '{"domain":"face","me
 formora ops run mesh.selection_grow --project room.formora --input '{"mesh":"tri","mode":"grow","selection":"all_tris","steps":1}'
 ```
 
+### mesh.self_union
+
+Resolve self-intersections inside a single closed orientable mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Mesh asset ID to resolve self-intersections on. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the stored binary mesh asset. |
+| `corners` | integer | Number of corners in the result. |
+| `edges` | integer | Number of edges in the result. |
+| `euler_characteristic` | integer | Euler characteristic: vertices - edges + faces. |
+| `faces` | integer | Number of faces in the result. |
+| `mesh` | string | Mesh asset ID. |
+| `non_manifold_edges` | integer | Count of edges with more than two incident face sides. |
+| `non_manifold_vertices` | integer | Count of vertices with disconnected incident face fans. |
+| `vertices` | integer | Number of vertices in the result. |
+| `volume` | number | Absolute enclosed volume in cubic metres (0.0 when empty). |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1.0,1.0,1.0],"translation":[0.0,0.0,0.0]}'
+formora ops run mesh.self_union --project room.formora --input '{"mesh":"seat"}'
+```
+
 ### mesh.set_asset
 
 Create or replace a mesh asset with its vertices, faces and attributes.
@@ -2198,6 +2793,158 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run mesh.set_asset --project room.formora --input '{"asset":{"material_slots":[],"triangles":{"t":{"corner_normals":null,"material_slot":null,"uv_layers":{},"vertices":["a","b","c"]}},"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]}},"mesh":"tri"}'
 formora ops run mesh.set_vertices --project room.formora --input '{"mesh":"tri","positions":{"c":[0,2,0]}}'
+```
+
+### mesh.snap
+
+Snap selected mesh vertices to a grid or to the nearest vertex, edge, or face of a target mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `grid_size` | number | - | Grid spacing in metres for `to: "grid"` (default `0.1` m). |
+| `max_distance` | number | - | Maximum allowed snap distance in metres. Vertices farther away remain unchanged with a warning. |
+| `mesh` | string | required | Source mesh asset ID. |
+| `select` | string or object | `"all"` | Selection of vertices, edges, or faces (`"all"`, saved name, or inline `{ domain, where }`). |
+| `target` | string | - | Target mesh asset ID or mesh entity ID (required for `vertex`, `edge`, `face`). |
+| `to` | "grid" or "vertex" or "edge" or "face" | required | Target snap mode: `grid`, `vertex`, `edge`, or `face`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `max_applied_distance` | number |  |
+| `mesh` | string |  |
+| `skipped_vertices` | integer |  |
+| `snapped_vertices` | integer |  |
+| `to` | "grid" or "vertex" or "edge" or "face" |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.snap --project room.formora --input '{"grid_size":0.1,"mesh":"seat","select":"all","to":"grid"}'
+```
+
+### mesh.split
+
+Rip edges or separate selected faces into a new mesh.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `mesh` | string | required | Source mesh asset ID. |
+| `select` | string or object | required | Selector identifying edges to rip or faces to detach/separate. |
+| `to_mesh` | string | - | Optional new mesh asset ID to move selected faces into (requires face selection). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `mesh` | string |  |
+| `moved_faces` | integer |  |
+| `to_asset` | string |  |
+| `to_corners` | integer |  |
+| `to_edges` | integer |  |
+| `to_faces` | integer |  |
+| `to_mesh` | string |  |
+| `to_vertices` | integer |  |
+| `vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.split --project room.formora --input '{"mesh":"seat","select":{"domain":"face","where":{"normal":{"angle_degrees":1,"direction":[0,0,1]}}},"to_mesh":"cushion"}'
+```
+
+### mesh.subdivide
+
+Subdivide selected faces planarly without altering shape or volume.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cuts` | integer | `1` | Number of cuts per edge, from 1 to 16 (default `1`). |
+| `mesh` | string | required | Mesh asset ID. |
+| `select` | string or list of strings or object or any JSON | required | Faces to subdivide (default domain: `face`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string | SHA-256 hex digest of the updated binary mesh asset. |
+| `corners` | integer | Number of corners after the edit. |
+| `created` | object | Newly created element IDs in creation order. |
+| `edges` | integer | Number of edges after the edit. |
+| `euler_characteristic` | integer | Euler characteristic: `vertices - edges + faces`. |
+| `faces` | integer | Number of faces after the edit. |
+| `mesh` | string | Mesh asset ID. |
+| `vertices` | integer | Number of vertices after the edit. |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.subdivide --project room.formora --input '{"cuts":1,"mesh":"seat","select":"all"}'
+```
+
+### mesh.symmetrize
+
+Replace one half of a mesh across x=0, y=0, or z=0 with the mirror of the other.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `axis` | "x" or "y" or "z" | required | Object-space plane axis (`x`, `y`, or `z`, plane coordinate = 0). |
+| `keep` | "positive" or "negative" | required | Which side to keep and mirror across the plane (`positive` or `negative`). |
+| `mesh` | string | required | Mesh asset ID. |
+| `tolerance` | number | - | Seam weld tolerance in metres (default 0.0001). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `asset` | string |  |
+| `clipped_faces` | integer |  |
+| `corners` | integer |  |
+| `edges` | integer |  |
+| `euler_characteristic` | integer |  |
+| `faces` | integer |  |
+| `mesh` | string |  |
+| `vertices` | integer |  |
+| `welded_seam_vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.symmetrize --project room.formora --input '{"axis":"x","keep":"positive","mesh":"seat"}'
+```
+
+### mesh.transform
+
+Translate, rotate, and scale selected mesh elements in a coordinate space and pivot with optional proportional editing.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | - | Optional entity ID referencing this mesh, used for `local` and `parent` spaces. |
+| `mesh` | string | required | Mesh asset ID to edit. |
+| `pivot` | "origin" or "median" or "bounds_center" or "individual" or "active" or "point" | - | Pivot mode: `origin`, `median`, `bounds_center`, `individual`, `active`, or `point`. |
+| `pivot_point` | list of 3 numbers | - | Explicit pivot coordinates (mesh local space, metres) when `pivot` is `point`. |
+| `proportional` | object | - | Optional proportional editing falloff configuration. |
+| `rotation` | list of 4 numbers | - | Unit quaternion `[x, y, z, w]` rotation in the chosen coordinate space. |
+| `rotation_euler_degrees` | list of 3 numbers | - | Euler rotation in degrees (XYZ order) in the chosen coordinate space. |
+| `scale` | list of 3 numbers | - | Scale factors `[x, y, z]` in the chosen coordinate space. |
+| `select` | string or object | `"all"` | Selection of vertices, edges, or faces (`"all"`, saved name, or inline `{ domain, where }`). |
+| `space` | "world" or "local" or "parent" or "normal" or object | `"world"` | Coordinate space: `world`, `local`, `parent`, `normal`, or custom basis `{ x, y, z }`. |
+| `translation` | list of 3 numbers | - | Translation in metres in the chosen coordinate space. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `affected_vertices` | integer |  |
+| `mesh` | string |  |
+| `pivot_position` | list of 3 numbers |  |
+| `transformed_vertices` | integer |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run mesh.transform --project room.formora --input '{"mesh":"seat","pivot":"median","select":"all","space":"world","translation":[0,0,0.5]}'
 ```
 
 ### mesh.validate
@@ -2270,6 +3017,55 @@ Result: One JSON Schema for each document of a model package.
 
 ```sh
 formora ops run model.schema --input '{}'
+```
+
+### object.apply_transform
+
+Bake selected entity transform channels into its mesh asset, flipping face winding on negative determinant.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `channels` | list of "translation" or "rotation" or "scale" | `["translation","rotation","scale"]` | Transform channels to bake into the mesh asset (default: all three). |
+| `entity` | string | required | Entity ID referencing a mesh asset. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `channels` | list of "translation" or "rotation" or "scale" |  |
+| `entity` | string |  |
+| `flipped_winding` | boolean |  |
+| `mesh` | string |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run scene.create --project room.formora --input '{"id":"chair","kind":"mesh","mesh":"seat","scale":[2,1,1]}'
+formora ops run object.apply_transform --project room.formora --input '{"channels":["rotation","scale"],"entity":"chair"}'
+```
+
+### object.set_origin
+
+Move an object's origin without changing world-space vertex positions.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `entity` | string | required | Entity ID referencing a mesh asset. |
+| `point` | list of 3 numbers | - | World-space target origin in metres when `to` is `point`. |
+| `to` | "bounds_center" or "median" or "world_origin" or "point" | required | Target origin location: `bounds_center`, `median`, `world_origin`, or `point`. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `entity` | string |  |
+| `mesh` | string |  |
+| `offset_local` | list of 3 numbers |  |
+| `origin_world` | list of 3 numbers |  |
+
+```sh
+formora ops run mesh.primitive_cube --project room.formora --input '{"mesh":"seat","size":[1,1,1]}'
+formora ops run scene.create --project room.formora --input '{"id":"chair","kind":"mesh","mesh":"seat","scale":[2,1,1]}'
+formora ops run object.set_origin --project room.formora --input '{"entity":"chair","to":"bounds_center"}'
 ```
 
 ### ops.describe
@@ -3805,12 +4601,15 @@ Effect: edit. Needs `--project`.
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `id` | string | required | The entity to place. Fields that are left out keep their value. |
+| `pivot` | "origin" or "bounds_center" or "point" | - | Optional pivot point for space-based rotation/scale: `origin`, `bounds_center`, or `point`. |
+| `pivot_point` | list of 3 numbers | - | Explicit world-space pivot coordinates in metres when `pivot` is `point`. |
 | `relative` | boolean | `false` | Add the translation, turn about the axes of the parent after the present rotation, and multiply the scale, in place of setting them. |
 | `rotation` | list of 4 numbers | - | Unit quaternion x, y, z, w. It replaces every stored rotation channel. |
-| `rotation_euler_degrees` | list of 3 numbers | - | Degrees about the fixed X, then Y, then Z axis of the parent. Not together with rotation. |
+| `rotation_euler_degrees` | list of 3 numbers | - | Degrees about the fixed X, then Y, then Z axis. Not together with rotation. |
 | `scale` | list of 3 numbers | - | Factors along x, y, z. |
+| `space` | "world" or "local" or "parent" or "normal" or object | - | Optional coordinate space: `world`, `local`, `parent`, or a custom orthonormal basis `{ x, y, z }`. |
 | `transform` | object | - | The complete stored placement in metres and radians, in place of the other placement fields. |
-| `translation` | list of 3 numbers | - | Position in metres, relative to the parent. |
+| `translation` | list of 3 numbers | - | Position in metres, relative to the parent (or in `space` when set). |
 
 | Result | Type | Meaning |
 |---|---|---|
@@ -4421,6 +5220,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `anim.rotation_mode_conflict` | An action mixes quaternion and Euler rotation channels on the same entity. |
 | `anim.target_not_found` | The target property pointer is invalid or missing. |
 | `anim.value_not_finite` | Animation evaluation produced division by zero or a non-finite value. |
+| `audio.bus_cycle` | Audio bus parent relationships form a cycle or reparent master. |
+| `audio.clipped` | Audio samples exceeded 0 dBFS and were clamped when written as pcm16. |
+| `audio.too_large` | The audio file exceeds the 256 MiB limit. |
+| `audio.truncated` | The WAV file or chunk is truncated or incomplete. |
+| `audio.unknown_sound` | No audio sound asset has this ID. |
+| `audio.unsupported_format` | The WAV format, bit depth, channel count, or sample rate is not supported. |
 | `camera.not_found` | No camera entity has this ID. |
 | `camera.target_not_found` | The camera target entity does not exist. |
 | `character.invalid_capsule` | The character capsule dimensions or movement parameters are invalid. |
@@ -4492,8 +5297,12 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.attribute_exists` | A layer already has this name. |
 | `mesh.attribute_mismatch` | The value or element does not match the domain or type of the layer. |
 | `mesh.attribute_not_found` | No layer has this name. |
+| `mesh.bevel_overlap` | Bevel width causes adjacent bevels or faces to overlap or self-intersect. |
+| `mesh.boolean_empty` | The boolean operation produced an empty mesh with zero faces. |
+| `mesh.boolean_not_closed` | A boolean input mesh is not closed or consistently orientable. |
 | `mesh.collapsed_polygon_corners` | Some corners of a polygon are in no triangle. |
 | `mesh.degenerate_polygon` | A polygon has no area. |
+| `mesh.dissolve_invalid` | Dissolving these elements would create an invalid face or a face with a hole. |
 | `mesh.element_in_use` | An edge or face still uses the element. |
 | `mesh.exists` | A mesh asset already has this ID. |
 | `mesh.invalid_asset` | The older mesh asset breaks its own rules. |
@@ -4505,12 +5314,17 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `mesh.invalid_selector` | The selection condition is unknown, malformed, too deep or does not apply to this domain. |
 | `mesh.invalid_value` | A number is not finite or out of range, or a name or text has a wrong length. |
 | `mesh.limit_exceeded` | A limit of a mesh was exceeded. |
+| `mesh.loop_mismatch` | The two edge loops have different edge counts or cannot be bridged. |
+| `mesh.non_manifold` | Unsupported non-manifold topology, inconsistent winding, or non-manifold contact. |
+| `mesh.not_a_loop` | The selected edges do not form a closed simple boundary loop. |
 | `mesh.not_closed` | The mesh is not closed, so its volume is not defined. |
 | `mesh.not_found` | No mesh asset has this ID. |
+| `mesh.not_orientable` | The surface is not orientable, so face normals cannot be made consistent. |
 | `mesh.not_representable` | The older mesh asset format cannot hold the mesh. |
 | `mesh.selection_empty` | No elements matched the selection. |
 | `mesh.selection_not_found` | No saved selection on this mesh has this name. |
 | `mesh.self_intersecting_polygon` | A polygon crosses itself and has no triangles. |
+| `mesh.snap_out_of_range` | One or more vertices exceeded max_distance and were not snapped. |
 | `mesh.unsupported_version` | The encoding has a version that this program cannot read. |
 | `model.closure_mismatch` | The model package does not name exactly the data that it uses. |
 | `model.hash_mismatch` | A file of the model package has another SHA-256. |
@@ -4614,6 +5428,7 @@ formora ops run validate.run --project room.formora --input '{"max_triangles":10
 | `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
+| `transform.singular` | The transform matrix is singular and cannot be inverted. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |
 | `usd.ignored` | The file does not hold this part of the scene. |

@@ -764,7 +764,7 @@
    "version": "0.2",
    "title": "Element and object transforms, coordinate spaces and pivots",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Transform Pivot Point",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/pivot_point/index.html"
@@ -773,18 +773,29 @@
     "feature": "Transforming Actors",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/transforming-actors-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora-core/src/transforms.rs places entities with quaternion, Euler and axis-angle rotations and delta channels. set_mesh_vertices moves vertices by ID.",
-   "gap": "No choice of coordinate space or pivot. No transform of a set of elements.",
+   "today": "mesh.transform transforms selected elements in world, local, parent, normal or custom orthonormal bases around origin, median, bounds_center, individual, active or point pivots. scene.set_transform supports space and pivot. object.apply_transform bakes channels and flips winding on negative determinant. object.set_origin moves the origin without moving world vertices.",
+   "gap": "",
    "issue": 136,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.transform",
+    "scene.set_transform",
+    "object.apply_transform",
+    "object.set_origin"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_transform.rs::ac1_rotate_point_about_origin_z_90_degrees",
+    "crates/formora/tests/mesh_transform.rs::ac3_individual_pivot_scales_disjoint_faces_in_place",
+    "crates/formora/tests/mesh_transform.rs::ac4_set_origin_preserves_world_positions",
+    "crates/formora/tests/mesh_transform.rs::ac5_apply_transform_negative_determinant_flips_winding",
+    "crates/formora/tests/mesh_transform.rs::ac7_singular_scale_local_space_returns_error_and_preserves_revision"
+   ]
   },
   {
    "id": "mesh.proportional",
    "version": "0.2",
    "title": "Proportional editing",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Proportional Editing",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/proportional_editing.html"
@@ -793,18 +804,24 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No falloff radius or falloff curve.",
+   "today": "mesh.transform supports proportional editing with constant, linear, smooth, sphere, root and sharp falloff curves over Euclidean or connected geodesic edge distance.",
+   "gap": "",
    "issue": 136,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.transform"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_transform.rs::ac2_proportional_linear_falloff",
+    "crates/formora/tests/mesh_transform.rs::proportional_smooth_falloff_formula",
+    "crates/formora-mesh/src/transform/proportional.rs::falloff_curves_match_spec"
+   ]
   },
   {
    "id": "mesh.snap",
    "version": "0.2",
    "title": "Snapping and alignment",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Snapping",
     "url": "https://docs.blender.org/manual/en/5.2/editors/3dview/controls/snapping.html"
@@ -813,18 +830,24 @@
     "feature": "Actor Snapping",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/actor-snapping-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No snapping to grid, vertex, edge or face.",
+   "today": "mesh.snap snaps selected vertices to a grid (default 0.1 m) or the nearest vertex, edge or face of a target mesh, with smallest-ID tie-breaking and max_distance skipping with warnings.",
+   "gap": "",
    "issue": 136,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.snap"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_transform.rs::ac6_mesh_snap_vertex_grid_edge_face_and_max_distance",
+    "crates/formora-mesh/src/transform/snap.rs::grid_snap_rounds_deterministically",
+    "crates/formora-mesh/src/transform/snap.rs::closest_triangle_handles_interior_and_edge"
+   ]
   },
   {
    "id": "mesh.extrude-inset",
    "version": "0.2",
    "title": "Extrude and inset faces",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Extrude Region",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/tools/extrude_region.html"
@@ -833,18 +856,26 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No extrude or inset.",
+   "today": "mesh.extrude supports region, individual, and along_normals face modes plus edge and vertex extrusion; mesh.inset performs uniform straight-skeleton miter inset with optional depth and individual mode.",
+   "gap": "",
    "issue": 137,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.extrude",
+    "mesh.inset"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_modeling.rs::extrude_unit_cube_top_face_matches_exact_topology_and_volume",
+    "crates/formora/tests/mesh_modeling.rs::extrude_supports_individual_along_normals_edge_and_vertex_modes",
+    "crates/formora/tests/mesh_modeling.rs::inset_unit_plane_preserves_total_area_and_exact_inner_area",
+    "crates/formora/tests/mesh_modeling.rs::inset_with_depth_and_error_on_excess_thickness"
+   ]
   },
   {
    "id": "mesh.bevel",
    "version": "0.2",
    "title": "Bevel",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Bevel",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/edge/bevel.html"
@@ -853,18 +884,24 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No edge or vertex bevel.",
+   "today": "mesh.bevel supports edge and vertex bevels with width, segments (1..=32), profile (0..=1, rational Bezier circular arc at 0.5), overlap detection returning mesh.bevel_overlap, and clamp=true warning.",
+   "gap": "Custom arbitrary profile curves and miter styles are not in this version.",
    "issue": 137,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.bevel"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_modeling.rs::bevel_unit_cube_all_edges_matches_exact_counts_and_volume",
+    "crates/formora/tests/mesh_modeling.rs::bevel_overlap_fails_without_mutating_and_clamp_succeeds_with_warning",
+    "crates/formora/tests/mesh_modeling.rs::bevel_segments_profile_partial_and_vertex_bevel"
+   ]
   },
   {
    "id": "mesh.cut",
    "version": "0.2",
    "title": "Loop cut, subdivide, knife, bridge and fill",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Loop Cut and Slide",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/edge/loopcut_slide.html"
@@ -873,18 +910,33 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No cut or fill operations.",
+   "today": "mesh.loop_cut (cuts 1..=1000, slide, stops at non-quads), mesh.subdivide (planar preserving volume), mesh.knife (plane and 3D polyline with explicit projection direction), mesh.bridge (loop alignment, twist, mesh.loop_mismatch), and mesh.fill (ngon and triangles, mesh.not_a_loop).",
+   "gap": "Grid fill and interactive freehand knife are not in this version.",
    "issue": 137,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.bridge",
+    "mesh.fill",
+    "mesh.knife",
+    "mesh.loop_cut",
+    "mesh.subdivide"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_modeling.rs::loop_cut_cube_ring_matches_counts_and_stops_at_non_quads",
+    "crates/formora/tests/mesh_modeling.rs::subdivide_unit_cube_preserves_volume_and_matches_counts",
+    "crates/formora/tests/mesh_modeling.rs::knife_plane_cuts_cube_at_x_zero_with_exact_precision",
+    "crates/formora/tests/mesh_modeling.rs::knife_polyline_with_explicit_projection_direction",
+    "crates/formora/tests/mesh_modeling.rs::bridge_two_aligned_16_edge_circles_creates_16_quads",
+    "crates/formora/tests/mesh_modeling.rs::fill_closed_loop_ngon_and_triangles_and_reject_open_loop",
+    "crates/formora/tests/mesh_modeling.rs::non_manifold_inputs_rejected_and_attributes_interpolated",
+    "crates/formora/tests/mesh_modeling.rs::modeling_is_deterministic_and_supports_cli_aliases"
+   ]
   },
   {
    "id": "mesh.cleanup",
    "version": "0.2",
    "title": "Merge, dissolve, delete and split",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Deleting & Dissolving",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/delete.html"
@@ -893,18 +945,32 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "A mesh can only be replaced as a whole.",
+   "today": "mesh.merge, mesh.dissolve, mesh.delete, mesh.split and mesh.join edit mesh topology deterministically while preserving layers and rejecting hole-creating dissolves.",
+   "gap": "",
    "issue": 138,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.merge",
+    "mesh.dissolve",
+    "mesh.delete",
+    "mesh.split",
+    "mesh.join"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_cleanup.rs::merge_split_cube_restores_eight_vertices_and_euler_two",
+    "crates/formora/tests/mesh_cleanup.rs::merge_target_modes_center_first_last_point",
+    "crates/formora/tests/mesh_cleanup.rs::limited_dissolve_subdivided_cube_restores_eight_vertices_six_faces",
+    "crates/formora/tests/mesh_cleanup.rs::dissolve_invalid_when_would_create_face_with_hole",
+    "crates/formora/tests/mesh_cleanup.rs::delete_cube_top_face_leaves_four_boundary_edges",
+    "crates/formora/tests/mesh_cleanup.rs::split_face_to_new_mesh_separates_top_face",
+    "crates/formora/tests/mesh_cleanup.rs::join_two_cubes_preserves_counts_and_uv_attributes"
+   ]
   },
   {
    "id": "mesh.symmetrize",
    "version": "0.2",
    "title": "Symmetrize",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Symmetrize",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/symmetrize.html"
@@ -913,18 +979,22 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No symmetrize.",
+   "today": "mesh.symmetrize clips across object-space x=0, y=0 or z=0, welds seam vertices within tolerance and mirrors with reversed winding.",
+   "gap": "",
    "issue": 138,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.symmetrize"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_cleanup.rs::symmetrize_offset_ico_sphere_has_exact_mirror_vertices"
+   ]
   },
   {
    "id": "mesh.normals",
    "version": "0.2",
    "title": "Normals, smooth shading and sharp edges",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Editing Normals",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/normals.html"
@@ -933,18 +1003,24 @@
     "feature": "Modeling Tools",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/modeling-tools-in-unreal-engine?application_version=5.8"
    },
-   "today": "Mesh assets store the corner normals, polygon normals and smooth flags that the caller gives. Runtime and preview do not use the smooth flags.",
-   "gap": "No recalculation or flipping. No sharp edges. Smooth flags have no effect.",
+   "today": "mesh.normals recalculates outward/inward winding (rejecting non-orientable surfaces with mesh.not_orientable), flips faces, marks sharp edges and computes angle-weighted corner normals.",
+   "gap": "",
    "issue": 138,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.normals"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_cleanup.rs::normals_recalculate_outside_fixes_flipped_half_cube",
+    "crates/formora/tests/mesh_cleanup.rs::normals_sharp_30_degrees_cube_corner_normals_match_face_normals",
+    "crates/formora/tests/mesh_cleanup.rs::normals_recalculate_outside_on_mobius_strip_returns_not_orientable"
+   ]
   },
   {
    "id": "mesh.boolean",
    "version": "0.2",
    "title": "Boolean operations",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Boolean Modifier",
     "url": "https://docs.blender.org/manual/en/5.2/modeling/modifiers/generate/booleans.html"
@@ -953,11 +1029,33 @@
     "feature": "Geometry Scripting",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/introduction-to-geometry-scripting-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No union, difference or intersect.",
+   "today": "Exact deterministic union, difference, intersect (mesh.boolean) and single-mesh self-intersection resolution (mesh.self_union) on closed orientable meshes, with adaptive predicates, exact rational plane-grouped arrangement, SoS winding classification, world-transform alignment, attribute interpolation, non-manifold/empty warnings, and 500,000-face upfront limits.",
+   "gap": "",
    "issue": 139,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mesh.boolean",
+    "mesh.self_union"
+   ],
+   "tests": [
+    "crates/formora/tests/mesh_boolean.rs::unit_cubes_offset_x_half_union_diff_intersect",
+    "crates/formora/tests/mesh_boolean.rs::unit_cubes_offset_diagonal_half_union",
+    "crates/formora/tests/mesh_boolean.rs::identical_overlapping_cubes",
+    "crates/formora/tests/mesh_boolean.rs::cube_minus_through_cylinder_has_euler_zero_and_no_non_manifold_edges",
+    "crates/formora/tests/mesh_boolean.rs::hundred_random_cuboids_satisfy_inclusion_exclusion",
+    "crates/formora/tests/mesh_boolean.rs::open_mesh_fails_with_boolean_not_closed_and_keeps_revision",
+    "crates/formora/tests/mesh_boolean.rs::repeated_runs_with_different_thread_counts_are_bit_identical",
+    "crates/formora/tests/mesh_boolean.rs::self_union_resolves_overlapping_shells",
+    "crates/formora/tests/mesh_boolean.rs::touching_cubes_along_edge_emits_non_manifold_warning",
+    "crates/formora/tests/mesh_boolean.rs::touching_cubes_at_vertex_emits_non_manifold_warning",
+    "crates/formora/tests/mesh_boolean.rs::coplanar_face_to_face_cubes",
+    "crates/formora/tests/mesh_boolean.rs::interpolates_material_slot_and_corner_uv",
+    "crates/formora/tests/mesh_boolean.rs::aligns_by_world_transform_and_writes_in_target_local_space",
+    "crates/formora/tests/mesh_boolean.rs::cube_minus_two_parallel_cylinders_has_euler_minus_two",
+    "crates/formora/tests/mesh_boolean.rs::rotated_cube_inclusion_exclusion_and_mirror_transform",
+    "crates/formora/tests/mesh_boolean.rs::non_manifold_and_inconsistent_winding_inputs_fail_clearly",
+    "crates/formora/tests/mesh_boolean.rs::face_limit_exceeded_fails_upfront",
+    "crates/formora/tests/mesh_boolean.rs::singular_target_transform_fails_with_invalid_value"
+   ]
   },
   {
    "id": "modifier.stack",
@@ -1290,14 +1388,23 @@
    "version": "0.2",
    "title": "D25 static model package import",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": null,
-   "today": "crates/formora/src/model_package/ accepts only formora-static-triangles-main-v1.",
-   "gap": "The importer refuses polygons, edges and corner colors, although mesh assets can now store them.",
+   "today": "crates/formora/src/model_package/ validates, preserves verbatim, saves, and reopens both formora-static-triangles-main-v1 and formora-static-d25-v1 (polygons, loose edges, corner UVs/normals/RGBA, isolated vertices, and unused material slots).",
+   "gap": "",
    "issue": 119,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "model.import",
+    "model.schema"
+   ],
+   "tests": [
+    "crates/formora/src/model_package/tests.rs::d25_preserves_polygons_edges_corner_colors_isolated_vertices_and_unused_slots",
+    "crates/formora/src/model_package/tests.rs::d25_rejects_wrong_producer_units_and_scene_hash",
+    "crates/formora/src/model_package/tests.rs::d25_rejects_closure_mismatch_invalid_corner_data_and_scene_state",
+    "crates/formora/tests/model_package_cli.rs::d25_cli_and_mcp_import_reopen_match_receipt_and_preserve_all_data",
+    "crates/formora/tests/model_package_cli.rs::d25_cli_rejects_hash_mismatch_without_creating_output"
+   ]
   },
   {
    "id": "io.usd-fbx",
@@ -3447,7 +3554,7 @@
    "version": "0.6",
    "title": "Spatial sound and distance attenuation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Speaker Objects",
     "url": "https://docs.blender.org/manual/en/5.2/render/output/audio/speaker.html"
@@ -3456,52 +3563,72 @@
     "feature": "Spatialization and Sound Attenuation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/spatialization-and-sound-attenuation-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No audio features.",
+   "today": "Inverse, linear, and none distance attenuation with equal-power stereo panning relative to active camera or listener entity in right-handed Z-up space.",
+   "gap": "",
    "issue": 179,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "audio.set_event",
+    "audio.render",
+    "audio.measure"
+   ],
+   "tests": [
+    "crates/formora/tests/audio.rs::ac1_inverse_attenuation_2m_is_6db_below_1m",
+    "crates/formora/tests/audio.rs::ac2_equal_power_panning_ahead_and_right"
+   ]
   },
   {
    "id": "audio.mixing",
    "version": "0.6",
    "title": "Bus mixing",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Submixes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/submixes-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No mixing.",
+   "today": "Hierarchical audio mixing buses rooted at master with dB gain conversion via libm::pow and cycle detection (audio.bus_cycle).",
+   "gap": "",
    "issue": 179,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "audio.set_bus",
+    "audio.render"
+   ],
+   "tests": [
+    "crates/formora/tests/audio.rs::ac3_bus_gain_minus_6db_lowers_rms_by_6db",
+    "crates/formora/tests/audio.rs::ac7_error_codes_truncated_cycle_unsupported_unknown_too_large"
+   ]
   },
   {
    "id": "audio.events",
    "version": "0.6",
    "title": "Sound events and concurrency limits",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Sound Cues",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sound-cues-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No sound events.",
+   "today": "Event-to-sound bindings triggered at exact tick sample boundaries (round(k * 48000 / tick_rate)) with oldest-voice stealing at max_voices.",
+   "gap": "",
    "issue": 179,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "audio.import",
+    "audio.set_event",
+    "audio.render"
+   ],
+   "tests": [
+    "crates/formora/tests/audio.rs::ac4_tick_60_event_starts_at_sample_48000",
+    "crates/formora/tests/audio.rs::linear_attenuation_voice_stealing_and_clipping_warning"
+   ]
   },
   {
    "id": "audio.mixdown",
    "version": "0.6",
    "title": "Offline audio file output",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Audio Rendering",
     "url": "https://docs.blender.org/manual/en/5.2/render/output/audio/index.html"
@@ -3510,11 +3637,19 @@
     "feature": "Audio Mixer Overview",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/audio-mixer-overview-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No audio file output.",
+   "today": "Deterministic 48 kHz stereo WAV mixdown (pcm16/float32) with linear resampling, clipping warnings, FFT measurement, and full-duration output.",
+   "gap": "",
    "issue": 179,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "audio.import",
+    "audio.render",
+    "audio.measure"
+   ],
+   "tests": [
+    "crates/formora/tests/audio.rs::ac5_resample_44100_1khz_measures_1000hz",
+    "crates/formora/tests/audio.rs::ac6_repeated_render_is_byte_identical",
+    "crates/formora/tests/audio.rs::robot_course_renders_60s_with_audible_peak"
+   ]
   },
   {
    "id": "ui.declarative",

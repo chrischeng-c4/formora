@@ -14,6 +14,7 @@ license = "MIT"
 arboard = { version = "3.6", default-features = false }
 bytemuck = { version = "1", features = ["derive"] }
 formora-anim = { path = "crates/formora-anim" }
+formora-audio = { path = "crates/formora-audio" }
 formora-core = { path = "crates/formora-core" }
 formora-game = { path = "crates/formora-game" }
 formora-io = { path = "crates/formora-io" }

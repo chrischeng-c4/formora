@@ -989,13 +989,16 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 11] = [
+const WARNINGS: [&str; 14] = [
     "anim.ik_unreachable",
+    "audio.clipped",
+    "mesh.boolean_empty",
     "mesh.collapsed_polygon_corners",
     "mesh.degenerate_polygon",
     "mesh.not_closed",
     "mesh.selection_empty",
     "mesh.self_intersecting_polygon",
+    "mesh.snap_out_of_range",
     "ragdoll.short_bone_merged",
     "render.non_finite_sample",
     "rig.weights_fallback",
@@ -1178,6 +1181,23 @@ fn scene_failures(table: &mut Table) {
     );
     for (code, steps) in [
         (
+            "mesh.boolean_not_closed",
+            vec![tri.clone(), step("mesh.self_union", json!({"mesh": "tri"}))],
+        ),
+        (
+            "transform.singular",
+            vec![
+                step(
+                    "scene.create",
+                    json!({"id": "flat", "kind": "cube", "scale": [1, 0, 1]}),
+                ),
+                step(
+                    "scene.set_transform",
+                    json!({"id": "flat", "translation": [1, 0, 0], "space": "local"}),
+                ),
+            ],
+        ),
+        (
             "mesh.invalid_face",
             vec![step(
                 "mesh.create",
@@ -1270,6 +1290,67 @@ fn scene_failures(table: &mut Table) {
                 "mesh.primitive_cylinder",
                 json!({"mesh": "bad_cyl", "segments": 2}),
             )],
+        ),
+        (
+            "mesh.bevel_overlap",
+            vec![
+                step(
+                    "mesh.primitive_cube",
+                    json!({"mesh": "bcube", "size": [1, 1, 1]}),
+                ),
+                step(
+                    "mesh.bevel",
+                    json!({"mesh": "bcube", "select": "all", "width": 0.6}),
+                ),
+            ],
+        ),
+        (
+            "mesh.loop_mismatch",
+            vec![
+                step(
+                    "mesh.create",
+                    json!({
+                        "mesh": "lm",
+                        "positions": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [0.5, 1, 1]],
+                        "faces": [[0, 1, 2, 3], [4, 5, 6]]
+                    }),
+                ),
+                step(
+                    "mesh.bridge",
+                    json!({
+                        "mesh": "lm",
+                        "loop_a": {"domain": "edge", "where": {"box": {"min": [-1, -1, -0.1], "max": [2, 2, 0.1]}}},
+                        "loop_b": {"domain": "edge", "where": {"box": {"min": [-1, -1, 0.9], "max": [2, 2, 1.1]}}}
+                    }),
+                ),
+            ],
+        ),
+        (
+            "mesh.not_a_loop",
+            vec![
+                step(
+                    "mesh.primitive_plane",
+                    json!({"mesh": "nl", "size": [1, 1]}),
+                ),
+                step("mesh.fill", json!({"mesh": "nl", "select": ["e0"]})),
+            ],
+        ),
+        (
+            "mesh.non_manifold",
+            vec![
+                step(
+                    "mesh.create",
+                    json!({
+                        "mesh": "nm_mod",
+                        "positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1]],
+                        "faces": [[0, 1, 2], [1, 0, 3], [0, 1, 4]]
+                    }),
+                ),
+                step(
+                    "mesh.bevel",
+                    json!({"mesh": "nm_mod", "select": ["e0"], "width": 0.1}),
+                ),
+            ],
         ),
         (
             "uv.island_not_found",
@@ -2744,6 +2825,67 @@ fn character_ragdoll_failures(table: &mut Table) {
     );
 }
 
+fn mesh_cleanup_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "mesh.create",
+        &json!({
+            "mesh": "ring",
+            "positions": [
+                [-2.0, -2.0, 0.0], [2.0, -2.0, 0.0], [2.0, 2.0, 0.0], [-2.0, 2.0, 0.0],
+                [-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]
+            ],
+            "faces": [[0, 1, 2, 6, 5, 4], [2, 3, 0, 4, 7, 6]]
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "mesh.dissolve_invalid",
+        &ws,
+        "mesh.dissolve",
+        &json!({
+            "mesh": "ring",
+            "select": {"domain": "edge", "where": {"ids": ["e5"]}}
+        }),
+    );
+
+    let segments = 12usize;
+    let mut positions = Vec::with_capacity(segments * 2);
+    let mut faces = Vec::with_capacity(segments);
+    for i in 0..segments {
+        let theta = 2.0 * std::f64::consts::PI * (i as f64) / (segments as f64);
+        let half = theta * 0.5;
+        for s in [-1.0, 1.0] {
+            let w = s * 0.25;
+            let r = 1.0 + w * half.cos();
+            positions.push([r * theta.cos(), r * theta.sin(), w * half.sin()]);
+        }
+    }
+    for i in 0..segments {
+        let a0 = (i * 2) as u32;
+        let a1 = (i * 2 + 1) as u32;
+        if i + 1 < segments {
+            let next = i + 1;
+            faces.push(vec![a0, (next * 2) as u32, (next * 2 + 1) as u32, a1]);
+        } else {
+            faces.push(vec![a0, 1, 0, a1]);
+        }
+    }
+    ws.call(
+        "mesh.create",
+        &json!({"mesh": "mobius", "positions": positions, "faces": faces}),
+        &[],
+        0,
+    );
+    table.run(
+        "mesh.not_orientable",
+        &ws,
+        "mesh.normals",
+        &json!({"mesh": "mobius", "mode": "recalculate_outside"}),
+    );
+}
+
 fn constraint_failures(table: &mut Table) {
     let ws = Workspace::room();
     let setup_rig = vec![
@@ -2899,10 +3041,54 @@ fn sequence_failures(table: &mut Table) {
     );
 }
 
+fn audio_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.write("bad.ogg", b"OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00");
+    ws.write("trunc.wav", b"RIFF\x24\x00\x00\x00WAVEfmt ");
+    let big = ws.path("big.wav");
+    let f = std::fs::File::create(&big).unwrap();
+    f.set_len(256 * 1024 * 1024 + 1).unwrap();
+    drop(f);
+    table.run(
+        "audio.unsupported_format",
+        &ws,
+        "audio.import",
+        &json!({"id": "bad", "file": "bad.ogg"}),
+    );
+    table.run(
+        "audio.truncated",
+        &ws,
+        "audio.import",
+        &json!({"id": "trunc", "file": "trunc.wav"}),
+    );
+    table.run(
+        "audio.too_large",
+        &ws,
+        "audio.import",
+        &json!({"id": "big", "file": "big.wav"}),
+    );
+    table.run(
+        "audio.unknown_sound",
+        &ws,
+        "audio.set_event",
+        &json!({"on": "door.opened", "sound": "missing"}),
+    );
+    table.run(
+        "audio.bus_cycle",
+        &ws,
+        "batch.run",
+        &json!({"operations": [
+            step("audio.set_bus", json!({"id": "a", "parent": "b", "gain_db": 0.0})),
+            step("audio.set_bus", json!({"id": "b", "parent": "a", "gain_db": 0.0}))
+        ]}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
     scene_failures(&mut table);
+    mesh_cleanup_failures(&mut table);
     anim_failures(&mut table);
     sequence_failures(&mut table);
     shapekey_failures(&mut table);
@@ -2917,6 +3103,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     model_failures(&mut table);
     physics_failures(&mut table);
     game_failures(&mut table);
+    audio_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);
     let mut covered = table.0;

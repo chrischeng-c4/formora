@@ -7,10 +7,18 @@ use std::path::PathBuf;
 #[serde(rename_all = "snake_case")]
 pub enum Capability {
     TriangleMeshes,
+    PolygonMeshes,
+    LooseEdges,
     Hierarchy,
     CornerUvs,
     CornerNormals,
+    CornerColors,
+    SmoothShading,
     SolidColorMaterials,
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -132,6 +140,10 @@ pub struct Counts {
     pub mesh_assets: usize,
     pub vertices: usize,
     pub triangles: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub polygons: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub edges: usize,
     pub materials: usize,
 }
 

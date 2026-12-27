@@ -24,7 +24,8 @@ use formora_core::game::{
     StateMachineState, StateTransition, TriggerComponent, TriggerShape, VelocityComponent,
 };
 use formora_core::operation::{
-    EditContext, ExternalContext, Operation, QueryContext, RegistrationError, Registry, Result,
+    CreateContext, EditContext, ExternalContext, Operation, QueryContext, RegistrationError,
+    Registry, Result, Warning,
 };
 use formora_core::project::AssetId;
 use formora_core::scene::{EntityKind, Scene, check_new_id};
@@ -101,7 +102,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
                 "emit": "goal.reached"
             }),
         ),
-        Operation::create(
+        Operation::create_with_assets(
             "game.template",
             "Create a new project from a built-in playable game template (robot_course)",
             game_template,
@@ -180,6 +181,15 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
             play_replay,
         )
         .example_after([cube()], json!({"replay": "game/empty.replay.json"})),
+        Operation::external(
+            "audio.render",
+            "Run headless play and mix triggered audio events into a 48 kHz stereo WAV",
+            audio_render,
+        )
+        .example_after(
+            [cube()],
+            json!({"ticks": 6, "seed": 7, "output": "mix.wav"}),
+        ),
     ] {
         registry.add(operation)?;
     }
@@ -1900,10 +1910,13 @@ struct GameTemplateOutput {
 }
 
 fn game_template(
-    cx: &mut QueryContext,
+    cx: &mut CreateContext,
     input: GameTemplateInput,
 ) -> Result<(Scene, GameTemplateOutput)> {
     let tpl = build_template(&input.name)?;
+    for asset_bytes in tpl.assets {
+        cx.add_asset(asset_bytes)?;
+    }
     let input_log_path = if cx.is_dry_run() {
         None
     } else if let Some(path) = &input.input_log {
@@ -2024,5 +2037,216 @@ fn play_query_sight(
         visible: !blocked,
         start,
         end,
+    })
+}
+
+// ---- audio.render ----
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AudioRenderInput {
+    /// Number of fixed ticks to simulate and render (0..=1,000,000).
+    ticks: u64,
+    /// Fixed tick rate in Hz (1..=240). Defaults to 60.
+    #[serde(default = "default_tick_rate")]
+    tick_rate: u32,
+    /// Explicit PRNG seed. Defaults to 0.
+    #[serde(default)]
+    seed: u64,
+    /// Optional path to a JSON input log file.
+    input_log: Option<String>,
+    /// Optional listener entity ID (defaults to active_camera, or origin facing +X).
+    listener: Option<String>,
+    /// Output WAV sample format: `pcm16` (default) or `float32`.
+    #[serde(default)]
+    format: formora_audio::wav::WavOutputFormat,
+    /// Output WAV file path (must be outside the project folder).
+    output: String,
+    /// Allow overwriting an existing WAV file. Defaults to false.
+    #[serde(default)]
+    overwrite: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct AudioRenderOutput {
+    output: String,
+    sha256: String,
+    sample_rate: u32,
+    channels: u16,
+    format: formora_audio::wav::WavOutputFormat,
+    frames: usize,
+    duration_seconds: f64,
+    peak_dbfs: f64,
+    rms_dbfs: f64,
+    clipped_samples: u64,
+    events_triggered: usize,
+    voices_stolen: usize,
+    completed_ticks: u64,
+}
+
+fn audio_render(cx: &mut ExternalContext, input: AudioRenderInput) -> Result<AudioRenderOutput> {
+    let scene = cx.scene()?;
+    let output_path = Path::new(&input.output);
+    if cx.is_in_project(output_path) {
+        return Err(Error::new(
+            Code::InputInvalid,
+            "/output",
+            "audio output path must be outside the project folder",
+        )
+        .hint("choose a path outside --project"));
+    }
+    if output_path.exists() && !input.overwrite {
+        return Err(Error::new(
+            Code::IoOutputExists,
+            "/output",
+            format!(
+                "output file {} already exists",
+                quoted(&output_path.to_string_lossy())
+            ),
+        )
+        .hint("pass overwrite: true to replace the existing file"));
+    }
+    if let Some(lid) = &input.listener {
+        if !scene.entities.contains_key(lid) {
+            return Err(Error::new(
+                Code::EntityNotFound,
+                "/listener",
+                format!("listener entity {} does not exist", quoted(lid)),
+            ));
+        }
+    }
+
+    let mut runtime = Runtime::from_scene(scene, input.tick_rate, input.seed, input.ticks)?;
+    let events = match &input.input_log {
+        Some(path) => load_input_log(Path::new(path))?,
+        None => Vec::new(),
+    };
+    crate::replay::validate_input_order(&events, "/input_log")?;
+    validate_input_events(runtime.input_map(), &events, "/input_log")?;
+
+    // Check output WAV size budget before allocating simulation buffers.
+    let est_frames = libm::round(
+        (input.ticks as f64) * f64::from(formora_core::audio::OUTPUT_SAMPLE_RATE)
+            / f64::from(input.tick_rate),
+    ) as u64;
+    let est_bytes = 44u64
+        .saturating_add(est_frames.saturating_mul(input.format.bytes_per_stereo_frame() as u64));
+    if est_bytes > formora_core::audio::MAX_AUDIO_FILE_BYTES {
+        return Err(Error::new(
+            Code::AudioTooLarge,
+            "/ticks",
+            format!(
+                "requested render ({est_frames} frames, ~{est_bytes} bytes) exceeds 256 MiB output limit"
+            ),
+        )
+        .hint("reduce --ticks or use --format pcm16"));
+    }
+
+    // Validate bus hierarchy early.
+    for bus_id in scene.audio.buses.keys() {
+        let _ = formora_audio::mixer::effective_bus_gain(&scene.audio, bus_id)?;
+    }
+
+    // Load and decode project sound assets referenced by audio bindings.
+    let mut sounds = BTreeMap::new();
+    for (sound_id, meta) in &scene.audio.sounds {
+        let asset_id: AssetId = meta.asset.parse()?;
+        let raw = cx.asset(&asset_id)?;
+        let decoded = formora_audio::wav::decode_wav(&raw, &format!("/audio/sounds/{sound_id}"))?;
+        sounds.insert(sound_id.clone(), decoded);
+    }
+
+    let script_assets = load_script_assets(scene, |id| cx.asset(id))?;
+    let mut sys = EventFsmScriptSystem::from_scene(scene, &script_assets)?;
+
+    let listener_id = input.listener.as_deref().or(scene.active_camera.as_deref());
+    let mut listener_by_tick: Vec<formora_audio::mixer::ListenerPose> =
+        Vec::with_capacity(input.ticks as usize);
+    let mut triggered: Vec<formora_audio::mixer::TriggeredSound> = Vec::new();
+    let mut cursor = 0_usize;
+    let mut seen_events = 0_usize;
+
+    for _ in 0..input.ticks {
+        let pose = listener_id
+            .and_then(|id| runtime.entities().get(id))
+            .map_or_else(formora_audio::mixer::ListenerPose::default, |ent| {
+                formora_audio::mixer::ListenerPose {
+                    position: ent.position,
+                    rotation: ent.rotation,
+                }
+            });
+        listener_by_tick.push(pose);
+        if runtime.ended().is_some() {
+            continue;
+        }
+        let current_tick = runtime.completed_ticks();
+        while cursor < events.len() && events[cursor].tick < current_tick {
+            cursor += 1;
+        }
+        let start = cursor;
+        while cursor < events.len() && events[cursor].tick == current_tick {
+            cursor += 1;
+        }
+        let slice = &events[start..cursor];
+        runtime.step_tick_with(slice, &mut sys);
+        if let Some(err) = sys.take_error() {
+            return Err(err);
+        }
+        let all_events = sys.events();
+        if all_events.len() > seen_events {
+            for ev in &all_events[seen_events..] {
+                let source_position = ev
+                    .entity
+                    .as_deref()
+                    .and_then(|eid| runtime.entities().get(eid))
+                    .map(|ent| ent.position);
+                triggered.push(formora_audio::mixer::TriggeredSound {
+                    tick: ev.tick,
+                    seq: ev.seq,
+                    event_name: ev.name.clone(),
+                    source_position,
+                });
+            }
+            seen_events = all_events.len();
+        }
+    }
+
+    let mixed = formora_audio::mixer::mix_events(
+        &scene.audio,
+        &sounds,
+        &triggered,
+        &listener_by_tick,
+        input.ticks,
+        input.tick_rate,
+        input.format,
+    )?;
+
+    if input.format == formora_audio::wav::WavOutputFormat::Pcm16 && mixed.clipped_samples > 0 {
+        cx.warn(Warning {
+            code: Code::AudioClipped,
+            path: "/output".into(),
+            message: format!(
+                "{} sample(s) exceeded 0 dBFS and were clamped when writing pcm16",
+                mixed.clipped_samples
+            ),
+        });
+    }
+
+    formora_audio::wav::write_file_atomic(output_path, &mixed.wav_bytes, input.overwrite)?;
+
+    Ok(AudioRenderOutput {
+        output: input.output,
+        sha256: mixed.sha256,
+        sample_rate: formora_core::audio::OUTPUT_SAMPLE_RATE,
+        channels: formora_core::audio::OUTPUT_CHANNELS,
+        format: input.format,
+        frames: mixed.frames,
+        duration_seconds: mixed.duration_seconds,
+        peak_dbfs: mixed.peak_dbfs,
+        rms_dbfs: mixed.rms_dbfs,
+        clipped_samples: mixed.clipped_samples,
+        events_triggered: mixed.events_triggered,
+        voices_stolen: mixed.voices_stolen,
+        completed_ticks: runtime.completed_ticks(),
     })
 }

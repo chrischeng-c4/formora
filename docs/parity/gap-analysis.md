@@ -28,15 +28,15 @@ A test keeps this table equal to the data.
 | Area | Done | Partial | Missing | Total | Not planned |
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
-| 0.2 Modeling | 9 | 3 | 18 | 30 | 1 |
-| 0.3 Materials and rendering | 13 | 1 | 14 | 28 | 5 |
+| 0.2 Modeling | 20 | 0 | 10 | 30 | 1 |
+| 0.3 Materials and rendering | 15 | 1 | 12 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
-| 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
+| 0.6 Games and multiplayer | 14 | 2 | 12 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 5 | 0 | 23 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 76 | 19 | 140 | 235 | 42 |
+| All | 93 | 16 | 126 | 235 | 42 |
 
 ## What works today
 
@@ -55,11 +55,9 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   and auxiliary passes (`color`, `depth`, `normal`, `object_id`, `wireframe`) on GPU or CPU (`render.views`, `render.aux-passes`).
   The code is in eight crates (`formora-core`, `formora-mesh`, `formora-io`, `formora-anim`, `formora-render`, `formora-physics`, `formora-game`, and `formora`) with checked dependencies (`core.modular`); the remaining domain crates described in [docs/architecture.md](../architecture.md) arrive in versions 0.2–0.9.
 - **Modeling.** Mesh assets with polygons of up to 1024 corners, stored triangles, loose edges and stable IDs
-  (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), corner and polygon normals
-  that the caller supplies (`mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
+  (`mesh.topology`), UV layers, corner colors and integer attributes (`mesh.attributes`), cleanup, symmetry, and angle-weighted normal recalculation (`mesh.cleanup`, `mesh.symmetrize`, `mesh.normals`), UV seams, unwrapping, projection, island transforms, packing and quality
   checks (`uv.unwrap`, `uv.pack-check`), vertex color, vertex weight, normalization, and texture painting backed by content-addressed PNG assets
-  (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), quaternion, Euler, axis-angle and delta transforms
-  and vertex moves (`mesh.transform`), conditional selection with combinators and named selections (`mesh.selection`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and import of one static model package profile (`io.d25-package`).
+  (`paint.vertex-weight`, `paint.texture`), cubes and planes (`mesh.primitives`), hard-surface modeling (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`), element and object transforms with spaces, pivots, proportional editing and snapping (`mesh.transform`, `mesh.proportional`, `mesh.snap`), conditional selection with combinators and named selections (`mesh.selection`), exact CSG booleans and self-union on closed orientable meshes (`mesh.boolean`), glTF 2.0, OBJ+MTL, STL and PLY import, export and inspection (`io.interchange`), and static model package import for both `formora-static-triangles-main-v1` and `formora-static-d25-v1` (`io.d25-package`).
 - **Materials and rendering.** Material node graphs compile deterministically to WGSL and evaluate on CPU with reusable functions and parameter instances (`material.node-graph`, `material.reuse`), and a clean-room layered PBR BRDF supports energy-conserving GGX multi-scattering, clearcoat, sheen, and transmission (`material.layered-pbr`). Physical lights (`directional`, `point`, `spot`, `area` rect/disk) support inverse-square attenuation, range windowing, legacy v1 migration (`light.types`), HDRI/solid environment IBL with SH irradiance, prefiltered GGX mips, and 2D luminance CDF (`light.environment`), and shadows with directional CSM, spot maps, point cubemaps, slope/normal bias, and PCF/PCSS filtering (`light.shadows`). `render-glb` draws a GLB file to PNG with metallic-roughness PBR,
   embedded PNG textures (`texture.assets`), ambient occlusion, a sky backdrop and AgX tone mapping (`color.management`). One three-layer
   rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
@@ -80,7 +78,10 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   SHA-256 checkpoints (`game.replay`), FIFO events and tick timers (`game.events`), declarative state machines
   (`game.state-machine`), sandboxed WASM/WAT scripts (`script.sandbox`), action/axis input mapping (`input.mapping`),
   follow and first-person cameras with obstacle clipping (`camera.follow`), character collision, hinged doors,
-  triggers, and sight queries (`game.collision-trigger`), and melee arc detection (`game.melee`). From Rust only:
+  triggers, and sight queries (`game.collision-trigger`), and melee arc detection (`game.melee`). The crate
+  `formora-audio` adds WAV import, bus mixing with cycle checks (`audio.mixing`), event-driven playback with
+  concurrency limits (`audio.events`), spatial attenuation and equal-power panning (`audio.spatial`), and
+  deterministic 48 kHz stereo offline WAV rendering and FFT measurement (`audio.mixdown`). From Rust only:
   path finding on a plane (`nav.navmesh`, `stream.navmesh`) and line-of-sight primitives (`ai.perception`).
 - **Worlds.** Triangle frustum culling (`stream.culling`), f64 transforms (`world.large-coordinates`) and wetness
   and weathering functions (`sky.weather`).
@@ -98,8 +99,7 @@ The base for every later version. All core operations, feedback tools, headless 
 
 ### 0.2 Modeling
 
-This is the largest distance from Blender. Missing: proportional editing and snapping (`mesh.proportional`, `mesh.snap`); extrude, bevel, cuts and booleans (`mesh.extrude-inset`, `mesh.bevel`, `mesh.cut`,
-`mesh.boolean`); cleanup and symmetry (`mesh.cleanup`, `mesh.symmetrize`); modifiers and procedural graphs
+This is the largest distance from Blender. Missing: modifiers and procedural graphs
 (`modifier.stack`, `modifier.subdivision`, `modifier.reduce`, `procedural.graph`); curves, text and volumes
 (`curve.mesh`, `text.mesh`, `volume.mesh`); sculpting (`sculpt.stroke`, `sculpt.multires`).
 
@@ -125,7 +125,7 @@ Rigid bodies, colliders, joints, force fields, spatial queries, a kinematic caps
 ### 0.6 Games and multiplayer
 
 There are still no saves (`save.game`), AI
-(`ai.behavior-tree`, `nav.avoidance`), audio (`audio.spatial`, `audio.mixing`, `audio.events`, `audio.mixdown`),
+(`ai.behavior-tree`, `nav.avoidance`),
 game UI (`ui.declarative`) or networking (`net.authority-replication`, `net.prediction`, `net.diagnostics`).
 
 ### 0.7 Worlds and scene generation

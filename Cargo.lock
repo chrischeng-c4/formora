@@ -658,6 +658,7 @@ dependencies = [
  "arboard",
  "bytemuck",
  "formora-anim",
+ "formora-audio",
  "formora-core",
  "formora-game",
  "formora-io",
@@ -690,6 +691,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "formora-audio"
+version = "0.1.0"
+dependencies = [
+ "formora-core",
+ "libm",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "formora-core"
 version = "0.1.0"
 dependencies = [
@@ -708,6 +721,7 @@ dependencies = [
 name = "formora-game"
 version = "0.1.0"
 dependencies = [
+ "formora-audio",
  "formora-core",
  "formora-mesh",
  "formora-physics",
