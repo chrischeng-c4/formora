@@ -34,4 +34,5 @@ pub mod schema;
 pub mod sequence;
 pub mod serve;
 pub mod shapekey;
+pub mod tracking_mask;
 pub mod transforms;

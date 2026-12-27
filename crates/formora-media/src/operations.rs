@@ -171,6 +171,8 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
         registry.add(operation)?;
     }
     crate::composite::operations::register(registry)?;
+    crate::tracking::operations::register(registry)?;
+    crate::mask::operations::register(registry)?;
     Ok(())
 }
 

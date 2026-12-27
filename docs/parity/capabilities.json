@@ -4769,24 +4769,32 @@
    "version": "0.8",
    "title": "Feature point tracking in video",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Motion Tracking",
     "url": "https://docs.blender.org/manual/en/5.2/movie_clip/tracking/index.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "No clip import or 2D tracking.",
+   "today": "formora-media supports content-addressed AVI/PNG/EXR clip ingestion (tracking.clip_add), deterministic Shi-Tomasi corner detection with quadratic subpixel refinement (tracking.detect), pyramidal Lucas-Kanade optical flow anchored on the initial frame template with ZNCC confidence stopping (tracking.track), and direct 2D track authoring (tracking.set_tracks).",
+   "gap": "",
    "issue": 194,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "tracking.clip_add",
+    "tracking.detect",
+    "tracking.track",
+    "tracking.set_tracks"
+   ],
+   "tests": [
+    "crates/formora/tests/tracking_masks.rs::ac3_subpixel_translation_tracking_30_frames",
+    "crates/formora/tests/tracking_masks.rs::track_stops_on_low_confidence_and_avi_import"
+   ]
   },
   {
    "id": "tracking.solve",
    "version": "0.8",
    "title": "Camera motion solve",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Solve",
     "url": "https://docs.blender.org/manual/en/5.2/movie_clip/tracking/clip/toolbar/solve.html"
@@ -4795,28 +4803,43 @@
     "feature": "Camera Lens Calibration",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/camera-lens-calibration-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No camera solve or reprojection error report. Only a fixed focal length and one set of radial distortion.",
+   "today": "formora-media solves static-scene camera poses and 3D points deterministically via SplitMix64-seeded Hartley-normalized 8-point Essential matrix RANSAC, 4-pose chirality check, incremental RANSAC PnP with warm-start polish, and Schur-complement Levenberg-Marquardt Bundle Adjustment with Cauchy robust outlier rejection (tracking.solve, tracking.high_reprojection_error warning > 2.0 px), plus scale/origin-aligned sequence camera curve application (tracking.apply).",
+   "gap": "Fixed focal length and optional single radial distortion coefficient k1 only (no zoom lenses, rolling shutter, or calibration board workflow).",
    "issue": 194,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "tracking.solve",
+    "tracking.apply"
+   ],
+   "tests": [
+    "crates/formora/tests/tracking_masks.rs::ac1_synthetic_60_frames_100_points_rotation_and_position_accuracy",
+    "crates/formora/tests/tracking_masks.rs::ac2_noisy_with_10_percent_outliers_under_1px_inlier_error",
+    "crates/formora/tests/tracking_masks.rs::ac4_not_enough_tracks_and_degenerate_motion",
+    "crates/formora/tests/tracking_masks.rs::ac5_same_seed_byte_identical_json"
+   ]
   },
   {
    "id": "mask.spline",
    "version": "0.8",
    "title": "Spline masks and their animation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Masking",
     "url": "https://docs.blender.org/manual/en/5.2/movie_clip/masking/index.html"
    },
    "unreal": null,
-   "today": "",
-   "gap": "No keyable spline masks or feathering.",
+   "today": "formora-core and formora-media store and rasterize keyframed closed cubic Bezier spline masks with add/subtract accumulation, adaptive de Casteljau flattening, 8x vertical subpixel scanline supersampling with exact horizontal coverage, Gaussian feathering (0..=500 px), grayscale PNG sequence rendering (mask.set, mask.render), and compositor spline_mask node evaluation.",
+   "gap": "",
    "issue": 194,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "mask.set",
+    "mask.render"
+   ],
+   "tests": [
+    "crates/formora/tests/tracking_masks.rs::ac6_circle_bezier_mask_area_within_1_percent",
+    "crates/formora/tests/tracking_masks.rs::ac7_keyframed_mask_translation_midpoint_centroid",
+    "crates/formora/tests/tracking_masks.rs::spline_mask_compositor_node_and_subtract_feather"
+   ]
   },
   {
    "id": "media.live-production",

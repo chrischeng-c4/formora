@@ -427,6 +427,20 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub composite_graphs: BTreeMap<String, crate::composite::CompositeGraphDoc>,
+    /// Camera tracking clips keyed by clip ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub tracking_clips: BTreeMap<String, crate::tracking_mask::TrackingClipDoc>,
+    /// Keyframable closed cubic Bezier spline masks keyed by mask ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub masks: BTreeMap<String, crate::tracking_mask::SplineMaskDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -541,6 +555,8 @@ impl Default for Scene {
             camera_lens: BTreeMap::new(),
             sequences: BTreeMap::new(),
             composite_graphs: BTreeMap::new(),
+            tracking_clips: BTreeMap::new(),
+            masks: BTreeMap::new(),
             color_view: None,
         }
     }
@@ -888,6 +904,8 @@ impl Scene {
         crate::lighting::validate_scene(self).map_err(|e| SceneError(e.message))?;
         crate::sequence::validate(self)?;
         crate::composite::validate(self)?;
+        crate::tracking_mask::validate_clips(self)?;
+        crate::tracking_mask::validate_masks(self)?;
         crate::anim::validate(self)
     }
 

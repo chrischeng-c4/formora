@@ -64,6 +64,8 @@
 | [`io.inspect`](#ioinspect) | query | Inspect a glTF, GLB, OBJ, STL or PLY file and report lossy features |
 | [`light.add`](#lightadd) | edit | Add a physical light (directional, point, spot, or area) to the scene |
 | [`light.set`](#lightset) | edit | Update parameters of an existing physical light |
+| [`mask.render`](#maskrender) | external | Render a spline mask over an inclusive frame range as grayscale PNG frames |
+| [`mask.set`](#maskset) | edit | Create or update a keyframed closed cubic Bezier spline mask |
 | [`material.compile`](#materialcompile) | query | Compile a material graph or instance into deterministic WGSL and node stats |
 | [`material.create`](#materialcreate) | edit | Create a layered PBR material with a default constant node graph |
 | [`material.evaluate`](#materialevaluate) | query | Evaluate all layered PBR output channels of a material on the CPU at a UV point |
@@ -194,6 +196,12 @@
 | [`shapekey.remove`](#shapekeyremove) | edit | Remove a shape key from a mesh unless referenced by an action or driver |
 | [`shapekey.set`](#shapekeyset) | edit | Update a shape key's value, range bounds or muted flag |
 | [`state_machine.set`](#state_machineset) | edit | Create or replace a JSON state machine document and optionally bind it to an entity |
+| [`tracking.apply`](#trackingapply) | edit | Align scale/origin and apply solved camera animation curves to a sequence |
+| [`tracking.clip_add`](#trackingclip_add) | edit | Import an AVI video or frame directory as a content-addressed tracking clip |
+| [`tracking.detect`](#trackingdetect) | edit | Detect Shi-Tomasi feature points with quadratic subpixel refinement on a clip frame |
+| [`tracking.set_tracks`](#trackingset_tracks) | edit | Directly write or replace 2D feature track observations (frame -> [x, y]) |
+| [`tracking.solve`](#trackingsolve) | edit | Solve camera poses and 3D points deterministically with RANSAC and Bundle Adjustment |
+| [`tracking.track`](#trackingtrack) | edit | Track feature points across frames with pyramidal Lucas-Kanade and ZNCC confidence |
 | [`usd.export`](#usdexport) | external | Write the scene or some entities as a USD ASCII file (.usda) |
 | [`uv.check`](#uvcheck) | query | Report UV islands, overlaps, bounds, distortion, density, and degenerate faces |
 | [`uv.mark_seam`](#uvmark_seam) | edit | Set or clear UV seam flags on selected mesh edges |
@@ -1672,6 +1680,60 @@ Effect: edit. Needs `--project`.
 ```sh
 formora ops run light.add --project room.formora --input '{"id":"key","power":100.0,"type":"point"}'
 formora ops run light.set --project room.formora --input '{"id":"key","power":200.0}'
+```
+
+### mask.render
+
+Render a spline mask over an inclusive frame range as grayscale PNG frames.
+
+Effect: external. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `end` | integer | required | Inclusive zero-based end frame (`>= start`). |
+| `mask` | string | required | Existing spline mask ID in the project. |
+| `output` | string | required | Output directory for grayscale PNG frames (`000000.png`..). |
+| `start` | integer | required | Inclusive zero-based start frame. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `end` | integer |  |
+| `frames` | integer |  |
+| `height` | integer |  |
+| `mask` | string |  |
+| `output` | string |  |
+| `start` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run mask.set --project room.formora --input '{"feather":0.0,"height":64,"id":"m1","splines":[{"closed":true,"id":"rect","mode":"add","points":[{"pos":[16.0,16.0]},{"pos":[48.0,16.0]},{"pos":[48.0,48.0]},{"pos":[16.0,48.0]}]}],"width":64}'
+formora ops run mask.render --project room.formora --input '{"end":0,"mask":"m1","output":"mask_out","start":0}'
+```
+
+### mask.set
+
+Create or update a keyframed closed cubic Bezier spline mask.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `feather` | number | `0.0` | Gaussian feather radius in pixels (`0.0..=500.0`, default `0.0`). |
+| `height` | integer | required | Canvas height in pixels (`1..=8192`). |
+| `id` | string | required | Spline mask ID (`1..=128` of `A-Z a-z 0-9 _ -`). |
+| `splines` | list of objects | `[]` | Ordered closed cubic Bezier splines (`add` / `subtract`). |
+| `width` | integer | required | Canvas width in pixels (`1..=8192`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `feather` | number |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `spline_count` | integer |  |
+| `width` | integer |  |
+
+```sh
+formora ops run mask.set --project room.formora --input '{"feather":0.0,"height":64,"id":"m1","splines":[{"closed":true,"id":"rect","mode":"add","points":[{"pos":[16.0,16.0]},{"pos":[48.0,16.0]},{"pos":[48.0,48.0]},{"pos":[16.0,48.0]}]}],"width":64}'
 ```
 
 ### material.compile
@@ -5226,6 +5288,177 @@ formora ops run scene.create --project room.formora --input '{"id":"crate","kind
 formora ops run state_machine.set --project room.formora --input '{"entity":"crate","id":"door_sm","initial":"closed","states":[{"name":"closed"},{"name":"open"}],"transitions":[{"event":"door.open","from":"closed","to":"open"}]}'
 ```
 
+### tracking.apply
+
+Align scale/origin and apply solved camera animation curves to a sequence.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `camera` | string | required | Camera entity ID to create or update. |
+| `clip` | string | required | Existing solved tracking clip ID. |
+| `distance_m` | number | `1.0` | Physical distance in metres (default `1.0`). |
+| `origin_track` | string | - | Optional track ID whose solved 3D point becomes world origin `[0, 0, 0]`. |
+| `scale_tracks` | string | - | Optional pair of track IDs (`"t1,t2"`) scaled so their 3D distance equals `distance_m`. |
+| `sequence` | string | required | Target sequence ID to write the camera animation binding and cut onto. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `action` | string |  |
+| `camera` | string |  |
+| `clip` | string |  |
+| `frames` | integer |  |
+| `origin` | list of 3 numbers |  |
+| `scale` | number |  |
+| `sequence` | string |  |
+| `vertical_fov_degrees` | number |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+formora ops run tracking.set_tracks --project room.formora --input '{"clip":"plate","tracks":{"t1":{"observations":{"0":[2.0555555555555554,5.555555555555555],"1":[-0.8611111111111107,5.555555555555555],"2":[-4.8888888888888875,6.222222222222221]}},"t2":{"observations":{"0":[5.851851851851851,5.111111111111111],"1":[3.0740740740740744,5.111111111111111],"2":[-0.2042042042042036,5.681681681681682]}},"t3":{"observations":{"0":[2.303030303030303,2.7272727272727275],"1":[0.18181818181818166,2.7272727272727275],"2":[-2.533333333333334,2.9111111111111114]}},"t4":{"observations":{"0":[6.022222222222222,2.4444444444444446],"1":[3.688888888888889,2.4444444444444446],"2":[1.0617283950617287,2.617283950617284]}},"t5":{"observations":{"0":[3.181286549707602,1.7485380116959064],"1":[0.11111111111111116,1.7485380116959064],"2":[-4.013468013468014,1.8787878787878785]}},"t6":{"observations":{"0":[4.627240143369176,5.379928315412187],"1":[2.7455197132616487,5.379928315412187],"2":[0.58869395711501,5.773879142300195]}},"t7":{"observations":{"0":[3.0427350427350426,3.7606837606837606],"1":[1.2478632478632483,3.7606837606837606],"2":[-0.9259259259259256,4.0]}},"t8":{"observations":{"0":[5.48936170212766,4.33096926713948],"1":[3.00709219858156,4.33096926713948],"2":[0.11111111111111116,4.7407407407407405]}}}}'
+formora ops run tracking.solve --project room.formora --input '{"clip":"plate","focal_length_mm":35.0,"seed":1,"sensor_width_mm":36.0}'
+formora ops run sequence.create --project room.formora --input '{"fps_den":1,"fps_num":24,"frames":24,"id":"main"}'
+formora ops run tracking.apply --project room.formora --input '{"camera":"solved","clip":"plate","distance_m":1.0,"scale_tracks":"t1,t2","sequence":"main"}'
+```
+
+### tracking.clip_add
+
+Import an AVI video or frame directory as a content-addressed tracking clip.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Path to an AVI file (`MJPG`/`MPNG`) or a directory of PNG/EXR frames. |
+| `id` | string | required | New tracking clip ID (`1..=128` of `A-Z a-z 0-9 _ -`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `fps_den` | integer |  |
+| `fps_num` | integer |  |
+| `frames` | integer |  |
+| `height` | integer |  |
+| `id` | string |  |
+| `kind` | string |  |
+| `width` | integer |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+```
+
+### tracking.detect
+
+Detect Shi-Tomasi feature points with quadratic subpixel refinement on a clip frame.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | Existing tracking clip ID. |
+| `frame` | integer | required | Zero-based frame index to detect corners on. |
+| `max` | integer | `200` | Maximum number of corners to detect (`1..=10000`, default `200`). |
+| `min_distance_px` | number | `8.0` | Minimum pixel distance between detected corners (default `8.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `clip` | string |  |
+| `detected` | integer |  |
+| `frame` | integer |  |
+| `tracks` | object |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+formora ops run tracking.detect --project room.formora --input '{"clip":"plate","frame":0,"max":20}'
+```
+
+### tracking.set_tracks
+
+Directly write or replace 2D feature track observations (frame -> [x, y]).
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | Existing tracking clip ID. |
+| `tracks` | object | required | Map of track IDs to their 2D observations. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `clip` | string |  |
+| `track_count` | integer |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+formora ops run tracking.set_tracks --project room.formora --input '{"clip":"plate","tracks":{"t1":{"observations":{"0":[2.0555555555555554,5.555555555555555],"1":[-0.8611111111111107,5.555555555555555],"2":[-4.8888888888888875,6.222222222222221]}},"t2":{"observations":{"0":[5.851851851851851,5.111111111111111],"1":[3.0740740740740744,5.111111111111111],"2":[-0.2042042042042036,5.681681681681682]}},"t3":{"observations":{"0":[2.303030303030303,2.7272727272727275],"1":[0.18181818181818166,2.7272727272727275],"2":[-2.533333333333334,2.9111111111111114]}},"t4":{"observations":{"0":[6.022222222222222,2.4444444444444446],"1":[3.688888888888889,2.4444444444444446],"2":[1.0617283950617287,2.617283950617284]}},"t5":{"observations":{"0":[3.181286549707602,1.7485380116959064],"1":[0.11111111111111116,1.7485380116959064],"2":[-4.013468013468014,1.8787878787878785]}},"t6":{"observations":{"0":[4.627240143369176,5.379928315412187],"1":[2.7455197132616487,5.379928315412187],"2":[0.58869395711501,5.773879142300195]}},"t7":{"observations":{"0":[3.0427350427350426,3.7606837606837606],"1":[1.2478632478632483,3.7606837606837606],"2":[-0.9259259259259256,4.0]}},"t8":{"observations":{"0":[5.48936170212766,4.33096926713948],"1":[3.00709219858156,4.33096926713948],"2":[0.11111111111111116,4.7407407407407405]}}}}'
+```
+
+### tracking.solve
+
+Solve camera poses and 3D points deterministically with RANSAC and Bundle Adjustment.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | Existing tracking clip ID. |
+| `focal_length_mm` | number | required | Camera focal length in millimetres (finite, `> 0.0`). |
+| `k1` | number | `0.0` | Optional single radial distortion coefficient `k1` (default `0.0`). |
+| `seed` | integer | `1` | Explicit deterministic seed (default `1`). |
+| `sensor_width_mm` | number | required | Horizontal sensor width in millimetres (finite, `> 0.0`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `cx` | number |  |
+| `cy` | number |  |
+| `focal_length_mm` | number |  |
+| `frames` | list of objects |  |
+| `fx` | number |  |
+| `fy` | number |  |
+| `inlier_tracks` | integer |  |
+| `k1` | number |  |
+| `max_reprojection_error_px` | number |  |
+| `mean_reprojection_error_px` | number |  |
+| `outlier_tracks` | integer |  |
+| `points` | object |  |
+| `seed` | integer |  |
+| `sensor_width_mm` | number |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+formora ops run tracking.set_tracks --project room.formora --input '{"clip":"plate","tracks":{"t1":{"observations":{"0":[2.0555555555555554,5.555555555555555],"1":[-0.8611111111111107,5.555555555555555],"2":[-4.8888888888888875,6.222222222222221]}},"t2":{"observations":{"0":[5.851851851851851,5.111111111111111],"1":[3.0740740740740744,5.111111111111111],"2":[-0.2042042042042036,5.681681681681682]}},"t3":{"observations":{"0":[2.303030303030303,2.7272727272727275],"1":[0.18181818181818166,2.7272727272727275],"2":[-2.533333333333334,2.9111111111111114]}},"t4":{"observations":{"0":[6.022222222222222,2.4444444444444446],"1":[3.688888888888889,2.4444444444444446],"2":[1.0617283950617287,2.617283950617284]}},"t5":{"observations":{"0":[3.181286549707602,1.7485380116959064],"1":[0.11111111111111116,1.7485380116959064],"2":[-4.013468013468014,1.8787878787878785]}},"t6":{"observations":{"0":[4.627240143369176,5.379928315412187],"1":[2.7455197132616487,5.379928315412187],"2":[0.58869395711501,5.773879142300195]}},"t7":{"observations":{"0":[3.0427350427350426,3.7606837606837606],"1":[1.2478632478632483,3.7606837606837606],"2":[-0.9259259259259256,4.0]}},"t8":{"observations":{"0":[5.48936170212766,4.33096926713948],"1":[3.00709219858156,4.33096926713948],"2":[0.11111111111111116,4.7407407407407405]}}}}'
+formora ops run tracking.solve --project room.formora --input '{"clip":"plate","focal_length_mm":35.0,"seed":1,"sensor_width_mm":36.0}'
+```
+
+### tracking.track
+
+Track feature points across frames with pyramidal Lucas-Kanade and ZNCC confidence.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | Existing tracking clip ID. |
+| `end` | integer | required | Inclusive ending frame index (`>= start`). |
+| `min_confidence` | number | `0.8` | Minimum ZNCC confidence score (`0.0..=1.0`, default `0.8`). Tracks stop when confidence drops below. |
+| `start` | integer | required | Inclusive starting frame index. |
+| `tracks` | string | required | `"all"` or comma-separated track IDs (e.g. `"t1,t2"`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `clip` | string |  |
+| `end` | integer |  |
+| `lost` | integer |  |
+| `start` | integer |  |
+| `tracked` | integer |  |
+| `tracks` | object |  |
+
+```sh
+formora ops run tracking.clip_add --project room.formora --input '{"file":"video/sample.avi","id":"plate"}'
+formora ops run tracking.set_tracks --project room.formora --input '{"clip":"plate","tracks":{"t1":{"observations":{"0":[2.0555555555555554,5.555555555555555],"1":[-0.8611111111111107,5.555555555555555],"2":[-4.8888888888888875,6.222222222222221]}},"t2":{"observations":{"0":[5.851851851851851,5.111111111111111],"1":[3.0740740740740744,5.111111111111111],"2":[-0.2042042042042036,5.681681681681682]}},"t3":{"observations":{"0":[2.303030303030303,2.7272727272727275],"1":[0.18181818181818166,2.7272727272727275],"2":[-2.533333333333334,2.9111111111111114]}},"t4":{"observations":{"0":[6.022222222222222,2.4444444444444446],"1":[3.688888888888889,2.4444444444444446],"2":[1.0617283950617287,2.617283950617284]}},"t5":{"observations":{"0":[3.181286549707602,1.7485380116959064],"1":[0.11111111111111116,1.7485380116959064],"2":[-4.013468013468014,1.8787878787878785]}},"t6":{"observations":{"0":[4.627240143369176,5.379928315412187],"1":[2.7455197132616487,5.379928315412187],"2":[0.58869395711501,5.773879142300195]}},"t7":{"observations":{"0":[3.0427350427350426,3.7606837606837606],"1":[1.2478632478632483,3.7606837606837606],"2":[-0.9259259259259256,4.0]}},"t8":{"observations":{"0":[5.48936170212766,4.33096926713948],"1":[3.00709219858156,4.33096926713948],"2":[0.11111111111111116,4.7407407407407405]}}}}'
+formora ops run tracking.track --project room.formora --input '{"clip":"plate","end":0,"start":0,"tracks":"all"}'
+```
+
 ### usd.export
 
 Write the scene or some entities as a USD ASCII file (.usda).
@@ -5616,6 +5849,8 @@ formora ops run video.probe --input '{"file":"video/sample.avi"}'
 | `light.limit_exceeded` | The scene exceeded the light limit (256 lights or 16 shadow-casting lights). |
 | `light.not_found` | No light has this ID. |
 | `limit.exceeded` | The input is larger than a stated limit. |
+| `mask.invalid_parameter` | A spline mask parameter, vertex, feather radius, or frame range is invalid. |
+| `mask.not_found` | No spline mask has this ID. |
 | `material.closure_mismatch` | The material project does not name exactly the files that it uses. |
 | `material.exists` | A material already has this ID. |
 | `material.graph_cycle` | A material node graph, function call graph, or instance chain contains a cycle. |
@@ -5782,6 +6017,13 @@ formora ops run video.probe --input '{"file":"video/sample.avi"}'
 | `shapekey.vertex_out_of_range` | A vertex index is outside the basis mesh. |
 | `state_machine.invalid_condition` | A state machine transition condition is invalid. |
 | `state_machine.unknown_state` | A state machine references a state that does not exist. |
+| `tracking.clip_exists` | A tracking clip already has this ID. |
+| `tracking.clip_not_found` | No tracking clip has this ID. |
+| `tracking.degenerate_motion` | The camera motion has insufficient translation parallax (stationary or pure rotation). |
+| `tracking.high_reprojection_error` | Mean inlier reprojection error exceeded 2.0 pixels. |
+| `tracking.invalid_parameter` | A tracking parameter, track coordinate, or frame index is invalid. |
+| `tracking.not_enough_tracks` | At least 8 valid tracks spanning 2 or more frames are required to solve camera motion. |
+| `tracking.not_solved` | The tracking clip has no camera solution yet; run tracking.solve first. |
 | `transform.singular` | The transform matrix is singular and cannot be inverted. |
 | `trigger.invalid_shape` | A trigger volume has an unknown shape or invalid dimensions. |
 | `usd.corner_colors_not_shaded` | The corner colors are in the file, but its material does not use them. |

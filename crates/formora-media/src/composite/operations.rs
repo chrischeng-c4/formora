@@ -1,8 +1,8 @@
 //! Registered CLI/MCP operations for the compositor node graph and pixel sampling.
 //! See `docs/compositor.md`.
 use super::{
-    ImageSampleResult, OutputFormat, RenderFramesResult, render_graph_frames, sample_image_region,
-    validate_graph_files,
+    ImageSampleResult, OutputFormat, RenderFramesResult, render_graph_frames_with_masks,
+    sample_image_region, validate_graph_files,
 };
 use formora_core::composite::{
     CompositeGraphDoc, CompositeIssue, CompositeLink, CompositeNode, MAX_COMPOSITE_FRAMES,
@@ -186,6 +186,22 @@ fn composite_validate(
         };
 
     let mut issues = collect_graph_issues(graph_ref);
+    if let Ok(scene) = cx.scene() {
+        for (nid, node) in &graph_ref.nodes {
+            if node.node_type == "spline_mask" {
+                if let Some(mask_id) = node.params.get("mask").and_then(serde_json::Value::as_str) {
+                    if !scene.masks.contains_key(mask_id) {
+                        issues.push(CompositeIssue {
+                            code: Code::MaskNotFound.as_str().to_owned(),
+                            path: format!("/nodes/{nid}/params/mask"),
+                            message: format!("spline mask {} does not exist", quoted(mask_id)),
+                            node: Some(nid.clone()),
+                        });
+                    }
+                }
+            }
+        }
+    }
     let range = match (input.start, input.end) {
         (Some(s), Some(e)) if e >= s => {
             let count = e.checked_sub(s).and_then(|d| d.checked_add(1));
@@ -269,9 +285,10 @@ fn composite_render(cx: &mut ExternalContext, input: RenderInput) -> Result<Rend
         )
         .hint("create it with composite.set_graph")
     })?;
-    render_graph_frames(
+    render_graph_frames_with_masks(
         &input.graph,
         graph,
+        &scene.masks,
         input.start,
         input.end,
         &input.output,

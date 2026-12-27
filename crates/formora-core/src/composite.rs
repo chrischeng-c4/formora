@@ -375,6 +375,19 @@ pub fn node_type_specs() -> Vec<NodeTypeSpec> {
             }),
         },
         NodeTypeSpec {
+            node_type: "spline_mask",
+            summary: "Evaluate a keyframed closed cubic Bezier spline mask stored in scene.masks",
+            inputs: vec![],
+            outputs: vec![req("mask", SocketType::Mask)],
+            params_schema: json!({
+                "type": "object",
+                "required": ["mask"],
+                "properties": {
+                    "mask": {"type": "string", "description": "Spline mask ID stored in scene.masks"}
+                }
+            }),
+        },
+        NodeTypeSpec {
             node_type: "output",
             summary: "Terminal output sink of the composite graph",
             inputs: vec![req("image", SocketType::Image)],
@@ -408,6 +421,7 @@ fn known_type_names() -> Vec<&'static str> {
         "box_mask",
         "ellipse_mask",
         "id_mask",
+        "spline_mask",
         "output",
     ]
 }
@@ -900,6 +914,17 @@ pub fn validate_node_params(
                     Code::CompositeInvalidParameter,
                     format!("{path}/tolerance"),
                     "tolerance must be >= 0.0",
+                ));
+            }
+            Ok(None)
+        }
+        "spline_mask" => {
+            let valid = p.get("mask").and_then(Value::as_str).is_some_and(valid_id);
+            if !valid {
+                return Err(Error::new(
+                    Code::CompositeInvalidParameter,
+                    format!("{path}/mask"),
+                    "spline_mask requires a valid non-empty mask ID string",
                 ));
             }
             Ok(None)

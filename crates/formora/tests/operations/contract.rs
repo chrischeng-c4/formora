@@ -989,7 +989,7 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 14] = [
+const WARNINGS: [&str; 15] = [
     "anim.ik_unreachable",
     "audio.clipped",
     "mesh.boolean_empty",
@@ -1002,6 +1002,7 @@ const WARNINGS: [&str; 14] = [
     "ragdoll.short_bone_merged",
     "render.non_finite_sample",
     "rig.weights_fallback",
+    "tracking.high_reprojection_error",
     "usd.corner_colors_not_shaded",
     "usd.ignored",
 ];
@@ -3252,6 +3253,96 @@ fn composite_failures(table: &mut Table) {
     );
 }
 
+fn tracking_mask_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    let sample_avi = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/video/sample.avi")
+        .to_string_lossy()
+        .into_owned();
+    table.run(
+        "mask.invalid_parameter",
+        &ws,
+        "mask.set",
+        &json!({
+            "id": "bad_m",
+            "width": 64,
+            "height": 64,
+            "feather": 900.0,
+            "splines": []
+        }),
+    );
+    table.run(
+        "mask.not_found",
+        &ws,
+        "mask.render",
+        &json!({"mask": "missing", "start": 0, "end": 0, "output": ws.path("m_out")}),
+    );
+    table.run(
+        "tracking.clip_not_found",
+        &ws,
+        "tracking.detect",
+        &json!({"clip": "missing", "frame": 0}),
+    );
+    table.run(
+        "tracking.invalid_parameter",
+        &ws,
+        "tracking.clip_add",
+        &json!({"id": "bad", "file": ws.path("no_such.avi")}),
+    );
+
+    // Import valid fixture clip to test clip_exists, not_enough_tracks, degenerate_motion, not_solved.
+    ws.call(
+        "tracking.clip_add",
+        &json!({"id": "plate", "file": sample_avi}),
+        &[],
+        0,
+    );
+    table.run(
+        "tracking.clip_exists",
+        &ws,
+        "tracking.clip_add",
+        &json!({"id": "plate", "file": sample_avi}),
+    );
+    ws.call(
+        "sequence.create",
+        &json!({"id": "seq", "fps_num": 24, "fps_den": 1, "frames": 10}),
+        &[],
+        0,
+    );
+    table.run(
+        "tracking.not_solved",
+        &ws,
+        "tracking.apply",
+        &json!({"clip": "plate", "sequence": "seq", "camera": "cam"}),
+    );
+    table.run(
+        "tracking.not_enough_tracks",
+        &ws,
+        "tracking.solve",
+        &json!({"clip": "plate", "focal_length_mm": 35.0, "sensor_width_mm": 36.0}),
+    );
+
+    let mut stationary = serde_json::Map::new();
+    for i in 0..10 {
+        stationary.insert(
+            format!("t{}", i + 1),
+            json!({"observations": {"0": [10.0 + i as f64 * 5.0, 20.0], "1": [10.0 + i as f64 * 5.0, 20.0]}}),
+        );
+    }
+    ws.call(
+        "tracking.set_tracks",
+        &json!({"clip": "plate", "tracks": stationary}),
+        &[],
+        0,
+    );
+    table.run(
+        "tracking.degenerate_motion",
+        &ws,
+        "tracking.solve",
+        &json!({"clip": "plate", "focal_length_mm": 35.0, "sensor_width_mm": 36.0}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3274,6 +3365,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     audio_failures(&mut table);
     render_queue_video_failures(&mut table);
     composite_failures(&mut table);
+    tracking_mask_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);
     let mut covered = table.0;

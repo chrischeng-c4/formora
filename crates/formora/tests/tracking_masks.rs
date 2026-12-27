@@ -68,7 +68,11 @@ impl Workspace {
     }
 
     fn ops_run_ok(&self, project: &Path, op: &str, input: &Value) -> (Value, String) {
-        let input_path = self.path(&format!("{}_{}.json", op.replace('.', "_"), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let input_path = self.path(&format!(
+            "{}_{}.json",
+            op.replace('.', "_"),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         fs::write(&input_path, serde_json::to_vec_pretty(input).unwrap()).unwrap();
         let at_arg = format!("@{}", input_path.display());
         self.run_exit(
@@ -86,7 +90,11 @@ impl Workspace {
     }
 
     fn ops_run_err(&self, project: &Path, op: &str, input: &Value) -> Value {
-        let input_path = self.path(&format!("{}_err_{}.json", op.replace('.', "_"), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let input_path = self.path(&format!(
+            "{}_err_{}.json",
+            op.replace('.', "_"),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         fs::write(&input_path, serde_json::to_vec_pretty(input).unwrap()).unwrap();
         let at_arg = format!("@{}", input_path.display());
         self.run_exit(
@@ -191,9 +199,9 @@ fn mat_t_mul_v(m: [[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
 
 fn mat_t_mul_mat(a: [[f64; 3]; 3], b: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
     let mut out = [[0.0; 3]; 3];
-    for i in 0..3 {
-        for j in 0..3 {
-            out[i][j] = a[0][i] * b[0][j] + a[1][i] * b[1][j] + a[2][i] * b[2][j];
+    for (i, row) in out.iter_mut().enumerate() {
+        for (j, cell) in row.iter_mut().enumerate() {
+            *cell = a[0][i] * b[0][j] + a[1][i] * b[1][j] + a[2][i] * b[2][j];
         }
     }
     out
@@ -346,7 +354,15 @@ fn path_length(positions: &[[f64; 3]]) -> f64 {
     positions.windows(2).map(|w| v_dist(w[0], w[1])).sum()
 }
 
-fn circle_mask_input(id: &str, width: u32, height: u32, cx: f64, cy: f64, r: f64, feather: f64) -> Value {
+fn circle_mask_input(
+    id: &str,
+    width: u32,
+    height: u32,
+    cx: f64,
+    cy: f64,
+    r: f64,
+    feather: f64,
+) -> Value {
     let k = 4.0 * (2.0_f64.sqrt() - 1.0) / 3.0 * r;
     json!({
         "id": id,
@@ -422,7 +438,10 @@ fn ac1_synthetic_60_frames_100_points_rotation_and_position_accuracy() {
     );
     let res = &solve_res["result"];
     let mean_err = res["mean_reprojection_error_px"].as_f64().unwrap();
-    assert!(mean_err < 0.1, "clean mean reprojection error too high: {mean_err}");
+    assert!(
+        mean_err < 0.1,
+        "clean mean reprojection error too high: {mean_err}"
+    );
 
     let solved_frames = res["frames"].as_array().unwrap();
     assert_eq!(solved_frames.len(), ds.frames);
@@ -466,8 +485,14 @@ fn ac1_synthetic_60_frames_100_points_rotation_and_position_accuracy() {
         let rot_err = rotation_angle_deg(gt_rel_r, sol_rel_r);
         max_rot_err_deg = max_rot_err_deg.max(rot_err);
 
-        let gt_rel_p = mat_t_mul_v(ds.gt_rotations[0], v_sub(ds.gt_positions[f], ds.gt_positions[0]));
-        let sol_rel_p_raw = mat_t_mul_v(solved_rot_raw[0], v_sub(solved_pos_raw[f], solved_pos_raw[0]));
+        let gt_rel_p = mat_t_mul_v(
+            ds.gt_rotations[0],
+            v_sub(ds.gt_positions[f], ds.gt_positions[0]),
+        );
+        let sol_rel_p_raw = mat_t_mul_v(
+            solved_rot_raw[0],
+            v_sub(solved_pos_raw[f], solved_pos_raw[0]),
+        );
         let sol_rel_p = [
             sol_rel_p_raw[0] * scale,
             sol_rel_p_raw[1] * scale,
@@ -543,8 +568,16 @@ fn ac1_synthetic_60_frames_100_points_rotation_and_position_accuracy() {
     let p0 = eval0["result"]["position"].as_array().unwrap();
     let p30 = eval30["result"]["position"].as_array().unwrap();
     let moved = v_dist(
-        [p0[0].as_f64().unwrap(), p0[1].as_f64().unwrap(), p0[2].as_f64().unwrap()],
-        [p30[0].as_f64().unwrap(), p30[1].as_f64().unwrap(), p30[2].as_f64().unwrap()],
+        [
+            p0[0].as_f64().unwrap(),
+            p0[1].as_f64().unwrap(),
+            p0[2].as_f64().unwrap(),
+        ],
+        [
+            p30[0].as_f64().unwrap(),
+            p30[1].as_f64().unwrap(),
+            p30[2].as_f64().unwrap(),
+        ],
     );
     let gt_moved = v_dist(ds.gt_positions[0], ds.gt_positions[30]);
     assert!(
@@ -597,10 +630,7 @@ fn ac2_noisy_with_10_percent_outliers_under_1px_inlier_error() {
         outliers >= 10,
         "expected >= 10 rejected outlier tracks, got {outliers} (inliers={inliers}, err={mean_err})"
     );
-    assert!(
-        inliers >= 80,
-        "expected >= 80 inlier tracks, got {inliers}"
-    );
+    assert!(inliers >= 80, "expected >= 80 inlier tracks, got {inliers}");
     assert!(
         mean_err < 1.0,
         "expected mean inlier reprojection error < 1.0 px, got {mean_err}"
@@ -722,9 +752,18 @@ fn ac3_subpixel_translation_tracking_30_frames() {
         "29",
     ]);
     let tracks = tracked["result"]["tracks"].as_object().unwrap();
-    for (id, start_pos) in [("p1", [80.0, 120.0]), ("p2", [110.0, 150.0]), ("p3", [95.0, 100.0])] {
+    for (id, start_pos) in [
+        ("p1", [80.0, 120.0]),
+        ("p2", [110.0, 150.0]),
+        ("p3", [95.0, 100.0]),
+    ] {
         let obs = tracks[id]["observations"].as_array().unwrap();
-        assert_eq!(obs.len(), frames, "track {id} lost early: len={}", obs.len());
+        assert_eq!(
+            obs.len(),
+            frames,
+            "track {id} lost early: len={}",
+            obs.len()
+        );
         let last = obs.last().unwrap();
         let ex = start_pos[0] + dx_per_frame * ((frames - 1) as f64);
         let ey = start_pos[1] + dy_per_frame * ((frames - 1) as f64);
@@ -893,7 +932,10 @@ fn ac5_same_seed_byte_identical_json() {
     });
     let (_, raw1) = ws.ops_run_ok(&p1, "tracking.solve", &req);
     let (_, raw2) = ws.ops_run_ok(&p2, "tracking.solve", &req);
-    assert_eq!(raw1, raw2, "tracking.solve with identical seed must be byte-identical");
+    assert_eq!(
+        raw1, raw2,
+        "tracking.solve with identical seed must be byte-identical"
+    );
 }
 
 // ---- AC 6: Radius 100 px circular Bezier mask coverage sum within 1% of pi * 100^2 ----
@@ -992,8 +1034,16 @@ fn ac7_keyframed_mask_translation_midpoint_centroid() {
     let c0 = coverage_centroid_x(&p0, w0, h0);
     let c5 = coverage_centroid_x(&p5, w5, h5);
     let c10 = coverage_centroid_x(&p10, w10, h10);
-    assert!((c10 - c0 - 100.0).abs() <= 0.5, "c10-c0={} expected 100", c10 - c0);
-    assert!((c5 - c0 - 50.0).abs() <= 0.5, "c5-c0={} expected 50±0.5", c5 - c0);
+    assert!(
+        (c10 - c0 - 100.0).abs() <= 0.5,
+        "c10-c0={} expected 100",
+        c10 - c0
+    );
+    assert!(
+        (c5 - c0 - 50.0).abs() <= 0.5,
+        "c5-c0={} expected 50±0.5",
+        c5 - c0
+    );
 }
 
 // ---- Compositor spline_mask node + subtract + feather + occlusion stop + AVI import ----
@@ -1075,21 +1125,42 @@ fn spline_mask_compositor_node_and_subtract_feather() {
 
     // Ring (20, 50) should be red.
     let s_ring = ws.ok(&[
-        "image", "sample", "--file", frame_path.to_str().unwrap(), "--x", "20", "--y", "50",
+        "image",
+        "sample",
+        "--file",
+        frame_path.to_str().unwrap(),
+        "--x",
+        "20",
+        "--y",
+        "50",
     ]);
     assert!(s_ring["result"]["linear"][0].as_f64().unwrap() > 0.9);
     assert!(s_ring["result"]["linear"][2].as_f64().unwrap() < 0.1);
 
     // Subtracted hole (50, 50) should be blue.
     let s_hole = ws.ok(&[
-        "image", "sample", "--file", frame_path.to_str().unwrap(), "--x", "50", "--y", "50",
+        "image",
+        "sample",
+        "--file",
+        frame_path.to_str().unwrap(),
+        "--x",
+        "50",
+        "--y",
+        "50",
     ]);
     assert!(s_hole["result"]["linear"][2].as_f64().unwrap() > 0.9);
     assert!(s_hole["result"]["linear"][0].as_f64().unwrap() < 0.1);
 
     // Outside (2, 2) should be blue.
     let s_out = ws.ok(&[
-        "image", "sample", "--file", frame_path.to_str().unwrap(), "--x", "2", "--y", "2",
+        "image",
+        "sample",
+        "--file",
+        frame_path.to_str().unwrap(),
+        "--x",
+        "2",
+        "--y",
+        "2",
     ]);
     assert!(s_out["result"]["linear"][2].as_f64().unwrap() > 0.9);
 }
@@ -1148,11 +1219,14 @@ fn track_stops_on_low_confidence_and_avi_import() {
     let t1 = &tracked["result"]["tracks"]["t1"];
     assert_eq!(t1["status"], "lost");
     let end_f = t1["end_frame"].as_u64().unwrap();
-    assert!(end_f < 3, "expected track to stop before occluded frame 3, got {end_f}");
+    assert!(
+        end_f < 3,
+        "expected track to stop before occluded frame 3, got {end_f}"
+    );
 
     // Also test AVI clip import using committed fixture tests/fixtures/video/sample.avi.
-    let fixture_avi = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/video/sample.avi");
+    let fixture_avi =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/video/sample.avi");
     ws.ok(&[
         "tracking",
         "clip-add",

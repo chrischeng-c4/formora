@@ -13,6 +13,7 @@ formora-audio.workspace = true
 formora-core.workspace = true
 formora-render.workspace = true
 libm.workspace = true
+nalgebra.workspace = true
 png.workspace = true
 schemars.workspace = true
 serde.workspace = true

@@ -50,7 +50,7 @@ Implementation lives in:
   2. Rejects stationary cameras and pure rotations (median triangulation parallax `< 0.5°` or rotation-only residual explanation) with `tracking.degenerate_motion`.
   3. Deterministic seeded RANSAC (`SplitMix64(seed)`) Hartley-normalized 8-point Essential matrix estimation with singular-value projection onto `diag(1, 1, 0)`, 4-pose chirality check, and DLT triangulation selects the initial two-view pair.
   4. Incremental frame registration uses seeded RANSAC PnP (Hartley-normalized 6-point DLT + Gauss-Newton pose polish) and multi-view DLT triangulation.
-  5. Global Levenberg-Marquardt Bundle Adjustment with Schur complement eliminates 3D points, optimizes `SO(3)` camera poses and 3D points with robust Huber loss, classifies outlier tracks, and performs a final L2 polish on inliers.
+  5. Global Levenberg-Marquardt Bundle Adjustment with Schur complement eliminates 3D points, optimizes `SO(3)` camera poses and 3D points with robust Cauchy loss, classifies outlier tracks, and performs a final L2 polish on inliers.
   6. Emits warning `tracking.high_reprojection_error` when mean inlier reprojection error exceeds `2.0` pixels.
 
 ## Spline Masks

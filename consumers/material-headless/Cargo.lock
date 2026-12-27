@@ -511,6 +511,7 @@ dependencies = [
  "formora-core",
  "formora-render",
  "libm",
+ "nalgebra",
  "png",
  "schemars",
  "serde",

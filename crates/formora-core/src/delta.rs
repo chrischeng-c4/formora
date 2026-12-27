@@ -55,6 +55,8 @@ pub(crate) struct SceneDelta {
     pub camera_lens: BTreeSet<String>,
     pub sequences: BTreeSet<String>,
     pub composite_graphs: BTreeSet<String>,
+    pub tracking_clips: BTreeSet<String>,
+    pub masks: BTreeSet<String>,
     pub environment: bool,
     pub color_view: bool,
     pub annotations_from: Option<usize>,
@@ -147,6 +149,8 @@ pub(crate) struct SceneUndo {
     pub camera_lens: BTreeMap<String, Option<crate::postfx::CameraLens>>,
     pub sequences: BTreeMap<String, Option<crate::sequence::SequenceDoc>>,
     pub composite_graphs: BTreeMap<String, Option<crate::composite::CompositeGraphDoc>>,
+    pub tracking_clips: BTreeMap<String, Option<crate::tracking_mask::TrackingClipDoc>>,
+    pub masks: BTreeMap<String, Option<crate::tracking_mask::SplineMaskDoc>>,
     pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
     pub color_view: Option<Option<crate::color_mgmt::ColorViewSettings>>,
     pub annotations_orig_len: Option<usize>,
@@ -179,6 +183,8 @@ pub(crate) struct SceneUndo {
     pub was_empty_camera_lens: Option<bool>,
     pub was_empty_sequences: Option<bool>,
     pub was_empty_composite_graphs: Option<bool>,
+    pub was_empty_tracking_clips: Option<bool>,
+    pub was_empty_masks: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -422,6 +428,8 @@ impl SceneUndo {
         restore_map(&mut scene.camera_lens, &self.camera_lens);
         restore_map(&mut scene.sequences, &self.sequences);
         restore_map(&mut scene.composite_graphs, &self.composite_graphs);
+        restore_map(&mut scene.tracking_clips, &self.tracking_clips);
+        restore_map(&mut scene.masks, &self.masks);
         if let Some(env) = &self.environment {
             scene.environment = env.clone();
         }
@@ -584,6 +592,12 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     }
     if !delta.composite_graphs.is_empty() {
         crate::composite::validate(scene)?;
+    }
+    if !delta.tracking_clips.is_empty() {
+        crate::tracking_mask::validate_clips(scene)?;
+    }
+    if !delta.masks.is_empty() {
+        crate::tracking_mask::validate_masks(scene)?;
     }
     if delta.environment {
         if let Some(env) = &scene.environment {
@@ -1119,6 +1133,14 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         undo.was_empty_composite_graphs,
         to_sorted_value
     );
+    diff_map!(
+        "tracking_clips",
+        tracking_clips,
+        true,
+        undo.was_empty_tracking_clips,
+        to_sorted_value
+    );
+    diff_map!("masks", masks, true, undo.was_empty_masks, to_sorted_value);
     if let Some(ref old_env) = undo.environment {
         let old_val = old_env.as_ref().map(to_sorted_value);
         let new_val = after.environment.as_ref().map(to_sorted_value);

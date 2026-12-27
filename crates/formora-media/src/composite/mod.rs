@@ -8,6 +8,7 @@ use formora_core::composite::{
 };
 use formora_core::error::{Code, Error, quoted};
 use formora_core::image::{linear_to_srgb, srgb_to_linear};
+use formora_core::tracking_mask::SplineMaskDoc;
 use formora_render::exr_io::{
     ExrChannelData, ExrLayer, MAX_IMAGE_FILE_BYTES, MAX_IMAGE_PIXELS, MultiLayerExr,
     decode_multilayer_exr, decode_png_linear, encode_multilayer_exr,
@@ -869,11 +870,22 @@ fn eval_transform(src: &LinearRgba, node: &CompositeNode) -> LinearRgba {
     }
 }
 
-/// Evaluates a validated composite graph for a single frame index.
+/// Evaluates a validated composite graph for a single frame index with no external spline masks.
 pub fn evaluate_frame(
     graph: &CompositeGraphDoc,
     order: &[String],
     frame: u64,
+) -> Result<LinearRgba, Error> {
+    let empty = BTreeMap::new();
+    evaluate_frame_with_masks(graph, order, frame, &empty)
+}
+
+/// Evaluates a validated composite graph for a single frame index with access to `scene.masks`.
+pub fn evaluate_frame_with_masks(
+    graph: &CompositeGraphDoc,
+    order: &[String],
+    frame: u64,
+    masks: &BTreeMap<String, SplineMaskDoc>,
 ) -> Result<LinearRgba, Error> {
     let mut incoming: BTreeMap<(&str, &str), (&str, &str)> = BTreeMap::new();
     for link in &graph.links {
@@ -1432,6 +1444,19 @@ pub fn evaluate_frame(
                     }),
                 );
             }
+            "spline_mask" => {
+                let mask_id = param_str(node, "mask", "");
+                let doc = masks.get(mask_id).ok_or_else(|| {
+                    Error::new(
+                        Code::MaskNotFound,
+                        format!("/nodes/{id_s}/params/mask"),
+                        format!("spline mask {} does not exist", quoted(mask_id)),
+                    )
+                    .hint("create it with mask.set")
+                })?;
+                let buf = crate::mask::rasterize_mask(doc, frame)?;
+                outputs.insert((id_s, "mask"), SocketValue::Mask(buf));
+            }
             "output" => {
                 output_node_id = Some(id_s);
             }
@@ -1588,6 +1613,24 @@ pub fn render_graph_frames(
     format: OutputFormat,
     threads: usize,
 ) -> Result<RenderFramesResult, Error> {
+    let empty = BTreeMap::new();
+    render_graph_frames_with_masks(
+        graph_id, graph, &empty, start, end, output_dir, format, threads,
+    )
+}
+
+/// Renders an inclusive frame range `[start, end]` with access to `scene.masks`.
+#[allow(clippy::too_many_arguments)]
+pub fn render_graph_frames_with_masks(
+    graph_id: &str,
+    graph: &CompositeGraphDoc,
+    masks: &BTreeMap<String, SplineMaskDoc>,
+    start: u64,
+    end: u64,
+    output_dir: &Path,
+    format: OutputFormat,
+    threads: usize,
+) -> Result<RenderFramesResult, Error> {
     if end < start {
         return Err(Error::new(
             Code::CompositeInvalidParameter,
@@ -1644,7 +1687,7 @@ pub fn render_graph_frames(
         }
         let frame = start + idx as u64;
         let res = (|| -> Result<(u32, u32), Error> {
-            let img = evaluate_frame(graph, &order, frame)?;
+            let img = evaluate_frame_with_masks(graph, &order, frame, masks)?;
             let bytes = match format {
                 OutputFormat::Png => encode_png_from_linear_premul(&img)?,
                 OutputFormat::Exr => encode_exr_from_linear_premul(&img)?,
