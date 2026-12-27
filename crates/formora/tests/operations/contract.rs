@@ -1006,7 +1006,7 @@ const WARNINGS: [&str; 13] = [
 ];
 
 /// Codes that the table of this build does not run.
-const NOT_RUN: [&str; 13] = [
+const NOT_RUN: [&str; 14] = [
     // Only a machine without a graphics adapter has it.
     "render.no_adapter",
     // A build has one of these two, by its features. scripts/verify.sh runs the table with
@@ -1018,6 +1018,8 @@ const NOT_RUN: [&str; 13] = [
     },
     // Emitted inside a running serve.run session (tested in serve::tests and tests/serve.rs).
     "serve.busy",
+    // Returned by cook.build (#200) when Scene::conflicts is non-empty.
+    "merge.unresolved",
     // Library-only topology codes not yet exposed by a single operation call.
     "mesh.attribute_exists",
     "mesh.element_in_use",
@@ -3285,10 +3287,30 @@ fn asset_failures(table: &mut Table) {
     }
 }
 
+fn merge_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "merge.conflict_not_found",
+        &ws,
+        "merge.resolve",
+        &json!({"conflict": "/entities/floor/transform/translation", "take": "ours"}),
+    );
+    let mut v3 = serde_json::from_slice::<Value>(&ws.stored(PROJECT)).unwrap();
+    v3["schema_version"] = json!(3);
+    std::fs::create_dir_all(ws.path("v3.formora")).unwrap();
+    std::fs::write(ws.path("v3.formora/project.json"), v3.to_string()).unwrap();
+    table.run(
+        "schema.version_mismatch",
+        &ws,
+        "diff.projects",
+        &json!({"left": PROJECT, "right": "v3.formora"}),
+    );
+}
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
     scene_failures(&mut table);
+    merge_failures(&mut table);
     mesh_cleanup_failures(&mut table);
     anim_failures(&mut table);
     shapekey_failures(&mut table);

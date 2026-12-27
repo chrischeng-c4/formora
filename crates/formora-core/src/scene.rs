@@ -449,6 +449,13 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub asset_tags: BTreeMap<String, BTreeSet<String>>,
+    /// Unresolved merge conflicts keyed by canonical JSON Pointer path. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub conflicts: BTreeMap<String, crate::merge::MergeConflict>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -543,6 +550,7 @@ impl Default for Scene {
             asset_libraries: BTreeMap::new(),
             asset_links: BTreeMap::new(),
             asset_tags: BTreeMap::new(),
+            conflicts: BTreeMap::new(),
         }
     }
 }

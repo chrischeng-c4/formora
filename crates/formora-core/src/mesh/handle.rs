@@ -196,6 +196,10 @@ impl MeshHandle {
         self.0.folder.as_deref() == Some(folder)
     }
 
+    pub(crate) fn stored_folder(&self) -> Option<Arc<Path>> {
+        self.0.folder.clone()
+    }
+
     /// Whether both share one mesh. Then nothing about it can differ.
     pub fn is_same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)

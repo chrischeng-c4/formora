@@ -84,7 +84,20 @@ fn rewrite_paths(op: &str, input: &Value, ws: &Workspace, tag: &str) -> Value {
     let Some(obj) = out.as_object_mut() else {
         return out;
     };
-    for key in ["file", "font", "manifest", "a", "b", "replay", "input_log"] {
+    for key in [
+        "file",
+        "font",
+        "manifest",
+        "a",
+        "b",
+        "replay",
+        "input_log",
+        "left",
+        "right",
+        "base",
+        "ours",
+        "theirs",
+    ] {
         if let Some(Value::String(rel)) = obj.get(key) {
             if !Path::new(rel).is_absolute() {
                 let candidate = fixtures.join(rel);
@@ -261,6 +274,32 @@ fn matrix_every_registered_operation_describe_help_ops_run_and_cli_flags() {
                                 "setup {step_op} failed for {name}: {}",
                                 String::from_utf8_lossy(&out.stdout)
                             );
+                        }
+                        if name == "merge.resolve" {
+                            let out = ws.run_str(&[
+                                "scene",
+                                "create",
+                                "--project",
+                                p.to_str().unwrap(),
+                                "--id",
+                                "box",
+                                "--kind",
+                                "cube",
+                            ]);
+                            assert!(out.status.success());
+                            let pj = p.join("project.json");
+                            let mut doc: Value =
+                                serde_json::from_slice(&fs::read(&pj).unwrap()).unwrap();
+                            doc["conflicts"] = json!({
+                                "/entities/box/transform/translation": {
+                                    "path": "/entities/box/transform/translation",
+                                    "kind": "modify_modify",
+                                    "base": [0.0, 0.0, 0.0],
+                                    "ours": [1.0, 0.0, 0.0],
+                                    "theirs": [2.0, 0.0, 0.0]
+                                }
+                            });
+                            fs::write(&pj, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
                         }
                         Some(p)
                     }

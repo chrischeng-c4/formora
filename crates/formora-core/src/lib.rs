@@ -18,6 +18,7 @@ pub mod image;
 mod instances;
 pub mod json;
 pub mod material_graph;
+pub mod merge;
 pub mod mesh;
 pub mod modifier;
 pub mod motion;

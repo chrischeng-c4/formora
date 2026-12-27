@@ -38,7 +38,7 @@ pub(crate) fn of(scene: &Scene) -> Value {
 }
 
 /// The one form of a document as text.
-pub(super) fn to_bytes(document: &Value) -> Result<Vec<u8>> {
+pub(crate) fn to_bytes(document: &Value) -> Result<Vec<u8>> {
     // Neither JSON values nor a Vec can fail.
     let mut bytes = serde_json::to_vec_pretty(document).expect("a JSON value serializes");
     bytes.push(b'\n');
@@ -432,6 +432,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.asset_tags =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "conflicts" => {
+                            mark!(38, "conflicts");
+                            scene.conflicts =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -449,7 +454,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                     (15, "annotations"),
                 ];
                 for (bit, name) in REQUIRED {
-                    if seen & (1u64 << bit) == 0 {
+                    if seen & (1_u64 << bit) == 0 {
                         return Err(de::Error::custom(format!("missing field `{name}`")));
                     }
                 }
@@ -505,7 +510,7 @@ pub(super) fn check_version(version: Option<&Value>, known: u32, path: &str) -> 
 }
 
 /// The meshes are not read.
-pub(super) fn to_scene(mut document: Value, folder: &Arc<Path>) -> Result<Scene> {
+pub(crate) fn to_scene(mut document: Value, folder: &Arc<Path>) -> Result<Scene> {
     let Some(fields) = document.as_object_mut() else {
         return Err(corrupt("", format!("{NAME} is not a JSON object")));
     };
@@ -620,7 +625,7 @@ fn parse_json_string(bytes: &[u8], pos: usize) -> Option<(String, usize)> {
 }
 
 /// Returns true if `field` is omitted by serde when its value is `{}`.
-fn is_omittable_map(field: &str) -> bool {
+pub(crate) fn is_omittable_map(field: &str) -> bool {
     matches!(
         field,
         "actions"
@@ -629,6 +634,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "asset_tags"
             | "characters"
             | "collections"
+            | "conflicts"
             | "constraints"
             | "curves"
             | "drivers"
@@ -653,7 +659,7 @@ fn is_omittable_map(field: &str) -> bool {
 }
 
 /// Returns true if `field` is omitted by serde when its value is `null`.
-fn is_omittable_opt(field: &str) -> bool {
+pub(crate) fn is_omittable_opt(field: &str) -> bool {
     matches!(
         field,
         "authoring_context" | "object_context" | "previous_time_seconds" | "render_settings"
