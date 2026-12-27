@@ -366,11 +366,12 @@
     "inputSchema": {
       "$defs": {
         "RenderEngine": {
-          "description": "Rendering engine selection (`auto`, `cpu`, `gpu`).",
+          "description": "Rendering engine selection (`auto`, `cpu`, `gpu`, `path`).",
           "enum": [
             "auto",
             "cpu",
-            "gpu"
+            "gpu",
+            "path"
           ],
           "type": "string"
         },
