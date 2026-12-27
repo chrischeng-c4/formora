@@ -542,6 +542,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             mark!(35, "liquid_domains");
                             scene.liquid_domains =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "audio" => {
+                            mark!(30, "audio");
+                            scene.audio = map.next_value()?;
                         }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
@@ -745,6 +750,7 @@ pub(crate) fn is_omittable_map(field: &str) -> bool {
             | "asset_tags"
             | "budgets"
             | "camera_lens"
+            | "audio"
             | "characters"
             | "cloth"
             | "collections"

@@ -5,6 +5,7 @@
 pub mod anim;
 pub mod asset_lib;
 pub mod anim_graph;
+pub mod audio;
 mod batch;
 pub mod budget;
 pub mod call;
@@ -57,3 +58,4 @@ pub mod texture;
 pub mod softbody;
 pub mod transforms;
 pub mod world_partition;
+pub mod ui;

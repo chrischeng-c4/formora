@@ -33,12 +33,13 @@ const DEG_TO_RAD: f64 = std::f64::consts::PI / 180.0;
 const RAD_TO_DEG: f64 = 180.0 / std::f64::consts::PI;
 
 /// Built-in engine input actions that remain valid even when `game.input_map` is defined.
-pub const LEGACY_INPUT_ACTIONS: [&str; 5] = [
+pub const LEGACY_INPUT_ACTIONS: [&str; 6] = [
     "set_velocity",
     "add_velocity",
     "set_variable",
     "add_variable",
     "emit_event",
+    "ui.press",
 ];
 
 /// Converts world `[X, Y, Z]` (`f64`) to planar `[x, along]` (`f32`).
@@ -1044,6 +1045,106 @@ impl SpatialRuntime {
         }
         Occluders::from_triangles(triangles).map_err(|e| Error::new(Code::SceneInvalid, "", e.0))
     }
+
+    /// Captures mutable spatial runtime state for deterministic `.fsave` serialization.
+    pub fn save_state(&self) -> SpatialSaveState {
+        let mut doors = BTreeMap::new();
+        for (id, door) in &self.doors {
+            doors.insert(
+                id.clone(),
+                DoorSaveState {
+                    openness: normalize_f64(door.openness),
+                    target_open: door.target_open,
+                },
+            );
+        }
+        let mut cameras = BTreeMap::new();
+        for (id, cam) in &self.cameras {
+            cameras.insert(
+                id.clone(),
+                CameraSaveState {
+                    yaw_degrees: normalize_f64(cam.yaw_degrees),
+                    pitch_degrees: normalize_f64(cam.pitch_degrees),
+                },
+            );
+        }
+        let trigger_inside = self
+            .trigger_inside
+            .iter()
+            .map(|((trig, ent), inside)| (trig.clone(), ent.clone(), *inside))
+            .collect();
+        SpatialSaveState {
+            axis_values: self
+                .axis_values
+                .iter()
+                .map(|(k, v)| (k.clone(), normalize_f64(*v)))
+                .collect(),
+            doors,
+            cameras,
+            trigger_inside,
+            ever_moved: self.ever_moved.clone(),
+            pending_attacks: self.pending_attacks.clone(),
+        }
+    }
+
+    /// Restores mutable spatial runtime state from a `.fsave` snapshot.
+    pub fn restore_state(&mut self, state: &SpatialSaveState) {
+        self.axis_values = state
+            .axis_values
+            .iter()
+            .map(|(k, v)| (k.clone(), normalize_f64(*v)))
+            .collect();
+        for (id, saved) in &state.doors {
+            if let Some(door) = self.doors.get_mut(id) {
+                door.openness = saved.openness.clamp(0.0, 1.0);
+                door.target_open = saved.target_open;
+            }
+        }
+        for (id, saved) in &state.cameras {
+            if let Some(cam) = self.cameras.get_mut(id) {
+                cam.yaw_degrees = normalize_f64(saved.yaw_degrees);
+                cam.pitch_degrees = normalize_f64(saved.pitch_degrees);
+            }
+        }
+        self.trigger_inside.clear();
+        for (trig, ent, inside) in &state.trigger_inside {
+            self.trigger_inside
+                .insert((trig.clone(), ent.clone()), *inside);
+        }
+        self.ever_moved = state.ever_moved.clone();
+        self.pending_attacks = state.pending_attacks.clone();
+    }
+}
+
+/// Serializable state of one hinged door.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DoorSaveState {
+    pub openness: f64,
+    pub target_open: bool,
+}
+
+/// Serializable state of one camera rig.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CameraSaveState {
+    pub yaw_degrees: f64,
+    pub pitch_degrees: f64,
+}
+
+/// Serializable mutable state of [`SpatialRuntime`].
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SpatialSaveState {
+    #[serde(default)]
+    pub axis_values: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub doors: BTreeMap<String, DoorSaveState>,
+    #[serde(default)]
+    pub cameras: BTreeMap<String, CameraSaveState>,
+    #[serde(default)]
+    pub trigger_inside: Vec<(String, String, bool)>,
+    #[serde(default)]
+    pub ever_moved: BTreeSet<String>,
+    #[serde(default)]
+    pub pending_attacks: Vec<String>,
 }
 
 /// Boundary-inclusive point-in-trigger test (world `f64`).

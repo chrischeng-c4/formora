@@ -8,13 +8,15 @@ use formora_core::game::{
 };
 use formora_core::operation::Result;
 use formora_core::scene::{Door, Entity, EntityKind, Geometry, Scene, Transform};
+use formora_core::ui::{UiAnchor, UiConditionalText, UiDocument, UiInsets, UiLayoutMode, UiNode};
 use serde_json::json;
 use std::collections::BTreeMap;
 
-/// Built-in template output containing the scene, winning input log, and recommended tick count.
+/// Built-in template output containing the scene, initial assets, winning input log, and recommended tick count.
 pub struct GeneratedTemplate {
     pub name: String,
     pub scene: Scene,
+    pub assets: Vec<Vec<u8>>,
     pub winning_input_log: InputLog,
     pub recommended_ticks: u64,
 }
@@ -101,10 +103,29 @@ fn build_robot_course() -> GeneratedTemplate {
         },
     );
 
-    // Robot (player character) with melee sector.
+    // Robot (player character) with melee sector and default autonomous behavior tree.
     scene.entities.insert(
         "robot".into(),
         cube_entity("Robot", [0.5, 0.5, 1.6], [1.0, 0.0, 0.0]),
+    );
+    scene.game.behavior_trees.insert(
+        "robot_bt".into(),
+        formora_core::game::BehaviorTreeDoc {
+            entity: Some("robot".into()),
+            root: json!({
+                "type": "sequence",
+                "children": [
+                    { "type": "emit_event", "event": "door.open", "entity": "door" },
+                    { "type": "wait", "ticks": 35 },
+                    {
+                        "type": "move_to",
+                        "target": [7.5, 0.0, 0.0],
+                        "stop_distance": 0.4,
+                        "respect_player_input": true
+                    }
+                ]
+            }),
+        },
     );
     scene.game.components.insert(
         "robot".into(),
@@ -119,6 +140,7 @@ fn build_robot_course() -> GeneratedTemplate {
                 half_angle_degrees: 45.0,
                 height: 1.0,
             }),
+            behavior_tree: Some("robot_bt".into()),
             ..EntityGameComponents::default()
         },
     );
@@ -331,6 +353,39 @@ fn build_robot_course() -> GeneratedTemplate {
         },
     );
 
+    // Default HUD bound to `won` (Epic #7 Step 7).
+    let mut hud_root = UiNode::new("hud_root", "panel");
+    hud_root.anchor = UiAnchor::TopLeft;
+    hud_root.margin = UiInsets::All(16.0);
+    hud_root.padding = UiInsets::All(12.0);
+    hud_root.width = Some(320.0);
+    hud_root.height = Some(96.0);
+    hud_root.layout = UiLayoutMode::Column;
+    hud_root.spacing = 8.0;
+    hud_root.color = Some([0.08, 0.1, 0.14, 0.85]);
+
+    let mut hud_title = UiNode::new("hud_title", "text");
+    hud_title.text = Some("ROBOT COURSE".into());
+    hud_title.font_size = Some(24.0);
+    hud_title.color = Some([1.0, 1.0, 1.0, 1.0]);
+
+    let mut hud_status = UiNode::new("hud_status", "text");
+    hud_status.text = Some("Won: {won}".into());
+    hud_status.text_if = Some(UiConditionalText {
+        variable: "won".into(),
+        equals: GameValue::Bool(true),
+        text: "YOU WIN!".into(),
+        else_text: Some("REACH THE GOAL".into()),
+    });
+    hud_status.font_size = Some(20.0);
+    hud_status.color = Some([0.3, 1.0, 0.4, 1.0]);
+
+    hud_root.children = vec![hud_title, hud_status];
+    scene
+        .game
+        .ui_documents
+        .insert("hud".into(), UiDocument { root: hud_root });
+
     let winning_input_log = InputLog {
         schema_version: formora_core::game::INPUT_LOG_SCHEMA_VERSION,
         events: vec![
@@ -349,9 +404,53 @@ fn build_robot_course() -> GeneratedTemplate {
         ],
     };
 
+    // Built-in 440 Hz synthesized beep sound asset and event bindings for door/goal cues.
+    let beep_wav = formora_audio::wav::synth_sine_wav_pcm16(
+        440.0,
+        0.25,
+        formora_core::audio::OUTPUT_SAMPLE_RATE,
+        0.5,
+    );
+    let beep_asset_id = formora_core::project::AssetId::of(&beep_wav);
+    let beep_frames = (beep_wav.len().saturating_sub(44) / 2) as u64;
+    scene.audio.sounds.insert(
+        "beep".into(),
+        formora_core::audio::SoundAsset {
+            asset: beep_asset_id.to_string(),
+            size_bytes: beep_wav.len() as u64,
+            sample_rate: formora_core::audio::OUTPUT_SAMPLE_RATE,
+            channels: 1,
+            frames: beep_frames,
+            duration_seconds: (beep_frames as f64)
+                / f64::from(formora_core::audio::OUTPUT_SAMPLE_RATE),
+        },
+    );
+    scene.audio.buses.insert(
+        "sfx".into(),
+        formora_core::audio::AudioBus {
+            parent: Some(formora_core::audio::MASTER_BUS.into()),
+            gain_db: 0.0,
+        },
+    );
+    for event_name in ["door.opened", "goal.won"] {
+        scene.audio.events.insert(
+            event_name.into(),
+            formora_core::audio::AudioEventBinding {
+                sound: "beep".into(),
+                bus: "sfx".into(),
+                attenuation: formora_core::audio::AttenuationMode::Inverse,
+                ref_distance: formora_core::audio::DEFAULT_REF_DISTANCE,
+                max_distance: formora_core::audio::DEFAULT_MAX_DISTANCE,
+                gain_db: 0.0,
+                max_voices: formora_core::audio::DEFAULT_MAX_VOICES,
+            },
+        );
+    }
+
     GeneratedTemplate {
         name: "robot_course".into(),
         scene,
+        assets: vec![beep_wav],
         winning_input_log,
         recommended_ticks: 240,
     }

@@ -989,9 +989,10 @@ fn the_alias_and_the_domain_command_are_the_same() {
 // ---- every error code ----
 
 /// Codes that only warnings have: no call can fail with them.
-const WARNINGS: [&str; 18] = [
+const WARNINGS: [&str; 20] = [
     "anim.ik_unreachable",
     "asset.source_changed",
+    "audio.clipped",
     "bake.missed_texels",
     "budget.exceeded",
     "io.baked",
@@ -1007,6 +1008,7 @@ const WARNINGS: [&str; 18] = [
     "render.non_finite_sample",
     "rig.weights_fallback",
     "sculpt.no_effect",
+    "ui.missing_glyph",
     "usd.corner_colors_not_shaded",
     "usd.ignored",
 ];
@@ -1042,6 +1044,10 @@ const NOT_RUN: [&str; 15] = [
     "lod.triangle_limit",
     // 1,000,000 visible cluster limit exceeds fixture size (tested in formora_render::lod::gpu::tests).
     "lod.cluster_limit",
+    // Handshake rejection codes require two peers over DatagramIo (covered by
+    // formora_game::net::transport::tests and tests/multiplayer.rs AC7 on CI).
+    "net.project_mismatch",
+    "net.version_mismatch",
 ];
 
 #[derive(Default)]
@@ -2652,6 +2658,43 @@ fn game_failures(table: &mut Table) {
         &json!({"ticks": 1, "input_log": sp_ws.path("bad_val.json")}),
     );
 
+    // #182: net.* codes.
+    table.run(
+        "net.bind_failed",
+        &sp_ws,
+        "net.serve",
+        &json!({"bind": "not-an-address", "ticks": 1, "expect_clients": 1, "timeout_ms": 100}),
+    );
+    table.run(
+        "net.server_full",
+        &sp_ws,
+        "net.simulate",
+        &json!({"clients": 17, "ticks": 1, "seed": 1}),
+    );
+    table.run(
+        "net.timeout",
+        &sp_ws,
+        "net.serve",
+        &json!({"bind": "127.0.0.1:0", "ticks": 1, "expect_clients": 1, "timeout_ms": 100}),
+    );
+    let desync = sp_ws.call(
+        "net.simulate",
+        &json!({
+            "clients": 1,
+            "ticks": 20,
+            "latency_ms": 50,
+            "loss": 1.0,
+            "seed": 1,
+            "server_events": [{"tick": 5, "action": "teleport", "entity": "floor", "value": [3.0, 0.0, 0.0]}]
+        }),
+        &[],
+        2,
+    );
+    assert_eq!(desync["ok"], true, "{desync}");
+    assert_eq!(desync["result"]["passed"], false, "{desync}");
+    assert_eq!(desync["result"]["code"], "net.desync", "{desync}");
+    table.0.insert("net.desync".into());
+
     let blk_ws = Workspace::room();
     blk_ws.call(
         "scene.create",
@@ -2676,6 +2719,229 @@ fn game_failures(table: &mut Table) {
         &blk_ws,
         "play.run",
         &json!({"ticks": 1}),
+    );
+
+    // #178 error codes: nav.not_built, nav.grid_too_large, nav.point_off_mesh, nav.no_path,
+    // nav.stale, ai.unknown_node, ai.tree_too_deep.
+    let nav_ws = Workspace::room();
+    table.run(
+        "nav.not_built",
+        &nav_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [1.0, 0.0, 0.0]}),
+    );
+    let huge_ws = Workspace::room();
+    huge_ws.call(
+        "scene.create",
+        &json!({"id": "huge", "kind": "cube", "size": [300.0, 300.0, 0.2], "translation": [0.0, 0.0, -0.1]}),
+        &[],
+        0,
+    );
+    table.run(
+        "nav.grid_too_large",
+        &huge_ws,
+        "nav.build",
+        &json!({"cell_size": 0.1}),
+    );
+    let nav2_ws = Workspace::room();
+    nav2_ws.call(
+        "scene.create",
+        &json!({"id": "isle", "kind": "cube", "size": [4.0, 4.0, 0.2], "translation": [20.0, 0.0, -0.1]}),
+        &[],
+        0,
+    );
+    nav2_ws.call("nav.build", &json!({}), &[], 0);
+    table.run(
+        "nav.point_off_mesh",
+        &nav2_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [99.0, 99.0, 0.0]}),
+    );
+    table.run(
+        "nav.no_path",
+        &nav2_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [20.0, 0.0, 0.0]}),
+    );
+    nav2_ws.call(
+        "scene.create",
+        &json!({"id": "new_wall", "kind": "cube", "size": [1.0, 1.0, 2.0], "translation": [1.0, 1.0, 1.0]}),
+        &[],
+        0,
+    );
+    table.run(
+        "nav.stale",
+        &nav2_ws,
+        "nav.path",
+        &json!({"from": [0.0, 0.0, 0.0], "to": [0.5, 0.0, 0.0]}),
+    );
+
+    // #181 error codes: save.exists, save.truncated, save.checksum_mismatch,
+    // save.version_unsupported, save.project_mismatch, save.too_large.
+    let save_ws = Workspace::room();
+    let save_path = save_ws.path("slot.fsave");
+    save_ws.call(
+        "save.write",
+        &json!({"at_tick": 5, "seed": 7, "output": save_path}),
+        &[],
+        0,
+    );
+    table.run(
+        "save.exists",
+        &save_ws,
+        "save.write",
+        &json!({"at_tick": 5, "seed": 7, "output": save_path}),
+    );
+    let orig_save = std::fs::read(&save_path).unwrap();
+    save_ws.write("trunc.fsave", &orig_save[..10]);
+    table.run(
+        "save.truncated",
+        &save_ws,
+        "save.inspect",
+        &json!({"file": save_ws.path("trunc.fsave")}),
+    );
+    let mut bad_save = orig_save.clone();
+    let last = bad_save.len() - 1;
+    bad_save[last] ^= 0xff;
+    save_ws.write("bad.fsave", bad_save);
+    table.run(
+        "save.checksum_mismatch",
+        &save_ws,
+        "save.inspect",
+        &json!({"file": save_ws.path("bad.fsave")}),
+    );
+    let mut future_save = orig_save;
+    let mut body: Value = serde_json::from_slice(&future_save[52..]).unwrap();
+    body["save_schema_version"] = json!(2);
+    let body_bytes = serde_json::to_vec(&body).unwrap();
+    future_save.truncate(52);
+    future_save[12..20].copy_from_slice(&(body_bytes.len() as u64).to_le_bytes());
+    future_save.extend_from_slice(&body_bytes);
+    {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(&future_save[..20]);
+        h.update(&future_save[52..]);
+        let d = h.finalize();
+        future_save[20..52].copy_from_slice(&d);
+    }
+    save_ws.write("future.fsave", future_save);
+    table.run(
+        "save.version_unsupported",
+        &save_ws,
+        "save.inspect",
+        &json!({"file": save_ws.path("future.fsave")}),
+    );
+    let other_ws = Workspace::room();
+    other_ws.call(
+        "scene.create",
+        &json!({"id": "other_box", "kind": "cube"}),
+        &[],
+        0,
+    );
+    table.run(
+        "save.project_mismatch",
+        &other_ws,
+        "play.run",
+        &json!({"from_save": save_path, "ticks": 1}),
+    );
+    let huge_save = save_ws.path("huge.fsave");
+    let f = std::fs::File::create(&huge_save).unwrap();
+    f.set_len(64 * 1024 * 1024 + 1).unwrap();
+    drop(f);
+    table.run(
+        "save.too_large",
+        &save_ws,
+        "save.inspect",
+        &json!({"file": huge_save}),
+    );
+    table.run(
+        "ai.unknown_node",
+        &nav2_ws,
+        "ai.set_tree",
+        &json!({"id": "bad", "root": {"type": "unknown_kind"}}),
+    );
+    let mut deep = json!({"type": "wait", "ticks": 1});
+    for _ in 0..32 {
+        deep = json!({"type": "inverter", "child": deep});
+    }
+    table.run(
+        "ai.tree_too_deep",
+        &nav2_ws,
+        "ai.set_tree",
+        &json!({"id": "deep", "root": deep}),
+    );
+    // #180 error codes: ui.unknown_node, ui.duplicate_id, ui.unknown_variable,
+    // ui.not_interactable, ui.too_deep, ui.invalid_size.
+    let ui_ws = Workspace::room();
+    table.run(
+        "ui.unknown_node",
+        &ui_ws,
+        "ui.set",
+        &json!({"id": "bad_kind", "root": {"id": "r", "kind": "slider"}}),
+    );
+    table.run(
+        "ui.duplicate_id",
+        &ui_ws,
+        "ui.set",
+        &json!({
+            "id": "dup",
+            "root": {
+                "id": "same",
+                "kind": "panel",
+                "children": [{"id": "same", "kind": "text", "text": "x"}]
+            }
+        }),
+    );
+    table.run(
+        "ui.unknown_variable",
+        &ui_ws,
+        "ui.set",
+        &json!({"id": "bad_var", "root": {"id": "r", "kind": "text", "text": "{missing}"}}),
+    );
+    let mut deep = json!({"id": "d33", "kind": "panel"});
+    for i in (1..33).rev() {
+        deep = json!({"id": format!("d{i}"), "kind": "panel", "children": [deep]});
+    }
+    table.run(
+        "ui.too_deep",
+        &ui_ws,
+        "ui.set",
+        &json!({"id": "deep", "root": deep}),
+    );
+    ui_ws.call(
+        "ui.set",
+        &json!({
+            "id": "menu",
+            "root": {
+                "id": "btn",
+                "kind": "button",
+                "enabled": false,
+                "on_press": "menu.go"
+            }
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "ui.invalid_size",
+        &ui_ws,
+        "ui.layout",
+        &json!({"id": "menu", "width": 0, "height": 720}),
+    );
+    ui_ws.write(
+        "press_disabled.json",
+        serde_json::to_vec(&json!({
+            "schema_version": 1,
+            "events": [{"tick": 0, "action": "ui.press", "value": {"ui": "menu", "node": "btn"}}]
+        }))
+        .unwrap(),
+    );
+    table.run(
+        "ui.not_interactable",
+        &ui_ws,
+        "play.run",
+        &json!({"ticks": 1, "input_log": ui_ws.path("press_disabled.json")}),
     );
 }
 
@@ -4439,6 +4705,49 @@ fn lod_failures(table: &mut Table) {
     }
 }
 
+fn audio_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.write("bad.ogg", b"OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00");
+    ws.write("trunc.wav", b"RIFF\x24\x00\x00\x00WAVEfmt ");
+    let big = ws.path("big.wav");
+    let f = std::fs::File::create(&big).unwrap();
+    f.set_len(256 * 1024 * 1024 + 1).unwrap();
+    drop(f);
+    table.run(
+        "audio.unsupported_format",
+        &ws,
+        "audio.import",
+        &json!({"id": "bad", "file": "bad.ogg"}),
+    );
+    table.run(
+        "audio.truncated",
+        &ws,
+        "audio.import",
+        &json!({"id": "trunc", "file": "trunc.wav"}),
+    );
+    table.run(
+        "audio.too_large",
+        &ws,
+        "audio.import",
+        &json!({"id": "big", "file": "big.wav"}),
+    );
+    table.run(
+        "audio.unknown_sound",
+        &ws,
+        "audio.set_event",
+        &json!({"on": "door.opened", "sound": "missing"}),
+    );
+    table.run(
+        "audio.bus_cycle",
+        &ws,
+        "batch.run",
+        &json!({"operations": [
+            step("audio.set_bus", json!({"id": "a", "parent": "b", "gain_db": 0.0})),
+            step("audio.set_bus", json!({"id": "b", "parent": "a", "gain_db": 0.0}))
+        ]}),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -4477,6 +4786,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     sim_cache_failures(&mut table);
     fluid_failures(&mut table);
     game_failures(&mut table);
+    audio_failures(&mut table);
     io_failures(&mut table);
     call_failures(&mut table);
     bench_failures(&mut table);

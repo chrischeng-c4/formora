@@ -3817,75 +3817,101 @@
    "version": "0.6",
    "title": "Navigation mesh building and pathfinding",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Navigation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/navigation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "path in crates/formora/src/runtime/planar.rs finds routes between planar obstacles.",
-   "gap": "No navigation mesh from triangles, slopes or step height.",
+   "today": "nav.build builds a deterministic heightfield-eroded convex polygon navmesh asset from static triangles, slopes, and step heights with staleness hashing, and nav.path computes deterministic A* + funnel paths.",
+   "gap": "",
    "issue": 178,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "nav.build",
+    "nav.path"
+   ],
+   "tests": [
+    "crates/formora/tests/nav_ai.rs::ac1_empty_plane_straight_path_length_8m",
+    "crates/formora/tests/nav_ai.rs::ac2_four_meter_wall_detour_accuracy_and_clearance",
+    "crates/formora/tests/nav_ai.rs::ac3_enclosed_target_returns_no_path",
+    "crates/formora/tests/nav_ai.rs::ac4_step_height_and_slope_thresholds",
+    "crates/formora/tests/nav_ai.rs::ac7_nav_build_is_deterministic_and_reports_errors"
+   ]
   },
   {
    "id": "nav.avoidance",
    "version": "0.6",
    "title": "Avoidance between characters",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Using Avoidance With the Navigation System",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/using-avoidance-with-the-navigation-system-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No local avoidance.",
+   "today": "move_to behavior tree nodes apply deterministic disc separation between overlapping characters.",
+   "gap": "",
    "issue": 178,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ai.set_tree"
+   ],
+   "tests": [
+    "crates/formora-game/src/ai.rs::disc_separation_pushes_overlapping_characters_apart"
+   ]
   },
   {
    "id": "ai.behavior-tree",
    "version": "0.6",
    "title": "Behavior trees and blackboard",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Behavior Trees",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/behavior-trees-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No AI decisions.",
+   "today": "ai.set_tree validates and binds JSON behavior trees (sequence, selector, inverter, repeat, wait, move_to, emit_event, condition) with blackboard state inspected via play.ai_state.",
+   "gap": "",
    "issue": 178,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ai.set_tree",
+    "play.ai_state"
+   ],
+   "tests": [
+    "crates/formora/tests/nav_ai.rs::ac6_guard_behavior_tree_chases_spotted_robot_within_600_ticks",
+    "crates/formora/tests/nav_ai.rs::epic7_steps_1_to_4_robot_course_autonomous_win_and_replay",
+    "crates/formora-game/src/ai.rs::bt_selector_inverter_repeat_and_conditions"
+   ]
   },
   {
    "id": "ai.perception",
    "version": "0.6",
    "title": "Sight and hearing perception",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "AI Perception",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/ai-perception-in-unreal-engine?application_version=5.8"
    },
-   "today": "crates/formora/src/runtime/occluders.rs tells whether a line of sight is blocked.",
-   "gap": "No view cone, hearing or memory.",
+   "today": "ai.set_perception configures sight range, sight cone angle, Occluders line-of-sight, noise event hearing range, and configurable memory ticks inspected via play.ai_state.",
+   "gap": "",
    "issue": 178,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ai.set_perception",
+    "play.ai_state"
+   ],
+   "tests": [
+    "crates/formora/tests/nav_ai.rs::ac5_perception_sight_range_angle_and_occlusion",
+    "crates/formora-game/src/ai.rs::hearing_detects_noise_within_range_and_decays_memory"
+   ]
   },
   {
    "id": "audio.spatial",
    "version": "0.6",
    "title": "Spatial sound and distance attenuation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Speaker Objects",
     "url": "https://docs.blender.org/manual/en/5.2/render/output/audio/speaker.html"
@@ -3894,52 +3920,72 @@
     "feature": "Spatialization and Sound Attenuation",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/spatialization-and-sound-attenuation-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No audio features.",
+   "today": "Inverse, linear, and none distance attenuation with equal-power stereo panning relative to active camera or listener entity in right-handed Z-up space.",
+   "gap": "",
    "issue": 179,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "audio.set_event",
+    "audio.render",
+    "audio.measure"
+   ],
+   "tests": [
+    "crates/formora/tests/audio.rs::ac1_inverse_attenuation_2m_is_6db_below_1m",
+    "crates/formora/tests/audio.rs::ac2_equal_power_panning_ahead_and_right"
+   ]
   },
   {
    "id": "audio.mixing",
    "version": "0.6",
    "title": "Bus mixing",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Submixes",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/submixes-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No mixing.",
+   "today": "Hierarchical audio mixing buses rooted at master with dB gain conversion via libm::pow and cycle detection (audio.bus_cycle).",
+   "gap": "",
    "issue": 179,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "audio.set_bus",
+    "audio.render"
+   ],
+   "tests": [
+    "crates/formora/tests/audio.rs::ac3_bus_gain_minus_6db_lowers_rms_by_6db",
+    "crates/formora/tests/audio.rs::ac7_error_codes_truncated_cycle_unsupported_unknown_too_large"
+   ]
   },
   {
    "id": "audio.events",
    "version": "0.6",
    "title": "Sound events and concurrency limits",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Sound Cues",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sound-cues-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No sound events.",
+   "today": "Event-to-sound bindings triggered at exact tick sample boundaries (round(k * 48000 / tick_rate)) with oldest-voice stealing at max_voices.",
+   "gap": "",
    "issue": 179,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "audio.import",
+    "audio.set_event",
+    "audio.render"
+   ],
+   "tests": [
+    "crates/formora/tests/audio.rs::ac4_tick_60_event_starts_at_sample_48000",
+    "crates/formora/tests/audio.rs::linear_attenuation_voice_stealing_and_clipping_warning"
+   ]
   },
   {
    "id": "audio.mixdown",
    "version": "0.6",
    "title": "Offline audio file output",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "Audio Rendering",
     "url": "https://docs.blender.org/manual/en/5.2/render/output/audio/index.html"
@@ -3948,93 +3994,153 @@
     "feature": "Audio Mixer Overview",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/audio-mixer-overview-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No audio file output.",
+   "today": "Deterministic 48 kHz stereo WAV mixdown (pcm16/float32) with linear resampling, clipping warnings, FFT measurement, and full-duration output.",
+   "gap": "",
    "issue": 179,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "audio.import",
+    "audio.render",
+    "audio.measure"
+   ],
+   "tests": [
+    "crates/formora/tests/audio.rs::ac5_resample_44100_1khz_measures_1000hz",
+    "crates/formora/tests/audio.rs::ac6_repeated_render_is_byte_identical",
+    "crates/formora/tests/audio.rs::robot_course_renders_60s_with_audible_peak"
+   ]
   },
   {
    "id": "ui.declarative",
    "version": "0.6",
    "title": "Declarative game UI and data binding",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Creating User Interfaces",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/creating-user-interfaces-with-umg-and-slate-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No game UI.",
+   "today": "crates/formora-core/src/ui.rs and crates/formora-game/src/ui.rs implement declarative UI trees (panel, text, image, button, bar), 1920x1080 height-scaled anchors, row/column layout, variable bindings, ui.press button events, built-in clean-room ASCII bitmap font, optional clean-room TTF rasterizer, and CPU RGBA8 PNG rendering.",
+   "gap": "",
    "issue": 180,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "ui.set",
+    "ui.layout",
+    "ui.render",
+    "play.run"
+   ],
+   "tests": [
+    "crates/formora/tests/game_ui.rs::ac1_top_right_anchor_scales_proportionally_by_height",
+    "crates/formora/tests/game_ui.rs::ac2_row_layout_advances_x_by_width_plus_spacing",
+    "crates/formora/tests/game_ui.rs::ac3_variable_binding_resolves_cjk_text_and_warns_missing_glyph",
+    "crates/formora/tests/game_ui.rs::ac4_ui_press_emits_once_and_rejects_disabled_or_hidden_buttons",
+    "crates/formora/tests/game_ui.rs::ac5_pure_red_panel_png_exact_pixels_and_transparent_exterior",
+    "crates/formora/tests/game_ui.rs::ac6_validation_limits_and_error_codes",
+    "crates/formora/tests/game_ui.rs::epic7_step7_robot_course_hud_layout_and_render",
+    "crates/formora/tests/game_ui.rs::render_bar_ascii_text_and_image_asset",
+    "crates/formora/tests/game_ui.rs::invalid_ttf_font_fails_cleanly"
+   ]
   },
   {
    "id": "save.game",
    "version": "0.6",
    "title": "Game save and load",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": null,
-   "today": "",
-   "gap": "crates/formora-core/src/scene.rs stores only the scene document. It does not save running state.",
+   "today": "save.write snapshots running Runtime, EventFsmScriptSystem (FSMs, WASM linear memory and mutable globals, events, logs), and AiSystem (behavior trees, cached navmesh paths, perception memory) into a 52-byte framed, SHA-256 checksummed .fsave file via atomic write/sync/rename. save.inspect verifies framing and checksums without a project. play.run --from-save resumes deterministically from the saved tick with project/revision checks, 64 MiB limit, and schema migration hook.",
+   "gap": "",
    "issue": 181,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "save.write",
+    "save.inspect",
+    "play.run"
+   ],
+   "tests": [
+    "crates/formora/tests/game_saves.rs::ac1_save_at_300_then_resume_300_matches_straight_600",
+    "crates/formora/tests/game_saves.rs::ac2_fsm_wasm_memory_and_rng_resume_matches_straight_600",
+    "crates/formora/tests/game_saves.rs::ac3_single_byte_corruption_at_200_seeded_positions",
+    "crates/formora/tests/game_saves.rs::ac4_future_schema_version_with_valid_checksum_returns_version_unsupported",
+    "crates/formora/tests/game_saves.rs::ac5_wrong_project_or_revision_returns_project_mismatch",
+    "crates/formora/tests/game_saves.rs::ac6_load_v1_minimal_fixture_matches_expected_tick_and_variables",
+    "crates/formora/tests/game_saves.rs::epic7_step5_robot_course_save_at_300_resumes_to_identical_win_hash"
+   ]
   },
   {
    "id": "net.authority-replication",
    "version": "0.6",
    "title": "Authoritative server and state replication",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Networking and Multiplayer",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/networking-and-multiplayer-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No networking.",
+   "today": "Authoritative fixed-tick server with delta snapshots relative to last acknowledged baseline, <= 1200-byte UDP fragmentation/reassembly, reliable final snapshot, handshake version and project content hash checks, input speed clamping, and fuzz-hardened FMNP v1 wire decoding (no encryption; loopback default).",
+   "gap": "",
    "issue": 182,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "net.configure",
+    "net.serve",
+    "net.join"
+   ],
+   "tests": [
+    "crates/formora/tests/multiplayer.rs::ac1_simulated_lossy_network_converges_on_identical_replicated_hash",
+    "crates/formora/tests/multiplayer.rs::ac5_server_clamps_overspeed_inputs",
+    "crates/formora/tests/multiplayer.rs::ac6_fuzz_10000_seeded_random_packets_drops_all_without_panic",
+    "crates/formora/tests/multiplayer.rs::ac7_udp_loopback_serve_and_two_joins_and_project_mismatch",
+    "crates/formora/tests/multiplayer.rs::replicated_hash_excludes_non_replicated_variables_and_large_snapshots_fragment"
+   ]
   },
   {
    "id": "net.prediction",
    "version": "0.6",
    "title": "Client prediction, correction and interpolation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Networked Physics",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/networked-physics?application_version=5.8"
    },
-   "today": "",
-   "gap": "No prediction or correction.",
+   "today": "Client-side prediction on the owned entity with rollback and replay of unacknowledged inputs on authoritative snapshots, correction counting (zero corrections under zero latency/loss), fast server teleport convergence, and buffered remote entity interpolation.",
+   "gap": "",
    "issue": 182,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "net.configure",
+    "net.simulate",
+    "net.join"
+   ],
+   "tests": [
+    "crates/formora/tests/multiplayer.rs::ac3_zero_latency_zero_loss_has_zero_corrections",
+    "crates/formora/tests/multiplayer.rs::ac4_server_teleport_converges_within_rtt_plus_two_snapshot_intervals"
+   ]
   },
   {
    "id": "net.diagnostics",
    "version": "0.6",
    "title": "Network traffic and latency simulation",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": null,
    "unreal": {
     "feature": "Networking Insights",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/networking-insights-in-unreal-engine?application_version=5.8"
    },
-   "today": "",
-   "gap": "No network statistics or simulation.",
+   "today": "Deterministic seeded single-process network simulation with latency, jitter, packet loss, packet/fragment/byte/drop/correction/clamp counters, optional fuzzed packet injection, and net.desync exit code 2 detection.",
+   "gap": "",
    "issue": 182,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "net.simulate",
+    "net.serve",
+    "net.join"
+   ],
+   "tests": [
+    "crates/formora/tests/multiplayer.rs::ac2_same_seed_produces_identical_packets_corrections_and_hashes",
+    "crates/formora/tests/multiplayer.rs::net_simulate_desync_exits_with_code_2_and_server_full_rejects_17_clients",
+    "crates/formora/tests/multiplayer.rs::epic_06_robot_course_net_simulate_converges"
+   ]
   },
   {
    "id": "audio.procedural",

@@ -13,6 +13,7 @@ pub const MAX_TICKS: u64 = 1_000_000;
 pub const MAX_ENTITIES: usize = 10_000;
 pub const CHECKPOINT_INTERVAL: u64 = 60;
 pub const REPLAY_SCHEMA_VERSION: u32 = 1;
+pub const SAVE_SCHEMA_VERSION: u32 = 1;
 pub const INPUT_LOG_SCHEMA_VERSION: u32 = 1;
 pub const MAX_VALUE: f64 = 1e9;
 pub const MAX_GAME_VARIABLES: usize = 1_024;
@@ -20,6 +21,7 @@ pub const MAX_END_CONDITIONS: usize = 256;
 pub const MAX_INPUT_EVENTS: usize = 1_000_000;
 pub const MAX_INPUT_LOG_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_REPLAY_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_SAVE_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_EVENT_PAYLOAD_BYTES: usize = 4 * 1024;
 pub const MAX_EVENT_CASCADE: usize = 64;
 pub const MAX_SCRIPT_BYTES: usize = 4 * 1024 * 1024;
@@ -52,6 +54,65 @@ pub const DEFAULT_EYE_HEIGHT: f64 = 1.6;
 pub const DEFAULT_PITCH_MIN: f64 = -89.0;
 pub const DEFAULT_PITCH_MAX: f64 = 89.0;
 pub const DEFAULT_LOOK_SPEED: f64 = 90.0;
+pub const DEFAULT_NAV_AGENT_RADIUS: f64 = 0.3;
+pub const DEFAULT_NAV_AGENT_HEIGHT: f64 = 1.8;
+pub const DEFAULT_NAV_MAX_SLOPE_DEGREES: f64 = 45.0;
+pub const DEFAULT_NAV_MAX_STEP: f64 = 0.3;
+pub const DEFAULT_NAV_CELL_SIZE: f64 = 0.1;
+pub const MAX_NAV_GRID_CELLS: u64 = 4_000_000;
+pub const MAX_BT_DEPTH: usize = 32;
+pub const MAX_BT_NODES: usize = 1_000;
+pub const MAX_BEHAVIOR_TREES: usize = 256;
+pub const DEFAULT_PERCEPTION_MEMORY_TICKS: u64 = 300;
+pub const MAX_PERCEPTION_RANGE: f64 = 10_000.0;
+pub const MAX_PERCEPTION_MEMORY_TICKS: u64 = 1_000_000;
+
+fn default_memory_ticks() -> u64 {
+    DEFAULT_PERCEPTION_MEMORY_TICKS
+}
+pub const NET_PROTOCOL_VERSION: u32 = 1;
+pub const MAX_NET_CLIENTS: usize = 16;
+pub const MAX_UDP_PAYLOAD_BYTES: usize = 1200;
+pub const DEFAULT_SNAPSHOT_RATE: u32 = 20;
+pub const DEFAULT_INTERPOLATION_MS: u32 = 100;
+pub const MAX_INTERPOLATION_MS: u32 = 5_000;
+pub const DEFAULT_NET_TIMEOUT_MS: u64 = 5_000;
+pub const MIN_NET_TIMEOUT_MS: u64 = 100;
+pub const MAX_NET_TIMEOUT_MS: u64 = 60_000;
+pub const DEFAULT_NET_BIND: &str = "127.0.0.1:47600";
+pub const DEFAULT_MAX_INPUT_SPEED: f64 = 10.0;
+pub const NET_REPLICATED_COMPONENTS: [&str; 5] = [
+    "position",
+    "rotation",
+    "linear_velocity",
+    "angular_velocity",
+    "variables",
+];
+pub const DEFAULT_NET_REPLICATED_COMPONENTS: [&str; 4] = [
+    "position",
+    "rotation",
+    "linear_velocity",
+    "angular_velocity",
+];
+
+fn default_snapshot_rate() -> u32 {
+    DEFAULT_SNAPSHOT_RATE
+}
+
+fn default_interpolation_ms() -> u32 {
+    DEFAULT_INTERPOLATION_MS
+}
+
+fn default_max_clients() -> u32 {
+    MAX_NET_CLIENTS as u32
+}
+
+pub fn default_replicated_components() -> Vec<String> {
+    DEFAULT_NET_REPLICATED_COMPONENTS
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect()
+}
 
 /// Valid comparison operators for state machine variable conditions.
 pub const FSM_COMPARE_OPS: [&str; 6] = ["==", "!=", "<", "<=", ">", ">="];
@@ -611,6 +672,58 @@ pub struct CameraRigComponent {
     pub yaw_speed_degrees: f64,
 }
 
+/// Content-addressed navigation mesh metadata stored in `project.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NavMeshMeta {
+    /// Content-addressed asset ID (64 lowercase hex SHA-256) holding the serialized navmesh JSON.
+    pub asset: String,
+    /// SHA-256 of canonical static scene geometry at build time (used to detect `nav.stale`).
+    pub geometry_sha256: String,
+    /// Agent radius in metres used for boundary erosion.
+    pub agent_radius: f64,
+    /// Agent overhead clearance in metres.
+    pub agent_height: f64,
+    /// Maximum walkable surface slope in degrees.
+    pub max_slope_degrees: f64,
+    /// Maximum walkable step height between adjacent cells in metres.
+    pub max_step: f64,
+    /// Horizontal heightfield grid cell size in metres.
+    pub cell_size: f64,
+    /// Number of merged convex polygons in the navmesh.
+    pub polygon_count: usize,
+    /// Number of unique vertices in the navmesh.
+    pub vertex_count: usize,
+    /// Total heightfield grid cells (`nx * ny`) used during build.
+    pub cell_count: u64,
+}
+
+/// Declarative JSON behavior tree document stored in `project.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorTreeDoc {
+    /// Optional bound entity ID participating in scene reference tracking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity: Option<String>,
+    /// Root behavior tree node JSON (`sequence`, `selector`, `inverter`, `repeat`, `wait`, `move_to`, `emit_event`, `condition`).
+    pub root: Value,
+}
+
+/// Sight and hearing perception configuration attached to an entity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PerceptionComponent {
+    /// Maximum sight range in metres (>= 0, <= 10,000).
+    pub sight_range: f64,
+    /// Full sight cone angle in degrees (0..=360).
+    pub sight_angle_degrees: f64,
+    /// Maximum hearing range in metres (>= 0, <= 10,000) for `noise` events.
+    pub hearing_range: f64,
+    /// Memory retention duration in ticks after losing sight or hearing (default 300).
+    #[serde(default = "default_memory_ticks")]
+    pub memory_ticks: u64,
+}
+
 /// Authored game components attached to one entity.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -631,6 +744,10 @@ pub struct EntityGameComponents {
     pub state_machine: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behavior_tree: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perception: Option<PerceptionComponent>,
     #[serde(
         default,
         deserialize_with = "crate::scene::unique_map",
@@ -649,6 +766,8 @@ impl EntityGameComponents {
             && self.camera_rig.is_none()
             && self.state_machine.is_none()
             && self.script.is_none()
+            && self.behavior_tree.is_none()
+            && self.perception.is_none()
             && self.variables.is_empty()
     }
 }
@@ -674,6 +793,47 @@ pub struct GameRules {
 impl GameRules {
     pub fn is_empty(&self) -> bool {
         self.variables.is_empty() && self.end_conditions.is_empty()
+    }
+}
+
+/// Multiplayer replication and transport configuration stored in `game.net`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NetConfig {
+    /// Authoritative snapshot broadcast rate in Hz (1..=240, default 20).
+    #[serde(default = "default_snapshot_rate")]
+    pub snapshot_rate: u32,
+    /// Remote entity interpolation delay in milliseconds (0..=5000, default 100).
+    #[serde(default = "default_interpolation_ms")]
+    pub interpolation_ms: u32,
+    /// Maximum number of simultaneously connected clients (1..=16, default 16).
+    #[serde(default = "default_max_clients")]
+    pub max_clients: u32,
+    /// Optional server-side clamp on client input speed in metres/second.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_input_speed: Option<f64>,
+    /// Replicated entity components included in snapshots and replicated state hash.
+    #[serde(default = "default_replicated_components")]
+    pub replicated_components: Vec<String>,
+    /// Optional allow-list of global game variable names to replicate (`None` = all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replicated_variables: Option<Vec<String>>,
+    /// Optional allow-list of entity IDs to replicate (`None` = all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replicated_entities: Option<Vec<String>>,
+}
+
+impl Default for NetConfig {
+    fn default() -> Self {
+        Self {
+            snapshot_rate: DEFAULT_SNAPSHOT_RATE,
+            interpolation_ms: DEFAULT_INTERPOLATION_MS,
+            max_clients: MAX_NET_CLIENTS as u32,
+            max_input_speed: None,
+            replicated_components: default_replicated_components(),
+            replicated_variables: None,
+            replicated_entities: None,
+        }
     }
 }
 
@@ -703,6 +863,22 @@ pub struct GameData {
     pub scripts: BTreeMap<String, ScriptAsset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_map: Option<InputMap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub navmesh: Option<NavMeshMeta>,
+    #[serde(
+        default,
+        deserialize_with = "crate::scene::unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub behavior_trees: BTreeMap<String, BehaviorTreeDoc>,
+    #[serde(
+        default,
+        deserialize_with = "crate::scene::unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub ui_documents: BTreeMap<String, crate::ui::UiDocument>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<NetConfig>,
 }
 
 impl GameData {
@@ -712,6 +888,10 @@ impl GameData {
             && self.state_machines.is_empty()
             && self.scripts.is_empty()
             && self.input_map.is_none()
+            && self.navmesh.is_none()
+            && self.behavior_trees.is_empty()
+            && self.ui_documents.is_empty()
+            && self.net.is_none()
     }
 }
 
@@ -908,6 +1088,25 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
                 ));
             }
         }
+        if let Some(bt_id) = &comps.behavior_tree {
+            if !game.behavior_trees.contains_key(bt_id) {
+                return fail(format!(
+                    "entity {entity_id} references missing behavior tree: {bt_id}"
+                ));
+            }
+        }
+        if let Some(p) = &comps.perception {
+            if !p.sight_range.is_finite()
+                || !(0.0..=MAX_PERCEPTION_RANGE).contains(&p.sight_range)
+                || !p.sight_angle_degrees.is_finite()
+                || !(0.0..=360.0).contains(&p.sight_angle_degrees)
+                || !p.hearing_range.is_finite()
+                || !(0.0..=MAX_PERCEPTION_RANGE).contains(&p.hearing_range)
+                || p.memory_ticks > MAX_PERCEPTION_MEMORY_TICKS
+            {
+                return fail(format!("invalid perception component on {entity_id}"));
+            }
+        }
     }
     if game.state_machines.len() > MAX_STATE_MACHINES {
         return fail(format!(
@@ -1086,6 +1285,117 @@ pub(crate) fn validate(scene: &Scene) -> std::result::Result<(), SceneError> {
                     || list.iter().any(|c| c.trim().is_empty())
                 {
                     return fail(format!("invalid input codes for binding: {name}"));
+                }
+            }
+        }
+    }
+    if let Some(nav) = &game.navmesh {
+        if nav.asset.parse::<crate::project::AssetId>().is_err()
+            || nav.geometry_sha256.len() != 64
+            || !nav.agent_radius.is_finite()
+            || nav.agent_radius <= 0.0
+            || !nav.agent_height.is_finite()
+            || nav.agent_height <= 0.0
+            || !nav.max_slope_degrees.is_finite()
+            || !(0.0..=89.9).contains(&nav.max_slope_degrees)
+            || !nav.max_step.is_finite()
+            || nav.max_step < 0.0
+            || !nav.cell_size.is_finite()
+            || nav.cell_size <= 0.0
+            || nav.cell_count > MAX_NAV_GRID_CELLS
+        {
+            return fail("invalid game navmesh metadata");
+        }
+    }
+    if game.behavior_trees.len() > MAX_BEHAVIOR_TREES {
+        return fail(format!(
+            "too many behavior trees: {}, limit is {MAX_BEHAVIOR_TREES}",
+            game.behavior_trees.len()
+        ));
+    }
+    for (id, bt) in &game.behavior_trees {
+        if !valid_id(id) {
+            return fail(format!("invalid behavior tree ID: {id}"));
+        }
+        if let Some(entity) = &bt.entity {
+            if !scene.entities.contains_key(entity) {
+                return fail(format!(
+                    "behavior tree {id} references missing entity: {entity}"
+                ));
+            }
+        }
+        if !bt.root.is_object() {
+            return fail(format!("behavior tree {id} root must be a JSON object"));
+        }
+    }
+    if game.ui_documents.len() > crate::ui::MAX_UI_DOCUMENTS {
+        return fail(format!(
+            "too many UI documents: {}, limit is {}",
+            game.ui_documents.len(),
+            crate::ui::MAX_UI_DOCUMENTS
+        ));
+    }
+    for (id, doc) in &game.ui_documents {
+        if !valid_id(id) {
+            return fail(format!("invalid UI document ID: {id}"));
+        }
+        if let Err(err) =
+            crate::ui::validate_ui_document(doc, &game.rules.variables, &scene.images, "")
+        {
+            return fail(format!("UI document {id}: {}", err.message));
+        }
+    }
+    if let Some(net) = &game.net {
+        if !(MIN_TICK_RATE..=MAX_TICK_RATE).contains(&net.snapshot_rate) {
+            return fail(format!(
+                "invalid net.snapshot_rate: {}, expected {MIN_TICK_RATE}..={MAX_TICK_RATE}",
+                net.snapshot_rate
+            ));
+        }
+        if net.interpolation_ms > MAX_INTERPOLATION_MS {
+            return fail(format!(
+                "invalid net.interpolation_ms: {}, expected 0..={MAX_INTERPOLATION_MS}",
+                net.interpolation_ms
+            ));
+        }
+        if net.max_clients == 0 || net.max_clients as usize > MAX_NET_CLIENTS {
+            return fail(format!(
+                "invalid net.max_clients: {}, expected 1..={MAX_NET_CLIENTS}",
+                net.max_clients
+            ));
+        }
+        if let Some(speed) = net.max_input_speed {
+            if !speed.is_finite() || speed <= 0.0 || speed > MAX_VALUE {
+                return fail(format!("invalid net.max_input_speed: {speed}"));
+            }
+        }
+        if net.replicated_components.is_empty() {
+            return fail("net.replicated_components must not be empty");
+        }
+        for comp in &net.replicated_components {
+            if !NET_REPLICATED_COMPONENTS.contains(&comp.as_str()) {
+                return fail(format!("unknown net replicated component: {comp}"));
+            }
+        }
+        if let Some(vars) = &net.replicated_variables {
+            if vars.len() > MAX_GAME_VARIABLES {
+                return fail("net.replicated_variables exceeds limit");
+            }
+            for v in vars {
+                if !valid_id(v) {
+                    return fail(format!("invalid net.replicated_variables entry: {v}"));
+                }
+            }
+        }
+        if let Some(ents) = &net.replicated_entities {
+            if ents.len() > MAX_ENTITIES {
+                return fail("net.replicated_entities exceeds limit");
+            }
+            for e in ents {
+                if !scene.entities.contains_key(e) {
+                    return fail(format!(
+                        "net.replicated_entities references missing entity: {e}"
+                    ));
                 }
             }
         }
