@@ -32,6 +32,7 @@ pub fn registry() -> std::result::Result<Registry, RegistrationError> {
     #[cfg(feature = "render")]
     registry.set_particle_gpu_runner(formora_render::particles_gpu::run_particles_gpu);
     formora_media::operations::register(&mut registry)?;
+    crate::guide::register(&mut registry)?;
     register(&mut registry)?;
     Ok(registry)
 }

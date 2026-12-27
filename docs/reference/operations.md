@@ -61,6 +61,8 @@
 | [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition) |
 | [`game.set_trigger`](#gameset_trigger) | edit | Attach a box or sphere trigger volume emitting enter/exit events once per crossing |
 | [`game.template`](#gametemplate) | edit | Create a new project from a built-in playable game template (robot_course) |
+| [`guide.list`](#guidelist) | query | List built-in agent guide topics compiled into this binary |
+| [`guide.show`](#guideshow) | query | Show one built-in agent guide topic by name |
 | [`history.list`](#historylist) | query | List the steps that can be undone or done again, the newest first |
 | [`history.redo`](#historyredo) | edit | Do edits again that were undone |
 | [`history.undo`](#historyundo) | edit | Undo the last edits. Each edit and each batch is one step |
@@ -1652,6 +1654,43 @@ Effect: edit. Makes the folder that `--project` names.
 
 ```sh
 formora ops run game.template --project room.formora --input '{"name":"robot_course"}'
+```
+
+### guide.list
+
+List built-in agent guide topics compiled into this binary.
+
+Effect: query. Works without a project.
+
+Input: no fields.
+
+| Result | Type | Meaning |
+|---|---|---|
+| `topics` | list of objects |  |
+
+```sh
+formora ops run guide.list --input '{}'
+```
+
+### guide.show
+
+Show one built-in agent guide topic by name.
+
+Effect: query. Works without a project.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `topic` | string | required | Topic identifier returned by `guide.list` (for example `packaging`). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `bytes` | integer |  |
+| `content` | string |  |
+| `title` | string |  |
+| `topic` | string |  |
+
+```sh
+formora ops run guide.show --input '{"topic":"packaging"}'
 ```
 
 ### history.list
@@ -6855,6 +6894,7 @@ formora ops run world.traverse --project room.formora --input '{"budget_mib":64.
 | `event.cascade_limit` | Event processing exceeded the per-tick cascade limit of 64. |
 | `game.component_unknown` | No game component or rule has this name. |
 | `game.template_unknown` | No game template has this name. |
+| `guide.not_found` | No guide topic has this name. |
 | `history.empty` | There are not that many steps to undo or redo. |
 | `history.unavailable` | The requested revision is not in the project history. |
 | `image.invalid` | The image file cannot be read or is not a valid PNG. |
