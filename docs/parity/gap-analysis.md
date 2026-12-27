@@ -29,14 +29,14 @@ A test keeps this table equal to the data.
 |---|---|---|---|---|---|
 | 0.1 Operation core | 19 | 2 | 2 | 23 | 3 |
 | 0.2 Modeling | 28 | 1 | 1 | 30 | 1 |
-| 0.3 Materials and rendering | 4 | 5 | 19 | 28 | 5 |
+| 0.3 Materials and rendering | 5 | 5 | 18 | 28 | 5 |
 | 0.4 Animation and characters | 11 | 3 | 12 | 26 | 6 |
 | 0.5 Physics and effects | 9 | 1 | 17 | 27 | 5 |
 | 0.6 Games and multiplayer | 10 | 2 | 16 | 28 | 5 |
 | 0.7 Worlds and scene generation | 0 | 4 | 18 | 22 | 4 |
 | 0.8 Image and video production | 0 | 2 | 26 | 28 | 8 |
 | 0.9 Production pipeline and delivery | 0 | 3 | 20 | 23 | 5 |
-| All | 81 | 23 | 131 | 235 | 42 |
+| All | 82 | 23 | 130 | 235 | 42 |
 
 ## What works today
 
@@ -64,6 +64,8 @@ Everything here is partial, except the rows that are done. Much of the runtime c
   rendering core in `formora-render` unifies preview, material, and headless passes with an internal `Rgba16Float`
   HDR format, adapter info, real-time render settings, the `unlit` pass, and an 8192 px limit (`render.unified-core`).
   A four-pixel reference check covers the material renderer (`quality.image-regression`).
+  Content-addressed `FORLOD` cluster LOD DAGs support deterministic boundary/seam-locked QEM simplification, CPU
+  view-dependent cut selection, welded manifold checks, and in-memory CPU raster comparison (`geometry.cluster-lod`).
 - **Animation.** Actions, keyframe curves (`constant`, `linear`, `bezier`, `hold`/`cycle`/`cycle_offset`), safe expression drivers with cycle detection, relative shape keys with sparse binary delta storage (`Stage::ShapeKey`), and skeletal rigging with LBS/DQS skinning (`Stage::Skinning`), Baran & Popović (2007) heat-diffusion auto-weights, weight smooth/mirror editing, and FK posing (`rig.skeleton`, `rig.skinning`, `rig.auto_weights`, `rig.weight_edit`, `rig.pose_fk`), plus analytical 2-bone IK, FABRIK multi-bone IK, all 8 bone/entity constraints (`Stage::Constraint`), and IK/FK pose matching (`rig.ik`, `rig.constraints`) are available through the animation, rig, and constraint operations (`anim.keyframes`, `anim.curves`, `anim.drivers`, `anim.shape_keys`). From Rust only: pose blending (`anim.blend`), a procedural gait (`anim.gait`) and contact markers (`anim.events`).
 - **Physics and effects.** The crate `formora-physics` and the eight physics operations author and simulate rigid bodies with gravity and force fields
   in fixed substeps (`physics.rigid_body`, `physics.force_fields`, `physics.substep`), colliders with layers and
@@ -102,7 +104,7 @@ No procedural textures (`texture.procedural`), no HDRI environment
 light (`light.environment`), none of these real-time effects (`realtime.gi-reflections`,
 `realtime.volumetric-fog`, `realtime.anti-aliasing`, `realtime.lens-effects`), no path tracer or baking
 (`offline.path-tracer`, `offline.denoise`, `bake.maps`, `bake.lightmap`), no passes or EXR (`output.passes`,
-`output.exr`) and no virtualized geometry (`geometry.cluster-lod`, `geometry.gpu-cluster-culling`).
+`output.exr`) and no GPU cluster culling (`geometry.gpu-cluster-culling`).
 
 ### 0.4 Animation and characters
 

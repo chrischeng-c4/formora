@@ -417,6 +417,11 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.material_graphs =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "lod_assets" => {
+                            mark!(35, "lod_assets");
+                            scene.lod_assets =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -459,6 +464,7 @@ pub(super) fn from_bytes(bytes: &[u8], folder: &Arc<Path>) -> Result<Scene> {
                 crate::shapekey::attach_folders(&mut scene, folder);
                 crate::sculpt::attach_folders(&mut scene, folder);
                 crate::image::attach_folders(&mut scene, folder);
+                crate::lod::attach_folders(&mut scene, folder);
                 Ok(scene)
             }
             _ => fallback_from_bytes(bytes, folder),
@@ -529,6 +535,7 @@ pub(super) fn to_scene(mut document: Value, folder: &Arc<Path>) -> Result<Scene>
     crate::shapekey::attach_folders(&mut scene, folder);
     crate::sculpt::attach_folders(&mut scene, folder);
     crate::image::attach_folders(&mut scene, folder);
+    crate::lod::attach_folders(&mut scene, folder);
     Ok(scene)
 }
 
@@ -616,6 +623,7 @@ fn is_omittable_map(field: &str) -> bool {
             | "drivers"
             | "game"
             | "images"
+            | "lod_assets"
             | "material_graphs"
             | "mesh_assets"
             | "mesh_selections"
