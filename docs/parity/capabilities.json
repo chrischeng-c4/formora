@@ -1725,7 +1725,7 @@
    "version": "0.3",
    "title": "Sun, point, spot and area lights",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Light Objects",
     "url": "https://docs.blender.org/manual/en/5.2/render/lights/light_object.html"
@@ -1734,18 +1734,26 @@
     "feature": "Light Types and Their Mobility",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/light-types-and-their-mobility-in-unreal-engine?application_version=5.8"
    },
-   "today": "Light in crates/formora-core/src/scene.rs has only color and intensity and is drawn as a point light. render-glb has one sun that is set by command options.",
-   "gap": "Sun, spot and area lights in the scene, physical units, falloff and migration of old data.",
+   "today": "Physical lights (directional in W/m^2, point, spot, area rect/disk in W) with inverse-square attenuation, optional range windowing, legacy EntityKind::Light migration, and light.add/light.set operations.",
+   "gap": "",
    "issue": 150,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "light.add",
+    "light.set"
+   ],
+   "tests": [
+    "crates/formora/tests/lighting.rs::ac1_point_light_radiance_matches_inverse_square_law",
+    "crates/formora/tests/lighting.rs::ac2_directional_light_irradiance_at_0_and_60_degrees",
+    "crates/formora/tests/lighting.rs::ac6_light_limits_and_operations_and_validation",
+    "crates/formora/tests/lighting.rs::legacy_v1_scene_migrates_light_to_physical_point"
+   ]
   },
   {
    "id": "light.environment",
    "version": "0.3",
    "title": "HDRI environment light",
    "required": true,
-   "status": "missing",
+   "status": "done",
    "blender": {
     "feature": "World Settings",
     "url": "https://docs.blender.org/manual/en/5.2/render/cycles/world_settings.html"
@@ -1754,18 +1762,22 @@
     "feature": "Sky Lights",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/sky-lights-in-unreal-engine?application_version=5.8"
    },
-   "today": "The project preview has ambient light of fixed strength. render-glb has a procedural sky light. Neither reads an environment map.",
-   "gap": "HDR and EXR import, prefiltered IBL and importance sampling tables.",
+   "today": "environment.set configures solid or texture HDRI environments with rotation and strength. Builds 9-band SH diffuse irradiance, irradiance cubemap, prefiltered GGX specular mip chain, and 2D luminance marginal/conditional CDF for 0.3-06 importance sampling.",
+   "gap": "",
    "issue": 150,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "environment.set"
+   ],
+   "tests": [
+    "crates/formora/tests/lighting.rs::ac3_uniform_white_environment_on_lambert_sphere"
+   ]
   },
   {
    "id": "light.shadows",
    "version": "0.3",
    "title": "Real-time shadows",
    "required": true,
-   "status": "partial",
+   "status": "done",
    "blender": {
     "feature": "Lights",
     "url": "https://docs.blender.org/manual/en/5.2/render/lights/index.html"
@@ -1774,11 +1786,17 @@
     "feature": "Virtual Shadow Maps",
     "url": "https://dev.epicgames.com/documentation/unreal-engine/virtual-shadow-maps-in-unreal-engine?application_version=5.8"
    },
-   "today": "render-glb and preview-glb draw one shadow map for one sun, with 16-tap filtering. Projects have no shadows.",
-   "gap": "Shadows for project scenes, cascades and point and spot shadows. No virtual shadow map.",
+   "today": "Project scenes support directional CSM (up to 4 cascades), spot perspective shadow maps, point omnidirectional 6-face shadow cubemaps, slope-scaled depth + normal-offset bias, and PCF/PCSS soft shadow filtering.",
+   "gap": "",
    "issue": 150,
-   "operations": [],
-   "tests": []
+   "operations": [
+    "light.add",
+    "light.set"
+   ],
+   "tests": [
+    "crates/formora/tests/lighting.rs::ac4_cube_shadow_length_under_45_degree_sun",
+    "crates/formora/tests/lighting.rs::ac5_unoccluded_plane_shadow_acne_below_threshold"
+   ]
   },
   {
    "id": "light.linking",

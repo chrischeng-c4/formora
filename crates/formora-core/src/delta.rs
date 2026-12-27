@@ -63,6 +63,8 @@ pub(crate) struct SceneDelta {
     pub material_graphs: BTreeSet<String>,
     pub lod_assets: BTreeSet<String>,
     pub textures: BTreeSet<String>,
+    pub lights: BTreeSet<String>,
+    pub environment: bool,
     pub annotations_from: Option<usize>,
     pub time_seconds: bool,
     pub previous_time_seconds: bool,
@@ -156,6 +158,8 @@ pub(crate) struct SceneUndo {
     pub material_graphs: BTreeMap<String, Option<MaterialDef>>,
     pub lod_assets: BTreeMap<String, Option<LodEntry>>,
     pub textures: BTreeMap<String, Option<crate::texture::TextureAsset>>,
+    pub lights: BTreeMap<String, Option<crate::lighting::LightDef>>,
+    pub environment: Option<Option<crate::lighting::EnvironmentDef>>,
     pub annotations_orig_len: Option<usize>,
     pub annotations_saved: BTreeMap<usize, Annotation>,
     pub time_seconds: Option<f64>,
@@ -189,6 +193,7 @@ pub(crate) struct SceneUndo {
     pub was_empty_material_graphs: Option<bool>,
     pub was_empty_lod_assets: Option<bool>,
     pub was_empty_textures: Option<bool>,
+    pub was_empty_lights: Option<bool>,
     pub delta: SceneDelta,
     /// Per-step delta used for incremental validation inside `batch.run`.
     pub step_delta: SceneDelta,
@@ -447,6 +452,10 @@ impl SceneUndo {
         restore_map(&mut scene.material_graphs, &self.material_graphs);
         restore_map(&mut scene.lod_assets, &self.lod_assets);
         restore_map(&mut scene.textures, &self.textures);
+        restore_map(&mut scene.lights, &self.lights);
+        if let Some(env) = &self.environment {
+            scene.environment = env.clone();
+        }
         if let Some(orig_len) = self.annotations_orig_len {
             scene.annotations.truncate(orig_len);
             for (idx, ann) in &self.annotations_saved {
@@ -578,6 +587,14 @@ pub(crate) fn validate(scene: &Scene, delta: &SceneDelta) -> Result<()> {
     for mesh_id in &delta.lod_assets {
         if let Some(entry) = scene.lod_assets.get(mesh_id) {
             crate::lod::validate_entry(scene, mesh_id, entry)?;
+        }
+    }
+    if !delta.lights.is_empty() {
+        crate::lighting::validate_lights(&scene.lights).map_err(|e| SceneError(e.message))?;
+    }
+    if delta.environment {
+        if let Some(env) = &scene.environment {
+            crate::lighting::validate_environment(env).map_err(|e| SceneError(e.message))?;
         }
     }
     for id in &delta.textures {
@@ -1291,6 +1308,30 @@ pub(crate) fn build_patch(undo: &SceneUndo, after: &Scene) -> IncrementalPatch {
         undo.was_empty_textures,
         to_sorted_value
     );
+    diff_map!(
+        "lights",
+        lights,
+        true,
+        undo.was_empty_lights,
+        to_sorted_value
+    );
+    if let Some(ref old_env) = undo.environment {
+        let old_val = old_env.as_ref().map(to_sorted_value);
+        let new_val = after.environment.as_ref().map(to_sorted_value);
+        let dummy_before = old_val
+            .map(|r| json!({ "environment": r }))
+            .unwrap_or_else(|| json!({}));
+        let dummy_after = new_val
+            .map(|r| json!({ "environment": r }))
+            .unwrap_or_else(|| json!({}));
+        patch.extend(history::between(&dummy_before, &dummy_after));
+        let diff = crate::changes::between(&dummy_before, &dummy_after);
+        if let Some(d) = diff.get("environment") {
+            changes.insert("environment".into(), d.clone());
+        } else if diff.get("fields").is_some() {
+            changed_fields.push("environment");
+        }
+    }
     diff_map!(
         "ragdolls",
         ragdolls,

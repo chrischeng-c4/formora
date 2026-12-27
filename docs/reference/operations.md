@@ -35,6 +35,7 @@
 | [`door.create`](#doorcreate) | edit | Make an entity a door that turns between two rotations |
 | [`door.set_duration`](#doorset_duration) | edit | Change how long a door takes to open or close |
 | [`door.trigger`](#doortrigger) | edit | Start to open or close a door; scene.advance moves it |
+| [`environment.set`](#environmentset) | edit | Set the scene environment to an HDRI texture or solid linear color |
 | [`game.set_camera`](#gameset_camera) | edit | Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode |
 | [`game.set_component`](#gameset_component) | edit | Set or remove an entity game component (velocity, random, character, melee) or rule (variable, end_condition) |
 | [`game.set_trigger`](#gameset_trigger) | edit | Attach a box or sphere trigger volume emitting enter/exit events once per crossing |
@@ -47,6 +48,8 @@
 | [`io.export`](#ioexport) | external | Export the scene or selected entities to glTF, GLB, OBJ, STL or PLY |
 | [`io.import`](#ioimport) | edit | Import glTF, GLB, OBJ, STL or PLY meshes, materials and hierarchy |
 | [`io.inspect`](#ioinspect) | query | Inspect a glTF, GLB, OBJ, STL or PLY file and report lossy features |
+| [`light.add`](#lightadd) | edit | Add a physical light (directional, point, spot, or area) to the scene |
+| [`light.set`](#lightset) | edit | Update parameters of an existing physical light |
 | [`lod.build`](#lodbuild) | edit | Build a crack-free cluster LOD DAG asset for a mesh without modifying the mesh |
 | [`lod.cut`](#lodcut) | query | Select a view-dependent cluster LOD cut and report topology and optional raster diff |
 | [`lod.info`](#lodinfo) | query | Report per-level cluster counts, triangle counts, error bounds, and monotonicity |
@@ -867,6 +870,27 @@ formora ops run door.create --project room.formora --input '{"closed_rotation":[
 formora ops run door.trigger --project room.formora --input '{"id":"hatch","open":true}'
 ```
 
+### environment.set
+
+Set the scene environment to an HDRI texture or solid linear color.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `color` | list of 3 numbers | - | Solid linear RGB radiance color. |
+| `rotation_degrees` | number | - | Azimuthal rotation around +Z in degrees. |
+| `strength` | number | - | Linear radiance multiplier (>= 0). |
+| `texture` | string | - | Image asset ID in the project for HDRI equirectangular lighting. |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `environment` | object |  |
+
+```sh
+formora ops run environment.set --project room.formora --input '{"color":[1.0,1.0,1.0],"rotation_degrees":90.0,"strength":1.0}'
+```
+
 ### game.set_camera
 
 Configure a camera entity in follow (smoothing + planar clipping) or first_person (eye height + clamped pitch) mode.
@@ -1192,6 +1216,79 @@ Effect: query. Works without a project.
 
 ```sh
 formora ops run io.inspect --input '{"file":"triangle.glb"}'
+```
+
+### light.add
+
+Add a physical light (directional, point, spot, or area) to the scene.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cast_shadows` | boolean | - | Whether this light casts shadows (default true, max 16 per scene). |
+| `color` | list of 3 numbers | - | Linear RGB color tint (each component >= 0). Defaults to [1, 1, 1]. |
+| `direction` | list of 3 numbers | - | Travel direction vector for directional, spot, or area lights. |
+| `height` | number | - | Height (rect) in metres (area only, > 0). |
+| `id` | string | required | Unique light ID (1 to 128 of A-Z a-z 0-9 _ -). |
+| `inner_angle_degrees` | number | - | Optional full inner cone angle in degrees (spot only, 0..=spot_angle_degrees). |
+| `irradiance` | number | - | Surface irradiance at normal incidence in W/m^2 (directional only). |
+| `normal_bias` | number | - | Normal offset bias in metres (default 0.015). |
+| `position` | list of 3 numbers | - | World-space position in metres (Z up; unused for directional). |
+| `power` | number | - | Total radiant power in watts (point, spot, area). |
+| `range` | number | - | Optional smooth cutoff distance in metres (> 0). |
+| `shadow_bias` | number | - | Slope-scaled depth bias (default 0.002). |
+| `shadow_softness` | number | - | PCF/PCSS filter radius in texels (default 1.5). |
+| `shape` | "rect" or "disk" | - | Area emitter shape (area only: rect or disk). |
+| `soft_shadows` | boolean | - | Enable variable-penumbra soft shadows (PCSS-like). |
+| `spot_angle_degrees` | number | - | Full outer cone angle in degrees (spot only, 1..=179). |
+| `type` | "directional" or "point" or "spot" or "area" | required | Light type: directional, point, spot, or area. |
+| `width` | number | - | Width (rect) or diameter (disk) in metres (area only, > 0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `light` | object |  |
+
+```sh
+formora ops run light.add --project room.formora --input '{"id":"key","power":100.0,"spot_angle_degrees":45.0,"type":"spot"}'
+```
+
+### light.set
+
+Update parameters of an existing physical light.
+
+Effect: edit. Needs `--project`.
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `cast_shadows` | boolean | - | Whether this light casts shadows (max 16 shadow-casting lights per scene). |
+| `color` | list of 3 numbers | - | Linear RGB color tint (each component >= 0). |
+| `direction` | list of 3 numbers | - | Travel direction vector for directional, spot, or area lights. |
+| `height` | number | - | Height (rect) in metres (area only, > 0). |
+| `id` | string | required | Existing light ID to update. |
+| `inner_angle_degrees` | number | - | Optional full inner cone angle in degrees (spot only, 0..=spot_angle_degrees). |
+| `irradiance` | number | - | Surface irradiance at normal incidence in W/m^2 (directional only). |
+| `normal_bias` | number | - | Normal offset bias in metres (>= 0). |
+| `position` | list of 3 numbers | - | World-space position in metres (Z up; unused for directional). |
+| `power` | number | - | Total radiant power in watts (point, spot, area). |
+| `range` | number | - | Optional smooth cutoff distance in metres (> 0). |
+| `shadow_bias` | number | - | Slope-scaled depth bias (>= 0). |
+| `shadow_softness` | number | - | PCF/PCSS filter radius in texels (>= 0). |
+| `shape` | "rect" or "disk" | - | Area emitter shape (area only: rect or disk). |
+| `soft_shadows` | boolean | - | Enable variable-penumbra soft shadows (PCSS-like). |
+| `spot_angle_degrees` | number | - | Full outer cone angle in degrees (spot only, 1..=179). |
+| `type` | "directional" or "point" or "spot" or "area" | - | Optional new light type (`directional`, `point`, `spot`, or `area`). |
+| `width` | number | - | Width (rect) or diameter (disk) in metres (area only, > 0). |
+
+| Result | Type | Meaning |
+|---|---|---|
+| `id` | string |  |
+| `light` | object |  |
+
+```sh
+formora ops run light.add --project room.formora --input '{"id":"key","power":100.0,"type":"point"}'
+formora ops run light.set --project room.formora --input '{"id":"key","power":200.0}'
 ```
 
 ### lod.build
@@ -5489,6 +5586,9 @@ formora ops run volume.to_mesh --project room.formora --input '{"mesh":"organic"
 | `io.output_exists` | The output file already exists and overwrite was not set. |
 | `io.path_escape` | An external URI or companion file path leaves the source folder. |
 | `io.unsupported_feature` | The file requires an extension or feature that is not supported. |
+| `light.invalid_value` | A light or environment parameter is invalid or out of range. |
+| `light.limit_exceeded` | The scene exceeded the light limit (256 lights or 16 shadow-casting lights). |
+| `light.not_found` | No light has this ID. |
 | `limit.exceeded` | The input is larger than a stated limit. |
 | `lod.cluster_limit` | More than 1,000,000 clusters are visible at once. |
 | `lod.not_found` | No cluster LOD asset exists for this mesh. |

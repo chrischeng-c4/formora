@@ -311,6 +311,9 @@ pub fn build_render_scene(
     RenderScene {
         triangles,
         lights: Vec::new(),
+        physical_lights: Vec::new(),
+        environment: None,
+        environment_image: None,
         bounds,
         object_ids: BTreeMap::new(),
     }
