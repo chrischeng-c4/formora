@@ -241,14 +241,14 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
             ) -> std::result::Result<Self::Value, A::Error> {
                 let mut scene = Scene::default();
                 let mut version: Option<RawVersion> = None;
-                let mut seen: u32 = 0;
+                let mut seen: u64 = 0;
 
                 macro_rules! mark {
                     ($bit:expr, $key:expr) => {
-                        if seen & (1 << $bit) != 0 {
+                        if seen & (1_u64 << $bit) != 0 {
                             return Err(de::Error::custom(format!("duplicate JSON key: {}", $key)));
                         }
-                        seen |= 1 << $bit;
+                        seen |= 1_u64 << $bit;
                     };
                 }
 
@@ -402,6 +402,15 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                             scene.pcg_graphs =
                                 map.next_value_seed(UniqueMapSeed(Default::default()))?;
                         }
+                        "waters" => {
+                            mark!(32, "waters");
+                            scene.waters =
+                                map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
+                        "roads" => {
+                            mark!(33, "roads");
+                            scene.roads = map.next_value_seed(UniqueMapSeed(Default::default()))?;
+                        }
                         other => {
                             return Err(de::Error::custom(format!("unknown field `{other}`")));
                         }
@@ -409,7 +418,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                 }
 
                 // Required fields that `Scene` does not default when deserialized normally.
-                const REQUIRED: [(u32, &str); 7] = [
+                const REQUIRED: [(u64, &str); 7] = [
                     (1, "revision"),
                     (2, "time_seconds"),
                     (3, "entities"),
@@ -419,7 +428,7 @@ impl<'de> DeserializeSeed<'de> for ProjectSeed<'_> {
                     (15, "annotations"),
                 ];
                 for (bit, name) in REQUIRED {
-                    if seen & (1 << bit) == 0 {
+                    if seen & (1_u64 << bit) == 0 {
                         return Err(de::Error::custom(format!("missing field `{name}`")));
                     }
                 }
@@ -608,9 +617,11 @@ fn is_omittable_map(field: &str) -> bool {
             | "physics_joints"
             | "ragdolls"
             | "rigs"
+            | "roads"
             | "shape_keys"
             | "skin_bindings"
             | "terrains"
+            | "waters"
     )
 }
 

@@ -3025,6 +3025,103 @@ fn pcg_failures(table: &mut Table) {
     );
 }
 
+fn water_road_building_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    ws.call(
+        "terrain.create",
+        &json!({
+            "id": "land",
+            "size_m": 128.0,
+            "spacing_m": 2.0,
+            "tile_samples": 65,
+            "noise": "fbm",
+            "amplitude_m": 10.0,
+            "seed": 7
+        }),
+        &[],
+        0,
+    );
+    table.run(
+        "water.invalid_parameter",
+        &ws,
+        "water.create",
+        &json!({
+            "id": "bad_id!",
+            "kind": "ocean",
+            "level_m": 0.0
+        }),
+    );
+    table.run(
+        "water.not_found",
+        &ws,
+        "water.sample",
+        &json!({
+            "water": "missing",
+            "points": [[0.0, 0.0]]
+        }),
+    );
+    table.run(
+        "water.uphill",
+        &ws,
+        "water.create",
+        &json!({
+            "id": "up",
+            "kind": "river",
+            "points": [[0.0, 0.0, 5.0], [50.0, 0.0, 10.0]],
+            "width_m": 4.0
+        }),
+    );
+    table.run(
+        "water.wave_too_steep",
+        &ws,
+        "water.create",
+        &json!({
+            "id": "steep",
+            "kind": "ocean",
+            "waves": [{"length_m": 10.0, "amplitude_m": 2.0}]
+        }),
+    );
+    table.run(
+        "road.invalid_parameter",
+        &ws,
+        "road.create",
+        &json!({
+            "id": "r1",
+            "terrain": "land",
+            "points": [[0.0, 0.0]],
+            "width_m": 8.0
+        }),
+    );
+    table.run(
+        "road.not_found",
+        &ws,
+        "road.remove",
+        &json!({"id": "missing"}),
+    );
+    table.run(
+        "building.invalid_footprint",
+        &ws,
+        "building.create",
+        &json!({
+            "id": "b1",
+            "footprint": [[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0]],
+            "floors": 2,
+            "floor_height_m": 3.0
+        }),
+    );
+    table.run(
+        "building.invalid_parameter",
+        &ws,
+        "building.create",
+        &json!({
+            "id": "b2",
+            "footprint": [[0.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]],
+            "floors": 0,
+            "floor_height_m": 3.0
+        }),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3037,6 +3134,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     constraint_failures(&mut table);
     terrain_failures(&mut table);
     pcg_failures(&mut table);
+    water_road_building_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);

@@ -42,6 +42,8 @@ codes! {
     AnimRotationModeConflict "anim.rotation_mode_conflict" "An action mixes quaternion and Euler rotation channels on the same entity.",
     AnimTargetNotFound "anim.target_not_found" "The target property pointer is invalid or missing.",
     AnimValueNotFinite "anim.value_not_finite" "Animation evaluation produced division by zero or a non-finite value.",
+    BuildingInvalidFootprint "building.invalid_footprint" "A building footprint polygon is degenerate, self-intersecting, or has fewer than 3 vertices.",
+    BuildingInvalidParameter "building.invalid_parameter" "A building parameter or ID is invalid or out of range.",
     CameraNotFound "camera.not_found" "No camera entity has this ID.",
     CameraTargetNotFound "camera.target_not_found" "The camera target entity does not exist.",
     CharacterInvalidCapsule "character.invalid_capsule" "The character capsule dimensions or movement parameters are invalid.",
@@ -207,6 +209,8 @@ codes! {
     RigParentCycle "rig.parent_cycle" "The bone parent relationship forms a cycle.",
     RigScaleUnsupported "rig.scale_unsupported" "Dual quaternion skinning does not support non-uniform bone scale.",
     RigWeightsFallback "rig.weights_fallback" "A mesh component had no visible bones and fell back to smooth distance weights.",
+    RoadInvalidParameter "road.invalid_parameter" "A road parameter, ID, or control point list is invalid.",
+    RoadNotFound "road.not_found" "No road has this ID.",
     SceneHasChildren "scene.has_children" "The entity has children, and the call does not delete them.",
     SceneInUse "scene.in_use" "Something refers to the entity or collection, or a door sets its rotation.",
     SceneInstanceCycle "scene.instance_cycle" "The collection would contain an instance of itself.",
@@ -252,6 +256,10 @@ codes! {
     UvLayerNotFound "uv.layer_not_found" "The mesh has no corner Vec2 UV layer with this name.",
     UvNeedsSeam "uv.needs_seam" "A closed surface component has no seam or boundary loop to cut it open.",
     UvNonManifold "uv.non_manifold" "An edge has more than two incident face sides or inconsistent winding.",
+    WaterInvalidParameter "water.invalid_parameter" "A water body parameter, ID, bounds, or spline is invalid.",
+    WaterNotFound "water.not_found" "No water body has this ID.",
+    WaterUphill "water.uphill" "A river spline rises in elevation along the downstream flow direction.",
+    WaterWaveTooSteep "water.wave_too_steep" "Water wave steepness or amplitude would cause wave self-intersection.",
 }
 
 impl Code {

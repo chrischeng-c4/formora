@@ -15,6 +15,7 @@ use crate::physics::{
 use crate::shapekey::MeshShapeKeys;
 use crate::terrain::TerrainData;
 use crate::transforms::{self, Delta, Precision, TransformRotation};
+use crate::water_road::{RoadDoc, WaterBodyDoc};
 use crate::{instances, references};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
@@ -405,6 +406,20 @@ pub struct Scene {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub pcg_graphs: BTreeMap<String, PcgGraphDoc>,
+    /// Water bodies (ocean, lake, river) keyed by water ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub waters: BTreeMap<String, WaterBodyDoc>,
+    /// Spline roads keyed by road ID. Omitted when empty.
+    #[serde(
+        default,
+        deserialize_with = "unique_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub roads: BTreeMap<String, RoadDoc>,
 }
 
 /// Quality preset for the unified real-time renderer.
@@ -493,6 +508,8 @@ impl Default for Scene {
             terrains: BTreeMap::new(),
             exclusion_shapes: BTreeMap::new(),
             pcg_graphs: BTreeMap::new(),
+            waters: BTreeMap::new(),
+            roads: BTreeMap::new(),
         }
     }
 }
@@ -819,6 +836,7 @@ impl Scene {
         crate::constraints::validate(self)?;
         crate::terrain::validate(self)?;
         crate::pcg::validate(self)?;
+        crate::water_road::validate(self)?;
         crate::anim::validate(self)
     }
 

@@ -219,7 +219,10 @@ fn ac1_single_wave_period_and_height_repeat() {
     ]);
     let h0 = s_t0["result"]["samples"][0]["height_m"].as_f64().unwrap();
     let h4 = s_t4["result"]["samples"][0]["height_m"].as_f64().unwrap();
-    assert!((h0 - h4).abs() > 1.5, "wave should oscillate: h0={h0}, h4={h4}");
+    assert!(
+        (h0 - h4).abs() > 1.5,
+        "wave should oscillate: h0={h0}, h4={h4}"
+    );
 }
 
 // ---- AC 2: Zero amplitude water is exact level_m with upward normal ----
@@ -273,10 +276,22 @@ fn ac2_zero_amplitude_water_is_flat_with_upward_normal() {
         for s in sampled["result"]["samples"].as_array().unwrap() {
             let h = s["height_m"].as_f64().unwrap();
             let n = s["normal"].as_array().unwrap();
-            assert!((h - expected_z).abs() <= 1e-9, "{wid}: h={h} expected={expected_z}");
-            assert!((n[0].as_f64().unwrap() - 0.0).abs() <= 1e-9, "{wid}: n={n:?}");
-            assert!((n[1].as_f64().unwrap() - 0.0).abs() <= 1e-9, "{wid}: n={n:?}");
-            assert!((n[2].as_f64().unwrap() - 1.0).abs() <= 1e-9, "{wid}: n={n:?}");
+            assert!(
+                (h - expected_z).abs() <= 1e-9,
+                "{wid}: h={h} expected={expected_z}"
+            );
+            assert!(
+                (n[0].as_f64().unwrap() - 0.0).abs() <= 1e-9,
+                "{wid}: n={n:?}"
+            );
+            assert!(
+                (n[1].as_f64().unwrap() - 0.0).abs() <= 1e-9,
+                "{wid}: n={n:?}"
+            );
+            assert!(
+                (n[2].as_f64().unwrap() - 1.0).abs() <= 1e-9,
+                "{wid}: n={n:?}"
+            );
         }
     }
 }
@@ -517,7 +532,10 @@ fn ac5_road_levels_terrain_and_remove_undo_restore_exact_hashes() {
         "4",
     ]);
     let after_hashes = terrain_all_tile_hashes(&ws.doc(&p), "land");
-    assert_ne!(before_hashes, after_hashes, "road should modify terrain tiles");
+    assert_ne!(
+        before_hashes, after_hashes,
+        "road should modify terrain tiles"
+    );
 
     // Sample points along the road deck centerline and edges (-3.9, 0, +3.9 off centerline).
     let sample_pts = created["result"]["deck_check_points"].clone();
@@ -578,7 +596,10 @@ fn ac5_road_levels_terrain_and_remove_undo_restore_exact_hashes() {
     ]);
     ws.ok(&["road", "remove", "--project", ps, "--id", "main"]);
     let doc_after_rm = ws.doc(&p);
-    assert_eq!(terrain_all_tile_hashes(&doc_after_rm, "land"), before_hashes);
+    assert_eq!(
+        terrain_all_tile_hashes(&doc_after_rm, "land"),
+        before_hashes
+    );
     assert!(doc_after_rm["entities"].get("main").is_none());
     assert!(doc_after_rm["mesh_assets"].get("main").is_none());
     assert!(
@@ -687,7 +708,10 @@ fn ac6_pcg_places_zero_instances_inside_road_exclusion_zone() {
         "7",
     ]);
     let total = gen_res["result"]["instance_count"].as_u64().unwrap();
-    assert!(total > 500, "expected substantial forest instances, got {total}");
+    assert!(
+        total > 500,
+        "expected substantial forest instances, got {total}"
+    );
 
     let queried = ws.ok(&[
         "pcg",
@@ -713,7 +737,10 @@ fn ac6_pcg_places_zero_instances_inside_road_exclusion_zone() {
             inside += 1;
         }
     }
-    assert_eq!(inside, 0, "found {inside} PCG instances inside road exclusion zone");
+    assert_eq!(
+        inside, 0,
+        "found {inside} PCG instances inside road exclusion zone"
+    );
 }
 
 // ---- AC 7: Building watertight closed manifold volume & Euler characteristic ----
@@ -806,7 +833,10 @@ fn ac7_building_flat_gable_concave_and_openings_manifold_volume() {
         "--seed",
         "7",
     ]);
-    assert_eq!(opened["result"]["euler_characteristic"].as_i64().unwrap(), 2);
+    assert_eq!(
+        opened["result"]["euler_characteristic"].as_i64().unwrap(),
+        2
+    );
     assert_eq!(opened["result"]["non_manifold_edges"].as_u64().unwrap(), 0);
     assert!(opened["result"]["volume_m3"].as_f64().unwrap() < 12.0 * 10.0 * 6.0);
 
@@ -832,7 +862,10 @@ fn ac7_building_flat_gable_concave_and_openings_manifold_volume() {
     // Area = 5*10 + 5*4 = 70 m^2, volume = 280 m^3.
     let l_vol = l_shape["result"]["volume_m3"].as_f64().unwrap();
     assert!((l_vol - 280.0).abs() <= 1e-6, "expected 280.0, got {l_vol}");
-    assert_eq!(l_shape["result"]["euler_characteristic"].as_i64().unwrap(), 2);
+    assert_eq!(
+        l_shape["result"]["euler_characteristic"].as_i64().unwrap(),
+        2
+    );
     assert_eq!(l_shape["result"]["non_manifold_edges"].as_u64().unwrap(), 0);
 }
 
@@ -985,5 +1018,8 @@ fn epic8_steps_4_to_6_deterministic_across_projects() {
 
     let d1 = run_pipeline("p1.formora");
     let d2 = run_pipeline("p2.formora");
-    assert_eq!(d1, d2, "two runs with identical inputs must produce identical project.json");
+    assert_eq!(
+        d1, d2,
+        "two runs with identical inputs must produce identical project.json"
+    );
 }

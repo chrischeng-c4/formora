@@ -30,3 +30,4 @@ pub mod serve;
 pub mod shapekey;
 pub mod terrain;
 pub mod transforms;
+pub mod water_road;
