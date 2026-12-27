@@ -123,6 +123,7 @@ pub fn register(registry: &mut Registry) -> std::result::Result<(), Registration
     crate::paint::register(registry)?;
     crate::cleanup::register(registry)?;
     crate::generative::register(registry)?;
+    crate::procedural::register(registry)?;
     Ok(())
 }
 

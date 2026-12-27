@@ -14,6 +14,7 @@ pub mod modifier;
 pub mod operations;
 pub mod paint;
 pub mod primitives;
+pub mod procedural;
 pub mod queries;
 pub mod selection;
 pub mod surfaces;

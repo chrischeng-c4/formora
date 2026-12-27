@@ -2996,6 +2996,89 @@ fn modifier_failures(table: &mut Table) {
     }
 }
 
+fn procedural_failures(table: &mut Table) {
+    let ws = Workspace::room();
+    table.run(
+        "procedural.not_found",
+        &ws,
+        "procedural.evaluate",
+        &json!({"graph": "missing"}),
+    );
+    table.run(
+        "procedural.unknown_node",
+        &ws,
+        "procedural.set_graph",
+        &json!({
+            "graph": "unk",
+            "version": 1,
+            "nodes": [{"id": "n0", "type": "no_such_node"}],
+            "links": []
+        }),
+    );
+    table.run(
+        "procedural.invalid_graph",
+        &ws,
+        "procedural.set_graph",
+        &json!({
+            "graph": "bad_ver",
+            "version": 99,
+            "nodes": [],
+            "links": []
+        }),
+    );
+    table.run(
+        "procedural.cycle",
+        &ws,
+        "procedural.set_graph",
+        &json!({
+            "graph": "cyc",
+            "version": 1,
+            "nodes": [
+                {"id": "a", "type": "math"},
+                {"id": "b", "type": "math"}
+            ],
+            "links": [
+                {"from_node": "a", "from_socket": "value", "to_node": "b", "to_socket": "a"},
+                {"from_node": "b", "from_socket": "value", "to_node": "a", "to_socket": "a"}
+            ]
+        }),
+    );
+    table.run(
+        "procedural.type_mismatch",
+        &ws,
+        "procedural.set_graph",
+        &json!({
+            "graph": "tm",
+            "version": 1,
+            "nodes": [
+                {"id": "cube", "type": "cube"},
+                {"id": "pos", "type": "position"},
+                {"id": "sp", "type": "set_position"}
+            ],
+            "links": [
+                {"from_node": "cube", "from_socket": "geometry", "to_node": "sp", "to_socket": "geometry"},
+                {"from_node": "pos", "from_socket": "position", "to_node": "sp", "to_socket": "selection"}
+            ]
+        }),
+    );
+    table.run(
+        "procedural.limit_exceeded",
+        &ws,
+        "procedural.set_graph",
+        &json!({
+            "graph": "lim",
+            "version": 1,
+            "nodes": [
+                {"id": "c", "type": "cube"},
+                {"id": "r", "type": "repeat", "inputs": {"iterations": 1001}}
+            ],
+            "links": [
+                {"from_node": "c", "from_socket": "geometry", "to_node": "r", "to_socket": "geometry"}
+            ]
+        }),
+    );
+}
+
 #[test]
 fn every_error_code_has_a_failure_that_changes_no_file() {
     let mut table = Table::default();
@@ -3008,6 +3091,7 @@ fn every_error_code_has_a_failure_that_changes_no_file() {
     constraint_failures(&mut table);
     generative_failures(&mut table);
     modifier_failures(&mut table);
+    procedural_failures(&mut table);
     project_failures(&mut table);
     usd_failures(&mut table);
     render_failures(&mut table);
