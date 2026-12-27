@@ -1228,3 +1228,150 @@ fn epic_09_step_6_merge_two_copies_of_game_project() {
     let val = ws.json(&["validate", "--project", "merged.formora"], 0);
     assert_eq!(val["result"]["passed"], true);
 }
+
+// Regression #339 (1): disjoint additions inside an omittable top-level map (collections & mesh_assets)
+// must merge cleanly with 0 conflicts and diff per-ID instead of as one whole-map blob.
+#[test]
+fn regression_339_omittable_maps_diff_and_merge_per_id() {
+    let ws = Workspace::new();
+    ws.setup_base_scene("base.formora");
+    assert!(ws.doc("base.formora").get("collections").is_none());
+    assert!(ws.doc("base.formora").get("mesh_assets").is_none());
+
+    ws.copy_project("base.formora", "ours.formora");
+    ws.copy_project("base.formora", "theirs.formora");
+
+    ws.batch(
+        "ours.formora",
+        json!([
+            {"operation": "collection.create", "input": {"id": "props_a"}},
+            {"operation": "mesh.set_asset", "input": {"mesh": "mesh_a", "asset": sample_mesh(1.0)}}
+        ]),
+    );
+    ws.batch(
+        "theirs.formora",
+        json!([
+            {"operation": "collection.create", "input": {"id": "props_b"}},
+            {"operation": "mesh.set_asset", "input": {"mesh": "mesh_b", "asset": sample_mesh(2.0)}}
+        ]),
+    );
+
+    // diff.projects reports per-ID JSON Pointers, not whole `/collections` or `/mesh_assets`.
+    let diff = ws.json(
+        &[
+            "diff",
+            "projects",
+            "--left",
+            "base.formora",
+            "--right",
+            "ours.formora",
+        ],
+        2,
+    );
+    let paths: BTreeSet<&str> = diff["result"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        BTreeSet::from(["/collections/props_a", "/mesh_assets/mesh_a"]),
+        "{paths:?}"
+    );
+
+    // merge.run merges both disjoint additions with 0 conflicts.
+    let merged = ws.json(
+        &[
+            "merge",
+            "run",
+            "--base",
+            "base.formora",
+            "--ours",
+            "ours.formora",
+            "--theirs",
+            "theirs.formora",
+            "--output",
+            "merged.formora",
+        ],
+        0,
+    );
+    assert_eq!(merged["result"]["conflict_count"], 0);
+    let doc = ws.doc("merged.formora");
+    assert!(doc["collections"]["props_a"].is_object());
+    assert!(doc["collections"]["props_b"].is_object());
+    assert!(doc["mesh_assets"]["mesh_a"].is_object());
+    assert!(doc["mesh_assets"]["mesh_b"].is_object());
+    let val = ws.json(&["validate", "--project", "merged.formora"], 0);
+    assert_eq!(val["result"]["passed"], true);
+}
+
+// Regression #339 (2): resolving an add_add conflict inside an omitted top-level map with
+// `--take base` (null) succeeds cleanly and leaves the map omitted instead of writing `{id: null}`.
+#[test]
+fn regression_339_resolve_add_add_take_base_on_omitted_map() {
+    let ws = Workspace::new();
+    ws.setup_base_scene("base.formora");
+    assert!(ws.doc("base.formora").get("collections").is_none());
+
+    ws.copy_project("base.formora", "ours.formora");
+    ws.copy_project("base.formora", "theirs.formora");
+
+    ws.batch(
+        "ours.formora",
+        json!([
+            {"operation": "collection.create", "input": {"id": "shared"}},
+            {"operation": "collection.link", "input": {"id": "shared", "add": ["table"]}}
+        ]),
+    );
+    ws.batch(
+        "theirs.formora",
+        json!([
+            {"operation": "collection.create", "input": {"id": "shared"}},
+            {"operation": "collection.link", "input": {"id": "shared", "add": ["chair"]}}
+        ]),
+    );
+
+    let merged = ws.json(
+        &[
+            "merge",
+            "run",
+            "--base",
+            "base.formora",
+            "--ours",
+            "ours.formora",
+            "--theirs",
+            "theirs.formora",
+            "--output",
+            "merged.formora",
+        ],
+        2,
+    );
+    assert_eq!(merged["result"]["conflict_count"], 1);
+    assert_eq!(
+        merged["result"]["conflicts"][0]["path"],
+        "/collections/shared"
+    );
+    assert_eq!(merged["result"]["conflicts"][0]["kind"], "add_add");
+    assert!(ws.doc("merged.formora").get("collections").is_none());
+
+    let res = ws.json(
+        &[
+            "merge",
+            "resolve",
+            "--project",
+            "merged.formora",
+            "--conflict",
+            "/collections/shared",
+            "--take",
+            "base",
+        ],
+        0,
+    );
+    assert_eq!(res["result"]["remaining_conflicts"], 0);
+    let doc = ws.doc("merged.formora");
+    assert!(doc.get("collections").is_none());
+    assert!(doc.get("conflicts").is_none());
+    let val = ws.json(&["validate", "--project", "merged.formora"], 0);
+    assert_eq!(val["result"]["passed"], true);
+}
