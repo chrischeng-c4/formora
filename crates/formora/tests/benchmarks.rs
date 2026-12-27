@@ -5,8 +5,47 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
+static BENCH_LOCK: Mutex<()> = Mutex::new(());
+static QUICK_BASELINE: OnceLock<String> = OnceLock::new();
+
+fn with_bench_lock<T>(f: impl FnOnce() -> T) -> T {
+    let _guard = BENCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    f()
+}
+
+fn quick_baseline_json() -> &'static str {
+    QUICK_BASELINE.get_or_init(|| {
+        with_bench_lock(|| {
+            let ws = Workspace::new();
+            let path = ws.path("cached-quick.json");
+            let out = ws.run(&[
+                "bench",
+                "run",
+                "--suite",
+                "quick",
+                "--samples",
+                "1",
+                "--output",
+                path.to_str().unwrap(),
+            ]);
+            assert_eq!(
+                out.status.code(),
+                Some(0),
+                "cached quick baseline failed: stdout={} stderr={}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            fs::read_to_string(&path).unwrap()
+        })
+    })
+}
+
+fn write_quick_baseline(path: &Path) {
+    fs::write(path, quick_baseline_json()).unwrap();
+}
 
 struct Workspace(PathBuf);
 
@@ -62,6 +101,7 @@ fn write_json(path: &Path, value: &Value) {
 
 #[test]
 fn bench_run_standard_twice_matches_within_declared_noise_and_under_five_minutes() {
+    let _lock = BENCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let ws = Workspace::new();
     let run1_path = ws.path("bench-1.json");
     let run2_path = ws.path("bench-2.json");
@@ -206,17 +246,7 @@ fn bench_compare_flags_2x_latency_regression_with_exit_2() {
     let left_path = ws.path("left.json");
     let right_path = ws.path("right.json");
 
-    let run = ws.run(&[
-        "bench",
-        "run",
-        "--suite",
-        "quick",
-        "--samples",
-        "1",
-        "--output",
-        left_path.to_str().unwrap(),
-    ]);
-    assert_eq!(run.status.code(), Some(0));
+    write_quick_baseline(&left_path);
 
     let mut right = read_json(&left_path);
     let target = right["benchmarks"]
@@ -260,17 +290,7 @@ fn bench_compare_flags_2x_memory_regression_with_exit_2() {
     let left_path = ws.path("left.json");
     let right_path = ws.path("right.json");
 
-    let run = ws.run(&[
-        "bench",
-        "run",
-        "--suite",
-        "quick",
-        "--samples",
-        "1",
-        "--output",
-        left_path.to_str().unwrap(),
-    ]);
-    assert_eq!(run.status.code(), Some(0));
+    write_quick_baseline(&left_path);
 
     let mut right = read_json(&left_path);
     let target = right["benchmarks"]
@@ -309,17 +329,7 @@ fn bench_compare_rejects_hardware_mismatch() {
     let left_path = ws.path("left.json");
     let right_path = ws.path("right.json");
 
-    let run = ws.run(&[
-        "bench",
-        "run",
-        "--suite",
-        "quick",
-        "--samples",
-        "1",
-        "--output",
-        left_path.to_str().unwrap(),
-    ]);
-    assert_eq!(run.status.code(), Some(0));
+    write_quick_baseline(&left_path);
 
     let mut right = read_json(&left_path);
     right["hardware"]["cpu_brand_or_model"] = serde_json::json!("Different Reference CPU");
@@ -345,17 +355,7 @@ fn bench_compare_flags_missing_benchmark_in_right() {
     let left_path = ws.path("left.json");
     let right_path = ws.path("right.json");
 
-    let run = ws.run(&[
-        "bench",
-        "run",
-        "--suite",
-        "quick",
-        "--samples",
-        "1",
-        "--output",
-        left_path.to_str().unwrap(),
-    ]);
-    assert_eq!(run.status.code(), Some(0));
+    write_quick_baseline(&left_path);
 
     let mut right = read_json(&left_path);
     right["benchmarks"]
@@ -422,18 +422,20 @@ fn bench_run_respects_overwrite_flag() {
     let denied_body = parse_json(&denied);
     assert_eq!(denied_body["error"]["code"], "io.output_exists");
 
-    let allowed = ws.run(&[
-        "bench",
-        "run",
-        "--suite",
-        "quick",
-        "--samples",
-        "1",
-        "--output",
-        out_path.to_str().unwrap(),
-        "--overwrite",
-        "true",
-    ]);
+    let allowed = with_bench_lock(|| {
+        ws.run(&[
+            "bench",
+            "run",
+            "--suite",
+            "quick",
+            "--samples",
+            "1",
+            "--output",
+            out_path.to_str().unwrap(),
+            "--overwrite",
+            "true",
+        ])
+    });
     assert_eq!(allowed.status.code(), Some(0));
 }
 
@@ -443,17 +445,7 @@ fn bench_compare_rejects_oversized_and_non_file_reports() {
     let dir_path = ws.path("report_dir");
     fs::create_dir_all(&dir_path).unwrap();
     let valid_path = ws.path("valid.json");
-    let run = ws.run(&[
-        "bench",
-        "run",
-        "--suite",
-        "quick",
-        "--samples",
-        "1",
-        "--output",
-        valid_path.to_str().unwrap(),
-    ]);
-    assert_eq!(run.status.code(), Some(0));
+    write_quick_baseline(&valid_path);
 
     let dir_out = ws.run(&[
         "bench",
@@ -481,4 +473,98 @@ fn bench_compare_rejects_oversized_and_non_file_reports() {
     ]);
     assert_eq!(huge_out.status.code(), Some(1));
     assert_eq!(parse_json(&huge_out)["error"]["code"], "limit.exceeded");
+}
+
+#[test]
+fn regression_430_bench_compare_rejects_untrusted_report_fields() {
+    let ws = Workspace::new();
+    let valid_path = ws.path("valid.json");
+    write_quick_baseline(&valid_path);
+    let base = read_json(&valid_path);
+
+    // 1. Unsupported schema_version.
+    let mut bad_schema = base.clone();
+    bad_schema["schema_version"] = serde_json::json!(2);
+    let bad_schema_path = ws.path("bad-schema.json");
+    write_json(&bad_schema_path, &bad_schema);
+    let out = ws.run(&[
+        "bench",
+        "compare",
+        "--left",
+        bad_schema_path.to_str().unwrap(),
+        "--right",
+        valid_path.to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    let body = parse_json(&out);
+    assert_eq!(body["error"]["code"], "input.invalid");
+    assert_eq!(body["error"]["path"], "/left");
+
+    // 2. Duplicate benchmark name in right.
+    let mut dup_right = base.clone();
+    let first = dup_right["benchmarks"][0].clone();
+    dup_right["benchmarks"].as_array_mut().unwrap().push(first);
+    let dup_path = ws.path("dup.json");
+    write_json(&dup_path, &dup_right);
+    let out = ws.run(&[
+        "bench",
+        "compare",
+        "--left",
+        valid_path.to_str().unwrap(),
+        "--right",
+        dup_path.to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    let body = parse_json(&out);
+    assert_eq!(body["error"]["code"], "input.invalid");
+    assert_eq!(body["error"]["path"], "/right");
+
+    // 3. Negative median_ms, noise_budget_percent, and noise_floor_ms.
+    for field in ["median_ms", "noise_budget_percent", "noise_floor_ms"] {
+        let mut neg = base.clone();
+        neg["benchmarks"][0][field] = serde_json::json!(-1.0);
+        let neg_path = ws.path(&format!("neg-{field}.json"));
+        write_json(&neg_path, &neg);
+        let out = ws.run(&[
+            "bench",
+            "compare",
+            "--left",
+            neg_path.to_str().unwrap(),
+            "--right",
+            valid_path.to_str().unwrap(),
+        ]);
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "expected input.invalid for negative {field}, got stdout={}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let body = parse_json(&out);
+        assert_eq!(body["error"]["code"], "input.invalid");
+        assert_eq!(body["error"]["path"], "/left");
+    }
+}
+
+#[test]
+fn regression_430_bench_run_rejects_directory_output_even_with_overwrite() {
+    let ws = Workspace::new();
+    let dir_path = ws.path("output_dir");
+    fs::create_dir_all(&dir_path).unwrap();
+
+    let out = ws.run(&[
+        "bench",
+        "run",
+        "--suite",
+        "quick",
+        "--samples",
+        "1",
+        "--output",
+        dir_path.to_str().unwrap(),
+        "--overwrite",
+        "true",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    let body = parse_json(&out);
+    assert_eq!(body["error"]["code"], "input.invalid");
+    assert_eq!(body["error"]["path"], "/output");
 }
