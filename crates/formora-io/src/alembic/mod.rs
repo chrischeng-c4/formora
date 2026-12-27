@@ -505,6 +505,18 @@ fn decode_vec3d_payload(payload: &[u8]) -> OpResult<Vec<[f64; 3]>> {
     Ok(out)
 }
 
+const MAX_INDEX_ELEMENTS: usize = MAX_CACHE_VERTICES * 8;
+
+fn check_index_count(count: usize) -> OpResult<()> {
+    if count > MAX_INDEX_ELEMENTS {
+        return Err(limit_err(
+            "/file",
+            format!("Alembic index array length {count} exceeds limit {MAX_INDEX_ELEMENTS}"),
+        ));
+    }
+    Ok(())
+}
+
 fn decode_vec2f_payload(payload: &[u8]) -> OpResult<Vec<[f64; 2]>> {
     if payload.len() % 8 != 0 {
         return Err(parse_err(
@@ -513,13 +525,17 @@ fn decode_vec2f_payload(payload: &[u8]) -> OpResult<Vec<[f64; 2]>> {
         ));
     }
     let count = payload.len() / 8;
-    if count > MAX_CACHE_VERTICES * 8 {
-        return Err(limit_err("/file", "Alembic UV array exceeds limit"));
-    }
+    check_index_count(count)?;
     let mut out = Vec::with_capacity(count);
     for chunk in payload.chunks_exact(8) {
         let u = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         let v = f32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+        if !u.is_finite() || !v.is_finite() {
+            return Err(parse_err(
+                "/file",
+                "Alembic Vec2f contains non-finite value",
+            ));
+        }
         out.push([f64::from(u), f64::from(v)]);
     }
     Ok(out)
@@ -532,7 +548,9 @@ fn decode_i32_payload(payload: &[u8]) -> OpResult<Vec<i32>> {
             "Alembic i32 array has invalid byte length",
         ));
     }
-    let mut out = Vec::with_capacity(payload.len() / 4);
+    let count = payload.len() / 4;
+    check_index_count(count)?;
+    let mut out = Vec::with_capacity(count);
     for chunk in payload.chunks_exact(4) {
         out.push(i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
     }
@@ -546,7 +564,9 @@ fn decode_u32_payload(payload: &[u8]) -> OpResult<Vec<u32>> {
             "Alembic u32 array has invalid byte length",
         ));
     }
-    let mut out = Vec::with_capacity(payload.len() / 4);
+    let count = payload.len() / 4;
+    check_index_count(count)?;
+    let mut out = Vec::with_capacity(count);
     for chunk in payload.chunks_exact(4) {
         out.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
     }
@@ -1039,7 +1059,10 @@ fn write_alembic_bytes(
             "end frame must be >= start frame",
         ));
     }
-    let frame_count_u64 = (end_frame - start_frame) as u64 + 1;
+    let frame_count_u64 = end_frame
+        .abs_diff(start_frame)
+        .checked_add(1)
+        .ok_or_else(|| limit_err("/end", "frame count overflow"))?;
     if frame_count_u64 > MAX_CACHE_FRAMES as u64 {
         return Err(limit_err(
             "/end",
@@ -1065,7 +1088,7 @@ fn write_alembic_bytes(
     let mut mesh_builders: BTreeMap<String, ExportMesh> = BTreeMap::new();
     for f in 0..frame_count {
         let mut frame_scene = scene.clone();
-        frame_scene.time_seconds = f as f64 / fps;
+        frame_scene.time_seconds = ((start_frame as f64 - 1.0) + f as f64) / fps;
         let eval = registry.evaluate(&frame_scene)?;
         for eid in &selected {
             let Some(el) = eval.elements.get(eid) else {
@@ -1579,7 +1602,10 @@ mod tests {
         .unwrap();
         let cache = out_scene.geometry_caches.values().next().unwrap();
         let z = cache.frames[0].get().unwrap().positions[0][2];
-        assert!((z - 5.0).abs() <= 1e-6, "expected z=5.0 at frame 25, got {z}");
+        assert!(
+            (z - 5.0).abs() <= 1e-6,
+            "expected z=5.0 at frame 25, got {z}"
+        );
     }
 
     #[test]

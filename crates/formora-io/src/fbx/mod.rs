@@ -550,14 +550,26 @@ fn clean_fbx_name(raw: &str) -> String {
 
 // ---- Math helpers (deterministic via libm) ----
 
-/// FBX default Euler XYZ (`R = Rz(rz) * Ry(ry) * Rx(rx)`) from degrees.
+/// FBX default Euler XYZ (`R = Rz(rz) * Ry(ry) * Rx(rx)`) from degrees, deterministic via `libm`.
 fn fbx_euler_deg_to_mat3(deg: [f64; 3]) -> DMat3 {
-    let rx = deg[0].to_radians();
-    let ry = deg[1].to_radians();
-    let rz = deg[2].to_radians();
-    let mx = DMat3::from_rotation_x(rx);
-    let my = DMat3::from_rotation_y(ry);
-    let mz = DMat3::from_rotation_z(rz);
+    let (sx, cx) = libm::sincos(deg[0].to_radians());
+    let (sy, cy) = libm::sincos(deg[1].to_radians());
+    let (sz, cz) = libm::sincos(deg[2].to_radians());
+    let mx = DMat3::from_cols(
+        DVec3::new(1.0, 0.0, 0.0),
+        DVec3::new(0.0, cx, sx),
+        DVec3::new(0.0, -sx, cx),
+    );
+    let my = DMat3::from_cols(
+        DVec3::new(cy, 0.0, -sy),
+        DVec3::new(0.0, 1.0, 0.0),
+        DVec3::new(sy, 0.0, cy),
+    );
+    let mz = DMat3::from_cols(
+        DVec3::new(cz, sz, 0.0),
+        DVec3::new(-sz, cz, 0.0),
+        DVec3::new(0.0, 0.0, 1.0),
+    );
     mz * my * mx
 }
 
@@ -724,14 +736,20 @@ impl FbxCurve {
         if ri == 0 {
             return self.values[0];
         }
+        if ri >= self.times.len() {
+            return self.values[last];
+        }
         let t0 = self.times[ri - 1];
         let t1 = self.times[ri];
         let dt = t1 - t0;
-        if dt <= 1e-12 {
+        if !dt.is_finite() || dt <= 1e-12 {
             return self.values[ri - 1];
         }
         let u = (t - t0) / dt;
-        self.values[ri - 1] + (self.values[ri] - self.values[ri - 1]) * u
+        let v0 = self.values[ri - 1];
+        let v1 = self.values[ri];
+        let blended = v0 * (1.0 - u) + v1 * u;
+        if blended.is_finite() { blended } else { v0 }
     }
 }
 
@@ -1016,15 +1034,20 @@ fn fbx_bytes_to_io_scene(bytes: &[u8]) -> OpResult<FbxParsedScene> {
                     .and_then(Prop::as_f64_vec);
                 if let (Some(kt), Some(kv)) = (times_raw, vals_raw) {
                     let count = kt.len().min(kv.len());
-                    let mut times = Vec::with_capacity(count);
-                    let mut values = Vec::with_capacity(count);
+                    let mut pairs = Vec::with_capacity(count);
                     for i in 0..count {
                         let t = kt[i] as f64 / KTIME_PER_SECOND;
                         let v = kv[i];
                         if t.is_finite() && v.is_finite() {
-                            times.push(t);
-                            values.push(v);
+                            pairs.push((norm_f64(t), norm_f64(v)));
                         }
+                    }
+                    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let mut times = Vec::with_capacity(pairs.len());
+                    let mut values = Vec::with_capacity(pairs.len());
+                    for (t, v) in pairs {
+                        times.push(t);
+                        values.push(v);
                     }
                     anim_curves.insert(id, FbxCurve { times, values });
                 }
@@ -1129,7 +1152,7 @@ fn fbx_bytes_to_io_scene(bytes: &[u8]) -> OpResult<FbxParsedScene> {
         let mut current = Vec::new();
         for raw_idx in pvi {
             let (is_end, idx) = if raw_idx < 0 {
-                (true, (-raw_idx - 1) as i64)
+                (true, (-i64::from(raw_idx)) - 1)
             } else {
                 (false, i64::from(raw_idx))
             };
@@ -1302,6 +1325,13 @@ fn fbx_bytes_to_io_scene(bytes: &[u8]) -> OpResult<FbxParsedScene> {
                     .and_then(Prop::as_f64_vec)
                     .and_then(|v| mat4_from_slice(&v))
                     .unwrap_or(DMat4::IDENTITY);
+                let det = bone_bind.determinant();
+                if !det.is_finite() || det.abs() <= 1e-12 {
+                    return Err(parse_err(
+                        "/file",
+                        "FBX cluster TransformLink matrix is singular or non-finite",
+                    ));
+                }
                 let ibm_fbx = bone_bind.inverse() * mesh_bind;
                 let ibm_f = transform_mat4_basis(ibm_fbx, basis, meters_per_unit);
                 joints.push(bone_node_idx);
@@ -1384,18 +1414,21 @@ fn fbx_bytes_to_io_scene(bytes: &[u8]) -> OpResult<FbxParsedScene> {
                 continue;
             };
             let cn = &anim_curve_nodes[cn_id];
-            let mut key_times_bits: BTreeSet<u64> = BTreeSet::new();
+            let mut times: Vec<f64> = Vec::new();
             for curve_id in cn.curves.iter().flatten() {
                 if let Some(c) = anim_curves.get(curve_id) {
                     for &t in &c.times {
-                        key_times_bits.insert(norm_f64(t).to_bits());
+                        if t.is_finite() {
+                            times.push(norm_f64(t));
+                        }
                     }
                 }
             }
-            if key_times_bits.is_empty() {
+            if times.is_empty() {
                 continue;
             }
-            let times: Vec<f64> = key_times_bits.into_iter().map(f64::from_bits).collect();
+            times.sort_by(f64::total_cmp);
+            times.dedup_by(|a, b| a.total_cmp(b).is_eq());
             let base_props = model_props_map.get(&mid);
             let sample_xyz = |t: f64, fallback: [f64; 3]| -> [f64; 3] {
                 let mut out = fallback;
@@ -1441,7 +1474,12 @@ fn fbx_bytes_to_io_scene(bytes: &[u8]) -> OpResult<FbxParsedScene> {
                         let deg = sample_xyz(t, fb);
                         let r_fbx = DMat4::from_mat3(fbx_euler_deg_to_mat3(deg));
                         let r_f = transform_mat4_basis(r_fbx, basis, 1.0);
-                        let mut q = DQuat::from_mat4(&r_f).normalize();
+                        let raw_q = DQuat::from_mat4(&r_f);
+                        let mut q = if raw_q.is_finite() && raw_q.length_squared() > 1e-12 {
+                            raw_q.normalize()
+                        } else {
+                            DQuat::IDENTITY
+                        };
                         if let Some(pq) = prev_q {
                             if pq.dot(q) < 0.0 {
                                 q = -q;
@@ -2112,7 +2150,12 @@ fn export_scene_to_fbx_bytes(
                                 .get(bname)
                                 .map(DMat4::from_cols_array_2d)
                                 .unwrap_or(DMat4::IDENTITY);
-                            let transform_link = ibm.inverse();
+                            let det = ibm.determinant();
+                            let transform_link = if det.is_finite() && det.abs() > 1e-12 {
+                                ibm.inverse()
+                            } else {
+                                DMat4::IDENTITY
+                            };
                             clusters.push((
                                 alloc_id(),
                                 bone_fid,
