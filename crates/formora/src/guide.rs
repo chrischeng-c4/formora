@@ -150,7 +150,12 @@ struct GuideShowResult {
 
 fn guide_show(_cx: &mut QueryContext, input: GuideShowInput) -> Result<GuideShowResult> {
     let Some(entry) = TOPICS.iter().find(|entry| entry.topic == input.topic) else {
-        let hint = did_you_mean(&input.topic, TOPICS.iter().map(|entry| entry.topic));
+        let suggestion = did_you_mean(&input.topic, TOPICS.iter().map(|entry| entry.topic));
+        let hint = if suggestion.is_empty() {
+            "run guide.list to see available topics".to_string()
+        } else {
+            suggestion
+        };
         return Err(Error::new(
             Code::GuideNotFound,
             "/topic",

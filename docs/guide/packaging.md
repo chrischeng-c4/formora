@@ -18,6 +18,7 @@ case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) TARGET=macos-aarch64 ;;
   Darwin-x86_64) TARGET=macos-x86_64 ;;
   Linux-x86_64) TARGET=linux-x86_64 ;;
+  MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) TARGET=windows-x86_64 ;;
   *) TARGET=linux-x86_64 ;;
 esac
 formora project init --project demo.formora
