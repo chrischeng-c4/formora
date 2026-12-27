@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -37,18 +37,22 @@ impl Workspace {
     }
 
     fn run(&self, op: &str, project: &str, input: &Value) -> (i32, Value) {
-        let out: Output = Command::new(env!("CARGO_BIN_EXE_formora"))
-            .args([
-                "ops",
-                "run",
-                op,
-                "--project",
-                project,
-                "--input",
-                &input.to_string(),
-            ])
-            .output()
+        use std::io::Write;
+        let payload = input.to_string();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_formora"))
+            .args(["ops", "run", op, "--project", project, "--input", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(payload.as_bytes())
+            .unwrap();
+        let out: Output = child.wait_with_output().unwrap();
         let code = out.status.code().unwrap_or(-1);
         let value: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
             panic!(
